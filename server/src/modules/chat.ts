@@ -13,14 +13,33 @@ const ALLOWED_EXT = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'doc', 
 const IMAGE = /^image\/(jpeg|png|gif|webp)$/;
 const MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf', txt: 'text/plain', csv: 'text/csv', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', mp4: 'video/mp4', zip: 'application/zip' };
 
-const MSG_SELECT = `SELECT m.id,m.body,m.created_at,m.user_id,m.reply_to,m.mentions,m.system,(m.pinned_at IS NOT NULL) AS pinned,
+import { EventEmitter } from 'node:events';
+export const chatBus = new EventEmitter();
+chatBus.setMaxListeners(1000);
+
+const MSG_SELECT = `SELECT m.id,m.body,m.created_at,m.edited_at,m.user_id,m.reply_to,m.mentions,m.system,m.sticker,(m.pinned_at IS NOT NULL) AS pinned,
        u.name AS author,u.avatar_v,u.status,u.position AS author_position,NOT u.active AS former,${bdaySql('u')} AS bday,
        rp.body AS reply_body, ru.name AS reply_author,
-       CASE WHEN f.id IS NULL THEN NULL ELSE json_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size) END AS file
+       CASE WHEN f.id IS NULL THEN NULL ELSE json_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size) END AS file,
+       COALESCE((
+         SELECT json_agg(json_build_object('emoji', r.emoji, 'count', r.cnt, 'has_mine', r.mine, 'names', r.names))
+         FROM (
+           SELECT cr.emoji, count(*)::int AS cnt,
+                  bool_or(cr.user_id = m.user_id) AS mine,
+                  array_agg(ru.name ORDER BY cr.created_at) AS names
+           FROM chat_reactions cr JOIN users ru ON ru.id=cr.user_id
+           WHERE cr.message_id = m.id
+           GROUP BY cr.emoji
+         ) r
+       ), '[]'::json) AS reactions
   FROM chat_messages m JOIN users u ON u.id=m.user_id
   LEFT JOIN chat_messages rp ON rp.id=m.reply_to LEFT JOIN users ru ON ru.id=rp.user_id
   LEFT JOIN chat_files f ON f.message_id=m.id`;
-const shape = (m: any) => ({ ...m, reply_body: m.reply_body ? String(m.reply_body).slice(0, 140) : null });
+const shape = (m: any) => ({
+  ...m,
+  reactions: Array.isArray(m.reactions) ? m.reactions : [],
+  reply_body: m.reply_body ? String(m.reply_body).slice(0, 140) : null
+});
 const markRead = (uid: number, ch: string, id: number) =>
   q(`INSERT INTO chat_reads(user_id,channel,last_id) VALUES($1,$2,$3) ON CONFLICT (user_id,channel) DO UPDATE SET last_id=GREATEST(chat_reads.last_id,$3)`, [uid, ch, id]);
 
@@ -75,14 +94,15 @@ export async function chatRoutes(app: FastifyInstance) {
     return { messages: msgs, has_more: more, readers, channel: c, can_moderate: canModerate(u, c) };
   });
 
-  async function post(req: any, reply: any, ch: string, fields: { body: string; reply_to?: number; mentions?: number[] }, file?: { name: string; mime: string; size: number; path: string }) {
+  async function post(req: any, reply: any, ch: string, fields: { body: string; reply_to?: number; mentions?: number[]; sticker?: any }, file?: { name: string; mime: string; size: number; path: string }) {
     const u = req.user as AuthUser;
     const c = await chatAccess(u, ch);
     if (!c) return err(reply, 403, 'forbidden');
     if (c.archived) return err(reply, 409, 'archived');
     if (c.kind === 'dm' && c.peer && !c.peer.active) return err(reply, 409, 'peer_gone');
     const body = fields.body.trim().slice(0, 1000);
-    if (!body && !file) return err(reply, 400, 'empty');
+    const sticker = fields.sticker ? JSON.stringify(fields.sticker) : null;
+    if (!body && !file && !sticker) return err(reply, 400, 'empty');
     let replyTo: number | null = null, replyOwner: number | null = null;
     if (fields.reply_to) {
       const rp = (await q('SELECT id,user_id FROM chat_messages WHERE id=$1 AND channel=$2', [Number(fields.reply_to), ch])).rows[0];
@@ -94,17 +114,72 @@ export async function chatRoutes(app: FastifyInstance) {
       const mem = new Set((await q('SELECT user_id FROM chat_members WHERE channel=$1 AND left_at IS NULL', [ch])).rows.map((r) => r.user_id as number));
       mentions = mentions.filter((id) => mem.has(id));
     }
-    const id = Number((await q('INSERT INTO chat_messages(channel,user_id,body,reply_to,mentions) VALUES($1,$2,$3,$4,$5) RETURNING id', [ch, u.id, body, replyTo, mentions])).rows[0].id);
+    const finalBody = body || (fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : '🎨 [Стикер]');
+    const id = Number((await q('INSERT INTO chat_messages(channel,user_id,body,reply_to,mentions,sticker) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', [ch, u.id, finalBody, replyTo, mentions, sticker])).rows[0].id);
     if (file) await q('INSERT INTO chat_files(message_id,name,mime,size,path) VALUES($1,$2,$3,$4,$5)', [id, file.name, file.mime, file.size, file.path]);
     await markRead(u.id, ch, id);
-    const link = `#/chat/${encodeURIComponent(ch)}`, preview = (body || `📎 ${file?.name ?? ''}`).slice(0, 160);
+    const link = `#/chat/${encodeURIComponent(ch)}`, preview = (body || (fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : `📎 ${file?.name ?? ''}`)).slice(0, 160);
     await notify(mentions, 'mention', `@ ${u.name}`, preview, link);
     if (replyOwner && replyOwner !== u.id && !mentions.includes(replyOwner)) await notify([replyOwner], 'reply', `↩ ${u.name}`, preview, link);
+    chatBus.emit(`chat:${ch}`, { type: 'new_msg', channel: ch, messageId: id });
     return { ok: true, id };
   }
   app.post('/api/chat/:ch', auth, async (req, reply) => {
-    const b = (req.body ?? {}) as { body?: string; reply_to?: number; mentions?: number[] };
-    return post(req, reply, (req.params as any).ch, { body: String(b.body ?? ''), reply_to: b.reply_to, mentions: b.mentions });
+    const b = (req.body ?? {}) as { body?: string; reply_to?: number; mentions?: number[]; sticker?: any };
+    return post(req, reply, (req.params as any).ch, { body: String(b.body ?? ''), reply_to: b.reply_to, mentions: b.mentions, sticker: b.sticker });
+  });
+
+  /* SSE поток для мгновенного получения сообщений (Real-Time) */
+  app.get('/api/chat/:ch/stream', auth, async (req, reply) => {
+    const ch = (req.params as any).ch;
+    const c = await chatAccess(req.user!, ch);
+    if (!c) return err(reply, 403, 'forbidden');
+    reply.raw.setHeader('Content-Type', 'text/event-stream');
+    reply.raw.setHeader('Cache-Control', 'no-cache, no-transform');
+    reply.raw.setHeader('Connection', 'keep-alive');
+    reply.raw.write(': ping\n\n');
+
+    const listener = (event: any) => {
+      reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
+    };
+    chatBus.on(`chat:${ch}`, listener);
+    req.raw.on('close', () => {
+      chatBus.off(`chat:${ch}`, listener);
+    });
+  });
+
+  /* Редактирование своего сообщения */
+  app.patch('/api/chat/message/:id', auth, async (req, reply) => {
+    const id = Number((req.params as any).id), u = req.user!;
+    const m = (await q('SELECT user_id,channel,created_at FROM chat_messages WHERE id=$1', [id])).rows[0];
+    if (!m) return err(reply, 404, 'not_found');
+    if (m.user_id !== u.id) return err(reply, 403, 'forbidden');
+    const newBody = String((req.body as any)?.body ?? '').trim().slice(0, 1000);
+    if (!newBody) return err(reply, 400, 'empty');
+    await q('UPDATE chat_messages SET body=$2, edited_at=now() WHERE id=$1', [id, newBody]);
+    chatBus.emit(`chat:${m.channel}`, { type: 'edit_msg', channel: m.channel, messageId: id, body: newBody });
+    return { ok: true };
+  });
+
+  /* Реакции эмодзи (👍, ❤️, 🔥, 😂, 👏, 🫡) */
+  app.post('/api/chat/message/:id/react', auth, async (req, reply) => {
+    const id = Number((req.params as any).id), u = req.user!;
+    const emoji = String((req.body as any)?.emoji ?? '').trim();
+    const ALLOWED_EMOJI = new Set(['👍', '❤️', '🔥', '😂', '👏', '🫡', '🎉']);
+    if (!ALLOWED_EMOJI.has(emoji)) return err(reply, 400, 'invalid_emoji');
+    const m = (await q('SELECT channel FROM chat_messages WHERE id=$1', [id])).rows[0];
+    if (!m) return err(reply, 404, 'not_found');
+    const c = await chatAccess(u, m.channel);
+    if (!c) return err(reply, 403, 'forbidden');
+
+    const ex = (await q('SELECT id FROM chat_reactions WHERE message_id=$1 AND user_id=$2 AND emoji=$3', [id, u.id, emoji])).rows[0];
+    if (ex) {
+      await q('DELETE FROM chat_reactions WHERE id=$1', [ex.id]);
+    } else {
+      await q('INSERT INTO chat_reactions(message_id,user_id,emoji) VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [id, u.id, emoji]);
+    }
+    chatBus.emit(`chat:${m.channel}`, { type: 'reaction', channel: m.channel, messageId: id });
+    return { ok: true, active: !ex };
   });
 
   // файл в чат: до 10 МБ, только безопасные типы; отдаётся лишь участникам переписки
@@ -147,6 +222,7 @@ export async function chatRoutes(app: FastifyInstance) {
     await q('DELETE FROM chat_messages WHERE id=$1', [id]);
     if (f) await deleteFile(f.path);
     await audit(req, 'chat_delete', String(id));
+    chatBus.emit(`chat:${m.channel}`, { type: 'del_msg', channel: m.channel, messageId: id });
     return { ok: true };
   });
 

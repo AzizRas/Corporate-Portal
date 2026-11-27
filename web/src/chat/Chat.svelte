@@ -17,11 +17,46 @@
   let channels: any[] = $state([]), msgs: any[] = $state([]), people: any[] = $state([]), members: any[] = $state([]);
   let text = $state(''), box: HTMLElement | undefined = $state(), ta: HTMLTextAreaElement | undefined = $state(), fileIn: HTMLInputElement | undefined = $state();
   let err = $state(''), replyTo: any = $state(null), picked: { id: number; name: string }[] = $state([]);
+  let editingMsg: any = $state(null);
   let mentionQ: string | null = $state(null), mIdx = $state(0), hit = $state(0);
   let readers: { user_id: number; last_id: number }[] = $state([]), hasMore = $state(false), canMod = $state(false), pins: any[] = $state([]);
   let panel = $state<'none' | 'search' | 'pins'>('none'), sq = $state(''), results: any[] = $state([]);
   let showNew = $state(false), showInfo = $state(false), uploading = $state(false), loaded = $state(false);
+  let pasteFile: File | null = $state(null), pasteUrl: string = $state('');
+  let eventSource: EventSource | null = null;
   let last = 0;
+  let showStickers = $state(false), stickerPacks: any[] = $state([]), currentPackIdx = $state(0), tgUrl = $state(''), tgImporting = $state(false);
+
+  async function loadStickerPacks() {
+    try {
+      const r = await api.get('/api/chat/stickers/packs');
+      stickerPacks = r.packs || [];
+    } catch {}
+  }
+  function toggleStickers() {
+    showStickers = !showStickers;
+    if (showStickers && !stickerPacks.length) loadStickerPacks();
+  }
+  async function sendSticker(s: any) {
+    showStickers = false;
+    try {
+      await api.post(`/api/chat/${encodeURIComponent(channel)}`, {
+        sticker: { pack_id: s.pack_id, sticker_id: s.id, emoji: s.emoji, file_path: s.file_path }
+      });
+      await poll(false);
+      await scroll(true);
+    } catch {}
+  }
+  async function importTgPack() {
+    if (!tgUrl.trim() || tgImporting) return;
+    tgImporting = true;
+    try {
+      await api.post('/api/chat/stickers/import-tg', { url: tgUrl.trim() });
+      tgUrl = '';
+      await loadStickerPacks();
+    } catch {}
+    finally { tgImporting = false; }
+  }
 
   const loadChannels = () => api.get('/api/chat/channels').then((r) => { channels = r.channels; loaded = true; });
   loadChannels();
@@ -35,18 +70,17 @@
   const groups = $derived(channels.filter((c) => c.kind === 'group' && !c.archived));
   const dms = $derived(channels.filter((c) => c.kind === 'dm'));
   const arch = $derived(channels.filter((c) => c.kind === 'group' && c.archived));
-  // кого можно @упомянуть: в личных чатах и группах — только участники
   const mentionPool = $derived(cur && (cur.kind === 'group' || cur.kind === 'dm') ? members.map((m) => byId.get(m.id) ?? m) : people);
 
-  // открыт чат, которого нет в списке (например, у внешнего нет «Общего») — переходим к первому доступному
   let retried = '';
   $effect(() => {
     if (!loaded || !channels.length || cur) return;
-    if (retried !== channel) { retried = channel; loadChannels(); return; }   // новый чат мог ещё не попасть в список — обновим один раз
+    if (retried !== channel) { retried = channel; loadChannels(); return; }
     go(`/chat/${encodeURIComponent(channels[0].id)}`);
   });
 
   const scroll = async (smooth = false) => { await tick(); box?.scrollTo({ top: box.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }); };
+  
   async function poll(reset = false) {
     try {
       const r = await api.get(`/api/chat/${encodeURIComponent(channel)}?after=${reset ? 0 : last}`);
@@ -61,11 +95,36 @@
       }
     } catch { err = st('c_err'); }
   }
+
+  function setupSSE() {
+    if (eventSource) { eventSource.close(); eventSource = null; }
+    try {
+      eventSource = new EventSource(`/api/chat/${encodeURIComponent(channel)}/stream`);
+      eventSource.onmessage = async (e) => {
+        try {
+          const ev = JSON.parse(e.data);
+          if (ev.type === 'new_msg' || ev.type === 'reaction' || ev.type === 'edit_msg' || ev.type === 'del_msg') {
+            await poll(false);
+          }
+        } catch { /* ping or comment */ }
+      };
+    } catch { /* sse fallback to timer */ }
+  }
+
   async function loadMembers() { members = cur && (cur.kind === 'group' || cur.kind === 'dm') ? (await api.get(`/api/chat/${encodeURIComponent(channel)}/members`).catch(() => ({ members: [] }))).members : []; }
   const loadPins = async () => (pins = (await api.get(`/api/chat/${encodeURIComponent(channel)}/pins`).catch(() => ({ messages: [] }))).messages);
-  $effect(() => { channel; last = 0; replyTo = null; picked = []; text = ''; panel = 'none'; sq = ''; results = []; msgs = []; readers = []; poll(true); loadPins(); });
+
+  $effect(() => {
+    channel; last = 0; replyTo = null; editingMsg = null; picked = []; text = ''; panel = 'none'; sq = ''; results = []; msgs = []; readers = [];
+    poll(true); loadPins(); setupSSE();
+  });
   $effect(() => { cur?.id; if (cur) loadMembers(); });
-  onMount(() => { const t = setInterval(() => { if (!document.hidden) poll(); }, 3500); const c = setInterval(() => { if (!document.hidden) loadChannels(); }, 20000); return () => { clearInterval(t); clearInterval(c); }; });
+
+  onMount(() => {
+    const t = setInterval(() => { if (!document.hidden && (!eventSource || eventSource.readyState === EventSource.CLOSED)) poll(); }, 3500);
+    const c = setInterval(() => { if (!document.hidden) loadChannels(); }, 20000);
+    return () => { clearInterval(t); clearInterval(c); if (eventSource) eventSource.close(); };
+  });
 
   async function older() {
     if (!msgs.length) return;
@@ -75,10 +134,10 @@
     await tick(); if (box) box.scrollTop = box.scrollHeight - h;
   }
 
-  /* ---- упоминания: набираем @ → список людей ---- */
+  /* ---- Упоминания ---- */
   const candidates = $derived(mentionQ === null ? [] : mentionPool.filter((p) => p.id !== app.user!.id && p.name.toLowerCase().includes(mentionQ!.toLowerCase())).slice(0, 7));
   function onInput() {
-    if (ta) { ta.style.height = '46px'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; }
+    if (ta) { ta.style.height = '44px'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; }
     const pos = ta?.selectionStart ?? text.length;
     const m = /(^|\s)@([^\s@]{0,20})$/.exec(text.slice(0, pos));
     mentionQ = m ? m[2] : null; mIdx = 0;
@@ -91,6 +150,7 @@
     mentionQ = null; ta?.focus();
   }
   function addMention(p: any) { text = `${text}${text && !text.endsWith(' ') ? ' ' : ''}@${p.name.replace(/\s+/g, ' ')} `; if (!picked.some((x) => x.id === p.id)) picked.push({ id: p.id, name: p.name }); ta?.focus(); }
+  
   function onKey(e: KeyboardEvent) {
     if (mentionQ !== null && candidates.length) {
       if (e.key === 'ArrowDown') { e.preventDefault(); mIdx = (mIdx + 1) % candidates.length; return; }
@@ -98,25 +158,76 @@
       if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pickMention(candidates[mIdx]); return; }
       if (e.key === 'Escape') { mentionQ = null; return; }
     }
+    // Быстрое редактирование по стрелке вверх при пустом инпуте
+    if (e.key === 'ArrowUp' && !text && !editingMsg) {
+      const myLast = [...msgs].reverse().find((m) => m.user_id === app.user!.id && !m.system && !m.file);
+      if (myLast) { e.preventDefault(); startEdit(myLast); return; }
+    }
+    if (e.key === 'Escape' && editingMsg) { cancelEdit(); return; }
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
   }
+
+  /* Вставка из буфера обмена Ctrl+V (скриншоты) */
+  function onPaste(e: ClipboardEvent) {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const item of items) {
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          pasteFile = file;
+          pasteUrl = URL.createObjectURL(file);
+          break;
+        }
+      }
+    }
+  }
+  function cancelPaste() { pasteFile = null; if (pasteUrl) URL.revokeObjectURL(pasteUrl); pasteUrl = ''; }
+
+  function startEdit(m: any) { editingMsg = m; text = m.body; replyTo = null; if (ta) { ta.focus(); ta.style.height = '44px'; } }
+  function cancelEdit() { editingMsg = null; text = ''; if (ta) ta.style.height = '44px'; }
+
   async function send() {
+    if (pasteFile) {
+      uploading = true; err = '';
+      const fd = new FormData(); fd.append('body', text.trim()); if (replyTo) fd.append('reply_to', String(replyTo.id)); fd.append('file', pasteFile);
+      const fToCancel = pasteFile; cancelPaste();
+      try { await api.upload(`/api/chat/${encodeURIComponent(channel)}/upload`, fd); text = ''; replyTo = null; if (ta) ta.style.height = '44px'; await poll(); }
+      catch { err = wt('ch_file_err'); pasteFile = fToCancel; } finally { uploading = false; }
+      return;
+    }
+
+    if (editingMsg) {
+      const b = text.trim(); if (!b) return;
+      const mId = editingMsg.id; cancelEdit();
+      try { await api.patch(`/api/chat/message/${mId}`, { body: b }); await poll(); }
+      catch { err = st('c_err'); }
+      return;
+    }
+
     const b = text.trim(); if (!b) return;
     const ids = picked.filter((p) => b.includes('@' + p.name.replace(/\s+/g, ' '))).map((p) => p.id);
     const rt = replyTo?.id;
-    text = ''; replyTo = null; picked = []; mentionQ = null; if (ta) ta.style.height = '46px';
+    text = ''; replyTo = null; picked = []; mentionQ = null; if (ta) ta.style.height = '44px';
     try { await api.post(`/api/chat/${encodeURIComponent(channel)}`, { body: b, reply_to: rt, mentions: ids }); await poll(); }
     catch { err = st('c_err'); text = b; }
   }
+
   async function attach(e: Event) {
     const f = (e.currentTarget as HTMLInputElement).files?.[0]; (e.currentTarget as HTMLInputElement).value = '';
     if (!f) return;
     uploading = true; err = '';
     const fd = new FormData(); fd.append('body', text.trim()); if (replyTo) fd.append('reply_to', String(replyTo.id)); fd.append('file', f);
-    try { await api.upload(`/api/chat/${encodeURIComponent(channel)}/upload`, fd); text = ''; replyTo = null; if (ta) ta.style.height = '46px'; await poll(); }
+    try { await api.upload(`/api/chat/${encodeURIComponent(channel)}/upload`, fd); text = ''; replyTo = null; if (ta) ta.style.height = '44px'; await poll(); }
     catch { err = wt('ch_file_err'); } finally { uploading = false; }
   }
-  // удаление сообщения: сначала «Отменить» на 8 секунд, потом по-настоящему
+
+  async function react(m: any, emoji: string) {
+    try { await api.post(`/api/chat/message/${m.id}/react`, { emoji }); await poll(); }
+    catch { /* silent */ }
+  }
+
   function del(m: any) { deferDelete(st('c_msg_short'), { hide: () => (msgs = msgs.filter((x) => x.id !== m.id)), restore: () => (msgs = [...msgs, m].sort((a, b) => a.id - b.id)), commit: async () => { await api.del(`/api/chat/message/${m.id}`); loadPins(); } }); }
   async function pin(m: any) { const r = await api.post(`/api/chat/message/${m.id}/pin`); m.pinned = r.pinned; await loadPins(); }
   async function mute() { await api.put(`/api/chat/${encodeURIComponent(channel)}/mute`, { muted: !cur.muted }); await loadChannels(); await refreshNotify(); }
@@ -137,46 +248,50 @@
   const unread = (id: string) => notif.chat[id]?.n ?? 0;
   const sysText = (s: any) => wt(`ch_sys_${s.type}`, { a: s.actor ?? '', n: s.name ?? '', names: (s.names ?? []).join(', ') });
   const sizeL = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
-  // «прочитано»: в личном чате — галочки, в группе — число прочитавших
   const readN = (m: any) => readers.filter((r) => r.last_id >= m.id).length;
   const pinned = $derived(pins[0]);
-  const title = $derived(cur ? (cur.kind === 'dm' ? cur.peer?.name ?? label(cur) : label(cur)) : channel);
-  const icon = (c: any) => (c.kind === 'dm' ? '' : c.kind === 'group' ? '👥 ' : '# ');
+  const EMOJIS = ['👍', '❤️', '🔥', '😂', '👏', '🫡'];
 </script>
 
-{#snippet chip(c: any)}
-  <a href="#/chat/{encodeURIComponent(c.id)}" class:on={c.id === channel}>{icon(c)}{c.kind === 'dm' ? c.peer?.name : label(c)}{#if unread(c.id) && c.id !== channel}<em>{unread(c.id)}</em>{/if}</a>
-{/snippet}
-
-<div class="ch-tabs">{#each channels.filter((c) => !c.archived) as c (c.id)}{@render chip(c)}{/each}<button class="ch-plus" onclick={() => (showNew = true)} aria-label={wt('ch_new')}>＋</button></div>
+<div class="ch-tabs">
+  {#each channels as c (c.id)}
+    <a href="#/chat/{encodeURIComponent(c.id)}" class:on={c.id === channel}>
+      <span>{c.kind === 'dm' ? '👤' : c.kind === 'group' ? '👥' : '#'} {label(c)}</span>{#if unread(c.id)}<em>{unread(c.id)}</em>{/if}
+    </a>
+  {/each}
+  <button class="ch-plus ch-tab-plus" title={wt('ch_new_group')} onclick={() => (showNew = true)}>+</button>
+</div>
 
 <div class="ch">
-  <nav class="card ch-side">
-    <div class="row u-b9c245b"><h4 class="u-1169661">{st('c_channels')}</h4><button class="ch-plus" data-tour="chat-new" onclick={() => (showNew = true)} title={wt('ch_new')} aria-label={wt('ch_new')}>＋</button></div>
-    {#snippet item(c: any)}
+  <aside class="ch-side">
+    <div class="row" style="padding: 4px 6px;">
+      <h3 style="font-size: 16px; font-weight: 700;">{st('nav_chat')}</h3>
+      <span class="sp"></span>
+      <button class="ch-plus" title={wt('ch_new_group')} onclick={() => (showNew = true)}>+</button>
+    </div>
+    <h4>{wt('ch_channels')}</h4>
+    {#each common as c (c.id)}<a class="ch-ch" class:on={c.id === channel} href="#/chat/{encodeURIComponent(c.id)}"><span class="ch-h">#</span><span class="ch-nm">{label(c)}</span>{#if unread(c.id)}<em>{unread(c.id)}</em>{/if}</a>{/each}
+    {#if groups.length}<h4>{wt('ch_groups')}</h4>{#each groups as c (c.id)}<a class="ch-ch" class:on={c.id === channel} href="#/chat/{encodeURIComponent(c.id)}"><span class="ch-h">👥</span><span class="ch-nm">{c.name_ru}</span>{#if unread(c.id)}<em>{unread(c.id)}</em>{/if}</a>{/each}{/if}
+    <h4>{wt('ch_dms')}</h4>
+    {#each dms as c (c.id)}
       <a class="ch-ch" class:on={c.id === channel} href="#/chat/{encodeURIComponent(c.id)}">
-        {#if c.kind === 'dm'}<Avatar u={{ id: c.peer?.id ?? 0, name: c.peer?.name ?? '?', avatar_v: c.peer?.avatar_v, bday: false }} size={26} />{:else}<span class="ch-h">{c.kind === 'group' ? '👥' : '#'}</span>{/if}
-        <span class="ch-nm">{c.kind === 'dm' ? c.peer?.name : label(c)}</span>{#if c.muted}<span class="muted xs" title={wt('ch_mute')}>🔕</span>{/if}
-        {#if unread(c.id) && c.id !== channel}<em>{unread(c.id)}</em>{/if}
+        {#if c.peer}<Avatar u={{ id: c.peer.id, name: c.peer.name, avatar_v: c.peer.avatar_v, bday: false }} size={24} />{:else}<span class="ch-h">👤</span>{/if}
+        <span class="ch-nm">{c.name_ru}</span>{#if unread(c.id)}<em>{unread(c.id)}</em>{/if}
       </a>
-    {/snippet}
-    {#if common.length}<div class="ch-sec">{wt('ch_company')}</div>{#each common as c (c.id)}{@render item(c)}{/each}{/if}
-    {#if groups.length}<div class="ch-sec">{wt('ch_groups')}</div>{#each groups as c (c.id)}{@render item(c)}{/each}{/if}
-    {#if dms.length}<div class="ch-sec">{wt('ch_dms')}</div>{#each dms as c (c.id)}{@render item(c)}{/each}{/if}
-    {#if arch.length}<div class="ch-sec">{wt('ch_archive')}</div>{#each arch as c (c.id)}{@render item(c)}{/each}{/if}
-  </nav>
+    {/each}
+    {#if arch.length}<h4>{wt('ch_archived')}</h4>{#each arch as c (c.id)}<a class="ch-ch" class:on={c.id === channel} href="#/chat/{encodeURIComponent(c.id)}"><span class="ch-h">📦</span><span class="ch-nm">{c.name_ru}</span></a>{/each}{/if}
+  </aside>
 
-  <section class="card ch-main">
-    {#if loaded && !channels.length}
-      <p class="muted u-ebff41e">{wt('ch_no_chats')}</p>
-    {:else}
+  <section class="ch-main">
     <div class="ch-head">
-      <div class="u-829299a">
-        <h3 class="clip1 u-27aeb61">{icon(cur ?? {})}{title}</h3>
-        {#if cur?.kind === 'dm' && cur.peer}<div class="muted xs">{cur.peer.active ? wt('ch_dm_info') : wt('ch_former')}</div>{:else if cur?.kind === 'group'}<div class="muted xs">{wt('ch_members_n', { n: members.length })}{#if archived} · {wt('ch_archive')}{/if}</div>{/if}
+      <div style="flex: 1; min-width: 0;">
+        <h3 style="display: flex; align-items: center; gap: 8px;">
+          {cur ? label(cur) : ''}
+          <span class="live-badge"><span class="live-dot"></span> Live</span>
+        </h3>
       </div>
-      <button class="ch-ib" class:on={panel === 'search'} title={wt('ch_search')} aria-label={wt('ch_search')} onclick={() => (panel = panel === 'search' ? 'none' : 'search')}><Icon name="search" /></button>
-      {#if pins.length}<button class="ch-ib" class:on={panel === 'pins'} title={wt('ch_pins')} aria-label={wt('ch_pins')} onclick={() => (panel = panel === 'pins' ? 'none' : 'pins')}>📌</button>{/if}
+      <button class="ch-ib" title={wt('ch_search')} aria-label={wt('ch_search')} onclick={() => (panel = panel === 'search' ? 'none' : 'search')}><Icon name="search" size={18} /></button>
+      <button class="ch-ib" title={wt('ch_pins')} aria-label={wt('ch_pins')} onclick={() => (panel = panel === 'pins' ? 'none' : 'pins')}>📌</button>
       <button class="ch-ib" title={cur?.muted ? wt('ch_unmute') : wt('ch_mute')} aria-label={wt('ch_mute')} onclick={mute}>{cur?.muted ? '🔕' : '🔔'}</button>
       <button class="ch-ib" title={wt('ch_members')} aria-label={wt('ch_members')} onclick={() => (showInfo = true)}>👥</button>
     </div>
@@ -191,7 +306,7 @@
     {/if}
 
     <div class="ch-list" bind:this={box}>
-      {#if hasMore}<button class="btn sm u-9162a24" onclick={older}>{wt('ch_older')}</button>{/if}
+      {#if hasMore}<button class="btn sm" style="align-self: center; margin-bottom: 8px;" onclick={older}>{wt('ch_older')}</button>{/if}
       {#each msgs as m, i (m.id)}
         {@const prev = msgs[i - 1]}
         {#if !prev || dayKey(prev.created_at) !== dayKey(m.created_at)}<div class="ch-day">{dayKey(m.created_at) === todayKey() ? st('c_today') : fmtDate(m.created_at)}</div>{/if}
@@ -199,39 +314,85 @@
           <div class="ch-sys">{sysText(m.system)}</div>
         {:else}
           {@const cont = prev && !prev.system && prev.user_id === m.user_id && dayKey(prev.created_at) === dayKey(m.created_at) && !m.reply_to}
-          <div class="ch-m" class:me={mine(m)} class:cont class:hit={hit === m.id} data-id={m.id} tabindex="0" role="group">
+          <div class="ch-m" class:me={mine(m)} class:cont class:hit={hit === m.id} data-id={m.id} role="group" aria-label="Сообщение">
             {#if cont}<span class="sp-av"></span>{:else}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: m.bday }} size={36} />{/if}
-            <div class="ch-bub">
+            <div class="ch-bub" class:sticker-bubble={!!m.sticker}>
               {#if !cont && !mine(m)}<div class="ch-who">{m.author}{#if m.former}<small class="former">{wt('ch_former')}</small>{:else if m.bday}<small>🎂 {st('c_birthday')}</small>{:else if m.status}<small>{m.status}</small>{/if}</div>{/if}
               {#if m.reply_to && m.reply_author}
-                <button class="ch-quote u-09bc681" onclick={() => jump(m.reply_to)}><b>{m.reply_author}</b><span>{m.reply_body}</span></button>
+                <button class="ch-quote" onclick={() => jump(m.reply_to)}><b>{m.reply_author}</b><span>{m.reply_body}</span></button>
+              {/if}
+              {#if m.sticker}
+                <img class="ch-sticker-img" src={m.sticker.file_path} alt={m.sticker.emoji || 'Стикер'} />
               {/if}
               {#if m.file}
                 {#if /^image\//.test(m.file.mime)}<a href="/api/chat/file/{m.file.id}" target="_blank" rel="noopener"><img class="ch-img" src="/api/chat/file/{m.file.id}" alt={m.file.name} loading="lazy" /></a>
                 {:else}<a class="ch-file" href="/api/chat/file/{m.file.id}" download={m.file.name}>📎 <span><b>{m.file.name}</b><small>{sizeL(m.file.size)}</small></span></a>{/if}
               {/if}
-              {#if m.body}<div class="ch-body">{#each parts(m.body) as p}{#if p.mn}<span class="mn">{p.s}</span>{:else}{p.s}{/if}{/each}</div>{/if}
-              <div class="ch-time">{#if m.pinned}📌 {/if}{fmtTime(m.created_at)}{#if mine(m) && readers.length}
-                {#if cur?.kind === 'dm'}<span class="tick" class:seen={readN(m) > 0} title={readN(m) ? wt('ch_read') : ''}>{readN(m) ? '✓✓' : '✓'}</span>
-                {:else if readN(m)}<span class="tick seen" title={wt('ch_read_n', { n: readN(m) })}>✓✓ {readN(m)}</span>{:else}<span class="tick">✓</span>{/if}{/if}</div>
+              {#if m.body && !m.sticker}<div class="ch-body">{#each parts(m.body) as p}{#if p.mn}<span class="mn">{p.s}</span>{:else}{p.s}{/if}{/each}</div>{/if}
+              
+              <!-- Время, пометка edit и галочки внутри пузыря в стиле Telegram -->
+              <div class="ch-meta">
+                {#if m.pinned}<span>📌</span>{/if}
+                {#if m.edited_at}<span class="ch-edited">изм.</span>{/if}
+                <span>{fmtTime(m.created_at)}</span>
+                {#if mine(m) && readers.length}
+                  {#if cur?.kind === 'dm'}<span class="tick" class:seen={readN(m) > 0}>{readN(m) ? '✓✓' : '✓'}</span>
+                  {:else if readN(m)}<span class="tick seen">✓✓ {readN(m)}</span>{:else}<span class="tick">✓</span>{/if}
+                {/if}
+              </div>
+
+              <!-- Реакции эмодзи -->
+              {#if m.reactions && m.reactions.length}
+                <div class="ch-reactions">
+                  {#each m.reactions as r}
+                    <button class="ch-reaction-btn" class:mine={r.has_mine} title={r.names.join(', ')} onclick={() => react(m, r.emoji)}>
+                      <span>{r.emoji}</span><span>{r.count}</span>
+                    </button>
+                  {/each}
+                </div>
+              {/if}
             </div>
+
+            <!-- Действия по наведению: реакции, цитата, правка, удаление -->
             <div class="ch-acts">
-              {#if !archived && !peerGone}<button onclick={() => { replyTo = m; ta?.focus(); }} title={st('c_reply')}>↩ {st('c_reply')}</button>{/if}
+              <div class="ch-quick-react">
+                {#each EMOJIS as em}<button onclick={() => react(m, em)}>{em}</button>{/each}
+              </div>
+              {#if !archived && !peerGone}<button onclick={() => { replyTo = m; ta?.focus(); }} title={st('c_reply')}>↩</button>{/if}
+              {#if mine(m) && !m.system && !m.file}<button onclick={() => startEdit(m)} title="Редактировать">✏️</button>{/if}
               {#if canPin(m)}<button onclick={() => pin(m)} title={m.pinned ? wt('ch_unpin') : wt('ch_pin')}>📌</button>{/if}
               {#if !mine(m) && cur?.kind !== 'dm' && byId.get(m.user_id)}<button onclick={() => addMention(byId.get(m.user_id))} title={st('c_mention')}>＠</button>{/if}
               {#if canDel(m)}<button onclick={() => del(m)} title={st('c_del')}>✕</button>{/if}
             </div>
           </div>
         {/if}
-      {:else}{#if loaded && !hasMore}<p class="muted u-ddcc802">{st('c_empty')}</p>{/if}{/each}
+      {:else}{#if loaded && !hasMore}<p class="muted" style="text-align: center; margin: 40px 0;">{st('c_empty')}</p>{/if}{/each}
     </div>
 
     <div class="ch-form">
       {#if err}<div class="alert">{err}</div>{/if}
-      {#if archived}<p class="muted small u-91a8701">{wt('ch_archived_note')}</p>
-      {:else if peerGone}<p class="muted small u-91a8701">{wt('ch_gone_note')}</p>
+      {#if archived}<p class="muted small">{wt('ch_archived_note')}</p>
+      {:else if peerGone}<p class="muted small">{wt('ch_gone_note')}</p>
       {:else}
-        {#if replyTo}<div class="rep"><span>↩ {st('c_replying')} <b>{replyTo.author}</b>: {replyTo.body || `📎 ${replyTo.file?.name ?? ''}`}</span><button class="g-act" onclick={() => (replyTo = null)}>✕</button></div>{/if}
+        {#if editingMsg}
+          <div class="rep" style="border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent);">
+            <span>✏️ <b>Редактирование сообщения</b>: {editingMsg.body}</span>
+            <button class="g-act" onclick={cancelEdit}>✕</button>
+          </div>
+        {/if}
+        {#if replyTo}
+          <div class="rep">
+            <span>↩ {st('c_replying')} <b>{replyTo.author}</b>: {replyTo.body || `📎 ${replyTo.file?.name ?? ''}`}</span>
+            <button class="g-act" onclick={() => (replyTo = null)}>✕</button>
+          </div>
+        {/if}
+        {#if pasteFile}
+          <div class="ch-paste-preview">
+            <img src={pasteUrl} alt="Вставка из буфера" />
+            <div style="flex: 1;"><b>Вставка скриншота</b><br /><small class="muted">{pasteFile.name} ({sizeL(pasteFile.size)})</small></div>
+            <button class="g-act" onclick={cancelPaste}>✕</button>
+          </div>
+        {/if}
         {#if mentionQ !== null && candidates.length}
           <div class="ch-pop">
             {#each candidates as p, i}
@@ -241,15 +402,43 @@
             {/each}
           </div>
         {/if}
+        {#if showStickers}
+          <div class="ch-stickers-pop">
+            <div class="ch-stickers-tabs">
+              {#each stickerPacks as p, idx}
+                <button class="ch-stickers-tab" class:on={currentPackIdx === idx} onclick={() => (currentPackIdx = idx)}>
+                  {p.title}
+                </button>
+              {/each}
+            </div>
+            {#if stickerPacks[currentPackIdx]}
+              <div class="ch-stickers-grid">
+                {#each stickerPacks[currentPackIdx].stickers as s}
+                  <button class="ch-sticker-btn" title={s.emoji} onclick={() => sendSticker(s)}>
+                    <img src={s.file_path} alt={s.emoji} />
+                  </button>
+                {/each}
+              </div>
+            {/if}
+            <div class="ch-stickers-import">
+              <input bind:value={tgUrl} placeholder="t.me/addstickers/название" onkeydown={(e) => { if (e.key === 'Enter') importTgPack(); }} />
+              <button class="btn sm" disabled={tgImporting || !tgUrl.trim()} onclick={importTgPack}>
+                {tgImporting ? '...' : '+ TG Пак'}
+              </button>
+            </div>
+          </div>
+        {/if}
         <div class="ch-in">
           <input type="file" class="sr" bind:this={fileIn} onchange={attach} accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.mp3,.ogg,.wav,.mp4" />
           <button class="ch-ib" type="button" title={wt('ch_attach')} aria-label={wt('ch_attach')} disabled={uploading} onclick={() => fileIn?.click()}>{uploading ? '…' : '📎'}</button>
-          <textarea bind:this={ta} bind:value={text} placeholder={st('c_ph')} maxlength="1000" rows="1" oninput={onInput} onkeydown={onKey}></textarea>
-          <button class="btn grad" onclick={send} disabled={!text.trim()}>{st('c_send')}</button>
+          <button class="ch-ib" class:on={showStickers} type="button" title="Стикеры Telegram" onclick={toggleStickers}>🎨</button>
+          <textarea bind:this={ta} bind:value={text} placeholder={st('c_ph')} maxlength="1000" rows="1" oninput={onInput} onkeydown={onKey} onpaste={onPaste}></textarea>
+          <button class="btn grad" onclick={send} disabled={!text.trim() && !pasteFile}>
+            {editingMsg ? '✓' : st('c_send')}
+          </button>
         </div>
       {/if}
     </div>
-    {/if}
   </section>
 </div>
 

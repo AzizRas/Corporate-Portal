@@ -38,6 +38,9 @@ import { wellnessRoutes } from './modules/wellness.js';
 import { hireRoutes } from './modules/hire.js';
 import { accessAdminRoutes } from './modules/access-admin.js';
 import { usageRoutes } from './modules/usage.js';
+import { stickersRoutes } from './modules/stickers.js';
+import { jevAiRoutes } from './modules/jev-ai.js';
+import { kbWikiRoutes } from './modules/kb-wiki.js';
 
 // index.html ссылается на файлы с хэшем в имени: после выкладки он должен подтягиваться заново, иначе вместо новых файлов будут ссылки на удалённые (белый экран).
 // Файлы в /assets/ неизменны (хэш меняется вместе с содержимым), их можно держать в кэше год.
@@ -100,6 +103,9 @@ export async function buildApp() {
   await app.register(hireRoutes);
   await app.register(accessAdminRoutes);
   await app.register(usageRoutes);
+  await app.register(stickersRoutes);
+  await app.register(jevAiRoutes);
+  await app.register(kbWikiRoutes);
 
   app.setErrorHandler((err: any, req, reply) => {
     req.log.error(err);

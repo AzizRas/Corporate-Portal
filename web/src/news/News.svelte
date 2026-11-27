@@ -11,9 +11,15 @@
 
   let posts: any[] = $state([]), canAnnounce = $state(false), body = $state(''), kind = $state('thought'), filter = $state('all');
   let open: Record<number, any[]> = $state({}), cm: Record<number, string> = $state({}), bd: any[] = $state([]);
+  let people: any[] = $state([]), kudosList: any[] = $state([]);
+  let showKudosModal = $state(false), kudosRecipient: number = $state(0), kudosBadge: string = $state('star'), kudosText: string = $state(''), kudosBusy = $state(false);
+
   const load = async () => { const r = await api.get('/api/feed'); posts = r.posts; canAnnounce = r.can_announce; };
+  const loadKudos = async () => { try { kudosList = (await api.get('/api/kudos')).kudos; } catch {} };
   load();
+  loadKudos();
   api.get('/api/birthdays').then((r) => (bd = r.people)).catch(() => {});
+  api.get('/api/people').then((r) => (people = r.people.filter((p: any) => p.id !== app.user?.id))).catch(() => {});
 
   async function publish() { if (!body.trim()) return; await api.post('/api/feed', { body, kind }); body = ''; kind = 'thought'; await load(); }
   async function like(p: any) { const r = await api.post(`/api/feed/${p.id}/like`); p.liked = r.liked; p.likes = r.likes; }
@@ -28,6 +34,20 @@
   }
   async function pin(p: any) { await api.post(`/api/feed/${p.id}/pin`); await load(); }
   function del(p: any) { const prev = posts; deferDelete(st('nw_post_short'), { hide: () => (posts = posts.filter((x) => x.id !== p.id)), restore: () => (posts = prev), commit: async () => { await api.del(`/api/feed/${p.id}`); await load(); } }); }
+
+  async function sendKudos(e: Event) {
+    e.preventDefault();
+    if (!kudosRecipient || !kudosText.trim()) return;
+    kudosBusy = true;
+    try {
+      await api.post('/api/kudos', { to_user_id: kudosRecipient, badge: kudosBadge, comment: kudosText.trim() });
+      showKudosModal = false;
+      kudosText = '';
+      await loadKudos();
+    } catch {}
+    finally { kudosBusy = false; }
+  }
+
   const kinds = $derived(['thought', 'kudos', 'win', ...(canAnnounce ? ['announce'] : [])]);
   const mine = (p: any) => p.user_id === app.user!.id || has('admin', 'hr');
   const shown = $derived(filter === 'all' ? posts : posts.filter((p) => p.kind === filter));
@@ -35,9 +55,18 @@
   const soon = $derived(bd.filter((b) => !b.today));
   const md = (s: string) => `${s.slice(3, 5)}.${s.slice(0, 2)}`;
   const icon = (k: string) => ({ announce: 'news', kudos: 'heart', win: 'trophy', thought: 'idea' } as any)[k] ?? 'news';
+  const badgeEmoji = (b: string) => ({ star: '⭐ Звезда', rocket: '🚀 Ракета', heart: '❤️ Душа команды', genius: '💡 Гений', support: '🤝 Опора', hero: '🦸 Герой' } as any)[b] ?? '⭐';
 </script>
 
-<header class="page-head"><div><h1>{st('nw_title')}<PageHelp topic="news" /></h1><p class="sub">{st('nw_sub')}</p></div></header>
+<header class="page-head">
+  <div>
+    <h1>{st('nw_title')}<PageHelp topic="news" /></h1>
+    <p class="sub">{st('nw_sub')}</p>
+  </div>
+  <button class="btn grad" onclick={() => (showKudosModal = true)}>
+    ⭐ Сказать спасибо коллеге
+  </button>
+</header>
 
 <div class="nw">
   <div class="stack u-3922d32">
@@ -89,6 +118,26 @@
   </div>
 
   <aside class="stack u-3922d32">
+    <!-- Стена признания и Kudos -->
+    {#if kudosList.length}
+      <section class="card stack u-f3d7ce7">
+        <h3 class="card-title">⭐ Стена признания (Kudos)</h3>
+        {#each kudosList.slice(0, 5) as k}
+          <div class="kudos-item">
+            <div class="row" style="gap: 8px;">
+              <Avatar u={{ id: k.to_user_id, name: k.to_name, avatar_v: k.to_avatar_v, bday: false }} size={32} />
+              <div style="flex: 1; min-width: 0;">
+                <b class="small">{k.to_name}</b>
+                <span class="kudos-badge">{badgeEmoji(k.badge)}</span>
+              </div>
+            </div>
+            <p class="small muted" style="margin-top: 4px; font-style: italic;">"{k.comment}"</p>
+            <div class="xs muted" style="text-align: right;">от {k.from_name}</div>
+          </div>
+        {/each}
+      </section>
+    {/if}
+
     {#if bd.length}
       <section class="card stack u-f3d7ce7">
         <h3 class="card-title"><Icon inline name="cake" /> {st('nw_bday')}</h3>
@@ -101,9 +150,58 @@
   </aside>
 </div>
 
+<!-- Модальное окно отправки благодарности (Kudos) -->
+{#if showKudosModal}
+  <div class="modal-backdrop" onclick={() => (showKudosModal = false)} role="presentation">
+    <div class="modal-box" onclick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3>⭐ Сказать спасибо коллеге</h3>
+        <button class="g-act" onclick={() => (showKudosModal = false)}>✕</button>
+      </div>
+      <form onsubmit={sendKudos} class="stack" style="gap: 14px; margin-top: 14px;">
+        <label class="f">
+          <span>Кому:</span>
+          <select bind:value={kudosRecipient} required>
+            <option value={0}>Выберите коллегу...</option>
+            {#each people as p}
+              <option value={p.id}>{p.name} ({p.position})</option>
+            {/each}
+          </select>
+        </label>
+        <label class="f">
+          <span>Бейдж признания:</span>
+          <select bind:value={kudosBadge}>
+            <option value="star">⭐ Звезда</option>
+            <option value="rocket">🚀 Ракета</option>
+            <option value="heart">❤️ Душа команды</option>
+            <option value="genius">💡 Гений</option>
+            <option value="support">🤝 Опора</option>
+            <option value="hero">🦸 Герой</option>
+          </select>
+        </label>
+        <label class="f">
+          <span>Слова благодарности:</span>
+          <textarea bind:value={kudosText} rows="3" placeholder="За что вы хотите поблагодарить коллегу?" required></textarea>
+        </label>
+        <div class="row" style="justify-content: flex-end; gap: 8px;">
+          <button type="button" class="btn" onclick={() => (showKudosModal = false)}>Отмена</button>
+          <button type="submit" class="btn grad" disabled={!kudosRecipient || !kudosText.trim() || kudosBusy}>Отправить спасибо</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{/if}
+
 <style>
   .nw { display: grid; grid-template-columns: minmax(0, 760px) minmax(240px, 320px); gap: 24px; align-items: start; }
   .ann { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: var(--card-hl); }
   .bd.today { padding: 8px; border-radius: 16px; background: color-mix(in srgb, var(--good) 12%, transparent); }
+  .kudos-item { padding: 10px; background: var(--card-2); border-radius: 12px; border: 1px solid var(--border); }
+  .kudos-badge { font-size: 11px; font-weight: 700; color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); padding: 2px 6px; border-radius: 6px; margin-left: 6px; }
+  
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.6); backdrop-filter: blur(4px); display: grid; place-items: center; z-index: 100; padding: 16px; }
+  .modal-box { background: var(--card); border: 1px solid var(--border); border-radius: 20px; width: 100%; max-width: 480px; padding: 24px; box-shadow: 0 20px 40px rgba(0,0,0,.3); }
+  .modal-head { display: flex; align-items: center; justify-content: space-between; }
+  
   @media (max-width: 1100px) { .nw { grid-template-columns: minmax(0, 1fr); } .nw aside { order: -1; } }
 </style>

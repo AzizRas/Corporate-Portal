@@ -6,24 +6,36 @@
   import { gt } from './g18n';
   import Modal from '../components/Modal.svelte';
 
-  let data: any = $state(null), open: any = $state(null), answers: Record<string, number> = $state({}), err = $state(''), saving = $state(false);
+  let data: any = $state(null), open: any = $state(null), answers: Record<string, number> = $state({});
+  let fContinue = $state(''), fImprove = $state('');
+  let err = $state(''), saving = $state(false);
   const load = async () => (data = await api.get('/api/growth/survey'));
   load();
 
   const nm = (c: any) => (app.lang === 'uz' ? c.name_uz || c.name_ru : c.name_ru);
   const qs = (c: any) => (app.lang === 'uz' ? c.question_uz || c.question_ru : c.question_ru);
   const comp = (id: string) => data.competencies.find((c: any) => c.id === id);
-  const lv = ['lvl1', 'lvl2', 'lvl3', 'lvl4'] as const;
+  const lv = ['lvl1', 'lvl2', 'lvl3', 'lvl4', 'lvl5'] as const;
 
   const rounds = $derived(data ? [...new Set<number>(data.tasks.map((x: any) => x.round))].sort() : []);
   const total = $derived(data ? data.tasks.length : 0);
   const done = $derived(data ? data.tasks.filter((x: any) => x.done).length : 0);
   const kindOf = (r: number) => data.tasks.find((x: any) => x.round === r)?.kind;
 
-  function start(task: any) { open = task; answers = {}; err = ''; }
+  function start(task: any) { open = task; answers = {}; fContinue = ''; fImprove = ''; err = ''; }
   async function send() {
     saving = true; err = '';
-    try { await api.post('/api/growth/survey', { round: open.round, target_id: open.target.id, answers }); open = null; await load(); }
+    try {
+      await api.post('/api/growth/survey', {
+        round: open.round,
+        target_id: open.target.id,
+        answers,
+        feedback_continue: fContinue.trim() || undefined,
+        feedback_improve: fImprove.trim() || undefined,
+      });
+      open = null;
+      await load();
+    }
     catch (e) { err = e instanceof ApiError && e.code === 'already' ? gt('sv_already') : gt('sv_err'); }
     finally { saving = false; }
   }
@@ -65,9 +77,17 @@
       {@const c = comp(cid)}
       <div class="g-q">{nm(c)}<small>{qs(c)}</small></div>
       <div class="g-lv">
-        {#each [1, 2, 3, 4] as n}<button class:on={answers[cid] === n} onclick={() => (answers[cid] = n)}><b>{n}</b>{t(lv[n - 1])}</button>{/each}
+        {#each [1, 2, 3, 4, 5] as n}<button class:on={answers[cid] === n} onclick={() => (answers[cid] = n)}><b>{n}</b>{t(lv[n - 1])}</button>{/each}
       </div>
     {/each}
+    <div style="margin-top: 16px;">
+      <label class="small muted" style="display: block; margin-bottom: 4px;">{app.lang === 'uz' ? 'Nimalarni davom ettirish kerak (kuchli tomonlar):' : 'Что стоит продолжать делать (сильные стороны):'}</label>
+      <textarea bind:value={fContinue} rows="2" style="width: 100%; border: 1px solid var(--border, #ccc); border-radius: 8px; padding: 8px; font-size: 13px; box-sizing: border-box; background: var(--bg-card, #fff); color: inherit;" placeholder={app.lang === 'uz' ? 'Ijobiy odatlar va yutuqlar...' : 'Позитивные привычки, в чём коллега особенно хорош...'}></textarea>
+    </div>
+    <div style="margin-top: 10px; margin-bottom: 16px;">
+      <label class="small muted" style="display: block; margin-bottom: 4px;">{app.lang === 'uz' ? 'Nimalarni yaxshilash yoki boshlash kerak (o‘sish zonasi):' : 'Что стоит улучшить или начать делать (зона роста):'}</label>
+      <textarea bind:value={fImprove} rows="2" style="width: 100%; border: 1px solid var(--border, #ccc); border-radius: 8px; padding: 8px; font-size: 13px; box-sizing: border-box; background: var(--bg-card, #fff); color: inherit;" placeholder={app.lang === 'uz' ? 'Rivojlanish uchun takliflar...' : 'Конкретные советы для профессионального роста...'}></textarea>
+    </div>
     {#if err}<div class="alert u-761d3ad">{err}</div>{/if}
     <div class="row u-455f8cc">
       <button class="btn" onclick={() => (open = null)}>{t('cancel')}</button>

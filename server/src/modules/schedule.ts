@@ -14,7 +14,13 @@ const PEOPLE = `SELECT u.id,u.name,u.position,u.position_code,u.dept_id,u.node_i
     to_char(u.shift_start,'HH24:MI') AS shift_start, to_char(u.shift_end,'HH24:MI') AS shift_end,
     COALESCE((SELECT array_agg(role) FROM user_roles WHERE user_id=u.id),'{}') AS roles
   FROM users u WHERE u.active AND NOT ${SYSTEM_USER_SQL}`;
-const getP = async (id: number): Promise<P | undefined> => (await q(`${PEOPLE} AND u.id=$1`, [id])).rows[0];
+const getP = async (id: number): Promise<P | undefined> =>
+  (await q(`${PEOPLE} AND u.id=$1`, [id])).rows[0] ??
+  (await q(
+    `SELECT u.id,u.name,u.position,u.position_code,u.dept_id,u.node_id,u.manager_id,u.days_off,u.avatar_v,
+      to_char(u.shift_start,'HH24:MI') AS shift_start, to_char(u.shift_end,'HH24:MI') AS shift_end,
+      COALESCE((SELECT array_agg(role) FROM user_roles WHERE user_id=u.id),'{}') AS roles
+    FROM users u WHERE u.id=$1`, [id])).rows[0];
 
 const isoDow = (day: string) => { const d = new Date(`${day}T00:00:00Z`).getUTCDay(); return d === 0 ? 7 : d; };
 const monthDays = (ym: string) => {
@@ -39,7 +45,7 @@ const validMonth = (s: unknown) => (/^\d{4}-(0[1-9]|1[0-2])$/.test(String(s)) ? 
 
 /** Кого пользователь видит в графике (команда) и кого может подтверждать. Старший оператор — операторов своего отдела. */
 export const isSenior = (u: Pick<AuthUser, 'roles'>) => u.roles.includes('senior');
-function canSeeTeam(v: AuthUser) { return hasRole(v, 'manager', 'head', 'hr') || isSenior(v); }
+function canSeeTeam(v: AuthUser) { return hasRole(v, 'admin', 'manager', 'head', 'hr') || isSenior(v); }
 function inScope(v: AuthUser, t: P) {
   if (t.id === v.id) return false;
   if (hasRole(v, 'admin', 'hr')) return true;

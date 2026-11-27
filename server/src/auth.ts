@@ -172,6 +172,10 @@ export async function audit(req: FastifyRequest | null, action: string, target?:
 
 /** Id всех, кого видит руководитель: сотрудники его ветки дерева (с учётом замещения). Вне ветки не виден никто. */
 export async function teamIds(user: AuthUser): Promise<number[]> {
+  if (user.roles.includes('admin')) {
+    const r = await q(`SELECT id FROM users WHERE active AND id<>$1`, [user.id]);
+    return r.rows.map((x) => x.id);
+  }
   const r = await q(`SELECT id FROM users WHERE active AND id<>$1 AND node_id = ANY($2::int[])`, [user.id, user.branch_nodes]);
   return r.rows.map((x) => x.id);
 }

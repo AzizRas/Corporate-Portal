@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Учёт актов списания</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- ЭКРАН ВХОДА -->
+  <div id="login-screen" class="login-screen hidden">
+    <form id="login-form" class="card login-card">
+      <div class="brand" style="margin-bottom:14px;">
+        <span class="brand-icon">📄</span>
+        <div>
+          <div class="brand-title">Акты списания</div>
+          <div class="brand-sub">Вход в систему</div>
+        </div>
+      </div>
+      <div id="login-error" class="alert-warn hidden"></div>
+      <div class="field-group" style="margin-bottom:10px;">
+        <label>Логин</label>
+        <input type="text" id="login-username" autocomplete="username" required placeholder="Введите логин" />
+      </div>
+      <div class="field-group" style="margin-bottom:14px;">
+        <label>Пароль</label>
+        <input type="password" id="login-password" autocomplete="current-password" required placeholder="Введите пароль" />
+      </div>
+      <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">Войти</button>
+    </form>
+  </div>
+
+  <!-- ОСНОВНОЙ ИНТЕРФЕЙС -->
+  <div id="app" class="hidden">
+    <header class="topbar no-print">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-icon">📄</span>
+          <div>
+            <div class="brand-title">Акты списания</div>
+            <div class="brand-sub">Учёт, согласование и аналитика</div>
+          </div>
+        </div>
+        <nav class="nav-tabs" id="nav-tabs">
+          <button class="nav-tab active" data-tab="create">📥 Добавить акт</button>
+          <button class="nav-tab" data-tab="registry">📋 Реестр <span class="pill" id="registry-count">0</span></button>
+          <button class="nav-tab" data-tab="analytics">📊 Аналитика</button>
+          <button class="nav-tab hidden" id="nav-users-tab" data-tab="users">👥 Пользователи</button>
+        </nav>
+      </div>
+
+      <div class="topbar-right">
+        <div class="notif-wrap">
+          <button class="icon-btn" id="notif-btn" title="Уведомления бренд-менеджера">
+            🔔 <span class="badge-dot hidden" id="notif-count">0</span>
+          </button>
+          <div class="notif-popover hidden" id="notif-popover">
+            <div class="notif-header">
+              <strong>Ожидают бренд-менеджера</strong>
+              <button class="link-btn" id="notif-close">✕</button>
+            </div>
+            <div class="notif-list" id="notif-list"></div>
+          </div>
+        </div>
+
+        <div class="user-pill">
+          <span id="current-user-name" style="font-weight:600;font-size:13px;"></span>
+          <span id="current-user-role" class="pill"></span>
+          <button class="btn btn-ghost btn-sm" id="logout-btn">Выйти</button>
+        </div>
+
+        <button class="icon-btn" id="theme-toggle" title="Сменить тему">🌙</button>
+      </div>
+    </header>
+
+    <main class="container no-print">
+      <!-- ВКЛАДКА 1: ДОБАВИТЬ АКТ -->
+      <section class="tab-panel active" id="tab-create">
+        <div class="create-grid">
+          <div class="card">
+            <div class="card-header">
+              <h2>1. Вставьте текст заявки</h2>
+              <button class="btn btn-ghost btn-sm" id="fill-example-btn">Вставить пример</button>
+            </div>
+            <p class="muted">
+              Скопируйте сообщение из Telegram/системы и вставьте ниже — поля разберутся автоматически. Можно вставить сразу несколько заявок.
+            </p>
+            <textarea
+              id="raw-input"
+              class="raw-textarea"
+              placeholder="1) 🚀 Yangi Ariza №22060&#10;📂 Tur: G1&#10;👤 Mijoz: Fazilat&#10;📞 Telefon: 932814409&#10;📦 Tovar: Пылесос ZIFFLER FVC-R23PG&#10;🛠 Xizmat: Диагностика | Вызов&#10;👨🔧 Usta: Muzaffar Xorazm&#10;🏢 Address: ...&#10;📝 Defect: ...&#10;Причина&#10;срочно?&#10;Бренд менеджер в курсе?&#10;✅ Принят мастером: USTA MUZAFFAR&#10;🕒 Vaqt: 08:10"
+            ></textarea>
+            <div class="row-actions">
+              <button class="btn btn-secondary" id="clear-input-btn">Очистить</button>
+              <button class="btn btn-primary" id="parse-btn">Разобрать текст</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>2. Проверка и отправка</h2>
+              <span class="muted" id="parsed-summary">Ожидание текста...</span>
+            </div>
+
+            <div id="parsed-empty" class="empty-state">
+              Вставьте текст заявки слева — здесь сразу появятся распознанные поля, выбор согласующего, причины, срочность и загрузка фото/видео.
+            </div>
+
+            <div id="parsed-container" class="hidden"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ВКЛАДКА 2: РЕЕСТР АКТОВ -->
+      <section class="tab-panel" id="tab-registry">
+        <div class="card filters-card">
+          <div class="filters-grid">
+            <input type="search" id="f-q" placeholder="Поиск: № заявки, клиент, телефон, товар, мастер, согласующий..." />
+            <select id="f-status">
+              <option value="all">Все статусы</option>
+              <option value="new">Новая</option>
+              <option value="review">На проверке</option>
+              <option value="approved">Одобрено</option>
+              <option value="written_off">Списано</option>
+              <option value="rejected">Отклонено</option>
+            </select>
+            <select id="f-approver">
+              <option value="all">Все согласующие</option>
+            </select>
+            <select id="f-reason">
+              <option value="all">Все причины</option>
+            </select>
+            <select id="f-brand">
+              <option value="all">Бренд-менеджер: все</option>
+              <option value="0">Не в курсе</option>
+              <option value="1">В курсе</option>
+            </select>
+            <select id="f-master">
+              <option value="all">Все мастера</option>
+            </select>
+            <select id="f-type">
+              <option value="all">Все типы (Tur)</option>
+            </select>
+            <label class="checkbox-pill">
+              <input type="checkbox" id="f-urgent" />
+              <span>Только срочные 🔥</span>
+            </label>
+            <div class="filter-actions">
+              <button class="btn btn-ghost btn-sm" id="reset-filters-btn">Сбросить</button>
+              <button class="btn btn-success btn-sm" id="export-xlsx-btn">📥 Экспорт Excel (.xlsx)</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-wrap">
+            <table class="acts-table">
+              <thead>
+                <tr>
+                  <th>№ Заявки</th>
+                  <th>Статус / Согласующий</th>
+                  <th>Товар и дефект</th>
+                  <th>Клиент / Адрес</th>
+                  <th>Мастер</th>
+                  <th>Причина списания</th>
+                  <th>Бренд-мен.</th>
+                  <th>Файлы</th>
+                  <th>Дата</th>
+                </tr>
+              </thead>
+              <tbody id="registry-tbody"></tbody>
+            </table>
+          </div>
+          <div id="registry-empty" class="empty-state hidden">По выбранным фильтрам актов не найдено.</div>
+        </div>
+      </section>
+
+      <!-- ВКЛАДКА 3: АНАЛИТИКА -->
+      <section class="tab-panel" id="tab-analytics">
+        <div class="kpi-grid" id="kpi-grid"></div>
+        <div class="analytics-grid">
+          <div class="card">
+            <h3>Причины списания</h3>
+            <div id="chart-reasons" class="bars-list"></div>
+          </div>
+          <div class="card">
+            <h3>Статусы актов</h3>
+            <div id="chart-statuses" class="bars-list"></div>
+          </div>
+          <div class="card">
+            <h3>Топ мастеров (по кол-ву актов)</h3>
+            <div id="chart-masters" class="bars-list"></div>
+          </div>
+          <div class="card">
+            <h3>Топ товаров</h3>
+            <div id="chart-products" class="bars-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ВКЛАДКА 4: ПОЛЬЗОВАТЕЛИ (ТОЛЬКО АДМИН) -->
+      <section class="tab-panel" id="tab-users">
+        <div class="create-grid">
+          <div class="card">
+            <div class="card-header"><h2>Добавить сотрудника</h2></div>
+            <form id="create-user-form">
+              <div class="field-group" style="margin-bottom:10px;">
+                <label>Логин *</label>
+                <input type="text" id="u-username" required placeholder="Например: aziz" />
+              </div>
+              <div class="field-group" style="margin-bottom:10px;">
+                <label>ФИО / Имя *</label>
+                <input type="text" id="u-fullname" required placeholder="Например: Азиз Каримов" />
+              </div>
+              <div class="field-group" style="margin-bottom:10px;">
+                <label>Роль</label>
+                <select id="u-role">
+                  <option value="employee">Сотрудник / Мастер</option>
+                  <option value="brand_manager">Бренд-менеджер</option>
+                  <option value="manager">Руководитель / Склад</option>
+                  <option value="admin">Администратор</option>
+                </select>
+              </div>
+              <div class="field-group" style="margin-bottom:10px;">
+                <label>Пароль (от 4 символов) *</label>
+                <input type="password" id="u-password" required minlength="4" />
+              </div>
+              <label class="checkbox-pill" style="margin-bottom:14px;">
+                <input type="checkbox" id="u-can-approve" />
+                <span>✅ Может одобрять акты (согласующий)</span>
+              </label>
+              <div>
+                <button type="submit" class="btn btn-primary">Создать пользователя</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card table-card">
+            <div class="table-wrap">
+              <table class="acts-table">
+                <thead>
+                  <tr>
+                    <th>ФИО / Логин</th>
+                    <th>Роль</th>
+                    <th>Может одобрять</th>
+                    <th>Активен</th>
+                    <th>Пароль</th>
+                  </tr>
+                </thead>
+                <tbody id="users-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- МОДАЛЬНОЕ ОКНО КАРТОЧКИ АКТА -->
+    <div class="modal-backdrop hidden no-print" id="act-modal">
+      <div class="modal">
+        <div class="modal-header">
+          <div id="modal-title-wrap"></div>
+          <div class="modal-header-actions">
+            <button class="btn btn-secondary btn-sm" id="print-act-btn">🖨 Печать акта</button>
+            <button class="icon-btn" id="modal-close-btn">✕</button>
+          </div>
+        </div>
+        <div class="modal-body" id="modal-body"></div>
+      </div>
+    </div>
+
+    <!-- ОБЛАСТЬ ДЛЯ ПЕЧАТИ -->
+    <div id="print-area" class="print-only"></div>
+  </div>
+
+  <!-- TOAST УВЕДОМЛЕНИЯ -->
+  <div id="toast-container" class="toast-container no-print"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

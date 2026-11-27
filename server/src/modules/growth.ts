@@ -69,7 +69,7 @@ async function tasksFor(r: AuthUser, period: string) {
   return tasks.filter((t) => t.target);
 }
 
-const levelOk = (v: unknown) => typeof v === 'number' && v >= 1 && v <= 4;
+const levelOk = (v: unknown) => typeof v === 'number' && v >= 1 && v <= 5;
 
 /* ---------- ИИ ---------- */
 async function aiContext(t: Row) {
@@ -122,7 +122,13 @@ export async function growthRoutes(app: FastifyInstance) {
   });
 
   app.post('/api/growth/survey', auth, async (req, reply) => {
-    const b = (req.body ?? {}) as { round?: number; target_id?: number; answers?: Record<string, number> };
+    const b = (req.body ?? {}) as {
+      round?: number;
+      target_id?: number;
+      answers?: Record<string, number>;
+      feedback_continue?: string;
+      feedback_improve?: string;
+    };
     const { rounds: rd } = await rounds();
     const r = rd.find((x) => x.id === Number(b.round));
     if (!r || !b.answers) return reply.code(400).send({ error: 'invalid' });
@@ -132,8 +138,11 @@ export async function growthRoutes(app: FastifyInstance) {
     if ((await q('SELECT 1 FROM ratings WHERE rater_id=$1 AND period=$2 AND round=$3 AND target_id=$4 LIMIT 1', [req.user!.id, period, r.id, task.target.id])).rows.length)
       return reply.code(409).send({ error: 'already' });
     for (const c of r.comps) if (!levelOk(Number(b.answers[c]))) return reply.code(400).send({ error: 'invalid' });
+    const fCont = b.feedback_continue ? String(b.feedback_continue).slice(0, 1000) : null;
+    const fImp = b.feedback_improve ? String(b.feedback_improve).slice(0, 1000) : null;
     for (const c of r.comps)
-      await q('INSERT INTO ratings(period,round,target_id,rater_id,rater_type,comp,level) VALUES($1,$2,$3,$4,$5,$6,$7)', [period, r.id, task.target.id, req.user!.id, task.type, c, Number(b.answers[c])]);
+      await q('INSERT INTO ratings(period,round,target_id,rater_id,rater_type,comp,level,feedback_continue,feedback_improve) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+        [period, r.id, task.target.id, req.user!.id, task.type, c, Number(b.answers[c]), fCont, fImp]);
     return { ok: true };
   });
 

@@ -25,14 +25,26 @@ export async function taskRoutes(app: FastifyInstance) {
   app.get('/api/tasks', auth, async (req) => ({
     items: (await q(
       `SELECT t.id,t.title,t.note,to_char(t.due,'YYYY-MM-DD') AS due,t.done_at,t.created_at,u.name AS by_name, (t.draft_id IS NOT NULL) AS from_ai,
+              COALESCE(t.status, CASE WHEN t.done_at IS NOT NULL THEN 'done' ELSE 'todo' END) AS status,
+              COALESCE(t.priority, 'normal') AS priority,
               (t.done_at IS NULL AND t.due < $2::date) AS overdue
          FROM tasks t LEFT JOIN users u ON u.id=t.created_by
         WHERE t.user_id=$1 AND (t.done_at IS NULL OR t.done_at > now() - interval '14 days') ORDER BY (t.done_at IS NOT NULL), t.due NULLS LAST, t.id DESC`, [req.user!.id, tzDate()])).rows,
   }));
 
+  app.post('/api/tasks/:id/status', auth, async (req, reply) => {
+    const status = String((req.body as any)?.status ?? 'todo');
+    if (!['todo', 'in_progress', 'review', 'done'].includes(status)) return reply.code(400).send({ error: 'invalid_status' });
+    const doneAt = status === 'done' ? 'now()' : 'NULL';
+    const r = await q(`UPDATE tasks SET status=$3, done_at=${doneAt} WHERE id=$1 AND user_id=$2 RETURNING id`, [Number((req.params as any).id), req.user!.id, status]);
+    dropPanelCache();
+    return r.rows.length ? { ok: true } : reply.code(404).send({ error: 'not_found' });
+  });
+
   app.post('/api/tasks/:id/done', auth, async (req, reply) => {
     const done = (req.body as any)?.done !== false;
-    const r = await q(`UPDATE tasks SET done_at=${done ? 'now()' : 'NULL'} WHERE id=$1 AND user_id=$2 RETURNING id`, [Number((req.params as any).id), req.user!.id]);
+    const status = done ? 'done' : 'todo';
+    const r = await q(`UPDATE tasks SET done_at=${done ? 'now()' : 'NULL'}, status=$3 WHERE id=$1 AND user_id=$2 RETURNING id`, [Number((req.params as any).id), req.user!.id, status]);
     dropPanelCache();
     return r.rows.length ? { ok: true } : reply.code(404).send({ error: 'not_found' });
   });

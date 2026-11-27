@@ -69,4 +69,31 @@ export async function communityRoutes(app: FastifyInstance) {
     if (owner !== req.user!.id) await notify([owner], 'news', `💬 ${req.user!.name}`, body.slice(0, 160), '#/news');
     return { ok: true };
   });
+
+  /* ----- Признание коллег (Kudos) ----- */
+  app.get('/api/kudos', auth, async (req) => {
+    const toUser = Number((req.query as any).user_id) || null;
+    const r = toUser
+      ? await q(`SELECT k.*, fu.name AS from_name, fu.avatar_v AS from_avatar_v, tu.name AS to_name, tu.avatar_v AS to_avatar_v
+                   FROM user_kudos k JOIN users fu ON fu.id=k.from_user_id JOIN users tu ON tu.id=k.to_user_id
+                  WHERE k.to_user_id=$1 ORDER BY k.created_at DESC LIMIT 50`, [toUser])
+      : await q(`SELECT k.*, fu.name AS from_name, fu.avatar_v AS from_avatar_v, tu.name AS to_name, tu.avatar_v AS to_avatar_v
+                   FROM user_kudos k JOIN users fu ON fu.id=k.from_user_id JOIN users tu ON tu.id=k.to_user_id
+                  ORDER BY k.created_at DESC LIMIT 50`);
+    return { kudos: r.rows };
+  });
+
+  app.post('/api/kudos', auth, async (req, reply) => {
+    const b = (req.body ?? {}) as { to_user_id?: number; badge?: string; comment?: string };
+    const toId = Number(b.to_user_id);
+    if (!toId || toId === req.user!.id) return reply.code(400).send({ error: 'invalid_recipient' });
+    const comment = String(b.comment ?? '').trim().slice(0, 500);
+    if (!comment) return reply.code(400).send({ error: 'comment_required' });
+    const badge = ['star', 'rocket', 'heart', 'genius', 'support', 'hero'].includes(String(b.badge)) ? String(b.badge) : 'star';
+    const id = (await q('INSERT INTO user_kudos(from_user_id, to_user_id, badge, comment) VALUES($1, $2, $3, $4) RETURNING id',
+      [req.user!.id, toId, badge, comment])).rows[0].id;
+    await notify([toId], 'praise', `⭐ ${req.user!.name} выразил вам благодарность!`, comment, `#/profile`);
+    return { ok: true, id };
+  });
 }
+

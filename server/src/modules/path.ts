@@ -117,7 +117,7 @@ export async function pathRoutes(app: FastifyInstance) {
     const comps = new Set((await q('SELECT id FROM competencies')).rows.map((c) => c.id));
     const period = tzMonth();
     for (const [comp, level] of Object.entries(b.ratings)) {
-      if (!comps.has(comp) || !(level >= 1 && level <= 4)) continue;
+      if (!comps.has(comp) || !(level >= 1 && level <= 5)) continue;
       await q('DELETE FROM ratings WHERE period=$1 AND target_id=$2 AND rater_id=$3 AND comp=$4', [period, tid, me.id, comp]);
       await q('INSERT INTO ratings(period,target_id,rater_id,rater_type,comp,level) VALUES($1,$2,$3,$4,$5,$6)', [period, tid, me.id, type, comp, level]);
     }

@@ -35,8 +35,9 @@ export async function panelScope(u: AuthUser): Promise<number[] | null> {
   if (u.roles.includes('senior') && u.node_id != null) return (await q('SELECT id FROM users WHERE active AND id<>$1 AND node_id=$2', [u.id, u.node_id])).rows.map((r) => r.id);
   return null;
 }
-/** Сигнал видит только прямой руководитель (и замещающий по делегированию) и HR — не админ и не вышестоящие. */
-export const mayHearSignal = (u: AuthUser, t: { manager_id: number | null }) => u.roles.includes('hr') || (t.manager_id != null && (t.manager_id === u.id || u.acting_for.includes(t.manager_id)));
+/** Сигнал видит прямой руководитель (и замещающий по делегированию), HR и руководитель компании (админ). */
+export const mayHearSignal = (u: AuthUser, t: { manager_id: number | null }) =>
+  hasRole(u, 'admin', 'hr') || (t.manager_id != null && (t.manager_id === u.id || u.acting_for.includes(t.manager_id)));
 
 const monday = () => { const d = new Date(`${tzDate()}T00:00:00Z`); const dow = d.getUTCDay() || 7; d.setUTCDate(d.getUTCDate() - (dow - 1)); return d.toISOString().slice(0, 10); };
 const trend = (a: number | null, b: number | null) => (a == null || b == null ? null : a - b >= 0.7 ? 'up' : b - a >= 0.7 ? 'down' : 'flat');

@@ -591,4 +591,163 @@ const SERVICE: SeedTest = {
   },
 };
 
-export const SEED_TESTS: SeedTest[] = [PAEI, CONFLICT, STRESS, MOTIVATION, BURNOUT, PRODUCT, SERVICE];
+/* ============ 8. BIG FIVE (Большая Пятёрка / OCEAN) ============ */
+const BIG_FIVE: SeedTest = {
+  slug: 'bigfive', kind: 'psych', minutes: 10, scoring: 'categories', sort: 8, ver: 1,
+  title: t('Большая Пятёрка (Big Five / OCEAN) — Личность и рост', 'Katta Beshlik (Big Five / OCEAN) — Shaxsiyat va o‘sish'),
+  descr: t('Глубокий психологический портрет по 5 базовым мета-факторам: открытость новому, организованность, экстраверсия, командность и эмоциональная устойчивость.',
+    '5 ta asosiy meta-omil bo‘yicha chuqur psixologik portret: yangilikka ochiqlik, tartiblilik, ekstraversiya, jamoaviylik va hissiy barqarorlik.'),
+  config: {
+    code: 'bigfive',
+    intro: t('В каждом вопросе выберите вариант, который лучше всего описывает ваше естественное поведение и отношение к работе. Верных или неверных ответов нет.',
+      'Har bir savolda sizning tabiiy xatti-harakatingiz va ishga munosabatingizni eng yaxshi ifodalaydigan variantni tanlang.'),
+    cats: [
+      { id: 'O', name: t('Открытость опыту (Креативность и инновации)', 'Tajribaga ochiqlik (Ijodkorlik va yangilik)') },
+      { id: 'C', name: t('Организованность (Добросовестность и фокус)', 'Uyushqoqlik (Mas’uliyat va intizom)') },
+      { id: 'E', name: t('Экстраверсия (Коммуникация и инициатива)', 'Ekstraversiya (Muloqot va tashabbus)') },
+      { id: 'A', name: t('Доброжелательность (Команда и эмпатия)', 'Xushmuomalalik (Jamoa va empatiya)') },
+      { id: 'S', name: t('Эмоциональная устойчивость (Стрессостойкость)', 'Hissiy barqarorlik (Stressga chidamlilik)') },
+    ],
+    questions: [
+      { q: t('Когда в компании внедряется совершенно новый инструмент или рабочий процесс:', 'Kompaniyada butunlay yangi vosita yoki ish jarayoni joriy etilganda:'),
+        opts: [
+          o('O', 'С энтузиазмом пробую новые фичи и ищу нестандартные способы их применения.', 'Yangi imkoniyatlarni ishtiyoq bilan sinab ko‘raman va noan’anaviy usullarni qidiraman.'),
+          o('C', 'Внимательно разбираю инструкции, составляю чек-лист и действую последовательно.', 'Ko‘rsatmalarni diqqat bilan o‘rganaman, tekshiruv ro‘yxatini tuzaman va ketma-ket harakat qilaman.'),
+          o('E', 'Сразу собираю коллег обсудить нововведение и делюсь впечатлениями.', 'Hamkasblarni yangilikni muhokama qilish uchun to‘playman va taassurotlarim bilan bo‘lishaman.'),
+          o('A', 'Помогаю тем коллегам, у кого переход на новый инструмент вызывает тревогу.', 'Yangi vositaga o‘tish xavotir uyg‘otayotgan hamkasblarga yordam beraman.'),
+          o('S', 'Спокойно и хладнокровно продолжаю выполнять задачи, не поддаваясь общей суете.', 'Umumiy shov-shuvga berilmasdan, xotirjam va sovuqqonlik bilan vazifalarni bajarishda davom etaman.'),
+        ] },
+      { q: t('Перед вами сложная нестандартная задача с неясными требованиями. Что помогает вам лучше всего?', 'Oldingizda noaniq talablarga ega murakkab, nostandart vazifa turibdi. Sizga nima eng yaxshi yordam beradi?'),
+        opts: [
+          o('C', 'Разбиение задачи на чёткие этапы с дедлайнами и критериями готовности.', 'Vazifani aniq bosqichlarga, muddatlarga va tayyorlik mezonlariga ajratish.'),
+          o('O', 'Генерация нескольких альтернативных гипотез и творческий эксперимент.', 'Bir nechta muqobil gipotezalarni yaratish va ijodiy tajriba o‘tkazish.'),
+          o('S', 'Уверенность в своих силах и внутреннее спокойствие даже в условиях неопределённости.', 'Noaniqlik sharoitida ham o‘z kuchiga ishonch va ichki xotirjamlik.'),
+          o('E', 'Мозговой штурм с коллегами и открытое обсуждение вариантов решения.', 'Hamkasblar bilan aqliy hujum va yechim variantlarini ochiq muhokama qilish.'),
+          o('A', 'Понимание, какую пользу решение принесёт клиенту и коллегам.', 'Yechim mijozga va hamkasblarga qanday foyda keltirishini tushunish.'),
+        ] },
+      { q: t('В разгар рабочего дня возник острый конфликт между отделами. Ваша естественная реакция:', 'Ish kuni avjida bo‘limlar o‘rtasida keskin mojaro kelib chiqdi. Tabiiy munosabatingiz:'),
+        opts: [
+          o('S', 'Сохраняю эмоциональный баланс и не позволяю чужому раздражению выбить себя из колеи.', 'Hissiy muvozanatni saqlayman va begona asabiylashish meni yo‘ldan chiqarishiga yo‘l qo‘ymayman.'),
+          o('A', 'Ищу компромисс, выслушиваю обе стороны и помогаю снять эмоциональное напряжение.', 'Murosani qidiraman, har ikki tomonni tinglayman va hissiy taranglikni yumshatishga yordam beraman.'),
+          o('E', 'Беру инициативу в диалоге и открыто формулирую проблему вслух.', 'Muloqotda tashabbusni qo‘lga olaman va muammoni ovoz chiqarib ochiq aytaman.'),
+          o('C', 'Обращаюсь к регламенту и соглашениям, чтобы вернуть разговор в конструктивное русло.', 'Suhbatni konstruktiv o‘zanga qaytarish uchun reglament va kelishuvlarga murojaat qilaman.'),
+          o('O', 'Предлагаю принципиально пересмотреть процесс взаимодействия, чтобы устранить корень спора.', 'Nizo ildizini yo‘qotish uchun o‘zaro hamkorlik jarayonini tubdan qayta ko‘rib chiqishni taklif qilaman.'),
+        ] },
+      { q: t('Что в работе приносит вам максимальное удовлетворение и заряд энергии?', 'Ishda sizga eng katta qoniqish va energiya quvvatini nima beradi?'),
+        opts: [
+          o('E', 'Живое общение, презентация идей, обмен энергией с людьми и признание успехов.', 'Jonli muloqot, g‘oyalarni taqdim etish, odamlar bilan energiya almashish va muvaffaqiyatlar tan olinishi.'),
+          o('C', 'Идеально выполненный план, порядок в делах и закрытые вовремя сложные задачи.', 'Mukammal bajarilgan reja, ishlardagi tartib va o‘z vaqtida yopilgan murakkab vazifalar.'),
+          o('O', 'Возможность создавать новое, изобретать решения и постоянно учиться.', 'Yangi narsalarni yaratish, yechimlarni kashf qilish va doimiy o‘rganish imkoniyati.'),
+          o('A', 'Благодарность коллег или клиентов, ощущение полезности и тёплая атмосфера.', 'Hamkasblar yoki mijozlarning minnatdorchiligi, foydalilik hissi va samimiy muhit.'),
+          o('S', 'Стабильный ритм, уверенность в результате и способность преодолевать любые кризисы.', 'Barqaror ritm, natijaga ishonch va har qanday inqirozni yengish qobiliyati.'),
+        ] },
+      { q: t('Если дедлайн горит, а объём работы внезапно увеличился в полтора раза:', 'Agar muddat qisqa bo‘lsa va ish hajmi kutilmaganda bir yarim baravar oshsa:'),
+        opts: [
+          o('S', 'Дышу ровно, приоритизирую главное и хладнокровно работаю без паники.', 'Xotirjam nafas olaman, asosiysini belgilayman va vahimasiz sovuqqonlik bilan ishlayman.'),
+          o('C', 'Чётко пересчитываю ресурсы, отсекаю лишнее и шаг за шагом закрываю пункты.', 'Resurslarni aniq hisoblab chiqaman, ortiqchasini olib tashlayman va bandlarni qadam-baqadam yopaman.'),
+          o('E', 'Быстро мобилизую окружающих, привлекаю помощь и координирую общие усилия.', 'Tezda atrofidagilarni safarbar qilaman, yordam chaqiraman va umumiy sa’y-harakatlarni muvofiqlashtiraman.'),
+          o('O', 'Нахожу остроумный лайфхак или автоматизацию, позволяющую срезать углы без потери сути.', 'Mohiyatni yo‘qotmasdan yo‘lni qisqartiradigan topqir usul yoki avtomatlashtirishni topaman.'),
+          o('A', 'Подбадриваю уставших коллег и беру на себя наиболее неприятную часть задачи.', 'Charchagan hamkasblarga dalda beraman va vazifaning eng noxush qismini o‘z zimmamga olaman.'),
+        ] }
+    ],
+    note: t('Результаты теста показывают сильные природные опоры личности и подсказывают руководителю, в каких задачах сотрудник раскроется ярче всего.',
+      'Test natijalari shaxsiyatning tabiiy kuchli tomonlarini ko‘rsatadi va xodim qaysi vazifalarda eng yaxshi natija ko‘rsatishini aniqlashga yordam beradi.'),
+  },
+};
+
+/* ============ 9. DISC (Поведенческие стили личности) ============ */
+const DISC: SeedTest = {
+  slug: 'disc', kind: 'psych', minutes: 8, scoring: 'categories', sort: 9, ver: 1,
+  title: t('DISC — Поведенческий профиль и стиль взаимодействия', 'DISC — Xulq-atvor profili va muloqot uslubi'),
+  descr: t('Классическая оценка 4 поведенческих стилей: Dominance (Доминирование), Influence (Влияние), Steadiness (Постоянство), Conscientiousness (Соответствие).',
+    '4 ta xulq-atvor uslubi bo‘yicha klassik baholash: Yetakchilik, Ta’sir, Barqarorlik va Aniqlik.'),
+  config: {
+    code: 'disc',
+    intro: t('Выберите утверждение, наиболее точно отражающее ваш привычный стиль поведения на рабочем месте:',
+      'Ish joyidagi odatiy xatti-harakatlaringiz uslubini eng aniq aks ettiruvchi fikrni tanlang:'),
+    cats: [
+      { id: 'D', name: t('D — Доминирование (Фокус на результат и скорость)', 'D — Yetakchilik (Natija va tezlik)') },
+      { id: 'I', name: t('I — Влияние (Харизма и воодушевление)', 'I — Ta’sir (Ilhomlantirish va muloqot)') },
+      { id: 'S', name: t('S — Стабильность (Надёжность и терпение)', 'S — Barqarorlik (Ishonchlilik va sabr)') },
+      { id: 'C', name: t('C — Соответствие (Анализ и стандарты качества)', 'C — Aniqlik (Tahlil va sifat standartlari)') },
+    ],
+    questions: [
+      { q: t('Когда вы получаете сложный проект, ваш главный приоритет:', 'Murakkab loyihani olganingizda, asosiy ustuvorligingiz:'),
+        opts: [
+          o('D', 'Быстро захватить инициативу, преодолеть препятствия и добиться измеримого результата.', 'Tashabbusni tezda qo‘lga olish, to‘siqlarni yengish va aniq natijaga erishish.'),
+          o('I', 'Воодушевить команду, создать позитивный настрой и заинтересовать ключевых людей.', 'Jamoani ilhomlantirish, ijobiy kayfiyat yaratish va asosiy odamlarni qiziqtirish.'),
+          o('S', 'Обеспечить предсказуемый и надёжный процесс, исключить спешку и поддержать каждого.', 'Oldindan aytib bo‘ladigan va ishonchli jarayonni ta’minlash, shoshqaloqlikni bartaraf etish va har kimni qo‘llab-quvvatlash.'),
+          o('C', 'Тщательно изучить все вводные данные, риски, регламенты и разработать безошибочный план.', 'Barcha dastlabki ma’lumotlarni, xatarlarni, qoidalarni sinchkovlik bilan o‘rganish va xatosiz reja tuzish.'),
+        ] },
+      { q: t('Какой стиль обратной связи для вас наиболее ценен?', 'Qaysi fikr-mulohaza uslubi siz uchun eng qimmatli?'),
+        opts: [
+          o('D', 'Прямой, предельно конкретный и без долгих вступлений — что работает, а что исправить.', 'To‘g‘ridan-to‘g‘ri, o‘ta aniq va ortiqcha kirish so‘zlarisiz — nima ishlayapti va nimani tuzatish kerak.'),
+          o('I', 'Эмоциональный, вдохновляющий и отмечающий мой личный вклад и успехи.', 'Hissiy, ilhomlantiruvchi va shaxsiy hissam hamda yutuqlarimni e’tirof etuvchi.'),
+          o('S', 'Спокойный, доброжелательный, в доверительной обстановке 1:1 без давления.', 'Xotirjam, samimiy, ishonchli 1:1 muhitda, bosimsiz.'),
+          o('C', 'Структурированный, основанный на фактах, цифрах и конкретных стандартах качества.', 'Tuzilgan, faktlar, raqamlar va aniq sifat standartlariga asoslangan.'),
+        ] },
+      { q: t('В ситуации внезапных и масштабных организационных изменений:', 'Kutilmagan va keng ko‘lamli tashkiliy o‘zgarishlar vaziyatida:'),
+        opts: [
+          o('D', 'Вижу в этом шанс для прорыва, быстро перестраиваюсь и беру лидерство на себя.', 'Bunda yutuq imkoniyatini ko‘raman, tezda moslashaman va yetakchilikni o‘z zimmamga olaman.'),
+          o('I', 'С оптимизмом поддерживаю дух команды, помогая людям поверить в перспективы.', 'Odamlarga istiqbollarga ishonishga yordam berib, jamoa ruhini optimizm bilan qo‘llab-quvvatlayman.'),
+          o('S', 'Предпочитаю постепенные, понятные шаги и сохранение привычных опор команды.', 'Bosqichma-bosqich, tushunarli qadamlarni va jamoaning odatiy tayanchlarini saqlashni afzal ko‘raman.'),
+          o('C', 'Анализирую последствия, проверяю логику изменений и оцениваю потенциальные сбои.', 'Oqibatlarni tahlil qilaman, o‘zgarishlar mantiqiyligini tekshiraman va yuzaga kelishi mumkin bo‘lgan nosozliklarni baholayman.'),
+        ] },
+      { q: t('Что в работе вызывает у вас наибольший дискомфорт?', 'Ishda sizda eng katta noqulaylikni nima keltirib chiqaradi?'),
+        opts: [
+          o('D', 'Нерешительность руководства, пустые разговоры и топтание на месте.', 'Rahbariyatning ikkilanishi, foydasiz gaplar va bir joyda depsinish.'),
+          o('I', 'Рутина, монотонность, изоляция от людей и отсутствие признания.', 'Muntazamlik, bir xillik, odamlardan yakkalanish va e’tirofning yo‘qligi.'),
+          o('S', 'Хаос, резкая смена планов в последнюю минуту и агрессивная конфронтация.', 'Tartibsizlik, so‘nggi daqiqada rejalarning keskin o‘zgarishi va tajovuzkor to‘qnashuv.'),
+          o('C', 'Халатность, поверхностность в расчётах и отсутствие чётких критериев качества.', 'Beparvolik, hisob-kitoblardagi yuzakilik va aniq sifat mezonlarining yo‘qligi.'),
+        ] },
+    ],
+    note: t('Профиль DISC помогает руководителю подобрать индивидуальный стиль взаимодействия с сотрудником.',
+      'DISC profili rahbarga xodim bilan individual muloqot uslubini tanlashga yordam beradi.'),
+  },
+};
+
+/* ============ 10. EQ (Эмоциональный Интеллект) ============ */
+const EQ: SeedTest = {
+  slug: 'eq', kind: 'psych', minutes: 9, scoring: 'categories', sort: 10, ver: 1,
+  title: t('Эмоциональный интеллект (EQ) — Саморегуляция и эмпатия', 'Hissiy intellekt (EQ) — O‘zini boshqarish va empatiya'),
+  descr: t('Оценка 4 ключевых компетенций EQ: распознавание собственных эмоций, управление реакциями в стрессе, эмпатия и доверие.',
+    'EQning 4 ta asosiy kompetensiyasini baholash: o‘z hissiyotlarini anglash, stressda nazorat, empatiya va ishonch.'),
+  config: {
+    code: 'eq',
+    intro: t('Оцените, как вы обычно чувствуете и действуете в эмоционально насыщенных ситуациях:',
+      'Hissiy jihatdan boy vaziyatlarda odatda qanday his qilishingiz va harakat qilishingizni baholang:'),
+    cats: [
+      { id: 'SA', name: t('Самосознание (Понимание своих эмоций)', 'O‘zini anglash (Hissiyotlarini tushunish)') },
+      { id: 'SR', name: t('Саморегуляция (Контроль реакций в стрессе)', 'O‘zini boshqarish (Stressda nazorat)') },
+      { id: 'EM', name: t('Эмпатия (Чуткость к состояниям других)', 'Empatiya (Boshqalarning holatiga sezgirlik)') },
+      { id: 'RM', name: t('Управление отношениями (Конструктив и доверие)', 'Munosabatlarni boshqarish (Ishonch va konstruktivlik)') },
+    ],
+    questions: [
+      { q: t('Когда рабочий разговор начинает принимать напряжённый оборот:', 'Ish suhbati tarang tus ola boshlaganda:'),
+        opts: [
+          o('SR', 'Делаю секундную паузу, отслеживаю дыхание и отвечаю взвешенно, а не на эмоциях.', 'Bir soniya pauza qilaman, nafasimni kuzataman va his-tuyg‘ularga emas, vazminlik bilan javob beraman.'),
+          o('SA', 'Сразу осознаю, какая эмоция во мне поднимается (раздражение, обида или азарт).', 'O‘zimda qanday tuyg‘u paydo bo‘layotganini darhol anglayman (g‘azab, xafagarchilik yoki qiziqish).'),
+          o('EM', 'По интонации и мимике собеседника безошибочно считываю, что задело его на самом деле.', 'Suhbatdoshning intonatsiyasi va mimikasidan uni aslida nima ranjitganini aniq his qilaman.'),
+          o('RM', 'Мягко перевожу разговор в русло поиска взаимного выигрыша, сохраняя контакт.', 'Aloqani saqlab qolgan holda, suhbatni o‘zaro manfaatli yechim qidirish tomoniga yumshoq yo‘naltiraman.'),
+        ] },
+      { q: t('Коллега пришёл на смену подавленным и замкнутым. Ваши действия:', 'Hamkasb smenaga tushkun va o‘ziga berkitilgan holda keldi. Sizning harakatingiz:'),
+        opts: [
+          o('EM', 'Замечаю перемену в настроении и даю понять, что вижу его состояние и готов поддержать.', 'Kayfiyatdagi o‘zgarishni sezaman va uning holatini ko‘rayotganimni, qo‘llab-quvvatlashga tayyorligimni bildiraman.'),
+          o('RM', 'Ненавязчиво предлагаю помощь по работе, чтобы снизить его нагрузку в этот день.', 'Ushbu kundagi yuklamasini kamaytirish uchun ish bo‘yicha sezilarli bo‘lmagan yordam taklif qilaman.'),
+          o('SR', 'Проявляю особое терпение и не принимаю возможную резкость на свой счёт.', 'Alohida sabr-toqat ko‘rsataman va ehtimoliy qo‘pollikni o‘z zimmamga olmayman.'),
+          o('SA', 'Анализирую, как состояние коллеги влияет на меня самого, чтобы сохранять продуктивность.', 'Samaradorlikni saqlash uchun hamkasbning holati o‘zimga qanday ta’sir qilishini tahlil qilaman.'),
+        ] },
+      { q: t('Вы получили неожиданную критику своей работы перед всей командой:', 'Butun jamoa oldida ishingizga nisbatan kutilmagan tanqid eshitdingiz:'),
+        opts: [
+          o('SR', 'Не оправдываюсь в запале, а спокойно выслушиваю до конца, сохраняя лицо.', 'Hissiyotga berilib oqlanmayman, vazminlik bilan oxirigacha tinglayman va o‘zimni qo‘lda tutaman.'),
+          o('SA', 'Чётко отделяю укол по самолюбию от рационального зерна замечания.', 'O‘z qadr-qimmatiga zarbani tanqidning oqilona asosidan aniq ajrataman.'),
+          o('RM', 'После встречи подхожу к критикующему для конструктивного диалога тет-а-тет.', 'Uchrashuvdan so‘ng yakkama-yakka konstruktiv muloqot uchun tanqid qilgan kishiga yaqinlashaman.'),
+          o('EM', 'Понимаю мотивы критикующего: что им двигало — тревога за проект или желание выделиться.', 'Tanqidchining motivlarini tushunaman: unga nima ta’sir qilgan — loyiha uchun xavotirmi yoki ajralib turish istagimi.'),
+        ] },
+    ],
+    note: t('Высокий эмоциональный интеллект — главный предиктор успеха при переходе на руководящие и наставнические позиции.',
+      'Yuqori hissiy intellekt — rahbarlik va murabbiylik lavozimlariga o‘tishda muvaffaqiyatning asosiy omilidir.'),
+  },
+};
+
+export const SEED_TESTS: SeedTest[] = [PAEI, CONFLICT, STRESS, MOTIVATION, BURNOUT, PRODUCT, SERVICE, BIG_FIVE, DISC, EQ];
