@@ -1,3 +1,4 @@
+import { refreshTotpSetting, totpEnforced, totpRequired } from './totp.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { q } from './db.js';
 import { config } from './config.js';
@@ -30,10 +31,12 @@ export interface AuthUser {
   lang: 'ru' | 'uz';
   theme: 'system' | 'light' | 'dark';
   must_change_password: boolean;
+  totp_enabled: boolean;
   roles: Role[];
   // структура компании
   node_id: number | null;
   employment: 'intern' | 'staff' | 'dismissed';
+  is_system: boolean;                // служебная учётная запись (users.is_system): техническая учётка администратора, а не человек в штате
   branch_nodes: number[];            // узлы, которыми руководит (и вложенные), с учётом делегирования
   acting_for: number[];              // кого замещает по делегированию
   external: string[] | null;         // для внешнего подразделения — разрешённые разделы
@@ -87,7 +90,7 @@ export async function loadUser(token: string | undefined): Promise<AuthUser | nu
 async function loadUserFromDb(token: string): Promise<AuthUser | null> {
   const r = await q(
     `SELECT u.id,u.name,u.login,u.tab_number,u.position,u.position_code,u.target_position_code,u.dept_id,
-            u.manager_id,u.node_id,u.employment,u.lang,u.theme,u.must_change_password,u.status,to_char(u.birthday,'YYYY-MM-DD') AS birthday,u.avatar_v,u.days_off,
+            u.manager_id,u.node_id,u.employment,u.is_system,u.lang,u.theme,u.must_change_password,u.totp_enabled,u.status,to_char(u.birthday,'YYYY-MM-DD') AS birthday,u.avatar_v,u.days_off,
             to_char(u.shift_start,'HH24:MI') AS shift_start,to_char(u.shift_end,'HH24:MI') AS shift_end,u.wellness,u.wellness_min,
             COALESCE((SELECT array_agg(role) FROM user_roles WHERE user_id=u.id),'{}') AS roles,
             (SELECT code FROM departments d WHERE d.id=u.dept_id) AS dept_code
@@ -117,9 +120,19 @@ export function externalAllowed(url: string, allowed: string[]) {
 }
 
 /** Руководящая роль в иерархии: супервайзер или руководитель отдела. */
-export const isLead = (u: AuthUser | undefined) => hasRole(u, 'manager', 'head');
+/** Руководитель: возглавляет узел структуры (или замещает главу по делегированию — его узлы входят в branch_nodes).
+ *  Роли manager/head — должностные и оставлены как запасной признак; видимость команды всё равно идёт по ветке (teamIds). */
+export const isLead = (u: AuthUser | undefined) => !!u && (u.branch_nodes.length > 0 || u.roles.includes('manager') || u.roles.includes('head'));
+/** preHandler: руководитель по структуре или одна из перечисленных ролей (админ проходит всегда). */
+export const requireLead = (...roles: Role[]) => async (req: FastifyRequest, reply: FastifyReply) => {
+  if (!req.user) return reply.code(401).send({ error: 'auth' });
+  if (!isLead(req.user) && !hasRole(req.user, ...roles)) { await audit(req, 'access_denied', req.url); return reply.code(403).send({ error: 'forbidden' }); }
+};
 export const hasRole = (u: AuthUser | undefined, ...roles: Role[]) =>
   !!u && (u.roles.includes('admin') || roles.some((r) => u.roles.includes(r)));
+/** Человек в штате: не внешнее подразделение, не служебная учётная запись и не уволенный. Он видит «Мою работу», «Обучение» и «Рост» (меню строится по тому же признаку,
+ *  web/src/lib/nav-core.ts → visCtxOf) и вправе подавать заявки и заказывать справки. Роль employee для этого не нужна: стажёр с одной ролью newbie и администратор-человек тоже в штате. */
+export const isStaffUser = (u: Pick<AuthUser, 'external' | 'is_system' | 'employment'>): boolean => !u.external && !u.is_system && u.employment !== 'dismissed';
 
 export function registerAuth(app: FastifyInstance) {
   app.decorateRequest('user', undefined);
@@ -133,6 +146,9 @@ export function registerAuth(app: FastifyInstance) {
     else if (req.user) dropUserCache(req.user.id);
   });
   app.addHook('preHandler', async (req, reply) => {
+    await refreshTotpSetting();
+    // второй фактор обязателен для админа и бухгалтерии: пока не настроен, доступны только вход, выход и сама настройка (/api/me/2fa/*)
+    if (req.user && totpEnforced() && !req.user.totp_enabled && totpRequired(req.user.roles) && !externalAllowed(req.url, []) && !req.url.startsWith('/api/admin/security')) return reply.code(403).send({ error: '2fa_required' });
     if (req.user?.external && !externalAllowed(req.url, req.user.external)) return reply.code(403).send({ error: 'external_forbidden' });
     // разделы, закрытые для подразделения: данные закрыты на сервере, а не только убраны из меню (см. GATES в access.ts)
     if (req.user && !urlAllowed(req.url, req.user.sections, req.user.roles)) { await audit(req, 'access_denied', req.url); return reply.code(403).send({ error: 'section_forbidden' }); }

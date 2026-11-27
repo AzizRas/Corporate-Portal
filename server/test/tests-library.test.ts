@@ -138,10 +138,12 @@ test('без входа тесты, библиотека и советы зак�
   for (const u of ['/api/tests', '/api/library', '/api/wellness/tips', '/api/wellness/stats']) assert.equal((await app.inject({ url: u })).statusCode, 401, u);
 });
 
-test('каталог: 7 встроенных тестов; проходящему не отдаются ключи ответов', async () => {
+test('каталог: 14 встроенных тестов; проходящему не отдаются ключи ответов', async () => {
   const op1 = await login('op1');
   const r = (await get(op1, '/api/tests')).json();
-  assert.equal(r.tests.length, 7);
+  assert.equal(r.tests.length, 14);
+  const big5 = (await get(op1, '/api/tests/big5')).json();
+  assert.equal(JSON.stringify(big5.questions).includes('rev') || JSON.stringify(big5.questions).includes('"s"'), false, 'ключи шкал не раскрываются');
   assert.equal(r.can_team, false);
   const paei = (await get(op1, '/api/tests/paei')).json();
   assert.equal(paei.questions.length, 12);
@@ -180,7 +182,10 @@ test('видимость результатов: оператор и старш�
   const op1 = await login('op1'), op2 = await login('op2'), senior = await login('senior1'), sv = await login('rustam');
   const hr = await login('hr'), head = await login('head1'), other = await login('other1'), admin = await login('admin', 'admin-test-1');
   const t = T('stress');
-  const mine = (await send(op1, 'POST', '/api/tests/stress/submit', { answers: t.config.questions.map(() => 3) })).json().id;
+  // по умолчанию стресс-тест закрыт (ТЗ №3, B6): руководитель не видит без согласия
+  const closed = (await send(op1, 'POST', '/api/tests/stress/submit', { answers: t.config.questions.map(() => 3) })).json().id;
+  assert.equal((await get(sv, `/api/tests/results/${closed}`)).statusCode, 403, 'без согласия закрыто');
+  const mine = (await send(op1, 'POST', '/api/tests/stress/submit', { answers: t.config.questions.map(() => 3), share: 'lead_hr' })).json().id;
   assert.equal((await get(op2, `/api/tests/results/${mine}`)).statusCode, 403);
   assert.equal((await get(senior, `/api/tests/results/${mine}`)).statusCode, 403, 'senior результаты не видит');
   assert.equal((await get(other, `/api/tests/results/${mine}`)).statusCode, 403);
@@ -189,7 +194,7 @@ test('видимость результатов: оператор и старш�
   assert.equal((await get(hr, `/api/tests/results/${mine}`)).statusCode, 200);
   assert.equal((await get(admin, `/api/tests/results/${mine}`)).statusCode, 200);
   // результат сотрудника другого отдела: ни супервайзер, ни head отдела «call» его не видят, hr видит
-  const o = (await send(other, 'POST', '/api/tests/stress/submit', { answers: t.config.questions.map(() => 5) })).json().id;
+  const o = (await send(other, 'POST', '/api/tests/stress/submit', { answers: t.config.questions.map(() => 5), share: 'lead_hr' })).json().id;
   assert.equal((await get(sv, `/api/tests/results/${o}`)).statusCode, 403);
   assert.equal((await get(head, `/api/tests/results/${o}`)).statusCode, 403);
   assert.equal((await get(hr, `/api/tests/results/${o}`)).statusCode, 200);

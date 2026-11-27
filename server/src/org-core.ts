@@ -120,11 +120,12 @@ export async function applyDueTransfers() {
 }
 
 /** Первичное построение дерева из справочника отделов и разметка тех, кто ещё не размещён. Безопасно вызывать повторно. */
-/** Системный пользователь: у него есть роль admin и нет роли сотрудника. Это служебная учётная запись, а не человек в штате: в структуре, списках людей и графике его нет. */
-export const SYSTEM_USER_SQL = `(EXISTS(SELECT 1 FROM user_roles sr WHERE sr.user_id=u.id AND sr.role='admin') AND NOT EXISTS(SELECT 1 FROM user_roles se WHERE se.user_id=u.id AND se.role='employee'))`;
+/** Служебная учётная запись (users.is_system): техническая учётка администратора, а не человек в штате — в структуре, списках людей и графике её нет.
+ *  Админ-человек (директор с ролью admin) — обычный сотрудник: руководит узлами и видит свою команду. */
+export const SYSTEM_USER_SQL = `(u.is_system)`;
 
 export async function ensureOrg() {
-  // системных пользователей из структуры убираем (раньше админ попадал в узел как сотрудник)
+  // служебные учётные записи в структуре не бывают (руководство людьми не трогаем)
   await q(`UPDATE org_nodes SET head_user_id=NULL WHERE head_user_id IN (SELECT u.id FROM users u WHERE ${SYSTEM_USER_SQL})`);
   await q(`UPDATE users u SET node_id=NULL WHERE node_id IS NOT NULL AND ${SYSTEM_USER_SQL}`);
   let root = (await q(`SELECT id FROM org_nodes WHERE kind='root' LIMIT 1`)).rows[0]?.id as number | undefined;
@@ -160,6 +161,7 @@ export async function ensureOrg() {
     await q('UPDATE users SET node_id=$2 WHERE id=$1', [u.id, node]);
   }
   invalidateOrg();
+  await syncAllManagers();
 }
 
 /** Размещает одного нового сотрудника в узел отдела (если узел не указан). */
@@ -174,6 +176,18 @@ export async function placeUser(userId: number) {
     if (node) await q('UPDATE users SET node_id=$2 WHERE id=$1', [userId, node.id]);
   }
   await syncUserDept(userId);
+}
+
+/** Пересчитать прямого руководителя у всех (страховка от рассинхрона: источник правды — структура). Возвращает число исправленных. */
+export async function syncAllManagers(): Promise<number> {
+  const all = await orgNodes();
+  const rows = (await q('SELECT id,node_id,manager_id FROM users WHERE active AND node_id IS NOT NULL')).rows;
+  let fixed = 0;
+  for (const u of rows) {
+    const head = [...chainOf(all, u.node_id)].reverse().find((n) => n.head_user_id != null && n.head_user_id !== u.id)?.head_user_id ?? null;
+    if (head !== u.manager_id) { await q('UPDATE users SET manager_id=$2 WHERE id=$1', [u.id, head]); fixed++; }
+  }
+  return fixed;
 }
 
 /** Прямой руководитель сотрудника — ближайший глава узла выше него (сам себе не руководит). */

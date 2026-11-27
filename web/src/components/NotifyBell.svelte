@@ -7,6 +7,7 @@
   import { portal } from '../lib/portal';
   import Icon from './Icon.svelte';
 
+  let { row = false }: { row?: boolean } = $props();
   let open = $state(false), btn: HTMLButtonElement | undefined = $state(), pos = $state('');
   const total = $derived(notif.unread + notif.chat_total);
   const kindIcon = (k: string) => ({ news: 'news', mention: 'chat', reply: 'chat', dayoff: 'schedule', training: 'training', test: 'tests', task: 'tests' } as Record<string, string>)[k] ?? 'bell';
@@ -37,10 +38,17 @@
 
 <svelte:window onresize={() => open && place()} onkeydown={(e) => open && e.key === 'Escape' && (open = false)} />
 
-<button class="bell" bind:this={btn} aria-label={st('nt_title')} aria-expanded={open} onclick={toggle}>
-  <i><Icon name="bell" /></i>
-  {#if total}<b>{total > 99 ? '99+' : total}</b>{/if}
-</button>
+{#if row}
+  <button class="nv bellrow" bind:this={btn} title={st('nt_title')} aria-expanded={open} onclick={toggle}>
+    <i><Icon name="bell" /></i><span class="lbl">{st('nt_title')}</span>
+    {#if total}<em>{total > 99 ? '99+' : total}</em>{/if}
+  </button>
+{:else}
+  <button class="bell" bind:this={btn} aria-label={st('nt_title')} aria-expanded={open} onclick={toggle}>
+    <i><Icon name="bell" /></i>
+    {#if total}<b>{total > 99 ? '99+' : total}</b>{/if}
+  </button>
+{/if}
 
 {#if open}
   <div use:portal class="np-layer">
@@ -109,5 +117,5 @@
   :global(.n-item) { display: flex; gap: 12px; align-items: flex-start; text-align: left; border: 0; background: none; color: inherit; padding: 10px; border-radius: 14px; cursor: pointer; width: 100%; text-decoration: none; }
   :global(.n-item:hover) { background: var(--card-2); text-decoration: none; }
   :global(.n-item .ic) { font-size: 20px; line-height: 1.2; flex: none; }
-  :global(.np-pop .clip) { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  :global(.np-pop .clip) { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
 </style>

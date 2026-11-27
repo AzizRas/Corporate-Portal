@@ -1,7 +1,7 @@
 // Очередь нерешённых вопросов и предложений: видна админу, HR и руководителям своей ветки. Ответ можно предложить в базу знаний — только черновиком.
 import type { FastifyInstance } from 'fastify';
 import { q } from '../db.js';
-import { audit, hasRole, requireAuth, requireRole, type AuthUser } from '../auth.js';
+import { audit, hasRole, requireAuth, requireRole, type AuthUser, requireLead } from '../auth.js';
 import { notify } from '../notify.js';
 import { orgNodes, pathName } from '../org-core.js';
 
@@ -11,7 +11,7 @@ const STATUSES = ['new', 'in_progress', 'answered', 'closed'];
 export const queueScopeSql = (u: AuthUser) => (hasRole(u, 'admin', 'hr') ? { sql: 'TRUE', params: [] as unknown[] } : { sql: 'o.node_id = ANY($1::int[])', params: [u.branch_nodes] });
 
 export async function questionRoutes(app: FastifyInstance) {
-  const lead = { preHandler: requireRole('manager', 'head', 'hr') };
+  const lead = { preHandler: requireLead('hr') };
 
   const canSee = async (u: AuthUser, id: number) => {
     const s = queueScopeSql(u);
@@ -22,11 +22,11 @@ export async function questionRoutes(app: FastifyInstance) {
     const u = req.user!, status = String((req.query as any).status ?? '');
     const s = queueScopeSql(u), all = await orgNodes();
     const rows = (await q(
-      `SELECT o.id,o.kind,o.source,o.body,o.dup_count,o.status,o.answer,o.article_id,o.created_at,o.answered_at,o.anonymous,o.node_id,o.assignee_id,
+      `SELECT o.id,o.kind,o.source,o.body,o.dup_count,o.status,o.answer,o.article_id,o.created_at,o.answered_at,o.anonymous,o.node_id,o.assignee_id,o.urgent,ks.title_ru AS section,
               CASE WHEN o.anonymous THEN NULL ELSE a.name END AS author, asg.name AS assignee_name
-         FROM open_questions o LEFT JOIN users a ON a.id=o.user_id LEFT JOIN users asg ON asg.id=o.assignee_id
+         FROM open_questions o LEFT JOIN users a ON a.id=o.user_id LEFT JOIN users asg ON asg.id=o.assignee_id LEFT JOIN kb_sections ks ON ks.id=o.section_id
         WHERE ${s.sql} ${status && STATUSES.includes(status) ? `AND o.status='${status}'` : ''}
-        ORDER BY (o.status IN ('answered','closed')), o.dup_count DESC, o.created_at DESC LIMIT 300`, s.params)).rows;
+        ORDER BY (o.status IN ('answered','closed')), o.urgent DESC, o.dup_count DESC, o.created_at DESC LIMIT 300`, s.params)).rows;
     const counts = (await q(`SELECT o.status, count(*)::int n FROM open_questions o WHERE ${s.sql} GROUP BY o.status`, s.params)).rows;
     return { items: rows.map((r) => ({ ...r, node_path: pathName(all, r.node_id) })), counts: Object.fromEntries(counts.map((c) => [c.status, c.n])) };
   });
