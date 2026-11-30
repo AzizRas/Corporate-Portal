@@ -21,7 +21,7 @@
 
 <dialog bind:this={dialog} onclose={dismiss} aria-label={uz ? 'Hamkasb profili' : 'Профиль коллеги'}>
   <form method="dialog" class="close">
-    <button class="btn" aria-label={uz ? 'Yopish' : 'Закрыть'}><Icon name="close" /></button>
+    <button class="btn" aria-label={uz ? 'Yopish' : 'Закрыть'}><Icon inline name="close" /></button>
   </form>
   <Colleague {id} preview />
 </dialog>
@@ -29,9 +29,9 @@
 <style>
   dialog {
     position: fixed;
-    inset: 0 0 0 auto;
-    margin: auto clamp(0px, 3vw, 36px) auto auto;
-    width: min(440px, 100%);
+    inset: 0;
+    margin: auto;
+    width: min(440px, calc(100% - 32px));
     max-width: 100%;
     max-height: 92dvh;
     overflow: auto;
@@ -44,8 +44,5 @@
   }
   dialog::backdrop { background: #12121485; }
   .close { position: absolute; z-index: 1; top: 12px; right: 12px; }
-  .close button { display: grid; place-items: center; min-width: 44px; min-height: 44px; padding: 0; }
-  @media (max-width: 560px) {
-    dialog { inset: auto 0 0; margin: auto 0 0; border-radius: 24px 24px 0 0; width: 100%; }
-  }
+  .close button { display: grid; place-items: center; min-width: 44px; min-height: 44px; padding: 0; color: var(--text); }
 </style>
