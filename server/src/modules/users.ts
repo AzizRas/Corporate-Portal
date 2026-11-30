@@ -51,7 +51,7 @@ const rolesNow = async (id: number) => (await q('SELECT role FROM user_roles WHE
 const isAdmin = (u: any) => (u?.roles ?? []).includes('admin');
 
 const rolesOf = (b: any): string[] =>
-  Array.isArray(b.roles) ? b.roles.filter((r: string) => (ALL_ROLES as string[]).includes(r)) : ['employee'];
+  Array.isArray(b.roles) ? [...new Set<string>(b.roles.filter((r: string) => (ALL_ROLES as string[]).includes(r)))] : ['employee'];
 
 export async function usersRoutes(app: FastifyInstance) {
   const pre = { preHandler: requireRole('admin', 'hr') };
@@ -99,6 +99,18 @@ export async function usersRoutes(app: FastifyInstance) {
   app.patch('/api/admin/users/:id', pre, async (req, reply) => {
     const id = Number((req.params as any).id);
     const b = (req.body ?? {}) as any;
+    if (!Number.isInteger(id) || id < 1 || id > 2147483647) return reply.code(404).send({ error: 'not_found' });
+    if ('roles' in b && (!Array.isArray(b.roles) || b.roles.some((r: string) => !(ALL_ROLES as string[]).includes(r)))) {
+      return reply.code(400).send({ error: 'invalid_roles' });
+    }
+    if ('name' in b && (typeof b.name !== 'string' || !b.name.trim())) {
+      return reply.code(400).send({ error: 'invalid_name' });
+    }
+    for (const field of ['shift_start', 'shift_end']) {
+      if (field in b && (typeof b[field] !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(b[field]))) {
+        return reply.code(400).send({ error: 'invalid_shift' });
+      }
+    }
     if (id === req.user!.id && (b.active === false || (b.roles && !b.roles.includes('admin'))))
       return reply.code(400).send({ error: 'self_lock' });
     const before = await rolesNow(id);
@@ -112,7 +124,13 @@ export async function usersRoutes(app: FastifyInstance) {
     const fields = ['name', 'position', 'position_code', 'dept_id', 'node_id', 'is_system', 'lang', 'phone', 'tab_number',
       'active', 'hired_at', 'shift_start', 'shift_end'];
     const sets: string[] = []; const vals: unknown[] = [id];
-    for (const f of fields) if (f in b) { vals.push(b[f] === '' ? null : b[f]); sets.push(`${f}=$${vals.length}`); }
+    const nullable = new Set(['dept_id', 'node_id', 'phone', 'tab_number', 'hired_at']);
+    for (const f of fields) {
+      if (!(f in b)) continue;
+      const value = f === 'position' ? b[f] ?? '' : f === 'name' ? b[f].trim() : b[f];
+      vals.push(nullable.has(f) && value === '' ? null : value);
+      sets.push(`${f}=$${vals.length}`);
+    }
     await tx(async (c) => {
       if (sets.length) await c.query(`UPDATE users SET ${sets.join(',')} WHERE id=$1`, vals);
       if (b.roles) {
