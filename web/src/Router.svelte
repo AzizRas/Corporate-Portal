@@ -41,6 +41,7 @@
   const teamLoader = () => import('./pages/Team.svelte');
   const memberLoader = () => import('./team/Member.svelte');
   const queueLoader = () => import('./team/Queue.svelte');
+  const colleagueLoader = () => import('./pages/Colleague.svelte');
   const personLoader = () => import('./growth/Person.svelte');
   const talkLoader = () => import('./growth/Talk.svelte');
   const reserveLoader = () => import('./growth/Reserve.svelte');
@@ -88,6 +89,7 @@
     {:else if head === 'help'}<Lazy load={helpLoader} />
     {:else if head === 'people'}
       {#if !parts[1]}<Lazy load={structureLoader} tab="chart" />
+      {:else if query.get('tab') === 'profile'}<Lazy load={colleagueLoader} id={num(parts[1])} />
       {:else if personRich}<Lazy load={memberLoader} id={num(parts[1])} />
       {:else}<Lazy load={personLoader} id={num(parts[1])} />{/if}
     {:else if head === 'surveys'}<Lazy load={testsLoader} filter="psych" heading="surveys" />

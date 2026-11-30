@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { confirmBox, deferDelete } from '../lib/dialog.svelte';
+  import { deferDelete } from '../lib/dialog.svelte';
   import { onMount, tick } from 'svelte';
   import { ApiError, api } from '../lib/api';
   import { app, go } from '../lib/state.svelte';
@@ -46,7 +46,7 @@
       });
       await poll(false);
       await scroll(true);
-    } catch {}
+    } catch (error) { err = sendError(error); }
   }
   async function importTgPack() {
     if (!tgUrl.trim() || tgImporting) return;
@@ -196,42 +196,58 @@
   function startEdit(m: any) { editingMsg = m; text = m.body; replyTo = null; if (ta) { ta.focus(); ta.style.height = '44px'; } }
   function cancelEdit() { editingMsg = null; text = ''; if (ta) ta.style.height = '44px'; }
 
+  let sending = $state(false);
   async function send() {
+    if (sending || uploading) return;
+    sending = true; err = '';
+    try {
+      await submitMessage();
+    } finally { sending = false; }
+  }
+
+  async function submitMessage() {
     if (pasteFile) {
       uploading = true; err = '';
       const fd = new FormData(); fd.append('body', text.trim()); if (replyTo) fd.append('reply_to', String(replyTo.id)); fd.append('file', pasteFile);
       const fToCancel = pasteFile; cancelPaste();
       try { await api.upload(`/api/chat/${encodeURIComponent(channel)}/upload`, fd); text = ''; replyTo = null; if (ta) ta.style.height = '44px'; await poll(); }
-      catch { err = wt('ch_file_err'); pasteFile = fToCancel; } finally { uploading = false; }
+      catch (error) { err = sendError(error, wt('ch_file_err')); pasteFile = fToCancel; } finally { uploading = false; }
       return;
     }
 
     if (editingMsg) {
       const b = text.trim(); if (!b) return;
-      const mId = editingMsg.id; cancelEdit();
-      try { await api.patch(`/api/chat/message/${mId}`, { body: b }); await poll(); }
-      catch { err = st('c_err'); }
+      const mId = editingMsg.id;
+      try { await api.patch(`/api/chat/message/${mId}`, { body: b }); cancelEdit(); await poll(); }
+      catch (error) { err = sendError(error); }
       return;
     }
 
-    const b = text.trim(); if (!b) return;
+    const draft = text, ch = channel;
+    const b = draft.trim(); if (!b) return;
     const ids = picked.filter((p) => b.includes('@' + p.name.replace(/\s+/g, ' '))).map((p) => p.id);
     const rt = replyTo?.id;
-    text = ''; replyTo = null; picked = []; mentionQ = null; if (ta) ta.style.height = '44px';
-    const channelUrl = `/api/chat/${encodeURIComponent(channel)}`;
+    const channelUrl = `/api/chat/${encodeURIComponent(ch)}`;
     const payload = { body: b, reply_to: rt, mentions: ids };
     try {
-      try { await api.post(channelUrl, payload); }
-      catch (error) {
-        if (!(error instanceof ApiError) || error.code !== 'moderation') throw error;
-        const confirmed = await confirmBox(app.lang === 'uz'
-          ? 'Xabarda haqorat yoki shaxsiy ma’lumot bo‘lishi mumkin. Yuborilsinmi?'
-          : 'Сообщение может содержать оскорбление или личные данные. Отправить?');
-        if (!confirmed) { text = b; return; }
-        await api.post(channelUrl, { ...payload, force: true });
-      }
+      await api.post(channelUrl, payload);
+      if (ch !== channel) return;
+      if (text === draft) { text = ''; replyTo = null; picked = []; mentionQ = null; if (ta) ta.style.height = '44px'; }
       await poll();
-    } catch { err = st('c_err'); text = b; }
+    } catch (error) { if (ch === channel) err = sendError(error); }
+  }
+
+  function sendError(error: unknown, fallback = st('c_err')) {
+    if (!(error instanceof ApiError)) return fallback;
+    const uz = app.lang === 'uz';
+    if (error.code === 'moderation_unavailable') return uz ? 'Xabarni tekshirib bo‘lmadi. Matn saqlandi.' : 'Проверка сообщения не завершилась. Текст сохранён.';
+    if (error.code === 'moderation_attachment') return uz ? 'Bu fayl yoki stikerni tekshirib bo‘lmaydi.' : 'Этот файл или стикер нельзя проверить.';
+    if (error.code !== 'moderation') return fallback;
+    const reasons: Record<string, string> = uz
+      ? { abuse: 'haqorat yoki ta’qib', threat: 'tahdid', prohibited: 'taqiqlangan material', confidential: 'maxfiy ma’lumot', campaigning: 'siyosiy tashviqot', unverified_link: 'tekshirilmagan havola' }
+      : { abuse: 'оскорбление или травля', threat: 'угроза', prohibited: 'запрещённый материал', confidential: 'конфиденциальные данные', campaigning: 'политическая агитация', unverified_link: 'непроверенная ссылка' };
+    const labels = (error.body?.reasons ?? []).map((reason: string) => reasons[reason]).filter(Boolean);
+    return [uz ? 'Xabar yuborilmadi' : 'Сообщение не отправлено', ...labels].join(' · ');
   }
 
   async function attach(e: Event) {
@@ -240,7 +256,7 @@
     uploading = true; err = '';
     const fd = new FormData(); fd.append('body', text.trim()); if (replyTo) fd.append('reply_to', String(replyTo.id)); fd.append('file', f);
     try { await api.upload(`/api/chat/${encodeURIComponent(channel)}/upload`, fd); text = ''; replyTo = null; if (ta) ta.style.height = '44px'; await poll(); }
-    catch { err = wt('ch_file_err'); } finally { uploading = false; }
+    catch (error) { err = sendError(error, wt('ch_file_err')); } finally { uploading = false; }
   }
 
   async function react(m: any, emoji: string) {
@@ -306,7 +322,7 @@
     <div class="ch-head">
       <div style="flex: 1; min-width: 0;">
         <h3 style="display: flex; align-items: center; gap: 8px;">
-          {cur ? label(cur) : ''}
+          {#if cur?.peer?.active}<a href="#/people/{cur.peer.id}?tab=profile">{label(cur)}</a>{:else}{cur ? label(cur) : ''}{/if}
           <span class="live-badge"><span class="live-dot"></span> Live</span>
         </h3>
       </div>
@@ -335,9 +351,9 @@
         {:else}
           {@const cont = prev && !prev.system && prev.user_id === m.user_id && dayKey(prev.created_at) === dayKey(m.created_at) && !m.reply_to}
           <div class="ch-m" class:me={mine(m)} class:cont class:hit={hit === m.id} data-id={m.id} role="group" aria-label="Сообщение">
-            {#if cont}<span class="sp-av"></span>{:else}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: m.bday }} size={36} />{/if}
+            {#if cont}<span class="sp-av"></span>{:else if !m.former}<a href="#/people/{m.user_id}?tab=profile" aria-label={m.author}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: m.bday }} size={36} /></a>{:else}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: false }} size={36} />{/if}
             <div class="ch-bub" class:sticker-bubble={!!m.sticker}>
-              {#if !cont && !mine(m)}<div class="ch-who">{m.author}{#if m.former}<small class="former">{wt('ch_former')}</small>{:else if m.bday}<small>🎂 {st('c_birthday')}</small>{:else if m.status}<small>{m.status}</small>{/if}</div>{/if}
+              {#if !cont && !mine(m)}<div class="ch-who">{#if m.former}{m.author}{:else}<a href="#/people/{m.user_id}?tab=profile">{m.author}</a>{/if}{#if m.former}<small class="former">{wt('ch_former')}</small>{:else if m.bday}<small>🎂 {st('c_birthday')}</small>{:else if m.status}<small>{m.status}</small>{/if}</div>{/if}
               {#if m.reply_to && m.reply_author}
                 <button class="ch-quote" onclick={() => jump(m.reply_to)}><b>{m.reply_author}</b><span>{m.reply_body}</span></button>
               {/if}
@@ -454,12 +470,13 @@
             </div>
           </div>
         {/if}
+        <p class="muted xs">{app.lang === 'uz' ? 'Xabarlar yuborilishidan oldin chat qoidalariga muvofiq tekshiriladi.' : 'Перед отправкой сообщения проверяются по правилам чата.'}</p>
         <div class="ch-in">
           <input type="file" class="sr" bind:this={fileIn} onchange={attach} accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.mp3,.ogg,.wav,.mp4" />
           <button class="ch-ib" type="button" title={wt('ch_attach')} aria-label={wt('ch_attach')} disabled={uploading} onclick={() => fileIn?.click()}>{uploading ? '…' : '📎'}</button>
           <button class="ch-ib" class:on={showStickers} type="button" title="Стикеры Telegram" onclick={toggleStickers}>🎨</button>
           <textarea bind:this={ta} bind:value={text} placeholder={st('c_ph')} maxlength="1000" rows="1" oninput={onInput} onkeydown={onKey} onpaste={onPaste}></textarea>
-          <button class="btn grad" onclick={send} disabled={!text.trim() && !pasteFile}>
+          <button class="btn grad" onclick={send} disabled={sending || uploading || (!text.trim() && !pasteFile)}>
             {editingMsg ? '✓' : st('c_send')}
           </button>
         </div>

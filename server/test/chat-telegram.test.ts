@@ -136,3 +136,20 @@ test('SSE: подписчик получает событие о новом со
   assert.ok(!other.includes('"channel"'), 'чужой личный чат не светится');
   mine.close(); stranger.close();
 });
+
+
+test('Профиль коллеги показывает рабочие данные и скрывает отключённую активность', async () => {
+  const viewer = await login('op1'), peer = await login('op2');
+  const peerId = await uid('op2');
+  assert.equal((await send(peer, 'POST', '/api/me/presence', {})).statusCode, 204);
+  const url = `/api/people/${peerId}/profile`;
+  const visible = (await get(viewer, url)).json().person;
+  assert.equal(visible.id, peerId);
+  assert.ok(visible.last_active_at);
+  for (const field of ['phone', 'pass_hash', 'salary', 'roles']) assert.ok(!(field in visible));
+  assert.equal((await get(viewer, `/api/people/${await uid('admin')}/profile`)).statusCode, 404);
+  const hidden = await app.inject({ method: 'PUT', url: '/api/me/presence', payload: { visible: false }, ...peer });
+  assert.equal(hidden.statusCode, 200, hidden.body);
+  await send(peer, 'POST', '/api/me/presence', {});
+  assert.equal((await get(viewer, url)).json().person.last_active_at, null);
+});

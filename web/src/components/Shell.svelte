@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { onMount } from 'svelte';
+  import { api } from '../lib/api';
   import { app, logout, go, can } from '../lib/state.svelte';
   import { st } from '../lib/s18n';
   import { wt } from '../lib/w18n';
@@ -39,6 +40,18 @@
     return () => { mo.disconnect(); clearTimeout(t); };
   });
   onMount(() => { startNotify(); const t = setTimeout(maybeAutoStart, 1400); return () => clearTimeout(t); });
+  onMount(() => {
+    let last = 0;
+    const markActivity = () => {
+      if (document.hidden || Date.now() - last < 60_000) return;
+      last = Date.now();
+      void api.post('/api/me/presence').catch(() => {});
+    };
+    const events = ['pointerdown', 'keydown', 'visibilitychange'] as const;
+    events.forEach((event) => document.addEventListener(event, markActivity));
+    markActivity();
+    return () => events.forEach((event) => document.removeEventListener(event, markActivity));
+  });
   // посещённые разделы — для чек-листа «Первые шаги» и статистики
   $effect(() => { if (app.user) visit(app.route); });
 

@@ -64,16 +64,14 @@
       for (const x of res.tests) out.push({ key: `t${x.slug}`, group: wt('sr_tests'), label: tr(x, 'title'), href: `/tests/${x.slug}` });
       for (const b of res.library) out.push({ key: `l${b.id}`, group: wt('sr_library'), label: b.title, sub: b.author, href: '/library' });
       for (const c of res.candidates ?? []) out.push({ key: `a${c.id}`, group: wt('sr_cands'), label: `${c.last_name ?? ''} ${c.first_name}`.trim(), sub: c.position, href: `/hire/a/${c.id}` });
-      for (const p of res.people) out.push({ key: `p${p.id}`, group: wt('sr_people'), label: p.name, sub: p.position, person: p });
+      for (const p of res.people) out.push({ key: `p${p.id}`, group: wt('sr_people'), label: p.name, sub: p.position, person: p, href: `/people/${p.id}?tab=profile` });
       for (const c of res.chats.channels) out.push({ key: `c${c.id}`, group: wt('sr_chats'), label: tr(c, 'name'), href: `/chat/${encodeURIComponent(c.id)}` });
       for (const m of res.chats.messages) out.push({ key: `m${m.id}`, group: wt('sr_chats'), label: m.snippet, sub: `${m.author} · ${wt('sr_msg_in')} ${m.channel === 'general' ? st('c_channels') : m.channel.replace('dept:', '')}`, href: `/chat/${encodeURIComponent(m.channel)}` });
     }
     return out;
   });
-  let personOpen: any = $state(null);
 
   function pick(r: Row) {
-    if (r.person) { personOpen = personOpen?.id === r.person.id ? null : r.person; return; }
     if (r.href) { hide(); go(r.href); }
   }
   // шаги справки с путями из реестра меню ({path:<пункт>} → «Раздел → вкладка»)
@@ -149,9 +147,6 @@
             {#if r.person}<Avatar u={{ ...r.person, bday: false }} size={32} />{/if}
             <span class="u-3922d32"><b class="clip1 u-27aeb61">{r.label}</b>{#if r.sub}<span class="muted xs clip1 u-dd471cb">{r.sub}</span>{/if}</span>
           </button>
-          {#if r.person && personOpen?.id === r.person.id}
-            <div class="sr-person"><b>{r.person.name}</b><div class="muted small">{r.person.position}</div>{#if r.person.status}<div class="small">«{r.person.status}»</div>{/if}</div>
-          {/if}
         {/each}
 
         {#if empty}
@@ -207,7 +202,6 @@
   :global(.sr-group) { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 10px 12px 4px; }
   :global(.sr-row) { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: none; color: inherit; text-align: left; padding: 9px 12px; border-radius: 12px; cursor: pointer; }
   :global(.sr-row.on) { background: var(--nav-on); }
-  :global(.sr-person) { margin: 0 12px 6px 56px; padding: 10px 12px; border-radius: 12px; background: var(--card-2); }
   :global(.sr-empty) { padding: 18px 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
   :global(.sr-ans) { margin: 8px 8px 4px; padding: 14px; border-radius: 14px; background: var(--card-2); }
   .sr-txt { white-space: pre-line; }

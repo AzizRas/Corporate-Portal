@@ -1,13 +1,20 @@
 // Профиль (фото, статус, день рождения), уведомления и счётчики непрочитанного, дни рождения.
 import type { FastifyInstance } from 'fastify';
 import { q } from '../db.js';
-import { requireAuth } from '../auth.js';
+import { requireAuth, type AuthUser } from '../auth.js';
 import { bdaySql } from '../notify.js';
 import { tzDate } from '../settings.js';
 import { channelsFor } from '../chat-core.js';
 import { SYSTEM_USER_SQL, externalRootOf, orgNodes, subtreeIds } from '../org-core.js';
 
 export { channelsFor } from '../chat-core.js';
+
+async function peopleScope(user: AuthUser) {
+  if (!user.external) return null;
+  const all = await orgNodes();
+  const ext = externalRootOf(all, user.node_id);
+  return ext ? subtreeIds(all, ext.id) : [];
+}
 
 export async function socialRoutes(app: FastifyInstance) {
   const auth = { preHandler: requireAuth };
@@ -93,12 +100,7 @@ export async function socialRoutes(app: FastifyInstance) {
 
   // кто есть в команде: для упоминаний, списков и т. п.
   app.get('/api/people', auth, async (req) => {
-    // внешние видят только своих (в рамках своего внешнего подразделения)
-    let only: number[] | null = null;
-    if (req.user!.external) {
-      const all = await orgNodes(), ext = externalRootOf(all, req.user!.node_id);
-      only = ext ? subtreeIds(all, ext.id) : [];
-    }
+    const only = await peopleScope(req.user!);
     return {
       people: (await q(
         `SELECT u.id,u.name,u.position,u.dept_id,u.phone,u.manager_id,u.status,u.avatar_v,${bdaySql('u')} AS bday,
@@ -106,4 +108,34 @@ export async function socialRoutes(app: FastifyInstance) {
            FROM users u WHERE u.active AND NOT ${SYSTEM_USER_SQL} AND ($1::int[] IS NULL OR u.node_id = ANY($1)) ORDER BY u.name`, [only])).rows,
     };
   });
+
+  app.get('/api/people/:id/profile', auth, async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    if (!Number.isInteger(id) || id < 1 || id > 2147483647) return reply.code(404).send({ error: 'not_found' });
+    const scope = await peopleScope(req.user!);
+    const person = (await q(`SELECT u.id,u.name,u.position,u.avatar_v,d.name_ru AS dept_ru,d.name_uz AS dept_uz,
+      CASE WHEN u.show_presence THEN date_trunc('minute',u.last_active_at) END AS last_active_at
+      FROM users u LEFT JOIN departments d ON d.id=u.dept_id
+      WHERE u.id=$2 AND u.active AND NOT ${SYSTEM_USER_SQL} AND ($1::int[] IS NULL OR u.node_id=ANY($1))`, [scope,id])).rows[0];
+    if (!person) return reply.code(404).send({ error: 'not_found' });
+    return { person };
+  });
+
+  app.get('/api/me/presence', auth, async (req) => ({
+    visible: (await q('SELECT show_presence FROM users WHERE id=$1', [req.user!.id])).rows[0]?.show_presence ?? false,
+  }));
+
+  app.put('/api/me/presence', auth, async (req, reply) => {
+    const visible = (req.body as { visible?: unknown } | null)?.visible;
+    if (typeof visible !== 'boolean') return reply.code(400).send({ error: 'invalid' });
+    await q('UPDATE users SET show_presence=$2,last_active_at=CASE WHEN $2 THEN now() ELSE NULL END WHERE id=$1', [req.user!.id, visible]);
+    return { visible };
+  });
+
+  app.post('/api/me/presence', auth, async (req, reply) => {
+    await q(`UPDATE users SET last_active_at=now() WHERE id=$1 AND show_presence
+      AND (last_active_at IS NULL OR last_active_at < now() - interval '45 seconds')`, [req.user!.id]);
+    return reply.code(204).send();
+  });
+
 }
