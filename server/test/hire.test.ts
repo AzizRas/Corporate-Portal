@@ -472,7 +472,7 @@ test('ИИ-оценка кандидата: без ключа сервис не�
   globalThis.fetch = (async (url: any, init: any) => {
     if (String(url).includes('api.openai.com')) {
       attempts.push('openai');
-      return new Response(null, { status: 429, headers: { 'retry-after': '60' } });
+      return Response.json({ error: { code: 'credit_balance_exhausted', message: 'PRIVATE_PROVIDER_TEXT' } }, { status: 429, headers: { 'retry-after': '60' } });
     }
     if (String(url).includes('generativelanguage.googleapis.com')) {
       attempts.push('gemini');
@@ -490,6 +490,11 @@ test('ИИ-оценка кандидата: без ключа сервис не�
     assert.deepEqual(attempts, ['openai', 'gemini', 'anthropic']);
     assert.match(r.json().review.model, /^anthropic:/);
     assert.equal(r.json().consent, 'none');
+    assert.deepEqual(r.json().failures.map(({ provider, reason, status }: any) => [provider, reason, status]), [
+      ['openai', 'billing', 429], ['gemini', 'invalid_response', undefined],
+    ]);
+    assert.ok(r.json().failures[0].retry_at > Date.now());
+    assert.ok(!r.body.includes('PRIVATE_PROVIDER_TEXT'));
     const rv = r.json().review.result;
     assert.equal(rv.verdict, 'fit'); assert.equal(rv.score, 82); assert.equal(rv.questions.length, 3);
     assert.equal(rv.recommendation, 'reserve', 'несуществующая «другая вакансия» не принимается');
@@ -522,7 +527,9 @@ test('ИИ-оценка кандидата: без ключа сервис не�
     while ((await get(hr, jobUrl)).json().status === 'queued') {
       assert.equal(await runOne(), true);
     }
-    assert.equal((await get(hr, jobUrl)).json().status, 'done');
+    const jobStatus = (await get(hr, jobUrl)).json();
+    assert.equal(jobStatus.status, 'done');
+    assert.deepEqual(jobStatus.failures.map((failure: any) => failure.reason), ['billing', 'invalid_response']);
     assert.equal(sent.length, beforeJob + 1);
     assert.ok(sent.at(-1)?.includes('ООО Альфа'));
     assert.equal((await send(hr, 'PUT', `/api/hire/applicants/${a.id}/profile`, { text })).statusCode, 200);
@@ -536,6 +543,7 @@ test('ИИ-оценка кандидата: без ключа сервис не�
     const invalidStatus = await get(hr, `/api/hire/ai-review-jobs/${invalidJob}`);
     assert.equal(invalidStatus.statusCode, 502);
     assert.equal(invalidStatus.json().error, 'ai_bad_answer');
+    assert.deepEqual(invalidStatus.json().failures.map((failure: any) => failure.reason), ['billing', 'invalid_response', 'invalid_response']);
     // мусор вместо JSON
     answer = 'не знаю';
     assert.equal((await send(hr, 'POST', `/api/hire/pipeline/${p.id}/ai-review`)).statusCode, 502);

@@ -16,7 +16,7 @@ import { extractText, resumeKind } from './hire-parse.js';
 import { hasProfile, parseResume, profileForAi, type ResumeProfile } from './hire-profile.js';
 import { aiExtractProfile, aiReviewCandidate } from '../hire-ai.js';
 import { AiUnavailable, aiStatus } from '../ai.js';
-import { hireAvailability } from '../hire-provider.js';
+import { HireInvalidResponse, HireProviderFailure, hireAvailability, type HireFailure } from '../hire-provider.js';
 import { onJob } from '../jobs.js';
 
 const TR: Record<string, string> = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya', ў: 'o', қ: 'q', ғ: 'g', ҳ: 'h' };
@@ -200,8 +200,16 @@ export async function hireDigest(): Promise<number> {
   return total;
 }
 
-function reviewError(status: number, error: string, reason?: string | null) {
-  return { status, error: { error, ...(reason ? { reason } : {}) } };
+function reviewError(status: number, error: string, reason?: string | null, failures?: HireFailure[]) {
+  return { status, error: { error, ...(reason ? { reason } : {}), ...(failures?.length ? { failures } : {}) } };
+}
+
+function reviewFailure(error: unknown) {
+  if (error instanceof AiUnavailable) return reviewError(503, 'ai_unavailable', error.reason);
+  if (error instanceof HireProviderFailure) {
+    return reviewError(502, error instanceof HireInvalidResponse ? 'ai_bad_answer' : 'ai_error', null, error.failures);
+  }
+  return reviewError(502, 'ai_error');
 }
 
 async function reviewInput(pid: number, userId: number) {
@@ -233,8 +241,8 @@ async function runHireReview(pid: number, user: Pick<AuthUser, 'id' | 'lang' | '
     });
     if (!row) return reviewError(404, 'not_found');
     await audit(null, 'hire_ai_review', String(pid), { verdict: r.review.verdict, recommendation: r.review.recommendation }, user.id);
-    return { review: { ...row, by_name: user.name }, consent: p.consent };
-  } catch (e) { return e instanceof AiUnavailable ? reviewError(503, 'ai_unavailable', e.reason) : reviewError(502, 'ai_error'); }
+    return { review: { ...row, by_name: user.name }, consent: p.consent, failures: r.failures };
+  } catch (error) { return reviewFailure(error); }
 }
 
 export function registerHireReviewJob() {
@@ -242,9 +250,8 @@ export function registerHireReviewJob() {
     const user = (await q(`SELECT u.id,u.lang,u.name FROM users u WHERE u.id=$1 AND u.active
       AND EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role IN ('hr','recruiter','admin'))`, [userId])).rows[0];
     const result = user ? await runHireReview(pipelineId, user) : reviewError(403, 'forbidden');
-    if ('error' in result) {
-      await q("UPDATE jobs SET payload=payload || jsonb_build_object('outcome',$2::jsonb) WHERE id=$1", [jobId, JSON.stringify(result)]);
-    }
+    const notice = 'error' in result ? result : { failures: result.failures };
+    await q("UPDATE jobs SET payload=payload || jsonb_build_object('outcome',$2::jsonb) WHERE id=$1", [jobId, JSON.stringify(notice)]);
   });
 }
 
@@ -703,11 +710,14 @@ export async function hireRoutes(app: FastifyInstance) {
     if (!a) return err(reply, 404, 'not_found');
     if (!pr?.current_resume || !pr.raw_text?.trim()) return err(reply, 400, 'no_resume');
     try {
-      const prof = await aiExtractProfile(pr.raw_text, req.user!, [a.first_name, a.last_name, a.middle_name]);
-      if (!prof || !hasProfile(prof)) return err(reply, 502, 'ai_bad_answer');
-      await saveProfile(id, prof, pr.raw_text, 'ai', req.user!.id);
-      return { ok: true };
-    } catch (e) { return e instanceof AiUnavailable ? err(reply, 503, 'ai_unavailable', { reason: e.reason }) : err(reply, 502, 'ai_error'); }
+      const result = await aiExtractProfile(pr.raw_text, req.user!, [a.first_name, a.last_name, a.middle_name]);
+      if (!result || !hasProfile(result.profile)) return err(reply, 502, 'ai_bad_answer');
+      await saveProfile(id, result.profile, pr.raw_text, 'ai', req.user!.id);
+      return { ok: true, failures: result.failures };
+    } catch (error) {
+      const failure = reviewFailure(error);
+      return reply.code(failure.status).send(failure.error);
+    }
   });
   app.get('/api/hire/ai/status', R_ONLY, async (req) => { const s = await aiStatus('recruiter', req.user!.id, hireAvailability()); return { available: s.available, reason: s.reason }; });
   app.post('/api/hire/pipeline/:id/ai-review', R_ONLY, async (req, reply) => {
@@ -740,7 +750,7 @@ export async function hireRoutes(app: FastifyInstance) {
     if (!job) return err(reply, 404, 'not_found');
     if (job.status === 'failed' || job.expired) return err(reply, 502, 'ai_error');
     if (job.status === 'done' && job.outcome?.error) return reply.code(job.outcome.status).send(job.outcome.error);
-    return { status: job.status };
+    return { status: job.status, ...(job.status === 'done' && job.outcome?.failures?.length ? { failures: job.outcome.failures } : {}) };
   });
   app.post('/api/hire/ai-reviews/:id/note', R_ONLY, async (req, reply) => {
     // короткая заметка ИИ в историю кандидата — только по нажатию рекрутёра

@@ -1,8 +1,18 @@
 import { openrouterBody, openrouterChain, type AiProvider } from './ai.js';
 
 type Provider = 'gemini' | 'anthropic' | 'openai' | 'openrouter' | 'ollama';
-const cooldown = new Map<Provider, number>();
-export class HireInvalidResponse extends Error {}
+type FailureReason = 'billing' | 'rate_limit' | 'authentication' | 'permission' | 'model_missing' | 'invalid_request' |
+  'provider_error' | 'invalid_response' | 'timeout' | 'dns' | 'connection' | 'invalid_endpoint' | 'memory' | 'busy' | 'network';
+export type HireFailure = { provider: Provider; model: string; reason: FailureReason; status?: number; retry_at?: number };
+const cooldown = new Map<Provider, { until: number; reason: FailureReason; status: number }>();
+
+export class HireProviderFailure extends Error {
+  constructor(readonly failures: HireFailure[]) {
+    super(failures.map(({ provider, model, reason, status }) => `${provider}:${model}:${reason}${status ? ` (HTTP ${status})` : ''}`).join(', ') || 'No available hire model');
+  }
+}
+export class HireInvalidResponse extends HireProviderFailure {}
+class InvalidOllamaEndpoint extends Error {}
 
 function providers(fallbackModel: string) {
   const env = process.env;
@@ -26,19 +36,50 @@ export const hireAvailability = () => ({
 });
 
 function ollamaChatUrl() {
-  const url = new URL(process.env.HIRE_LOCAL_URL || 'http://127.0.0.1:11434');
+  let url: URL;
+  try { url = new URL(process.env.HIRE_LOCAL_URL || 'http://127.0.0.1:11434'); }
+  catch { throw new InvalidOllamaEndpoint(); }
   const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
   const railway = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.railway\.internal$/i.test(url.hostname);
   if ((!loopback && !railway) || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
-    throw new Error('Ollama requires a loopback or Railway private endpoint');
+    throw new InvalidOllamaEndpoint();
   }
   return new URL('/api/chat', url).href;
 }
 
 class ProviderError extends Error {
-  constructor(readonly status: number, readonly retryAfter: string | null) {
+  constructor(readonly status: number, readonly retryAfter: string | null, readonly reason: FailureReason) {
     super(`HTTP ${status}`);
   }
+}
+
+// Provider text may contain the request or secrets. Classify it locally and keep only the categorical reason.
+function httpFailure(status: number, body: any): FailureReason {
+  const error = body?.error;
+  const detail = typeof error === 'string' ? error : `${error?.code ?? ''} ${error?.type ?? ''} ${error?.message ?? ''}`;
+  if (status === 402 || /credit[_ ]balance|insufficient[_ ]quota|billing|payment required|spend limit/i.test(detail)) return 'billing';
+  if (status === 429 || /rate[_ ]limit/i.test(detail)) return 'rate_limit';
+  if (status === 401 || /api[_ ]key[_ ]invalid|api key not valid|invalid api key|invalid x-api-key|user not found/i.test(detail)) return 'authentication';
+  if (status === 403) return 'permission';
+  if (status === 404 || /model[_ ]not[_ ]found|model.{0,80}(not found|does not exist)/i.test(detail)) return 'model_missing';
+  if (/out of memory|insufficient memory|requires more system memory|failed to allocate/i.test(detail)) return 'memory';
+  if (status === 408 || status === 504 || /timed out|timeout/i.test(detail)) return 'timeout';
+  if (status === 503 || status === 529 || /overload|too many requests/i.test(detail)) return 'busy';
+  return status < 500 ? 'invalid_request' : 'provider_error';
+}
+
+function failureReason(error: unknown): FailureReason {
+  if (error instanceof ProviderError) return error.reason;
+  if (error instanceof InvalidOllamaEndpoint) return 'invalid_endpoint';
+  if (error instanceof SyntaxError) return 'invalid_response';
+  if (error instanceof Error) {
+    if (error.name === 'TimeoutError') return 'timeout';
+    const code = (error.cause as { code?: string } | undefined)?.code;
+    if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'dns';
+    if (code === 'ECONNREFUSED' || code === 'ECONNRESET') return 'connection';
+    if (code === 'ETIMEDOUT' || code === 'UND_ERR_CONNECT_TIMEOUT') return 'timeout';
+  }
+  return 'network';
 }
 
 async function jsonRequest(url: string, body: object, headers: Record<string, string>, timeout: number) {
@@ -51,8 +92,8 @@ async function jsonRequest(url: string, body: object, headers: Record<string, st
   });
   if (!response.ok) {
     const retryAfter = response.headers?.get('retry-after') ?? null;
-    await response.body?.cancel();
-    throw new ProviderError(response.status, retryAfter);
+    const error = await response.json().catch(() => null);
+    throw new ProviderError(response.status, retryAfter, httpFailure(response.status, error));
   }
   return response.json();
 }
@@ -63,15 +104,21 @@ function retryDelay(value: string | null): number {
   return Number.isFinite(ms) ? Math.max(1000, ms) : 60_000;
 }
 
-export const hireProvider: AiProvider = async (fallbackModel, system, messages, maxTokens, options) => {
-  const failures: string[] = [];
-  let invalid = false;
+export const hireProvider = async (
+  ...[fallbackModel, system, messages, maxTokens, options, failures = []]: [...Parameters<AiProvider>, HireFailure[]?]
+): ReturnType<AiProvider> => {
   const deadline = Date.now() + 60_000;
   const localOnly = options.localOnly || localMode();
   for (const { name, key, model } of providers(fallbackModel)) {
-    if (!key || (localOnly && name !== 'ollama') || (cooldown.get(name) ?? 0) > Date.now()) continue;
+    if (!key || (localOnly && name !== 'ollama')) continue;
+    const label = /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,100}$/.test(model) ? model : '';
+    const cooling = cooldown.get(name);
+    if (cooling && cooling.until > Date.now()) {
+      failures.push({ provider: name, model: label, reason: cooling.reason, status: cooling.status, retry_at: cooling.until });
+      continue;
+    }
     const timeout = name === 'ollama' ? 240_000 : Math.min(19_000, deadline - Date.now());
-    if (timeout <= 0) continue;
+    if (timeout <= 0) { failures.push({ provider: name, model: label, reason: 'timeout' }); continue; }
     const chat = [{ role: 'system', content: system }, ...messages];
     try {
       let text: unknown;
@@ -126,21 +173,21 @@ export const hireProvider: AiProvider = async (fallbackModel, system, messages, 
         }
       }
       if (typeof text !== 'string' || !text.trim() || (options.validate && !options.validate(text))) {
-        invalid = true;
-        failures.push(`${name}:invalid_response`);
+        failures.push({ provider: name, model: label, reason: 'invalid_response' });
         continue;
       }
       return { text, tokens_in, tokens_out, cost, model: name === 'openrouter' ? model : `${name}:${model}` };
     } catch (error) {
-      const status = error instanceof ProviderError ? error.status : null;
-      if (name !== 'ollama' && error instanceof ProviderError && (status === 402 || status === 429)) {
-        cooldown.set(name, Date.now() + retryDelay(error.retryAfter));
+      const reason = failureReason(error);
+      const status = error instanceof ProviderError ? error.status : undefined;
+      let retry_at: number | undefined;
+      if (name !== 'ollama' && error instanceof ProviderError && (reason === 'billing' || reason === 'rate_limit')) {
+        retry_at = Date.now() + retryDelay(error.retryAfter);
+        cooldown.set(name, { until: retry_at, reason, status: error.status });
       }
-      const failure = status ? `HTTP ${status}` : error instanceof Error && error.name === 'TimeoutError' ? 'timeout' : 'unavailable';
-      failures.push(`${name}:${failure}`);
+      failures.push({ provider: name, model: label, reason, status, retry_at });
     }
   }
-  const message = failures.join(', ') || 'No available hire model';
-  if (invalid) throw new HireInvalidResponse(message);
-  throw new Error(message);
+  if (failures.some((failure) => failure.reason === 'invalid_response')) throw new HireInvalidResponse(failures);
+  throw new HireProviderFailure(failures);
 };
