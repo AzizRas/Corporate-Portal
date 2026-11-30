@@ -88,8 +88,8 @@
     {#each shown as p (p.id)}
       <article class="card g-post" class:pinned={p.pinned} class:ann={p.kind === 'announce'}>
         <div class="head">
-          <Avatar u={{ id: p.user_id, name: p.author, avatar_v: p.avatar_v, bday: p.bday }} size={44} />
-          <div class="u-7f784dd"><b>{p.author}</b>{#if p.bday}<span class="small"> <Icon inline name="cake" /></span>{/if}<div class="muted xs">{p.status || p.author_position} · {fmtDateTime(p.created_at)}</div></div>
+          <a href="#/people/{p.user_id}?tab=profile" aria-label={p.author}><Avatar u={{ id: p.user_id, name: p.author, avatar_v: p.avatar_v, bday: p.bday }} size={44} /></a>
+          <div class="u-7f784dd"><a href="#/people/{p.user_id}?tab=profile"><b>{p.author}</b></a>{#if p.bday}<span class="small"> <Icon inline name="cake" /></span>{/if}<div class="muted xs">{p.status || p.author_position} · {fmtDateTime(p.created_at)}</div></div>
           <span class="chip u-8c46ff0"><Icon inline name={icon(p.kind)} /> {st('nw_' + p.kind)}</span>
           {#if p.pinned}<span class="amber xs"><Icon inline name="pin" /></span>{/if}
         </div>
@@ -105,8 +105,8 @@
           <div class="stack u-555f50d">
             {#each open[p.id] as c}
               <div class="row u-a891081">
-                <Avatar u={{ id: c.user_id, name: c.author, avatar_v: c.avatar_v, bday: c.bday }} size={32} />
-                <div class="small u-3922d32"><b>{c.author}</b> <span class="muted xs">{fmtDateTime(c.created_at)}</span><div class="u-28c23e4">{c.body}</div></div>
+                <a href="#/people/{c.user_id}?tab=profile" aria-label={c.author}><Avatar u={{ id: c.user_id, name: c.author, avatar_v: c.avatar_v, bday: c.bday }} size={32} /></a>
+                <div class="small u-3922d32"><a href="#/people/{c.user_id}?tab=profile"><b>{c.author}</b></a> <span class="muted xs">{fmtDateTime(c.created_at)}</span><div class="u-28c23e4">{c.body}</div></div>
               </div>
             {/each}
             <form class="row" onsubmit={(e) => { e.preventDefault(); comment(p); }}>

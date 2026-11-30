@@ -49,6 +49,14 @@
     } catch { perr = st('pf_photo_err'); } finally { busy = false; (e.currentTarget as HTMLInputElement).value = ''; }
   }
   async function dropPhoto() { await api.del('/api/me/avatar'); await loadMe(); }
+  let presence = $state<boolean | null>(null), presenceBusy = $state(false), presenceError = $state(false);
+  api.get<{ visible: boolean }>('/api/me/presence').then((r) => (presence = r.visible)).catch(() => {});
+  async function togglePresence(visible: boolean) {
+    presenceBusy = true; presenceError = false;
+    try { presence = (await api.put<{ visible: boolean }>('/api/me/presence', { visible })).visible; }
+    catch { presenceError = true; }
+    finally { presenceBusy = false; }
+  }
 </script>
 
 {#if tab !== 'pay'}
@@ -72,6 +80,17 @@
     <p class="muted xs">{loMsg || wt('lo_others_hint')}</p>
   </section>
   <section class="card stack"><h3 class="card-title">{wt('tr_restart')}</h3><p class="muted small">{wt('tr_restart_hint')}</p><button class="btn grad u-c9adc42" onclick={restartTour}>{wt('tr_restart')}</button></section>
+  {#if presence !== null}
+    <section class="card stack">
+      <label class="chk"><input type="checkbox" checked={presence} disabled={presenceBusy} onchange={(e) => {
+        const input = e.currentTarget;
+        const visible = input.checked;
+        input.checked = presence ?? false;
+        void togglePresence(visible);
+      }} /> {app.lang === 'uz' ? 'So‘nggi faolligimni hamkasblarga ko‘rsatish' : 'Показывать коллегам мою последнюю активность'}</label>
+      {#if presenceError}<p class="alert" role="alert">{app.lang === 'uz' ? 'Sozlama saqlanmadi.' : 'Не удалось сохранить настройку.'}</p>{/if}
+    </section>
+  {/if}
   <NotifyPrefs />
   <TwoFactor />
   <TelegramLink />

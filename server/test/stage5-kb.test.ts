@@ -147,18 +147,32 @@ test('G: Jev — обезличивание, разбор ответа, журн
   assert.ok((await pool.query(`SELECT 1 FROM ai_usage WHERE role='decide'`)).rows.length, 'расход учтён');
 });
 
-test('G: модерация чата — предупреждение, отправка «всё равно» помечается; личные чаты не проверяются', async () => {
-  const s = await app.inject({ method: 'PUT', url: '/api/admin/decide', payload: { moderate: true }, ...(await login('admin', 'admin-test-1')) });
-  assert.equal(s.json().cfg.moderate, true);
+test('G: модерация блокирует отправку и правку, включая личные чаты', async () => {
+  const adm = await login('admin', 'admin-test-1');
+  const enable = (moderate: boolean) => app.inject({ method: 'PUT', url: '/api/admin/decide', payload: { moderate }, ...adm });
+  assert.equal((await enable(true)).json().cfg.moderate, true);
   const op = await login('op1');
-  const r = await send(op, 'POST', '/api/chat/general', { body: 'ну ты и бездарь, честно' });
-  assert.equal(r.statusCode, 409); assert.deepEqual(r.json().reasons.sort(), ['pii', 'rude']);
-  const f = await send(op, 'POST', '/api/chat/general', { body: 'ну ты и бездарь, честно', force: true });
-  assert.equal(f.statusCode, 200);
-  assert.equal((await pool.query(`SELECT flagged FROM chat_messages WHERE id=$1`, [f.json().id])).rows[0].flagged, 'rude,pii');
-  const peer = (await pool.query(`SELECT id FROM users WHERE login='op2'`)).rows[0].id;
-  const ch = (await send(op, 'POST', '/api/chat/dm', { user_id: peer })).json().channel;
-  assert.equal((await send(op, 'POST', `/api/chat/${ch}`, { body: 'личное сообщение без проверки' })).statusCode, 200);
+  const peer = (await pool.query("SELECT id FROM users WHERE login='op2'")).rows[0].id;
+  const channel = (await send(op, 'POST', '/api/chat/dm', { user_id: peer })).json().channel;
+  const abuse = 'ну ты и бездарь, честно';
+  dec.setJevSender(async (body) => ({ answers: Object.fromEntries(
+    Object.keys(body.questions).map((key) => [key, { probability: key === 'abuse' && body.state.includes('бездарь') ? 0.95 : 0.05 }]),
+  ) }));
+  try {
+    for (const ch of ['general', channel]) {
+      const denied = await send(op, 'POST', `/api/chat/${ch}`, { body: abuse, force: true });
+      assert.equal(denied.statusCode, 409);
+      assert.deepEqual(denied.json().reasons, ['abuse']);
+    }
+    const normal = await send(op, 'POST', `/api/chat/${channel}`, { body: 'Я не согласен с изменением графика.' });
+    assert.equal(normal.statusCode, 200, normal.body);
+    const edit = await app.inject({ method: 'PATCH', url: `/api/chat/message/${normal.json().id}`, payload: { body: abuse }, ...op });
+    assert.equal(edit.statusCode, 409);
+    const { rows } = await pool.query('SELECT body FROM chat_messages WHERE body=$1', [abuse]);
+    assert.equal(rows.length, 0);
+    dec.setJevSender(async () => ({ answers: {} }));
+    assert.equal((await send(op, 'POST', `/api/chat/${channel}`, { body: 'Доброе утро' })).statusCode, 503);
+  } finally { await enable(false); }
 });
 
 test('G: вопрос в очереди получает раздел и срочность (фоновая задача)', async () => {

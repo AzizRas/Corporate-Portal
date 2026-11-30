@@ -119,8 +119,8 @@
       <h3 class="card-title">{ot('staff')} ({pick.direct})</h3>
       {#each pick.people as p (p.id)}
         <div class="pr" class:hit={matches(p, q)}>
-          <Avatar u={p} size={38} />
-          <span class="pi"><b>{p.name}</b><span class="muted xs">{p.position}</span></span>
+          <a href="#/people/{p.id}?tab=profile" aria-label={p.name}><Avatar u={p} size={38} /></a>
+          <a class="pi" href="#/people/{p.id}?tab=profile"><b>{p.name}</b><span class="muted xs">{p.position}</span></a>
           {#if p.employment === 'intern'}<span class="chip sm">{ot('intern')}</span>{/if}
           {#if p.on_leave}<span class="chip sm"><Icon inline name="palm" /> {ot('onLeave')}</span>{/if}
         </div>

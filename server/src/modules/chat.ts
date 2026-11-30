@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { q, tx } from '../db.js';
 import { pushTo } from '../push.js';
-import { decide, decideAvailable } from '../ai-decide.js';
+import { checkChatText, strictChatModeration } from '../chat-moderation.js';
 import { STICKERS } from '../stickers.js';
 import { audit, hasRole, requireAuth, type AuthUser } from '../auth.js';
 import { bdaySql, notify } from '../notify.js';
@@ -58,6 +58,16 @@ const chatChanged = (ch: string) => chatBus.emit('change', ch);
 export async function chatRoutes(app: FastifyInstance) {
   const auth = { preHandler: requireAuth };
   const err = (reply: any, code: number, error: string) => reply.code(code).send({ error });
+  async function moderationError(reply: import('fastify').FastifyReply, body: string) {
+    const result = await checkChatText(body);
+    if (result.unavailable) {
+      reply.code(503).send({ error: 'moderation_unavailable' });
+      return true;
+    }
+    if (!result.reasons.length) return false;
+    reply.code(409).send({ error: 'moderation', reasons: result.reasons });
+    return true;
+  }
   const maxId = async (ch: string) => Number((await q('SELECT COALESCE(max(id),0) AS m FROM chat_messages WHERE channel=$1', [ch])).rows[0].m);
   const sysMsg = (ch: string, actor: number, meta: Record<string, unknown>) =>
     q(`INSERT INTO chat_messages(channel,user_id,body,system) VALUES($1,$2,'',$3) RETURNING id`, [ch, actor, JSON.stringify(meta)]);
@@ -111,13 +121,16 @@ export async function chatRoutes(app: FastifyInstance) {
     return { messages: msgs, updated, now, typing: activeTyping, peer, has_more: more, readers, channel: c, can_moderate: canModerate(u, c) };
   });
 
-  async function post(req: any, reply: any, ch: string, fields: { body: string; reply_to?: number; mentions?: number[]; sticker?: any; fwd_from?: string; force?: boolean }, file?: { name: string; mime: string; size: number; path: string }) {
+  async function post(req: any, reply: any, ch: string, fields: { body: string; reply_to?: number; mentions?: number[]; sticker?: any; fwd_from?: string }, file?: { name: string; mime: string; size: number; path: string }) {
     const u = req.user as AuthUser;
     const c = await chatAccess(u, ch);
     if (!c) return err(reply, 403, 'forbidden');
     if (c.archived) return err(reply, 409, 'archived');
     if (c.kind === 'dm' && c.peer && !c.peer.active) return err(reply, 409, 'peer_gone');
     const body = fields.body.trim().slice(0, 1000);
+    if (strictChatModeration() && fields.sticker && !STICKERS.some((code) => code === fields.sticker)) {
+      return err(reply, 415, 'moderation_attachment');
+    }
     let sticker: string | null = null;
     if (typeof fields.sticker === 'string') {
       const code = fields.sticker;
@@ -132,16 +145,8 @@ export async function chatRoutes(app: FastifyInstance) {
       sticker = JSON.stringify(fields.sticker);
     }
     if (!body && !file && !sticker) return err(reply, 400, 'empty');
-    let flagged: string | null = null;
-    if (body.length >= 6 && c.kind !== 'dm' && (await decideAvailable('moderate'))) {
-      const d = await decide('moderate', body, {
-        rude: { type: 'noul', instructions: 'Сообщение грубое, оскорбительное или унижает кого-то?' },
-        pii: { type: 'noul', instructions: 'В сообщении есть персональные данные клиента (телефон, паспорт, номер карты, адрес)?' },
-      });
-      const reasons = Object.entries(d ?? {}).filter(([, a]) => a.yes && a.confidence >= 0.7).map(([k]) => k);
-      if (reasons.length && !fields.force) return reply.code(409).send({ error: 'moderation', reasons });
-      if (reasons.length) flagged = reasons.join(',');
-    }
+    const blocked = await moderationError(reply, body);
+    if (blocked) return;
     let replyTo: number | null = null, replyOwner: number | null = null;
     if (fields.reply_to) {
       const rp = (await q('SELECT id,user_id FROM chat_messages WHERE id=$1 AND channel=$2', [Number(fields.reply_to), ch])).rows[0];
@@ -154,7 +159,7 @@ export async function chatRoutes(app: FastifyInstance) {
       mentions = mentions.filter((id) => mem.has(id));
     }
     const finalBody = body || (fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : '🎨 [Стикер]');
-    const id = Number((await q('INSERT INTO chat_messages(channel,user_id,body,reply_to,mentions,sticker,fwd_from,flagged) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id', [ch, u.id, finalBody, replyTo, mentions, sticker, fields.fwd_from?.slice(0, 80) ?? null, flagged])).rows[0].id);
+    const id = Number((await q('INSERT INTO chat_messages(channel,user_id,body,reply_to,mentions,sticker,fwd_from) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id', [ch, u.id, finalBody, replyTo, mentions, sticker, fields.fwd_from?.slice(0, 80) ?? null])).rows[0].id);
     if (file) await q('INSERT INTO chat_files(message_id,name,mime,size,path) VALUES($1,$2,$3,$4,$5)', [id, file.name, file.mime, file.size, file.path]);
     await markRead(u.id, ch, id);
     const link = `#/chat/${encodeURIComponent(ch)}`, preview = (body || (fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : `📎 ${file?.name ?? ''}`)).slice(0, 160);
@@ -168,8 +173,8 @@ export async function chatRoutes(app: FastifyInstance) {
     return { ok: true, id };
   }
   app.post('/api/chat/:ch', auth, async (req, reply) => {
-    const b = (req.body ?? {}) as { body?: string; reply_to?: number; mentions?: number[]; sticker?: any; fwd_from?: string; force?: boolean };
-    return post(req, reply, (req.params as any).ch, { body: String(b.body ?? ''), reply_to: b.reply_to, mentions: b.mentions, sticker: b.sticker, force: b.force === true });
+    const b = (req.body ?? {}) as { body?: string; reply_to?: number; mentions?: number[]; sticker?: any; fwd_from?: string };
+    return post(req, reply, (req.params as any).ch, { body: String(b.body ?? ''), reply_to: b.reply_to, mentions: b.mentions, sticker: b.sticker });
   });
 
   /* SSE поток для мгновенного получения сообщений (Real-Time) */
@@ -204,6 +209,8 @@ export async function chatRoutes(app: FastifyInstance) {
     if (Date.now() - new Date(m.created_at).getTime() > 86_400_000) return err(reply, 409, 'expired');
     const newBody = String((req.body as any)?.body ?? (req.body as any)?.text ?? '').trim().slice(0, 1000);
     if (!newBody) return err(reply, 400, 'empty');
+    const blocked = await moderationError(reply, newBody);
+    if (blocked) return;
     await q('UPDATE chat_messages SET body=$2, edited_at=now(), touched_at=now() WHERE id=$1', [id, newBody]);
     chatBus.emit(`chat:${m.channel}`, { type: 'edit_msg', channel: m.channel, messageId: id, body: newBody });
     return { ok: true };
@@ -271,6 +278,7 @@ export async function chatRoutes(app: FastifyInstance) {
   app.post('/api/chat/:ch/upload', auth, async (req, reply) => {
     const ch = (req.params as any).ch;
     if (!(await chatAccess(req.user!, ch))) return err(reply, 403, 'forbidden');
+    if (strictChatModeration()) return err(reply, 415, 'moderation_attachment');
     const file = await req.file().catch(() => undefined);
     if (!file) return err(reply, 400, 'no_file');
     const ext = (file.filename.split('.').pop() ?? '').toLowerCase();
