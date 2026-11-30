@@ -18,10 +18,22 @@ function providers(fallbackModel: string) {
   ] as const;
 }
 
+const localMode = () => process.env.HIRE_LOCAL_ONLY === '1';
+
 export const hireAvailability = () => ({
-  enabled: providers('').some((p) => !!p.key),
+  enabled: providers('').some((p) => !!p.key && (!localMode() || p.name === 'ollama')),
   localOnBudget: !!process.env.HIRE_LOCAL_MODEL,
 });
+
+function ollamaChatUrl() {
+  const url = new URL(process.env.HIRE_LOCAL_URL || 'http://127.0.0.1:11434');
+  const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+  const railway = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.railway\.internal$/i.test(url.hostname);
+  if ((!loopback && !railway) || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+    throw new Error('Ollama requires a loopback or Railway private endpoint');
+  }
+  return new URL('/api/chat', url).href;
+}
 
 class ProviderError extends Error {
   constructor(readonly status: number, readonly retryAfter: string | null) {
@@ -55,10 +67,11 @@ export const hireProvider: AiProvider = async (fallbackModel, system, messages, 
   const failures: string[] = [];
   let invalid = false;
   const deadline = Date.now() + 60_000;
+  const localOnly = options.localOnly || localMode();
   for (const { name, key, model } of providers(fallbackModel)) {
-    if (!key || (options.localOnly && name !== 'ollama') || (cooldown.get(name) ?? 0) > Date.now()) continue;
-    const timeout = Math.min(name === 'ollama' ? 60_000 : 19_000, deadline - Date.now());
-    if (timeout <= 0) break;
+    if (!key || (localOnly && name !== 'ollama') || (cooldown.get(name) ?? 0) > Date.now()) continue;
+    const timeout = name === 'ollama' ? 120_000 : Math.min(19_000, deadline - Date.now());
+    if (timeout <= 0) continue;
     const chat = [{ role: 'system', content: system }, ...messages];
     try {
       let text: unknown;
@@ -104,9 +117,7 @@ export const hireProvider: AiProvider = async (fallbackModel, system, messages, 
           break;
         }
         case 'ollama': {
-          const url = new URL('/api/chat', process.env.HIRE_LOCAL_URL || 'http://127.0.0.1:11434');
-          if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) throw new Error('Local Ollama must use a loopback address');
-          const data = await jsonRequest(url.href, { model, messages: chat, format: options.jsonSchema ?? 'json', stream: false, think: false, options: { num_predict: maxTokens } }, {}, timeout);
+          const data = await jsonRequest(ollamaChatUrl(), { model, messages: chat, format: options.jsonSchema ?? 'json', stream: false, think: false, options: { num_predict: maxTokens } }, {}, timeout);
           text = data.message?.content;
           tokens_in = data.prompt_eval_count || 0;
           tokens_out = data.eval_count || 0;
