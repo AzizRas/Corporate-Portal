@@ -316,7 +316,7 @@ test('Развитие: опрос 360° — раунды, кого оценив
   const r1 = self.find((t: any) => t.round === 1);
   assert.deepEqual(r1.comps.sort(), ['comm', 'empathy']);
   assert.equal((await send(dil, 'POST', '/api/growth/survey', { round: 1, target_id: me, answers: { comm: 3 } })).statusCode, 400, 'не все вопросы раунда');
-  assert.equal((await send(dil, 'POST', '/api/growth/survey', { round: 1, target_id: me, answers: { comm: 5, empathy: 3 } })).statusCode, 400, 'уровень вне 1–4');
+  assert.equal((await send(dil, 'POST', '/api/growth/survey', { round: 1, target_id: me, answers: { comm: 6, empathy: 3 } })).statusCode, 400, 'уровень вне 1–5');
   assert.equal((await send(dil, 'POST', '/api/growth/survey', { round: 1, target_id: me, answers: { comm: 3, empathy: 2 } })).statusCode, 200);
   assert.equal((await send(dil, 'POST', '/api/growth/survey', { round: 1, target_id: me, answers: { comm: 3, empathy: 2 } })).statusCode, 409);
   assert.equal((await send(dil, 'POST', '/api/growth/survey', { round: 1, target_id: await uid('buh'), answers: { comm: 3, empathy: 2 } })).statusCode, 403, 'чужого из другого отдела оценить нельзя');

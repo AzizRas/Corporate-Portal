@@ -55,7 +55,7 @@
   const soon = $derived(bd.filter((b) => !b.today));
   const md = (s: string) => `${s.slice(3, 5)}.${s.slice(0, 2)}`;
   const icon = (k: string) => ({ announce: 'news', kudos: 'heart', win: 'trophy', thought: 'idea' } as any)[k] ?? 'news';
-  const badgeEmoji = (b: string) => ({ star: '⭐ Звезда', rocket: '🚀 Ракета', heart: '❤️ Душа команды', genius: '💡 Гений', support: '🤝 Опора', hero: '🦸 Герой' } as any)[b] ?? '⭐';
+  const badgeLabel = (b: string) => ({ star: 'Звезда', rocket: 'Ракета', heart: 'Душа команды', genius: 'Гений', support: 'Опора', hero: 'Герой' } as any)[b] ?? '';
 </script>
 
 <header class="page-head">
@@ -64,7 +64,7 @@
     <p class="sub">{st('nw_sub')}</p>
   </div>
   <button class="btn grad" onclick={() => (showKudosModal = true)}>
-    ⭐ Сказать спасибо коллеге
+    Сказать спасибо коллеге
   </button>
 </header>
 
@@ -121,14 +121,14 @@
     <!-- Стена признания и Kudos -->
     {#if kudosList.length}
       <section class="card stack u-f3d7ce7">
-        <h3 class="card-title">⭐ Стена признания (Kudos)</h3>
+        <h3 class="card-title">Стена признания (Kudos)</h3>
         {#each kudosList.slice(0, 5) as k}
           <div class="kudos-item">
             <div class="row" style="gap: 8px;">
               <Avatar u={{ id: k.to_user_id, name: k.to_name, avatar_v: k.to_avatar_v, bday: false }} size={32} />
               <div style="flex: 1; min-width: 0;">
                 <b class="small">{k.to_name}</b>
-                <span class="kudos-badge">{badgeEmoji(k.badge)}</span>
+                <span class="kudos-badge">{badgeLabel(k.badge)}</span>
               </div>
             </div>
             <p class="small muted" style="margin-top: 4px; font-style: italic;">"{k.comment}"</p>
@@ -155,8 +155,8 @@
   <div class="modal-backdrop" onclick={() => (showKudosModal = false)} role="presentation">
     <div class="modal-box" onclick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
       <div class="modal-head">
-        <h3>⭐ Сказать спасибо коллеге</h3>
-        <button class="g-act" onclick={() => (showKudosModal = false)}>✕</button>
+        <h3>Сказать спасибо коллеге</h3>
+        <button class="g-act" aria-label={app.lang === "uz" ? "Yopish" : "Закрыть"} onclick={() => (showKudosModal = false)}>✕</button>
       </div>
       <form onsubmit={sendKudos} class="stack" style="gap: 14px; margin-top: 14px;">
         <label class="f">
@@ -171,12 +171,12 @@
         <label class="f">
           <span>Бейдж признания:</span>
           <select bind:value={kudosBadge}>
-            <option value="star">⭐ Звезда</option>
-            <option value="rocket">🚀 Ракета</option>
-            <option value="heart">❤️ Душа команды</option>
-            <option value="genius">💡 Гений</option>
-            <option value="support">🤝 Опора</option>
-            <option value="hero">🦸 Герой</option>
+            <option value="star">Звезда</option>
+            <option value="rocket">Ракета</option>
+            <option value="heart">Душа команды</option>
+            <option value="genius">Гений</option>
+            <option value="support">Опора</option>
+            <option value="hero">Герой</option>
           </select>
         </label>
         <label class="f">

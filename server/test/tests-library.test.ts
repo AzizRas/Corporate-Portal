@@ -129,7 +129,7 @@ test('все тексты тестов есть на русском и узбе�
       for (const [k, v] of Object.entries(o)) walk(v, `${path}.${k}`);
     }
   };
-  assert.equal(SEED_TESTS.length, 7);
+  assert.equal(SEED_TESTS.length, 10);
   for (const t of SEED_TESTS) { walk(t.title, `${t.slug}.title`); walk(t.descr, `${t.slug}.descr`); walk(t.config, t.slug); }
 });
 
@@ -138,10 +138,10 @@ test('без входа тесты, библиотека и советы зак�
   for (const u of ['/api/tests', '/api/library', '/api/wellness/tips', '/api/wellness/stats']) assert.equal((await app.inject({ url: u })).statusCode, 401, u);
 });
 
-test('каталог: 14 встроенных тестов; проходящему не отдаются ключи ответов', async () => {
+test('каталог: 17 встроенных тестов; проходящему не отдаются ключи ответов', async () => {
   const op1 = await login('op1');
   const r = (await get(op1, '/api/tests')).json();
-  assert.equal(r.tests.length, 14);
+  assert.equal(r.tests.length, 17);
   const big5 = (await get(op1, '/api/tests/big5')).json();
   assert.equal(JSON.stringify(big5.questions).includes('rev') || JSON.stringify(big5.questions).includes('"s"'), false, 'ключи шкал не раскрываются');
   assert.equal(r.can_team, false);

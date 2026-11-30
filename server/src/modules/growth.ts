@@ -70,7 +70,7 @@ async function tasksFor(r: AuthUser, period: string) {
   return tasks.filter((t) => t.target);
 }
 
-const levelOk = (v: unknown) => typeof v === 'number' && v >= 1 && v <= 5;
+const levelOk = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 5;
 
 /* ---------- ИИ ---------- */
 async function aiContext(t: Row) {
