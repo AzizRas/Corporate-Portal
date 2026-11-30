@@ -464,10 +464,22 @@ test('ИИ-оценка кандидата: без ключа сервис не�
   assert.equal((await get(hr, '/api/hire/ai/status')).json().available, false);
 
   const realFetch = globalThis.fetch; const sent: string[] = [];
+  const attempts: string[] = [];
+  process.env.OPENAI_API_KEY = 'test';
+  process.env.GEMINI_API_KEY = 'test';
   process.env.ANTHROPIC_API_KEY = 'test';
   let answer = JSON.stringify({ verdict: 'fit', score: 82, summary: 'Опыт в колл-центре 2 года.', strengths: ['CRM', 'Входящие звонки'], gaps: ['Нет данных об узбекском в работе'], risks: [], questions: ['Сколько звонков в день?', 'Какая CRM?', 'Как решали жалобы?'], recommendation: 'other_vacancy', other_vacancy_id: 999999, reason: 'Подходит.', note: 'Сильный кандидат на оператора.' });
   globalThis.fetch = (async (url: any, init: any) => {
+    if (String(url).includes('api.openai.com')) {
+      attempts.push('openai');
+      return new Response(null, { status: 429, headers: { 'retry-after': '60' } });
+    }
+    if (String(url).includes('generativelanguage.googleapis.com')) {
+      attempts.push('gemini');
+      return Response.json({ candidates: [{ content: { parts: [{ text: '{"verdict":"fit","score":20}' }] } }] });
+    }
     if (!String(url).includes('anthropic.com')) return realFetch(url, init);
+    attempts.push('anthropic');
     const body = JSON.parse(init.body); sent.push(body.messages.map((m: any) => m.content).join('\n'));
     return { ok: true, json: async () => ({ content: [{ type: 'text', text: answer }], usage: { input_tokens: 10, output_tokens: 5 } }) } as any;
   }) as any;
@@ -475,6 +487,9 @@ test('ИИ-оценка кандидата: без ключа сервис не�
     assert.equal((await get(hr, '/api/hire/ai/status')).json().available, true);
     const r = await send(hr, 'POST', `/api/hire/pipeline/${p.id}/ai-review`);
     assert.equal(r.statusCode, 200, r.body);
+    assert.deepEqual(attempts, ['openai', 'gemini', 'anthropic']);
+    assert.match(r.json().review.model, /^anthropic:/);
+    assert.equal(r.json().consent, 'none');
     const rv = r.json().review.result;
     assert.equal(rv.verdict, 'fit'); assert.equal(rv.score, 82); assert.equal(rv.questions.length, 3);
     assert.equal(rv.recommendation, 'reserve', 'несуществующая «другая вакансия» не принимается');
@@ -485,6 +500,17 @@ test('ИИ-оценка кандидата: без ключа сервис не�
     answer = JSON.stringify({ verdict: 'maybe', score: 50, summary: 'Скорее склад.', recommendation: 'other_vacancy', other_vacancy_id: v2.id, reason: 'x', note: 'Рассмотреть склад.' });
     const r2 = (await send(hr, 'POST', `/api/hire/pipeline/${p.id}/ai-review`)).json();
     assert.equal(r2.review.result.other_vacancy_id, v2.id);
+    assert.deepEqual(attempts.slice(3), ['gemini', 'anthropic']);
+    const scan = await upload(hr, `/api/hire/applicants/${a.id}/resume`, Buffer.from('%PDF-1.7\nUnreadable'), 'scan.pdf');
+    assert.equal(scan.statusCode, 200);
+    assert.equal(scan.json().text_ready, false);
+    assert.equal((await send(hr, 'POST', `/api/hire/pipeline/${p.id}/ai-review`)).json().error, 'no_resume');
+    assert.equal((await send(hr, 'PUT', `/api/hire/applicants/${a.id}/profile`, { text })).statusCode, 200);
+    const noDescription = (await send(hr, 'POST', '/api/hire/vacancies', { title: 'Без требований' })).json().vacancy;
+    const noCriteria = (await send(hr, 'POST', `/api/hire/vacancies/${noDescription.id}/applicants`, { applicant_id: a.id })).json().pipeline;
+    assert.equal((await send(hr, 'POST', `/api/hire/pipeline/${noCriteria.id}/ai-review`)).json().error, 'no_requirements');
+    answer = JSON.stringify({ verdict: 'fit', score: 20, summary: 'Противоречивый результат', recommendation: 'advance' });
+    assert.equal((await send(hr, 'POST', `/api/hire/pipeline/${p.id}/ai-review`)).json().error, 'ai_bad_answer');
     // мусор вместо JSON
     answer = 'не знаю';
     assert.equal((await send(hr, 'POST', `/api/hire/pipeline/${p.id}/ai-review`)).statusCode, 502);
@@ -500,7 +526,12 @@ test('ИИ-оценка кандидата: без ключа сервис не�
     // анонимизация стирает профиль и оценки
     assert.equal((await send(adm, 'POST', `/api/hire/applicants/${a.id}/anonymize`)).statusCode, 200);
     assert.equal(Number((await pool.query(`SELECT (SELECT count(*) FROM hire_applicant_profile WHERE applicant_id=$1)+(SELECT count(*) FROM hire_ai_reviews WHERE applicant_id=$1) AS n`, [a.id])).rows[0].n), 0);
-  } finally { globalThis.fetch = realFetch; delete process.env.ANTHROPIC_API_KEY; }
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.OPENAI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.ANTHROPIC_API_KEY;
+  }
 });
 
 test('Шаблоны сообщений кандидатам: русские и узбекские на все случаи, повторный запуск ничего не дублирует, свои шаблоны не трогаются', async () => {

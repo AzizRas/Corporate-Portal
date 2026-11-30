@@ -3,40 +3,44 @@
   import { ht, toast, errText, fmtDT } from './store.svelte';
 
   // ИИ-оценка кандидата под вакансию. Это совет: решение принимает рекрутёр.
-  let { applicantId, pipelines, reviews, aiOn, aiReason, consent, hasResume, onchange }: {
-    applicantId: number; pipelines: any[]; reviews: any[]; aiOn: boolean; aiReason: string | null; consent: string; hasResume: boolean; onchange: () => void;
+  let { pipelines, reviews, aiOn, aiReason, hasResume, onchange, busy = $bindable(false) }: {
+    busy?: boolean; pipelines: any[]; reviews: any[]; aiOn: boolean; aiReason: string | null; hasResume: boolean; onchange: () => void | Promise<void>;
   } = $props();
-  let pid = $state(0), busy = $state(false);
+  let pid = $state(0);
+  let panel: HTMLElement;
   const open = $derived(pipelines.filter((p) => p.vacancy_state !== 'closed'));
-  const cur = $derived(pid || open[0]?.id || 0);
-  const mine = $derived(reviews.filter((r) => r.pipeline_id === cur));
+  const cur = $derived(open.find((p) => p.id === pid)?.id ?? open[0]?.id ?? 0);
+  const mine = $derived(reviews.filter((r) => r.pipeline_id === cur && r.result?.kind !== 'screen'));
   const last = $derived(mine[0] ?? null);
   const res = $derived(last?.result);
   const vacTitle = (id: number) => pipelines.find((p) => p.vacancy_id === id)?.vacancy_title;
   const otherVac = $derived(res?.other_vacancy_id ? res.other_vacancy_id : null);
 
-  async function run() {
+  export async function evaluate(pipelineId: number) {
+    if (busy || !open.some((p) => p.id === pipelineId)) return;
+    pid = pipelineId;
+    panel?.scrollIntoView({ block: 'nearest' });
+    if (!aiOn || !hasResume) return;
     busy = true;
-    try { await api.post(`/api/hire/pipeline/${cur}/ai-review`); onchange(); }
+    try { await api.post(`/api/hire/pipeline/${pipelineId}/ai-review`); await onchange(); }
     catch (e: any) {
       const c = e?.code;
-      toast(c === 'ai_unavailable' ? `${ht('aiOff')}: ${ht('aiOff_' + (e.body?.reason ?? 'no_key'))}` : c === 'ai_bad_answer' ? ht('aiBad') : c === 'no_resume' ? ht('aiNoResume') : errText(e), true);
+      toast(c === 'ai_unavailable' ? `${ht('aiOff')}: ${ht('aiOff_' + (e.body?.reason ?? 'no_key'))}` : c === 'ai_bad_answer' ? ht('aiBad') : c === 'no_resume' ? ht('aiNoResume') : c === 'no_requirements' ? ht('aiNoRequirements') : c === 'ai_error' ? ht('aiProviderError') : errText(e), true);
     } finally { busy = false; }
   }
   async function note() { try { await api.post(`/api/hire/ai-reviews/${last.id}/note`); toast(ht('aiNoted')); onchange(); } catch (e) { toast(errText(e), true); } }
   const tone = (v: string) => (v === 'fit' ? 'good' : v === 'no_fit' ? 'bad' : 'warn');
 </script>
 
-<section class="card stack">
+<section class="card stack" bind:this={panel}>
   <header class="hd"><h3 class="card-title">{ht('aiTitle')}</h3></header>
   <p class="muted xs">{ht('aiDisc')}</p>
-  {#if consent !== 'given'}<p class="alert">{ht('aiConsent')}</p>{/if}
   {#if !open.length}<p class="muted small">{ht('aiNoVac')}</p>
   {:else}
     <div class="row wrap u-33fcd4c">
-      {#if open.length > 1}<select class="u-30e741d" bind:value={pid} aria-label={ht('aiFor')}><option value={0}>{ht('aiFor')}: {open[0].vacancy_title}</option>{#each open.slice(1) as p}<option value={p.id}>{p.vacancy_title}</option>{/each}</select>
+      {#if open.length > 1}<select class="u-30e741d" bind:value={pid} aria-label={ht('aiFor')}>{#each open as p (p.id)}<option value={p.id}>{p.vacancy_title} · #{p.vacancy_id}</option>{/each}</select>
       {:else}<span class="muted small">{ht('aiFor')}: <b class="u-f045bbe">{open[0].vacancy_title}</b></span>{/if}
-      <button type="button" class="btn sm grad" disabled={busy || !aiOn || !hasResume} onclick={run}>{busy ? ht('aiWait') : last ? ht('aiAgain') : ht('aiRun')}</button>
+      <button type="button" class="btn sm grad" disabled={busy || !aiOn || !hasResume} onclick={() => evaluate(cur)}>{busy ? ht('aiWait') : last ? ht('aiAgain') : ht('aiRun')}</button>
     </div>
     {#if !aiOn}<p class="muted small">{ht('aiOff')}{aiReason ? `: ${ht(`aiOff_${aiReason}`)}` : ''}</p>{:else if !hasResume}<p class="muted small">{ht('aiNoResume')}</p>{/if}
 
@@ -56,7 +60,7 @@
       {#if res.questions?.length}<div><h4>{ht('aiQs')}</h4><ol>{#each res.questions as x}<li>{x}</li>{/each}</ol></div>{/if}
       <div class="row wrap u-1ecd9eb">
         <button type="button" class="btn sm" onclick={note}>{ht('aiNote')}</button>
-        <span class="muted xs">{fmtDT(last.created_at)}{last.by_name ? ` · ${last.by_name}` : ''}</span>
+        <span class="muted xs">{[fmtDT(last.created_at), last.by_name, last.model].filter(Boolean).join(' · ')}</span>
       </div>
       {#if mine.length > 1}
         <details><summary class="muted small">{ht('aiHist')} ({mine.length - 1})</summary>

@@ -16,8 +16,7 @@ import { extractText, resumeKind } from './hire-parse.js';
 import { hasProfile, parseResume, type ResumeProfile } from './hire-profile.js';
 import { aiExtractProfile, aiReviewCandidate } from '../hire-ai.js';
 import { AiUnavailable, aiStatus } from '../ai.js';
-import { hashPasswordAsync } from '../security.js';
-import { orgNodes, syncUserDept, syncManager, membershipChanged, logEmployment } from '../org-core.js';
+import { hireAvailability } from '../hire-provider.js';
 
 const TR: Record<string, string> = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya', ў: 'o', қ: 'q', ғ: 'g', ҳ: 'h' };
 const translit = (s: string) => String(s || '').toLowerCase().replace(/[а-яёўқғҳ]/g, (c) => TR[c] ?? c);
@@ -35,6 +34,12 @@ const EXTRA_KINDS = ['telegram', 'whatsapp', 'instagram', 'linkedin', 'website',
 const CONTACT_KINDS = ['telegram', 'whatsapp', 'instagram', 'linkedin', 'website', 'phone2', 'email2'];
 const cleanExtras = (list: unknown) => (Array.isArray(list) ? list : []).slice(0, 40)
   .map((x: any) => ({ kind: String(x?.kind ?? ''), value: S(x?.value, 700) })).filter((x) => EXTRA_KINDS.includes(x.kind) && x.value);
+
+function currentResumeProfile(applicantId: number) {
+  return q(`SELECT p.*, NOT EXISTS (
+    SELECT 1 FROM hire_resumes r WHERE r.applicant_id=p.applicant_id AND r.created_at>p.updated_at
+  ) AS current_resume FROM hire_applicant_profile p WHERE p.applicant_id=$1`, [applicantId]);
+}
 
 /** Разобранное резюме кандидата: структура для рекрутёра и ИИ + полный текст файла. */
 async function saveProfile(applicantId: number, profile: ResumeProfile, rawText: string, source: 'rules' | 'ai' | 'manual', userId: number | null) {
@@ -302,7 +307,7 @@ export async function hireRoutes(app: FastifyInstance) {
     if (pos && !POSITIONS[pos]) return err(reply, 400, 'invalid');
     const id = await tx(async (c) => {
       const r = await c.query(`INSERT INTO hire_vacancies(title,dept_id,position_code,description,quota,owner_id,node_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-        [title, I(b.dept_id) || null, pos, S(b.description, 5000), Math.max(1, I(b.quota) || 1), req.user!.id, I(b.node_id) || null]);
+        [title, I(b.dept_id) || null, pos, S(b.description ?? b.requirements, 5000), Math.max(1, I(b.quota) || 1), req.user!.id, I(b.node_id) || null]);
       await c.query(`INSERT INTO hire_vacancy_members(vacancy_id,user_id,role) VALUES($1,$2,'recruiter')`, [r.rows[0].id, req.user!.id]);
       await stateLog(c, r.rows[0].id, 'open', req.user!.id);
       return r.rows[0].id as number;
@@ -523,9 +528,9 @@ export async function hireRoutes(app: FastifyInstance) {
     const resumes = (await q(`SELECT id,filename,mime,size,created_at FROM hire_resumes WHERE applicant_id=$1 ORDER BY id DESC`, [id])).rows;
     const tags = (await q('SELECT t.id,t.name,t.color FROM hire_applicant_tags x JOIN hire_tags t ON t.id=x.tag_id WHERE x.applicant_id=$1', [id])).rows;
     const extras = (await q('SELECT id,kind,value FROM hire_applicant_extra WHERE applicant_id=$1 ORDER BY id', [id])).rows.filter((x) => rec || cal.hmContacts || !CONTACT_KINDS.includes(x.kind));
-    const pr = (await q('SELECT data,raw_text,source,updated_at FROM hire_applicant_profile WHERE applicant_id=$1', [id])).rows[0];
+    const pr = (await currentResumeProfile(id)).rows[0];
     // заказчику не отдаём личные признаки и исходный текст (в нём телефон и почта)
-    const profile = pr ? { data: rec ? pr.data : { ...pr.data, personal: { gender: '', age: '', birthday: '', location: '' } }, raw_text: rec ? pr.raw_text : '', source: pr.source, updated_at: pr.updated_at } : null;
+    const profile = pr ? { data: rec ? pr.data : { ...pr.data, personal: { gender: '', age: '', birthday: '', location: '' } }, raw_text: rec ? pr.raw_text : '', source: pr.source, updated_at: pr.updated_at, current_resume: pr.current_resume } : null;
     const reviews = rec ? (await q(
       `SELECT r.id,r.pipeline_id,r.result,r.model,r.created_at,u.name AS by_name FROM hire_ai_reviews r LEFT JOIN users u ON u.id=r.created_by WHERE r.applicant_id=$1 ORDER BY r.id DESC LIMIT 20`, [id])).rows : [];
     return { applicant: pubApplicant(stripContacts(a, cal.hmContacts, u)), pipelines: pipes, timeline, resumes, tags, extras, profile, reviews,
@@ -599,13 +604,10 @@ export async function hireRoutes(app: FastifyInstance) {
     const key = storageKind() === 's3' ? `resume/${crypto.randomUUID()}` : null;
     if (key) { try { await putFile(key, buf, mime); } catch (e) { req.log.error(e); return err(reply, 502, 'storage'); } }
     const r = await q('INSERT INTO hire_resumes(applicant_id,filename,mime,size,data,storage_key,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,filename,mime,size,created_at', [id, name, mime, buf.length, key ? null : buf, key, req.user!.id]).catch(async (e) => { if (key) await deleteFile(key); throw e; });
-    // текст файла сохраняем как профиль, если у кандидата его ещё нет (или он пустой)
-    const have = (await q('SELECT data FROM hire_applicant_profile WHERE applicant_id=$1', [id])).rows[0];
-    if (!have || !hasProfile(have.data)) {
-      const { text } = await extractText(buf);
-      if (text.trim().length >= 30) await saveProfile(id, parseResume(text).profile, text, 'rules', req.user!.id);
-    }
-    return { resume: r.rows[0] };
+    const { text } = await extractText(buf);
+    const textReady = text.trim().length >= 30;
+    if (textReady) await saveProfile(id, parseResume(text).profile, text, 'rules', req.user!.id);
+    return { resume: r.rows[0], text_ready: textReady };
   });
   // импорт резюме: файл → текст → поля формы (ничего не сохраняется, рекрутер проверяет и создаёт кандидата сам)
   app.post('/api/hire/import', R_ONLY, async (req, reply) => {
@@ -643,9 +645,9 @@ export async function hireRoutes(app: FastifyInstance) {
   app.post('/api/hire/applicants/:id/profile/ai', R_ONLY, async (req, reply) => {
     const id = Number((req.params as any).id);
     const a = (await q('SELECT first_name,last_name,middle_name FROM hire_applicants WHERE id=$1 AND NOT anonymized', [id])).rows[0];
-    const pr = (await q('SELECT raw_text FROM hire_applicant_profile WHERE applicant_id=$1', [id])).rows[0];
+    const pr = (await currentResumeProfile(id)).rows[0];
     if (!a) return err(reply, 404, 'not_found');
-    if (!pr?.raw_text) return err(reply, 400, 'no_resume');
+    if (!pr?.current_resume || !pr.raw_text?.trim()) return err(reply, 400, 'no_resume');
     try {
       const prof = await aiExtractProfile(pr.raw_text, req.user!, [a.first_name, a.last_name, a.middle_name]);
       if (!prof || !hasProfile(prof)) return err(reply, 502, 'ai_bad_answer');
@@ -653,16 +655,18 @@ export async function hireRoutes(app: FastifyInstance) {
       return { ok: true };
     } catch (e) { return e instanceof AiUnavailable ? err(reply, 503, 'ai_unavailable', { reason: e.reason }) : err(reply, 502, 'ai_error'); }
   });
-  app.get('/api/hire/ai/status', R_ONLY, async () => { const s = await aiStatus('recruiter'); return { available: s.available, reason: s.reason }; });
+  app.get('/api/hire/ai/status', R_ONLY, async (req) => { const s = await aiStatus('recruiter', req.user!.id, hireAvailability()); return { available: s.available, reason: s.reason }; });
   app.post('/api/hire/pipeline/:id/ai-review', R_ONLY, async (req, reply) => {
     const pid = Number((req.params as any).id);
-    const p = (await q(`SELECT p.id,p.applicant_id,p.vacancy_id,v.title,v.description,a.first_name,a.last_name,a.middle_name,a.position,a.salary_expect,a.consent,a.anonymized
+    const p = (await q(`SELECT p.id,p.applicant_id,p.vacancy_id,v.title,v.description,v.state AS vacancy_state,a.first_name,a.last_name,a.middle_name,a.position,a.salary_expect,a.consent,a.anonymized
         FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id JOIN hire_applicants a ON a.id=p.applicant_id WHERE p.id=$1`, [pid])).rows[0];
     if (!p || p.anonymized) return err(reply, 404, 'not_found');
-    const st = await aiStatus('recruiter');
+    if (p.vacancy_state === 'closed') return err(reply, 409, 'vacancy_closed');
+    if (!String(p.description ?? '').trim()) return err(reply, 400, 'no_requirements');
+    const st = await aiStatus('recruiter', req.user!.id, hireAvailability());
     if (!st.available) return err(reply, 503, 'ai_unavailable', { reason: st.reason });
-    const pr = (await q('SELECT data,raw_text FROM hire_applicant_profile WHERE applicant_id=$1', [p.applicant_id])).rows[0];
-    if (!pr) return err(reply, 400, 'no_resume');
+    const pr = (await currentResumeProfile(p.applicant_id)).rows[0];
+    if (!pr?.current_resume || !pr.raw_text?.trim()) return err(reply, 400, 'no_resume');
     const others = (await q("SELECT id,title,description FROM hire_vacancies WHERE state='open' AND id<>$1 ORDER BY id DESC LIMIT 12", [p.vacancy_id])).rows;
     try {
       const r = await aiReviewCandidate({ user: req.user!, lang: req.user!.lang === 'uz' ? 'uz' : 'ru', vacancy: { id: p.vacancy_id, title: p.title, description: p.description }, others, profile: pr.data, rawText: pr.raw_text,
@@ -840,115 +844,6 @@ export async function hireRoutes(app: FastifyInstance) {
   });
 
   // 1-Click Onboard: принятие оффера и создание учетной записи сотрудника в оргструктуре
-  app.post('/api/hire/pipeline/:id/onboard', R_ONLY, async (req, reply) => {
-    const pipeId = Number((req.params as any).id);
-    const p = (await q(
-      `SELECT p.id, p.applicant_id, p.vacancy_id, a.first_name, a.last_name, a.phone, a.email, a.user_id,
-              v.title AS vacancy_title, v.dept_id
-       FROM hire_pipeline p
-       JOIN hire_applicants a ON a.id = p.applicant_id
-       JOIN hire_vacancies v ON v.id = p.vacancy_id
-       WHERE p.id = $1`, [pipeId]
-    )).rows[0];
-    if (!p) return err(reply, 404, 'not_found');
-    if (p.user_id) {
-      const existingUser = (await q('SELECT id, login, name, position, employment FROM users WHERE id = $1', [p.user_id])).rows[0];
-      return { ok: true, user: existingUser, already_onboarded: true };
-    }
-
-    const b = (req.body ?? {}) as {
-      position?: string;
-      employment?: 'intern' | 'staff';
-      salary?: number;
-      node_id?: number;
-      shift_start?: string;
-      shift_end?: string;
-    };
-
-    const position = String(b.position || p.vacancy_title || 'Специалист').trim().slice(0, 100);
-    const employment = b.employment === 'staff' ? 'staff' : 'intern';
-    const shiftStart = b.shift_start || '09:00:00';
-    const shiftEnd = b.shift_end || '18:00:00';
-
-    // Вычисляем целевой узел в структуре
-    let targetNodeId = b.node_id ? Number(b.node_id) : undefined;
-    if (!targetNodeId) {
-      const allNodes = await orgNodes();
-      targetNodeId = (p.dept_id ? allNodes.find((n) => n.kind === 'dept' && n.dept_id === p.dept_id)?.id : undefined)
-        ?? allNodes.find((n) => n.kind === 'dept')?.id ?? allNodes.find((n) => n.kind === 'root')?.id ?? 1;
-    }
-
-    // Генерация логина
-    const baseLogin = `${translit(p.first_name)}.${translit(p.last_name)}` || `user.${p.applicant_id}`;
-    let login = baseLogin.replace(/[^a-z0-9.]/g, '');
-    let seq = 1;
-    while ((await q('SELECT 1 FROM users WHERE login = $1', [login])).rows.length > 0) {
-      login = `${baseLogin}${seq++}`;
-    }
-
-    // Генерация надежного пароля
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
-    const rawPassword = 'Qd!' + Array.from({ length: 7 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-    const passHash = await hashPasswordAsync(rawPassword);
-    const fullName = `${p.first_name} ${p.last_name}`.trim();
-
-    // Создание пользователя
-    const ins = await q(
-      `INSERT INTO users(login, pass_hash, name, position, employment, node_id, dept_id, phone, shift_start, shift_end, must_change_password, active)
-       VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, true, true)
-       RETURNING id`,
-      [login, passHash, fullName, position, employment, targetNodeId, p.dept_id, p.phone ?? null, shiftStart, shiftEnd]
-    );
-    const newUserId = Number(ins.rows[0].id);
-
-    // Добавляем роли
-    await q('INSERT INTO user_roles(user_id, role) VALUES($1, $2)', [newUserId, 'employee']);
-    if (employment === 'intern') {
-      await q('INSERT INTO user_roles(user_id, role) VALUES($1, $2) ON CONFLICT DO NOTHING', [newUserId, 'newbie']);
-    }
-
-    // Синхронизация отдела, руководителя и чатов
-    await syncUserDept(newUserId);
-    await syncManager(newUserId);
-    await membershipChanged(newUserId);
-    await logEmployment(newUserId, 'hired_from_pipeline', { pipeline_id: pipeId, salary: b.salary, position, employment }, req.user!.id);
-
-    // Привязываем созданного пользователя к соискателю
-    await q('UPDATE hire_applicants SET user_id = $1 WHERE id = $2', [newUserId, p.applicant_id]);
-
-    // Обновляем оффер на accepted
-    await q(`INSERT INTO hire_offers(pipeline_id, data, status, updated_by)
-             VALUES($1, $2, 'accepted', $3)
-             ON CONFLICT (pipeline_id) DO UPDATE SET status='accepted', updated_by=$3, updated_at=now()`,
-            [pipeId, JSON.stringify({ salary: b.salary, position, employment, user_id: newUserId }), req.user!.id]);
-
-    // Переводим статус кандидата на «Принят»
-    const hiredStatus = (await q(`SELECT id FROM hire_statuses WHERE type IN ('hired', 'offer_accepted') ORDER BY ord DESC LIMIT 1`)).rows[0]?.id;
-    if (hiredStatus) {
-      await q('UPDATE hire_pipeline SET status_id = $1, status_changed_at = now(), hired_at = now() WHERE id = $2', [hiredStatus, pipeId]);
-    }
-
-    return {
-      ok: true,
-      user_id: newUserId,
-      login,
-      temporary_password: rawPassword,
-      position,
-      employment,
-      portal_url: `${req.protocol}://${req.hostname}`,
-      user: {
-        id: newUserId,
-        name: fullName,
-        login,
-        password: rawPassword,
-        position,
-        employment,
-        node_id: targetNodeId,
-        portal_url: `${req.protocol}://${req.hostname}`,
-      }
-    };
-  });
-
   // ===================== отчёты =====================
   app.get('/api/hire/reports/:name', R_OR_H, async (req, reply) => {
     const u = req.user!, qs = (req.query ?? {}) as any, cal = await calendar();

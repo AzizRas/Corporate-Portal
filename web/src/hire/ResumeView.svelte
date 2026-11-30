@@ -10,7 +10,7 @@
   const personal = $derived([d?.personal?.gender === 'м' ? 'Мужчина' : d?.personal?.gender === 'ж' ? 'Женщина' : '', d?.personal?.age ? `${d.personal.age} лет` : '', d?.personal?.birthday ? `родился ${d.personal.birthday}` : '', d?.personal?.location].filter(Boolean).join(' · '));
   const src = $derived(profile?.source === 'ai' ? ht('rvSrcAi') : profile?.source === 'manual' ? ht('rvSrcManual') : ht('rvSrcRules'));
 
-  function openRaw() { raw = !raw; if (raw) text = profile?.raw_text ?? ''; }
+  function openRaw() { raw = !raw; if (raw) text = profile?.current_resume ? profile.raw_text : ''; }
   async function reparse() {
     busy = true;
     try { await api.put(`/api/hire/applicants/${applicantId}/profile`, { text }); toast(ht('hSaved')); onchange(); } catch (e) { toast(errText(e), true); } finally { busy = false; }
@@ -27,6 +27,7 @@
 
   {#if !profile}<p class="muted">{ht('rvEmpty')}</p>
   {:else}
+    {#if !profile.current_resume && rec}<p class="alert">{ht('aiNoResume')}</p>{/if}
     {#if d.desired?.position || d.desired?.salary || d.desired?.specializations || d.desired?.employment || d.desired?.format || d.total_experience}
       <div class="blk">
         {#if d.desired.position}<h2 class="pos">{d.desired.position}</h2>{/if}
@@ -82,17 +83,17 @@
     {/if}
     {#if rec && personal}<div class="blk muted small" title={ht('rvPersonal')}>{ht('rvPersonal')}: {personal}</div>{/if}
 
-    {#if rec}
+  {/if}
+  {#if rec}
       <div class="row wrap u-33fcd4c">
         <button type="button" class="btn sm" onclick={openRaw}>{ht('rvRaw')}</button>
-        {#if aiOn}<button type="button" class="btn sm" disabled={busy} onclick={aiParse}>{ht('rvAiParse')}</button>{/if}
+        {#if aiOn && profile?.current_resume && profile.raw_text}<button type="button" class="btn sm" disabled={busy} onclick={aiParse}>{ht('rvAiParse')}</button>{/if}
       </div>
       {#if raw}
         <p class="muted xs">{ht('rvEditHint')}</p>
         <textarea class="rawtxt" bind:value={text} maxlength="60000" aria-label={ht('rvRaw')}></textarea>
         <button type="button" class="btn sm grad u-c9adc42" disabled={busy || text.trim().length < 10} onclick={reparse}>{ht('rvReparse')}</button>
       {/if}
-    {/if}
   {/if}
 </section>
 

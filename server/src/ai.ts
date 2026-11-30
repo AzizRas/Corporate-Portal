@@ -165,10 +165,10 @@ export async function aiUserToday(userId: number): Promise<number> {
   return (await q(`SELECT count(*)::int AS n FROM ai_usage WHERE user_id=$1 AND ok AND NOT cached AND at >= $2::date`, [userId, todayStart()])).rows[0].n;
 }
 /** Доступен ли ИИ сейчас для роли: ключ задан, роль включена, месячный лимит не исчерпан. */
-export async function aiStatus(role?: AiRole, userId?: number | null): Promise<{ available: boolean; reason: null | 'no_key' | 'budget' | 'role_off' | 'user_limit'; spent: number; budget: number | null }> {
+export async function aiStatus(role?: AiRole, userId?: number | null, availability = { enabled: aiEnabled(), localOnBudget: false }): Promise<{ available: boolean; reason: null | 'no_key' | 'budget' | 'role_off' | 'user_limit'; spent: number; budget: number | null }> {
   const c = await aiConfig();
   const spent = await aiSpent();
-  let reason: null | 'no_key' | 'budget' | 'role_off' | 'user_limit' = !aiEnabled() ? 'no_key' : role && c.roles[role] === false ? 'role_off' : c.budget_month != null && spent + reserved >= c.budget_month ? 'budget' : null;
+  let reason: null | 'no_key' | 'budget' | 'role_off' | 'user_limit' = !availability.enabled ? 'no_key' : role && c.roles[role] === false ? 'role_off' : !availability.localOnBudget && c.budget_month != null && spent + reserved >= c.budget_month ? 'budget' : null;
   if (!reason && userId != null && c.user_daily != null && (await aiUserToday(userId)) >= c.user_daily) reason = 'user_limit';
   return { available: !reason, reason, spent, budget: c.budget_month };
 }
@@ -180,6 +180,10 @@ export function guardPrompt(text: string) {
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 
+export type AiProvider = (
+  model: string, system: string, messages: Msg[], maxTokens: number, options: { localOnly: boolean; think: boolean; jsonSchema?: object; validate?: (text: string) => boolean },
+) => Promise<Reply>;
+
 export interface AiCallOpts {
   role: AiRole; user?: { id: number } | null; model: string; system: string; messages: Msg[]; maxTokens?: number;
   /** Рассуждение модели: по умолчанию только у аналитика (см. thinksByDefault). */
@@ -188,9 +192,10 @@ export interface AiCallOpts {
   used?: { model?: string };
   /** Кэшировать одинаковые запросы: число часов хранения (true = 24 ч). */
   cache?: boolean | number; ref?: string;
+  custom?: { provider: AiProvider; enabled: boolean; localOnBudget: boolean; jsonSchema?: object; validate?: (text: string) => boolean };
 }
 export async function aiCall(o: AiCallOpts): Promise<string> {
-  const st = await aiStatus(o.role, o.user?.id);
+  const st = await aiStatus(o.role, o.user?.id, o.custom);
   if (!st.available) throw new AiUnavailable(st.reason!);
   const parts: SysParts = { shared: await aiStyle(), specific: o.system };
   const system = joinSys(parts);
@@ -206,10 +211,13 @@ export async function aiCall(o: AiCallOpts): Promise<string> {
     }
   }
   const cfg = await aiConfig();
-  const hold = estimateCost(system.length + o.messages.reduce((n, m) => n + m.content.length, 0), o.maxTokens ?? 700, cfg.prices);
+  const localOnly = !!o.custom?.localOnBudget && cfg.budget_month != null && st.spent + reserved >= cfg.budget_month;
+  const hold = localOnly ? 0 : estimateCost(system.length + o.messages.reduce((n, m) => n + m.content.length, 0), o.maxTokens ?? 700, cfg.prices);
   reserved += hold;
   try {
-    const r = await provider(o.model, parts, o.messages, o.maxTokens ?? 700, {
+    const r = o.custom
+      ? await o.custom.provider(o.model, system, o.messages, o.maxTokens ?? 700, { localOnly, think: o.think ?? thinksByDefault(o.role), jsonSchema: o.custom.jsonSchema, validate: o.custom.validate })
+      : await provider(o.model, parts, o.messages, o.maxTokens ?? 700, {
       think: o.think ?? thinksByDefault(o.role), prices: cfg.prices,
       onFail: (m, err) => q(`INSERT INTO ai_usage(user_id,role,model,ok,error) VALUES($1,$2,$3,false,$4)`, [o.user?.id ?? null, o.role, m, `${err} → пробуем следующую модель`]).then(() => undefined),
     });
