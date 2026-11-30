@@ -1,10 +1,14 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
+  import Icon from '../components/Icon.svelte';
   import { api } from '../lib/api';
-  import { app, go, lead, has } from '../lib/state.svelte';
+  import { app, colleaguePreview, go, lead, has } from '../lib/state.svelte';
   import Avatar from '../components/Avatar.svelte';
 
   type Person = { id: number; name: string; position: string; avatar_v: number; dept_ru?: string; dept_uz?: string; last_active_at?: string };
-  let { id }: { id: number } = $props();
+  let { id, preview = false }: { id: number; preview?: boolean } = $props();
+  let destroyed = false;
+  onDestroy(() => { destroyed = true; });
   let person = $state<Person | null>(null), unavailable = $state(false), busy = $state(false), failed = $state(false), now = $state(Date.now());
   const uz = $derived(app.lang === 'uz');
 
@@ -34,39 +38,63 @@
     busy = true; failed = false;
     try {
       const { channel } = await api.post<{ channel: string }>('/api/chat/dm', { user_id: peer });
-      if (id === peer) go(`/chat/${encodeURIComponent(channel)}`);
-    } catch { if (id === peer) failed = true; }
+      if (!destroyed && id === peer) {
+        if (preview) colleaguePreview.id = null;
+        go(`/chat/${encodeURIComponent(channel)}`);
+      }
+    } catch { if (!destroyed && id === peer) failed = true; }
     finally { busy = false; }
   }
 </script>
 
-<a href="#/people">{uz ? '← Hamkasblar' : '← Коллеги'}</a>
-{#if unavailable}
-  <p class="alert">{uz ? 'Bu profil ochilmadi.' : 'Этот профиль недоступен.'}</p>
-{:else if person}
-  <section class="card stack colleague">
-    <div class="row wrap">
-      <Avatar u={person} size={72} />
-      <div>
-        <h1>{person.name}</h1>
-        {#if person.position}<p>{person.position}</p>{/if}
-        {#if person.dept_ru || person.dept_uz}<p class="muted">{uz ? person.dept_uz || person.dept_ru : person.dept_ru || person.dept_uz}</p>{/if}
-        {#if person.last_active_at}<p class="muted small">{presence(person.last_active_at)}</p>{/if}
-      </div>
-    </div>
+{#if !preview}<a href="#/people">{uz ? '← Hamkasblar' : '← Коллеги'}</a>{/if}
+<section class="colleague" class:preview class:card={!preview}>
+  {#if unavailable}
+    <p class="alert" role="alert">{uz ? 'Bu profil ochilmadi.' : 'Этот профиль недоступен.'}</p>
+  {:else if person}
+    <header>
+      <Avatar u={person} size={84} />
+      <h1>{person.name}</h1>
+      {#if person.last_active_at}
+        <time class="presence small" class:online={now - Date.parse(person.last_active_at) < 120_000} datetime={person.last_active_at}>{presence(person.last_active_at)}</time>
+      {/if}
+    </header>
+
     {#if person.id !== app.user?.id}
-      <div class="row wrap">
-        <button class="btn grad" disabled={busy} onclick={message}>{uz ? 'Xabar yozish' : 'Написать сообщение'}</button>
+      <div class="actions">
+        <button class="btn grad" disabled={busy} onclick={message}><Icon inline name="chat" /> {uz ? 'Xabar yozish' : 'Написать сообщение'}</button>
         {#if lead() || has('hr', 'admin')}<a class="btn" href="#/team/{person.id}">{uz ? 'Ish kartasi' : 'Рабочая карточка'}</a>{/if}
       </div>
       {#if failed}<p class="alert" role="alert">{uz ? 'Shaxsiy chatni ochib bo‘lmadi.' : 'Не удалось открыть личный чат.'}</p>{/if}
     {/if}
-  </section>
-{:else}
-  <p aria-label={uz ? 'Yuklanmoqda' : 'Загрузка'}><span class="spin"></span></p>
-{/if}
+
+    {#if person.position || person.dept_ru || person.dept_uz}
+      <dl>
+        {#if person.position}
+          <div><dt>{uz ? 'Lavozim' : 'Должность'}</dt><dd>{person.position}</dd></div>
+        {/if}
+        {#if person.dept_ru || person.dept_uz}
+          <div><dt>{uz ? 'Bo‘lim' : 'Подразделение'}</dt><dd>{uz ? person.dept_uz || person.dept_ru : person.dept_ru || person.dept_uz}</dd></div>
+        {/if}
+      </dl>
+    {/if}
+  {:else}
+    <p role="status" aria-label={uz ? 'Yuklanmoqda' : 'Загрузка'}><span class="spin"></span></p>
+  {/if}
+</section>
 
 <style>
-  .colleague { margin-top: 16px; max-width: 620px; }
-  .colleague h1, .colleague p { margin: 0; }
+  .colleague { display: grid; gap: 20px; margin-top: 16px; max-width: 620px; }
+  .preview { margin: 0; padding: 28px 24px 24px; }
+  header { display: grid; justify-items: start; gap: 8px; }
+  .preview header { justify-items: center; text-align: center; padding-inline: 24px; }
+  h1 { margin: 0; font-size: 1.45rem; overflow-wrap: anywhere; }
+  p, dl, dd { margin: 0; }
+  .presence, dt { color: var(--muted); }
+  .online { color: var(--accent); }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .preview .actions { justify-content: center; }
+  dl { display: grid; gap: 12px; border-top: 1px solid var(--border); padding-top: 16px; }
+  dt { font-size: .8rem; }
+  dd { margin-top: 3px; overflow-wrap: anywhere; }
 </style>

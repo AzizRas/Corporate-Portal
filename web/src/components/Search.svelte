@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { api, ApiError } from '../lib/api';
-  import { app, go } from '../lib/state.svelte';
+  import { openColleague, app, go } from '../lib/state.svelte';
   import { visibleItems, hubLabel, fillPaths } from '../lib/nav';
   import { hubOfItem } from '../lib/nav-core';
   import { st } from '../lib/s18n';
@@ -72,7 +72,11 @@
   });
 
   function pick(r: Row) {
-    if (r.href) { hide(); go(r.href); }
+    if (r.href) {
+      hide();
+      if (r.person) openColleague(r.person.id);
+      else go(r.href);
+    }
   }
   // шаги справки с путями из реестра меню ({path:<пункт>} → «Раздел → вкладка»)
   const stepsOf = (id: string): string[] => (HELP[id]?.[app.lang] ?? HELP[id]?.ru ?? []).map(fillPaths);

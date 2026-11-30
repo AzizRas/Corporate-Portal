@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, can } from './lib/state.svelte';
+  import { app, can, colleaguePreview, openColleague } from './lib/state.svelte';
   import { routeSection, landing, navCtx, routeOpen } from './lib/nav';
   import { REDIRECTS, isGated } from './lib/nav-core';
   import { t } from './lib/i18n';
@@ -41,6 +41,17 @@
   const teamLoader = () => import('./pages/Team.svelte');
   const memberLoader = () => import('./team/Member.svelte');
   const queueLoader = () => import('./team/Queue.svelte');
+  function previewProfile(event: MouseEvent) {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (!(event.target instanceof Element)) return;
+    const href = event.target.closest('a')?.getAttribute('href');
+    const profile = href?.match(/^#\/people\/(\d+)\?tab=profile$/);
+    if (!profile) return;
+    event.preventDefault();
+    openColleague(Number(profile[1]));
+  }
+
+  const previewLoader = () => import('./components/ColleagueDialog.svelte');
   const colleagueLoader = () => import('./pages/Colleague.svelte');
   const personLoader = () => import('./growth/Person.svelte');
   const talkLoader = () => import('./growth/Talk.svelte');
@@ -131,5 +142,13 @@
     {:else}
       <div class="card"><p class="muted">404</p><a href="#/">{t('nav_home')}</a></div>
     {/if}
+  {/key}
+{/if}
+
+<svelte:document onclick={previewProfile} />
+
+{#if colleaguePreview.id !== null}
+  {#key colleaguePreview.id}
+    <Lazy load={previewLoader} id={colleaguePreview.id} />
   {/key}
 {/if}
