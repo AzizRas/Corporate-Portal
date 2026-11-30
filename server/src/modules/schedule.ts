@@ -3,7 +3,7 @@
 import type { FastifyInstance } from 'fastify';
 import { q } from '../db.js';
 import { SYSTEM_USER_SQL, branchNodes, isOnLeave } from '../org-core.js';
-import { audit, hasRole, requireAuth, type AuthUser } from '../auth.js';
+import { audit, hasRole, isLead, requireAuth, type AuthUser } from '../auth.js';
 import { notify } from '../notify.js';
 import { getSetting, setSetting, tzDate, tzMinutes } from '../settings.js';
 import { settingsFor } from './attendance.js';
@@ -45,23 +45,22 @@ const validMonth = (s: unknown) => (/^\d{4}-(0[1-9]|1[0-2])$/.test(String(s)) ? 
 
 /** Кого пользователь видит в графике (команда) и кого может подтверждать. Старший оператор — операторов своего отдела. */
 export const isSenior = (u: Pick<AuthUser, 'roles'>) => u.roles.includes('senior');
-function canSeeTeam(v: AuthUser) { return hasRole(v, 'admin', 'manager', 'head', 'hr') || isSenior(v); }
+function canSeeTeam(v: AuthUser) { return hasRole(v, 'admin', 'hr') || isLead(v) || isSenior(v); }
 function inScope(v: AuthUser, t: P) {
   if (t.id === v.id) return false;
   if (hasRole(v, 'admin', 'hr')) return true;
   const inBranch = t.node_id != null && v.branch_nodes.includes(t.node_id);
-  if (v.roles.includes('head')) return inBranch;
-  if (v.roles.includes('manager')) return inBranch;
+  if (isLead(v)) return inBranch;
   if (isSenior(v)) return v.node_id != null && t.node_id === v.node_id;   // старший оператор — операторы своей группы
   return false;
 }
 /** Решать по выходному: старший оператор — только за обычных операторов; остальные руководители — за всех в своей зоне. */
 function canDecide(v: AuthUser, t: P) {
   if (!inScope(v, t)) return false;
-  if (hasRole(v, 'admin', 'hr', 'manager', 'head')) return true;
+  if (hasRole(v, 'admin', 'hr') || isLead(v)) return true;
   return isSenior(v) && !t.roles.some((r) => ['senior', 'manager', 'head'].includes(r));
 }
-const canEditSchedule = (v: AuthUser, t: P) => hasRole(v, 'admin', 'hr', 'manager', 'head') && inScope(v, t);
+const canEditSchedule = (v: AuthUser, t: P) => (hasRole(v, 'admin', 'hr') || isLead(v)) && inScope(v, t);
 
 export interface DayInfo { day: string; kind: 'work' | 'off'; source: 'pattern' | 'approved' | 'pending' | 'rejected' | 'leave'; shift_start: string | null; shift_end: string | null; note?: string }
 
@@ -124,7 +123,7 @@ export async function scheduleRoutes(app: FastifyInstance) {
     // уведомляем тех, кто может подтвердить
     const all = (await q(PEOPLE)).rows as P[];
     const approvers: number[] = [];
-    for (const x of all.filter((x) => x.id !== u.id && x.roles.some((r) => ['admin', 'hr', 'manager', 'head', 'senior'].includes(r))))
+    for (const x of all.filter((x) => x.id !== u.id))
       if (canDecide({ ...(x as any), roles: x.roles, branch_nodes: await branchNodes([x.id]), acting_for: [] } as AuthUser, p)) approvers.push(x.id);
     await notify(approvers, 'dayoff', `📅 ${u.name}`, `${day}${b.note ? ` — ${String(b.note).slice(0, 100)}` : ''}`, '#/schedule/team');
     return { ok: true };

@@ -196,6 +196,7 @@ test('A1: суффикс «:online» из OPENROUTER_MODEL (поиск в инт
 
 test('A1: оценка кандидата сохраняет модель, которая реально ответила', async () => {
   process.env.OPENROUTER_API_KEY = 'or-key'; process.env.OPENROUTER_MODEL = 'fallback/one';
+  process.env.HIRE_MODEL = 'claude-sonnet-5-5';
   const realCall = globalThis.fetch;
   const verdict = JSON.stringify({ verdict: 'maybe', score: 55, summary: 'Опыт частично подходит.', strengths: ['Продажи 2 года'], gaps: [], risks: [], questions: ['Почему ушли?'], recommendation: 'advance', other_vacancy_id: null, reason: 'Стоит поговорить.', note: 'Позвонить.' });
   globalThis.fetch = (async (url: any, init: any) => {
@@ -214,7 +215,7 @@ test('A1: оценка кандидата сохраняет модель, ко�
     assert.ok(r, 'оценка получена');
     assert.equal(r!.model, 'fallback/one', 'в оценку пишется запасная модель, а не та, что просили');
     assert.deepEqual(orCalls, ['anthropic/claude-sonnet-5.5', 'fallback/one']);
-  } finally { globalThis.fetch = realCall; delete process.env.OPENROUTER_API_KEY; delete process.env.OPENROUTER_MODEL; }
+  } finally { globalThis.fetch = realCall; delete process.env.OPENROUTER_API_KEY; delete process.env.OPENROUTER_MODEL; delete process.env.HIRE_MODEL; }
 });
 
 /* ---------------- L1 / L2: массовые действия графика не трогают заявки сотрудников ---------------- */

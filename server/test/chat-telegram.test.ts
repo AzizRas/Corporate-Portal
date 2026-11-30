@@ -59,10 +59,10 @@ test('Реакции: включение/выключение, счёт, «мо�
   assert.equal((await send(op1, 'PUT', `/api/chat/message/${msgId}/react`, { emoji: '👍' })).json().on, true);
   assert.equal((await send(op1, 'PUT', `/api/chat/message/${msgId}/react`, { emoji: '👎' })).statusCode, 400, 'эмодзи из набора');
   const m1 = (await get(op1, `/api/chat/${ch}`)).json().messages.find((m: any) => m.id === msgId);
-  assert.deepEqual(m1.reactions, [{ emoji: '👍', n: 2, mine: true }]);
+  assert.deepEqual(m1.reactions.map(({ emoji, count, has_mine }: any) => ({ emoji, count, has_mine })), [{ emoji: '👍', count: 2, has_mine: true }]);
   await send(op1, 'PUT', `/api/chat/message/${msgId}/react`, { emoji: '👍' });   // снять свою
   const m2 = (await get(op1, `/api/chat/${ch}`)).json().messages.find((m: any) => m.id === msgId);
-  assert.deepEqual(m2.reactions, [{ emoji: '👍', n: 1, mine: false }]);
+  assert.deepEqual(m2.reactions.map(({ emoji, count, has_mine }: any) => ({ emoji, count, has_mine })), [{ emoji: '👍', count: 1, has_mine: false }]);
   const outsider = await login('dilnoza');
   assert.equal((await send(outsider, 'PUT', `/api/chat/message/${msgId}/react`, { emoji: '👍' })).statusCode, 403, 'чужая переписка закрыта');
 });

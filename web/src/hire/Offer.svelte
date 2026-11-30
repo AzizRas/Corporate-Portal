@@ -77,7 +77,6 @@
 <Modal {onclose}>
   {#if credentials}
     <div class="stack" style="text-align: center; padding: 12px 0;">
-      <div style="font-size: 48px; margin-bottom: 8px;">🎉</div>
       <h2>Сотрудник принят в штат!</h2>
       <p class="muted small">Учётная запись создана и размещена в структуре компании.</p>
       
@@ -94,7 +93,7 @@
 
       <div class="row wrap u-455f8cc" style="justify-content: center; gap: 12px;">
         <button class="btn grad" onclick={copyCredentials}>
-          {copied ? '✓ Скопировано в буфер!' : '📋 Скопировать доступы кандидату'}
+          {copied ? '✓ Скопировано в буфер!' : 'Скопировать доступы кандидату'}
         </button>
         <button class="btn" onclick={onclose}>Закрыть</button>
       </div>
@@ -143,7 +142,7 @@
         <h2>{ht('hOffer')}: {name}</h2>
         {#if status === 'accepted' || status === 'sent' || status === 'draft'}
           <button type="button" class="btn sm go" style="background: #10b981; color: white;" onclick={() => (showOnboard = true)}>
-            🚀 Принять в штат
+            Принять в штат
           </button>
         {/if}
       </div>

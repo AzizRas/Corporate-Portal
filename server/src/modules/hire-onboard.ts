@@ -73,16 +73,24 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
     };
   });
 
-  app.post('/api/hire/pipeline/:id/onboard', hr, async (req, reply) => {
+  app.post('/api/hire/pipeline/:id/onboard', { preHandler: requireRole('hr', 'recruiter') }, async (req, reply) => {
     const me = req.user!, pid = Number((req.params as any).id), b = (req.body ?? {}) as any;
     const p = await pipeInfo(pid);
     if (!p) return err(reply, 404, 'not_found');
+    const quick = b.name === undefined && b.login === undefined && typeof b.position === 'string';
+    if (!quick && !me.roles.includes('hr') && !me.roles.includes('admin')) return err(reply, 403, 'forbidden');
     if (p.user_id) return reply.code(409).send({ error: 'already', user_id: p.user_id });
-    const name = String(b.name ?? '').trim().replace(/\s+/g, ' ').slice(0, 120);
-    const login = String(b.login ?? '').trim().toLowerCase();
-    const code = POSITIONS[b.position_code] ? String(b.position_code) : 'op';
+    const name = String(b.name ?? (quick ? fullName(p) : '')).trim().replace(/\s+/g, ' ').slice(0, 120);
+    let login = String(b.login ?? '').trim().toLowerCase();
+    if (quick) {
+      const base = loginFrom(name);
+      login = base;
+      let i = 1;
+      while ((await q('SELECT 1 FROM users WHERE lower(login)=$1', [login])).rows.length) login = `${base}${++i}`;
+    }
+    const code = POSITIONS[b.position_code] ? String(b.position_code) : quick && POSITIONS[p.position_code] ? String(p.position_code) : 'op';
     const all = await orgNodes();
-    const node = all.find((n) => n.id === Number(b.node_id) && !n.archived && n.kind !== 'root');
+    const node = all.find((n) => n.id === Number(b.node_id) && !n.archived && (quick || n.kind !== 'root'));
     const start = isDay(b.start_date) ? b.start_date : tzDate();
     const probEnd = b.probation_end === null || b.probation_end === '' ? null : isDay(b.probation_end) ? b.probation_end : addMonths(start, 3);
     const salary = b.salary === null || b.salary === '' || b.salary === undefined ? null : Number(b.salary);
@@ -93,7 +101,7 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
     const intern = b.employment === 'intern';
     const roles = [...new Set([...positionInfo(String(b.position ?? POSITIONS[code].ru)).roles.filter((r) => r !== 'manager' && r !== 'head'), ...(intern ? ['newbie'] : ['employee'])])]
       .filter((r) => !(intern && r === 'employee'));
-    const password = simplePassword();
+    const password = quick ? `Qd!${simplePassword()}` : simplePassword();
     const pol = await schedulePolicy();
     let uid: number;
     try {
@@ -147,6 +155,7 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
     const url = baseUrl(req);
     return {
       user_id: uid, login, password, url, name,
+      ...(quick ? { ok: true, temporary_password: password, position: String(b.position).trim().slice(0, 120), employment: intern ? 'intern' : 'staff', portal_url: url } : {}),
       qr: await QRCode.toDataURL(url, { margin: 1, width: 200 }),
       quota_reached: vac ? vac.hired >= vac.quota : false,
     };

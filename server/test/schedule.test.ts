@@ -128,8 +128,8 @@ test('Повтор недели и массовое решение по заяв
   assert.equal((await send(hr, 'POST', '/api/schedule/copy-week', { user_ids: [b], from_week: src, to_week: src })).statusCode, 400);
 
   // заявки: оператор просит выходной (день без выходного по автораскладке), решение сразу по двум
-  const d1 = (await pool.query(`SELECT to_char(d::date,'YYYY-MM-DD') AS day FROM generate_series($1::date, $2::date, '1 day') d WHERE NOT EXISTS (SELECT 1 FROM schedule_days s WHERE s.user_id=$3 AND s.day=d::date)`, [add(monday, 21), add(monday, 27), a])).rows[0].day;
-  const d2 = (await pool.query(`SELECT to_char(d::date,'YYYY-MM-DD') AS day FROM generate_series($1::date, $2::date, '1 day') d WHERE NOT EXISTS (SELECT 1 FROM schedule_days s WHERE s.user_id=$3 AND s.day=d::date)`, [add(monday, 21), add(monday, 27), b])).rows[0].day;
+  const d1 = (await pool.query(`SELECT to_char(d::date,'YYYY-MM-DD') AS day FROM generate_series($1::date, $2::date, '1 day') d WHERE NOT (extract(isodow FROM d)::int = ANY((SELECT days_off FROM users WHERE id=$3)::int[])) AND NOT EXISTS (SELECT 1 FROM schedule_days s WHERE s.user_id=$3 AND s.day=d::date)`, [add(monday, 21), add(monday, 27), a])).rows[0].day;
+  const d2 = (await pool.query(`SELECT to_char(d::date,'YYYY-MM-DD') AS day FROM generate_series($1::date, $2::date, '1 day') d WHERE NOT (extract(isodow FROM d)::int = ANY((SELECT days_off FROM users WHERE id=$3)::int[])) AND NOT EXISTS (SELECT 1 FROM schedule_days s WHERE s.user_id=$3 AND s.day=d::date)`, [add(monday, 21), add(monday, 27), b])).rows[0].day;
   assert.equal((await send(op1, 'POST', '/api/schedule/off', { day: d1 })).statusCode, 200);
   assert.equal((await send(op2, 'POST', '/api/schedule/off', { day: d2 })).statusCode, 200);
   assert.equal((await send(op1, 'POST', '/api/schedule/decide-bulk', { items: [{ user_id: a, day: d1 }], approve: true })).json().done, 0, 'оператор решать не может');

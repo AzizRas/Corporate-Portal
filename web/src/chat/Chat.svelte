@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { deferDelete } from '../lib/dialog.svelte';
+  import { confirmBox, deferDelete } from '../lib/dialog.svelte';
   import { onMount, tick } from 'svelte';
-  import { api } from '../lib/api';
+  import { ApiError, api } from '../lib/api';
   import { app, go } from '../lib/state.svelte';
   import { st } from '../lib/s18n';
   import { wt } from '../lib/w18n';
@@ -11,6 +11,7 @@
   import Icon from '../components/Icon.svelte';
   import NewChat from './NewChat.svelte';
   import ChatInfo from './ChatInfo.svelte';
+  import { stickerSvg } from './stickers';
   import './chat.css';
 
   let { channel }: { channel: string } = $props();
@@ -24,7 +25,7 @@
   let showNew = $state(false), showInfo = $state(false), uploading = $state(false), loaded = $state(false);
   let pasteFile: File | null = $state(null), pasteUrl: string = $state('');
   let eventSource: EventSource | null = null;
-  let last = 0;
+  let last = 0, since = 0;
   let showStickers = $state(false), stickerPacks: any[] = $state([]), currentPackIdx = $state(0), tgUrl = $state(''), tgImporting = $state(false);
 
   async function loadStickerPacks() {
@@ -83,13 +84,20 @@
   
   async function poll(reset = false) {
     try {
-      const r = await api.get(`/api/chat/${encodeURIComponent(channel)}?after=${reset ? 0 : last}`);
+      const requestedChannel = channel;
+      const r = await api.get(`/api/chat/${encodeURIComponent(channel)}?after=${reset ? 0 : last}&since=${reset ? 0 : since}`);
+      if (requestedChannel !== channel) return;
+      since = Math.max(since, r.now);
       err = '';
       const nearEnd = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 140;
-      if (reset) { msgs = r.messages; hasMore = r.has_more; } else if (r.messages.length) msgs.push(...r.messages);
+      if (reset) { msgs = r.messages; hasMore = r.has_more; }
+      else {
+        const updated = new Map<number, any>(r.updated.map((m: any) => [m.id, m]));
+        msgs = [...msgs.map((m) => updated.get(m.id) ?? m), ...r.messages.filter((m: any) => m.id > last)];
+      }
       readers = r.readers; canMod = r.can_moderate;
       if (r.messages.length) {
-        last = r.messages[r.messages.length - 1].id;
+        last = Math.max(last, r.messages[r.messages.length - 1].id);
         if (reset || nearEnd || r.messages.some((m: any) => m.user_id === app.user!.id)) await scroll(!reset);
         refreshNotify();
       }
@@ -115,7 +123,7 @@
   const loadPins = async () => (pins = (await api.get(`/api/chat/${encodeURIComponent(channel)}/pins`).catch(() => ({ messages: [] }))).messages);
 
   $effect(() => {
-    channel; last = 0; replyTo = null; editingMsg = null; picked = []; text = ''; panel = 'none'; sq = ''; results = []; msgs = []; readers = [];
+    channel; last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; text = ''; panel = 'none'; sq = ''; results = []; msgs = []; readers = [];
     poll(true); loadPins(); setupSSE();
   });
   $effect(() => { cur?.id; if (cur) loadMembers(); });
@@ -210,8 +218,20 @@
     const ids = picked.filter((p) => b.includes('@' + p.name.replace(/\s+/g, ' '))).map((p) => p.id);
     const rt = replyTo?.id;
     text = ''; replyTo = null; picked = []; mentionQ = null; if (ta) ta.style.height = '44px';
-    try { await api.post(`/api/chat/${encodeURIComponent(channel)}`, { body: b, reply_to: rt, mentions: ids }); await poll(); }
-    catch { err = st('c_err'); text = b; }
+    const channelUrl = `/api/chat/${encodeURIComponent(channel)}`;
+    const payload = { body: b, reply_to: rt, mentions: ids };
+    try {
+      try { await api.post(channelUrl, payload); }
+      catch (error) {
+        if (!(error instanceof ApiError) || error.code !== 'moderation') throw error;
+        const confirmed = await confirmBox(app.lang === 'uz'
+          ? 'Xabarda haqorat yoki shaxsiy ma’lumot bo‘lishi mumkin. Yuborilsinmi?'
+          : 'Сообщение может содержать оскорбление или личные данные. Отправить?');
+        if (!confirmed) { text = b; return; }
+        await api.post(channelUrl, { ...payload, force: true });
+      }
+      await poll();
+    } catch { err = st('c_err'); text = b; }
   }
 
   async function attach(e: Event) {
@@ -321,7 +341,13 @@
               {#if m.reply_to && m.reply_author}
                 <button class="ch-quote" onclick={() => jump(m.reply_to)}><b>{m.reply_author}</b><span>{m.reply_body}</span></button>
               {/if}
-              {#if m.sticker}
+              {#if typeof m.sticker === 'string'}
+                {#if /^p:\d+$/.test(m.sticker)}
+                  <img class="ch-sticker-img" src={`/api/stickers/${m.sticker.slice(2)}/file`} alt="Стикер" />
+                {:else}
+                  <div class="ch-sticker-img">{@html stickerSvg(m.sticker)}</div>
+                {/if}
+              {:else if m.sticker}
                 <img class="ch-sticker-img" src={m.sticker.file_path} alt={m.sticker.emoji || 'Стикер'} />
               {/if}
               {#if m.file}
@@ -377,7 +403,7 @@
         {#if editingMsg}
           <div class="rep" style="border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent);">
             <span>✏️ <b>Редактирование сообщения</b>: {editingMsg.body}</span>
-            <button class="g-act" onclick={cancelEdit}>✕</button>
+            <button class="g-act" aria-label={app.lang === "uz" ? "Tahrirlashni bekor qilish" : "Отменить редактирование"} onclick={cancelEdit}>✕</button>
           </div>
         {/if}
         {#if replyTo}
@@ -390,7 +416,7 @@
           <div class="ch-paste-preview">
             <img src={pasteUrl} alt="Вставка из буфера" />
             <div style="flex: 1;"><b>Вставка скриншота</b><br /><small class="muted">{pasteFile.name} ({sizeL(pasteFile.size)})</small></div>
-            <button class="g-act" onclick={cancelPaste}>✕</button>
+            <button class="g-act" aria-label={app.lang === "uz" ? "Rasmni olib tashlash" : "Удалить изображение"} onclick={cancelPaste}>✕</button>
           </div>
         {/if}
         {#if mentionQ !== null && candidates.length}
