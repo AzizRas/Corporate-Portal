@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api } from '../lib/api';
-  import { ht, toast, errText } from './store.svelte';
+  import { ht, toast, errText, hireAiFailureLines, type HireAiFailure } from './store.svelte';
 
   // Резюме кандидата в виде документа: желаемая должность, опыт по местам, образование, навыки, языки, о себе. Всё на виду.
   let { profile, rec, applicantId, aiOn, onchange }: { profile: any; rec: boolean; applicantId: number; aiOn: boolean; onchange: () => void } = $props();
@@ -17,8 +17,15 @@
   }
   async function aiParse() {
     busy = true;
-    try { await api.post(`/api/hire/applicants/${applicantId}/profile/ai`); toast(ht('hSaved')); onchange(); }
-    catch (e: any) { toast(e?.code === 'ai_unavailable' ? `${ht('aiOff')}: ${ht('aiOff_' + (e.body?.reason ?? 'no_key'))}` : e?.code === 'ai_bad_answer' ? ht('aiBad') : errText(e), true); } finally { busy = false; }
+    try {
+      const result = await api.post<{ failures?: HireAiFailure[] }>(`/api/hire/applicants/${applicantId}/profile/ai`);
+      toast([ht('hSaved'), ...hireAiFailureLines(result.failures)].join(' · '));
+      onchange();
+    }
+    catch (e: any) {
+      const details = hireAiFailureLines(e?.body?.failures);
+      if (details.length) { toast(details.join(' · '), true); return; }
+      toast(e?.code === 'ai_unavailable' ? `${ht('aiOff')}: ${ht('aiOff_' + (e.body?.reason ?? 'no_key'))}` : e?.code === 'ai_bad_answer' ? ht('aiBad') : errText(e), true); } finally { busy = false; }
   }
 </script>
 

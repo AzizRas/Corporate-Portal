@@ -1,17 +1,14 @@
 // ИИ в найме: (1) разбор текста резюме в структуру, (2) совет рекрутеру «подходит ли кандидат и что с ним делать».
 // Решение принимает рекрутёр. Текст очищается от известных имён, контактов и типовых строк с личными данными.
 import { aiCall, parseJson } from './ai.js';
-import { HireInvalidResponse, hireAvailability, hireProvider } from './hire-provider.js';
+import { hireAvailability, hireProvider, type HireFailure } from './hire-provider.js';
 import { emptyProfile, hasProfile, profileForAi, type ResumeProfile } from './modules/hire-profile.js';
 
 const MODEL = () => process.env.HIRE_MODEL || 'claude-sonnet-5';
-async function hireCall(o: Omit<Parameters<typeof aiCall>[0], 'role' | 'model' | 'custom'>, validate: (text: string) => boolean, jsonSchema?: object) {
-  try {
-    return await aiCall({ ...o, role: 'recruiter', model: MODEL(), custom: { ...hireAvailability(), provider: hireProvider, validate, jsonSchema } });
-  } catch (error) {
-    if (error instanceof HireInvalidResponse) return null;
-    throw error;
-  }
+function hireCall(o: Omit<Parameters<typeof aiCall>[0], 'role' | 'model' | 'custom'>, validate: (text: string) => boolean, failures: HireFailure[], jsonSchema?: object) {
+  return aiCall({ ...o, role: 'recruiter', model: MODEL(), custom: {
+    ...hireAvailability(), provider: (...args) => hireProvider(...args, failures), validate, jsonSchema,
+  } });
 }
 const S = (v: unknown, n: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const L = (v: unknown, n: number, each: number) => (Array.isArray(v) ? v : []).map((x) => S(x, each)).filter(Boolean).slice(0, n);
@@ -81,11 +78,12 @@ export function sanitizeProfile(raw: any): ResumeProfile {
   return p;
 }
 
-export async function aiExtractProfile(text: string, user: { id: number }, names: string[]): Promise<ResumeProfile | null> {
+export async function aiExtractProfile(text: string, user: { id: number }, names: string[]): Promise<{ profile: ResumeProfile; failures: HireFailure[] } | null> {
+  const failures: HireFailure[] = [];
   const out = await hireCall({ user, system: EXTRACT_SYSTEM, messages: [{ role: 'user', content: scrubText(text, names) }], maxTokens: 3500, ref: 'hire_extract' },
-    (answer) => hasProfile(sanitizeProfile(parseJson(answer))));
+    (answer) => hasProfile(sanitizeProfile(parseJson(answer))), failures);
   const j = parseJson(out);
-  return j ? sanitizeProfile(j) : null;
+  return j ? { profile: sanitizeProfile(j), failures } : null;
 }
 
 // ---------- ИИ-оценка кандидата под вакансию ----------
@@ -151,7 +149,7 @@ export function sanitizeReview(raw: any, otherIds: number[]): AiReview | null {
 export async function aiReviewCandidate(o: {
   user: { id: number }; lang: 'ru' | 'uz'; vacancy: VacancyBrief; others: VacancyBrief[]; profile: ResumeProfile | null; rawText: string; names: string[];
   position: string; salaryExpect: number | null; pipelineId: number;
-}): Promise<{ review: AiReview; model: string } | null> {
+}): Promise<{ review: AiReview; model: string; failures: HireFailure[] } | null> {
   const structured = o.profile ? profileForAi(o.profile) : '';
   const body = structured.trim() ? scrubText(structured, o.names) : scrubText(o.rawText, o.names);
   if (!body.trim()) return null;
@@ -164,9 +162,10 @@ export async function aiReviewCandidate(o: {
     o.lang === 'uz' ? 'Пиши все текстовые поля ответа на узбекском языке (латиницей).' : 'Пиши все текстовые поля ответа на русском языке.',
   ].join('\n\n');
   const used: { model?: string } = {};      // в журнал оценки пишем ту модель, что реально ответила, а не ту, что просили
+  const failures: HireFailure[] = [];
   const otherIds = o.others.map((v) => v.id);
   const out = await hireCall({ user: o.user, system: REVIEW_SYSTEM, messages: [{ role: 'user', content: msg }], maxTokens: 1800, ref: `hire_review:${o.pipelineId}`, used, think: true },
-    (answer) => !!sanitizeReview(parseJson(answer), otherIds), reviewSchema);
+    (answer) => !!sanitizeReview(parseJson(answer), otherIds), failures, reviewSchema);
   const review = sanitizeReview(parseJson(out), otherIds);
-  return review ? { review, model: used.model || MODEL() } : null;
+  return review ? { review, model: used.model || MODEL(), failures } : null;
 }

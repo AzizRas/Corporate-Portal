@@ -37,6 +37,18 @@ export const posName = (code: string | null | undefined) => {
   const p = hs.meta?.positions.find((x) => x.code === code);
   return p ? (app.lang === 'uz' ? p.uz : p.ru) : '';
 };
+export type HireAiFailure = { provider: string; model: string; reason: string; status?: number; retry_at?: number };
+
+export function hireAiFailureLines(failures: HireAiFailure[] = []) {
+  const names: Record<string, string> = { openai: 'OpenAI', gemini: 'Gemini', anthropic: 'Claude', openrouter: 'OpenRouter', ollama: 'Ollama' };
+  return failures.map((f) => {
+    const model = [names[f.provider] ?? f.provider, f.model].filter(Boolean).join(' ');
+    const status = f.status ? ` (HTTP ${f.status})` : '';
+    const retry = f.retry_at ? ` · ${ht('aiRetryAfter')} ${fmtDT(new Date(f.retry_at))}` : '';
+    return `${model} — ${ht(`aiFailure_${f.reason}`)}${status}${retry}`;
+  });
+}
+
 export { ht, hg };
 
 // доп. данные кандидата: подписи и ссылки (только http, tel и mailto — чужой текст в href не попадает)
