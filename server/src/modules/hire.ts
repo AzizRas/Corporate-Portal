@@ -13,7 +13,7 @@ import { getSetting, setSetting } from '../settings.js';
 import { POSITIONS } from '../model.js';
 import { pathFor } from './path.js';
 import { extractText, resumeKind } from './hire-parse.js';
-import { hasProfile, parseResume, type ResumeProfile } from './hire-profile.js';
+import { hasProfile, parseResume, profileForAi, type ResumeProfile } from './hire-profile.js';
 import { aiExtractProfile, aiReviewCandidate } from '../hire-ai.js';
 import { AiUnavailable, aiStatus } from '../ai.js';
 import { hireAvailability } from '../hire-provider.js';
@@ -39,6 +39,10 @@ function currentResumeProfile(applicantId: number) {
   return q(`SELECT p.*, NOT EXISTS (
     SELECT 1 FROM hire_resumes r WHERE r.applicant_id=p.applicant_id AND r.created_at>p.updated_at
   ) AS current_resume FROM hire_applicant_profile p WHERE p.applicant_id=$1`, [applicantId]);
+}
+
+function canReviewProfile(p: { data: ResumeProfile; raw_text: string } | undefined) {
+  return !!p && (!!p.raw_text?.trim() || !!profileForAi(p.data).trim());
 }
 
 /** Разобранное резюме кандидата: структура для рекрутёра и ИИ + полный текст файла. */
@@ -530,7 +534,7 @@ export async function hireRoutes(app: FastifyInstance) {
     const extras = (await q('SELECT id,kind,value FROM hire_applicant_extra WHERE applicant_id=$1 ORDER BY id', [id])).rows.filter((x) => rec || cal.hmContacts || !CONTACT_KINDS.includes(x.kind));
     const pr = (await currentResumeProfile(id)).rows[0];
     // заказчику не отдаём личные признаки и исходный текст (в нём телефон и почта)
-    const profile = pr ? { data: rec ? pr.data : { ...pr.data, personal: { gender: '', age: '', birthday: '', location: '' } }, raw_text: rec ? pr.raw_text : '', source: pr.source, updated_at: pr.updated_at, current_resume: pr.current_resume } : null;
+    const profile = pr ? { data: rec ? pr.data : { ...pr.data, personal: { gender: '', age: '', birthday: '', location: '' } }, raw_text: rec ? pr.raw_text : '', source: pr.source, updated_at: pr.updated_at, current_resume: pr.current_resume, review_ready: rec && canReviewProfile(pr) } : null;
     const reviews = rec ? (await q(
       `SELECT r.id,r.pipeline_id,r.result,r.model,r.created_at,u.name AS by_name FROM hire_ai_reviews r LEFT JOIN users u ON u.id=r.created_by WHERE r.applicant_id=$1 ORDER BY r.id DESC LIMIT 20`, [id])).rows : [];
     return { applicant: pubApplicant(stripContacts(a, cal.hmContacts, u)), pipelines: pipes, timeline, resumes, tags, extras, profile, reviews,
@@ -666,7 +670,7 @@ export async function hireRoutes(app: FastifyInstance) {
     const st = await aiStatus('recruiter', req.user!.id, hireAvailability());
     if (!st.available) return err(reply, 503, 'ai_unavailable', { reason: st.reason });
     const pr = (await currentResumeProfile(p.applicant_id)).rows[0];
-    if (!pr?.current_resume || !pr.raw_text?.trim()) return err(reply, 400, 'no_resume');
+    if (!canReviewProfile(pr)) return err(reply, 400, 'no_resume');
     const others = (await q("SELECT id,title,description FROM hire_vacancies WHERE state='open' AND id<>$1 ORDER BY id DESC LIMIT 12", [p.vacancy_id])).rows;
     try {
       const r = await aiReviewCandidate({ user: req.user!, lang: req.user!.lang === 'uz' ? 'uz' : 'ru', vacancy: { id: p.vacancy_id, title: p.title, description: p.description }, others, profile: pr.data, rawText: pr.raw_text,

@@ -504,7 +504,12 @@ test('ИИ-оценка кандидата: без ключа сервис не�
     const scan = await upload(hr, `/api/hire/applicants/${a.id}/resume`, Buffer.from('%PDF-1.7\nUnreadable'), 'scan.pdf');
     assert.equal(scan.statusCode, 200);
     assert.equal(scan.json().text_ready, false);
-    assert.equal((await send(hr, 'POST', `/api/hire/pipeline/${p.id}/ai-review`)).json().error, 'no_resume');
+    const savedProfile = (await get(hr, `/api/hire/applicants/${a.id}`)).json().profile;
+    assert.equal(savedProfile.current_resume, false);
+    assert.equal(savedProfile.review_ready, true);
+    const savedReview = await send(hr, 'POST', `/api/hire/pipeline/${p.id}/ai-review`);
+    assert.equal(savedReview.statusCode, 200, savedReview.body);
+    assert.ok(sent.at(-1)?.includes('ООО Альфа'));
     assert.equal((await send(hr, 'PUT', `/api/hire/applicants/${a.id}/profile`, { text })).statusCode, 200);
     const noDescription = (await send(hr, 'POST', '/api/hire/vacancies', { title: 'Без требований' })).json().vacancy;
     const noCriteria = (await send(hr, 'POST', `/api/hire/vacancies/${noDescription.id}/applicants`, { applicant_id: a.id })).json().pipeline;
@@ -516,13 +521,13 @@ test('ИИ-оценка кандидата: без ключа сервис не�
     assert.equal((await send(hr, 'POST', `/api/hire/pipeline/${p.id}/ai-review`)).statusCode, 502);
     // история и заметка в карточку по кнопке
     const card = (await get(hr, `/api/hire/applicants/${a.id}`)).json();
-    assert.equal(card.reviews.length, 2);
+    assert.equal(card.reviews.length, 3);
     assert.equal((await send(hr, 'POST', `/api/hire/ai-reviews/${card.reviews[0].id}/note`)).statusCode, 200);
     assert.ok((await get(hr, `/api/hire/applicants/${a.id}`)).json().timeline.some((t: any) => String(t.text).startsWith('ИИ-заметка:')));
     assert.equal((await send(hm, 'POST', `/api/hire/pipeline/${p.id}/ai-review`)).statusCode, 403, 'заказчик ИИ-оценку не запускает');
     // админ отключает роль
     await send(adm, 'PUT', '/api/admin/ai', { roles: { recruiter: false } }).catch(() => undefined);
-    assert.equal((await pool.query(`SELECT count(*)::int n FROM audit_log WHERE action='hire_ai_review'`)).rows[0].n, 2, 'оценки записаны в журнал');
+    assert.equal((await pool.query(`SELECT count(*)::int n FROM audit_log WHERE action='hire_ai_review'`)).rows[0].n, 3, 'оценки записаны в журнал');
     // анонимизация стирает профиль и оценки
     assert.equal((await send(adm, 'POST', `/api/hire/applicants/${a.id}/anonymize`)).statusCode, 200);
     assert.equal(Number((await pool.query(`SELECT (SELECT count(*) FROM hire_applicant_profile WHERE applicant_id=$1)+(SELECT count(*) FROM hire_ai_reviews WHERE applicant_id=$1) AS n`, [a.id])).rows[0].n), 0);

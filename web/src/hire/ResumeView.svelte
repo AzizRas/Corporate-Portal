@@ -10,7 +10,7 @@
   const personal = $derived([d?.personal?.gender === 'м' ? 'Мужчина' : d?.personal?.gender === 'ж' ? 'Женщина' : '', d?.personal?.age ? `${d.personal.age} лет` : '', d?.personal?.birthday ? `родился ${d.personal.birthday}` : '', d?.personal?.location].filter(Boolean).join(' · '));
   const src = $derived(profile?.source === 'ai' ? ht('rvSrcAi') : profile?.source === 'manual' ? ht('rvSrcManual') : ht('rvSrcRules'));
 
-  function openRaw() { raw = !raw; if (raw) text = profile?.current_resume ? profile.raw_text : ''; }
+  function openRaw() { raw = !raw; if (raw) text = profile?.raw_text ?? ''; }
   async function reparse() {
     busy = true;
     try { await api.put(`/api/hire/applicants/${applicantId}/profile`, { text }); toast(ht('hSaved')); onchange(); } catch (e) { toast(errText(e), true); } finally { busy = false; }
@@ -27,7 +27,7 @@
 
   {#if !profile}<p class="muted">{ht('rvEmpty')}</p>
   {:else}
-    {#if !profile.current_resume && rec}<p class="alert">{ht('aiNoResume')}</p>{/if}
+    {#if !profile.current_resume && rec}<p class="alert">{ht(profile.review_ready ? 'aiSavedResume' : 'aiNoResume')}</p>{/if}
     {#if d.desired?.position || d.desired?.salary || d.desired?.specializations || d.desired?.employment || d.desired?.format || d.total_experience}
       <div class="blk">
         {#if d.desired.position}<h2 class="pos">{d.desired.position}</h2>{/if}

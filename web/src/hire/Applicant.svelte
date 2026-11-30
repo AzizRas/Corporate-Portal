@@ -112,7 +112,7 @@
         {#if rec && openVacs.length}<label class="f">{ht('hAddToVac')}<select onchange={(e) => { const v = e.currentTarget.value; e.currentTarget.value = ''; toVacancy(v); }}><option value="">{ht('hPick')}</option>{#each openVacs as v}<option value={v.id}>{v.title}</option>{/each}</select></label>{/if}
       </section>
 
-      {#if rec}<AiReview bind:this={reviewPanel} bind:busy={reviewBusy} pipelines={d.pipelines} reviews={d.reviews ?? []} aiOn={ai.available} aiReason={ai.reason} hasResume={!!(d.profile?.current_resume && d.profile.raw_text?.trim())} onchange={load} />{/if}
+      {#if rec}<AiReview bind:this={reviewPanel} bind:busy={reviewBusy} pipelines={d.pipelines} reviews={d.reviews ?? []} aiOn={ai.available} aiReason={ai.reason} hasResume={!!d.profile?.review_ready} onchange={load} />{/if}
 
       <Extras applicantId={id} items={d.extras ?? []} editable={rec} onchange={load} />
 
