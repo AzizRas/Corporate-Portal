@@ -70,7 +70,7 @@ export const hireProvider: AiProvider = async (fallbackModel, system, messages, 
   const localOnly = options.localOnly || localMode();
   for (const { name, key, model } of providers(fallbackModel)) {
     if (!key || (localOnly && name !== 'ollama') || (cooldown.get(name) ?? 0) > Date.now()) continue;
-    const timeout = name === 'ollama' ? 120_000 : Math.min(19_000, deadline - Date.now());
+    const timeout = name === 'ollama' ? 240_000 : Math.min(19_000, deadline - Date.now());
     if (timeout <= 0) continue;
     const chat = [{ role: 'system', content: system }, ...messages];
     try {
@@ -136,7 +136,8 @@ export const hireProvider: AiProvider = async (fallbackModel, system, messages, 
       if (name !== 'ollama' && error instanceof ProviderError && (status === 402 || status === 429)) {
         cooldown.set(name, Date.now() + retryDelay(error.retryAfter));
       }
-      failures.push(status ? `${name}:HTTP ${status}` : `${name}:unavailable`);
+      const failure = status ? `HTTP ${status}` : error instanceof Error && error.name === 'TimeoutError' ? 'timeout' : 'unavailable';
+      failures.push(`${name}:${failure}`);
     }
   }
   const message = failures.join(', ') || 'No available hire model';

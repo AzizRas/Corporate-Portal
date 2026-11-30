@@ -5,7 +5,7 @@
 import crypto from 'node:crypto';
 import { pool, q } from './db.js';
 
-type Handler = (payload: any) => Promise<unknown>;
+type Handler = (payload: any, jobId: string) => Promise<unknown>;
 const handlers = new Map<string, Handler>();
 export const onJob = (kind: string, fn: Handler) => { handlers.set(kind, fn); };
 
@@ -29,7 +29,7 @@ export async function runOne(): Promise<boolean> {
   const h = handlers.get(job.kind);
   try {
     if (!h) throw new Error(`нет обработчика ${job.kind}`);
-    await h(job.payload);
+    await h(job.payload, String(job.id));
     await q(`UPDATE jobs SET status='done', finished_at=now(), error=NULL WHERE id=$1`, [job.id]);
   } catch (e: any) {
     // повтор с паузой (всего до 3 попыток), потом — failed; job.attempts — значение до этой попытки

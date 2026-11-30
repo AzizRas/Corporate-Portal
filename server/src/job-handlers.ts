@@ -1,10 +1,12 @@
 // Обработчики очереди фоновых задач (см. jobs.ts).
+import { registerHireReviewJob } from './modules/hire.js';
 import { onJob } from './jobs.js';
 import { indexArticle, ingestSource, lintKb, reindexStale } from './kb-rag.js';
 import { q } from './db.js';
 import { decide, decideAvailable } from './ai-decide.js';
 
 export function registerJobHandlers() {
+  registerHireReviewJob();
   onJob('kb_ingest', (p) => ingestSource(Number(p.id), p.user_id ? Number(p.user_id) : null));
   onJob('kb_reindex', (p) => (p.article_id ? indexArticle(Number(p.article_id)) : reindexStale(500)));
   onJob('kb_lint', () => lintKb());

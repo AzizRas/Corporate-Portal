@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { api } from '../lib/api';
   import { ht, toast, errText, fmtDT } from './store.svelte';
 
@@ -8,6 +9,8 @@
   } = $props();
   let pid = $state(0);
   let panel: HTMLElement;
+  let destroyed = false;
+  onDestroy(() => { destroyed = true; });
   const open = $derived(pipelines.filter((p) => p.vacancy_state !== 'closed'));
   const cur = $derived(open.find((p) => p.id === pid)?.id ?? open[0]?.id ?? 0);
   const mine = $derived(reviews.filter((r) => r.pipeline_id === cur && r.result?.kind !== 'screen'));
@@ -22,8 +25,22 @@
     panel?.scrollIntoView({ block: 'nearest' });
     if (!aiOn || !hasResume) return;
     busy = true;
-    try { await api.post(`/api/hire/pipeline/${pipelineId}/ai-review`); await onchange(); }
+    try {
+      const { job_id } = await api.post<{ job_id: string }>(`/api/hire/pipeline/${pipelineId}/ai-review?background=1`);
+      const deadline = Date.now() + 8 * 60_000;
+      while (!destroyed && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        if (destroyed) return;
+        const job = await api.get<{ status: string }>(`/api/hire/ai-review-jobs/${job_id}`);
+        if (job.status === 'done') {
+          await onchange();
+          return;
+        }
+      }
+      if (!destroyed) toast(ht('aiJobPending'), true);
+    }
     catch (e: any) {
+      if (destroyed) return;
       const c = e?.code;
       toast(c === 'ai_unavailable' ? `${ht('aiOff')}: ${ht('aiOff_' + (e.body?.reason ?? 'no_key'))}` : c === 'ai_bad_answer' ? ht('aiBad') : c === 'no_resume' ? ht('aiNoResume') : c === 'no_requirements' ? ht('aiNoRequirements') : c === 'ai_error' ? ht('aiProviderError') : errText(e), true);
     } finally { busy = false; }
