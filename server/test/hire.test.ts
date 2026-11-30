@@ -507,15 +507,35 @@ test('ИИ-оценка кандидата: без ключа сервис не�
     const savedProfile = (await get(hr, `/api/hire/applicants/${a.id}`)).json().profile;
     assert.equal(savedProfile.current_resume, false);
     assert.equal(savedProfile.review_ready, true);
-    const savedReview = await send(hr, 'POST', `/api/hire/pipeline/${p.id}/ai-review`);
-    assert.equal(savedReview.statusCode, 200, savedReview.body);
+    const beforeJob = sent.length;
+    const backgroundUrl = `/api/hire/pipeline/${p.id}/ai-review?background=1`;
+    const queued = await send(hr, 'POST', backgroundUrl);
+    assert.equal(queued.statusCode, 202, queued.body);
+    const jobId = queued.json().job_id;
+    const jobUrl = `/api/hire/ai-review-jobs/${jobId}`;
+    assert.equal(sent.length, beforeJob, 'очередь отвечает до вызова модели');
+    assert.equal((await get(hr, jobUrl)).json().status, 'queued');
+    assert.equal((await send(hr, 'POST', backgroundUrl)).json().job_id, jobId);
+    assert.equal((await get(adm, jobUrl)).statusCode, 404, 'статус доступен инициатору');
+    hire.registerHireReviewJob();
+    const { runOne } = await import('../src/jobs.js');
+    while ((await get(hr, jobUrl)).json().status === 'queued') {
+      assert.equal(await runOne(), true);
+    }
+    assert.equal((await get(hr, jobUrl)).json().status, 'done');
+    assert.equal(sent.length, beforeJob + 1);
     assert.ok(sent.at(-1)?.includes('ООО Альфа'));
     assert.equal((await send(hr, 'PUT', `/api/hire/applicants/${a.id}/profile`, { text })).statusCode, 200);
     const noDescription = (await send(hr, 'POST', '/api/hire/vacancies', { title: 'Без требований' })).json().vacancy;
     const noCriteria = (await send(hr, 'POST', `/api/hire/vacancies/${noDescription.id}/applicants`, { applicant_id: a.id })).json().pipeline;
     assert.equal((await send(hr, 'POST', `/api/hire/pipeline/${noCriteria.id}/ai-review`)).json().error, 'no_requirements');
     answer = JSON.stringify({ verdict: 'fit', score: 20, summary: 'Противоречивый результат', recommendation: 'advance' });
-    assert.equal((await send(hr, 'POST', `/api/hire/pipeline/${p.id}/ai-review`)).json().error, 'ai_bad_answer');
+    const invalidJob = (await send(hr, 'POST', backgroundUrl)).json().job_id;
+    assert.notEqual(invalidJob, jobId);
+    assert.equal(await runOne(), true);
+    const invalidStatus = await get(hr, `/api/hire/ai-review-jobs/${invalidJob}`);
+    assert.equal(invalidStatus.statusCode, 502);
+    assert.equal(invalidStatus.json().error, 'ai_bad_answer');
     // мусор вместо JSON
     answer = 'не знаю';
     assert.equal((await send(hr, 'POST', `/api/hire/pipeline/${p.id}/ai-review`)).statusCode, 502);

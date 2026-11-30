@@ -17,6 +17,7 @@ import { hasProfile, parseResume, profileForAi, type ResumeProfile } from './hir
 import { aiExtractProfile, aiReviewCandidate } from '../hire-ai.js';
 import { AiUnavailable, aiStatus } from '../ai.js';
 import { hireAvailability } from '../hire-provider.js';
+import { onJob } from '../jobs.js';
 
 const TR: Record<string, string> = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya', ў: 'o', қ: 'q', ғ: 'g', ҳ: 'h' };
 const translit = (s: string) => String(s || '').toLowerCase().replace(/[а-яёўқғҳ]/g, (c) => TR[c] ?? c);
@@ -197,6 +198,54 @@ export async function hireDigest(): Promise<number> {
   let total = 0;
   for (const v of over) { total += v.n; await notify(v.recruiters, 'hire', `⏱ Просрочен этап: ${v.title}`, `Кандидатов: ${v.n}`, '#/hire'); }
   return total;
+}
+
+function reviewError(status: number, error: string, reason?: string | null) {
+  return { status, error: { error, ...(reason ? { reason } : {}) } };
+}
+
+async function reviewInput(pid: number, userId: number) {
+  const p = (await q(`SELECT p.id,p.applicant_id,p.vacancy_id,v.title,v.description,v.state AS vacancy_state,a.first_name,a.last_name,a.middle_name,a.position,a.salary_expect,a.consent,a.anonymized
+      FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id JOIN hire_applicants a ON a.id=p.applicant_id WHERE p.id=$1`, [pid])).rows[0];
+  if (!p || p.anonymized) return reviewError(404, 'not_found');
+  if (p.vacancy_state === 'closed') return reviewError(409, 'vacancy_closed');
+  if (!String(p.description ?? '').trim()) return reviewError(400, 'no_requirements');
+  const st = await aiStatus('recruiter', userId, hireAvailability());
+  if (!st.available) return reviewError(503, 'ai_unavailable', st.reason);
+  const pr = (await currentResumeProfile(p.applicant_id)).rows[0];
+  if (!canReviewProfile(pr)) return reviewError(400, 'no_resume');
+  return { p, pr };
+}
+
+async function runHireReview(pid: number, user: Pick<AuthUser, 'id' | 'lang' | 'name'>) {
+  const input = await reviewInput(pid, user.id);
+  if ('error' in input) return input;
+  const { p, pr } = input;
+  const others = (await q("SELECT id,title,description FROM hire_vacancies WHERE state='open' AND id<>$1 ORDER BY id DESC LIMIT 12", [p.vacancy_id])).rows;
+  try {
+    const r = await aiReviewCandidate({ user, lang: user.lang === 'uz' ? 'uz' : 'ru', vacancy: { id: p.vacancy_id, title: p.title, description: p.description }, others, profile: pr.data, rawText: pr.raw_text,
+      names: [p.first_name, p.last_name, p.middle_name], position: p.position, salaryExpect: p.salary_expect, pipelineId: pid });
+    if (!r) return reviewError(502, 'ai_bad_answer');
+    const row = await tx(async (c) => {
+      const applicant = await c.query('SELECT id FROM hire_applicants WHERE id=$1 AND NOT anonymized FOR UPDATE', [p.applicant_id]);
+      if (!applicant.rowCount) return null;
+      return (await c.query('INSERT INTO hire_ai_reviews(pipeline_id,applicant_id,result,model,created_by) VALUES($1,$2,$3,$4,$5) RETURNING id,pipeline_id,result,model,created_at', [pid, p.applicant_id, JSON.stringify(r.review), r.model, user.id])).rows[0];
+    });
+    if (!row) return reviewError(404, 'not_found');
+    await audit(null, 'hire_ai_review', String(pid), { verdict: r.review.verdict, recommendation: r.review.recommendation }, user.id);
+    return { review: { ...row, by_name: user.name }, consent: p.consent };
+  } catch (e) { return e instanceof AiUnavailable ? reviewError(503, 'ai_unavailable', e.reason) : reviewError(502, 'ai_error'); }
+}
+
+export function registerHireReviewJob() {
+  onJob('hire_review', async ({ pipelineId, userId }, jobId) => {
+    const user = (await q(`SELECT u.id,u.lang,u.name FROM users u WHERE u.id=$1 AND u.active
+      AND EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role IN ('hr','recruiter','admin'))`, [userId])).rows[0];
+    const result = user ? await runHireReview(pipelineId, user) : reviewError(403, 'forbidden');
+    if ('error' in result) {
+      await q("UPDATE jobs SET payload=payload || jsonb_build_object('outcome',$2::jsonb) WHERE id=$1", [jobId, JSON.stringify(result)]);
+    }
+  });
 }
 
 export async function hireRoutes(app: FastifyInstance) {
@@ -555,6 +604,7 @@ export async function hireRoutes(app: FastifyInstance) {
     if (!(await q('SELECT 1 FROM hire_applicants WHERE id=$1', [id])).rows.length) return err(reply, 404, 'not_found');
     const keys = (await q('SELECT storage_key FROM hire_resumes WHERE applicant_id=$1 AND storage_key IS NOT NULL', [id])).rows.map((r) => r.storage_key as string);
     await tx(async (c) => {
+      await c.query('SELECT id FROM hire_applicants WHERE id=$1 FOR UPDATE', [id]);
       await c.query('DELETE FROM hire_resumes WHERE applicant_id=$1', [id]);
       await c.query('DELETE FROM hire_logs WHERE applicant_id=$1', [id]);
       await c.query('DELETE FROM hire_applicant_tags WHERE applicant_id=$1', [id]);
@@ -661,25 +711,36 @@ export async function hireRoutes(app: FastifyInstance) {
   });
   app.get('/api/hire/ai/status', R_ONLY, async (req) => { const s = await aiStatus('recruiter', req.user!.id, hireAvailability()); return { available: s.available, reason: s.reason }; });
   app.post('/api/hire/pipeline/:id/ai-review', R_ONLY, async (req, reply) => {
-    const pid = Number((req.params as any).id);
-    const p = (await q(`SELECT p.id,p.applicant_id,p.vacancy_id,v.title,v.description,v.state AS vacancy_state,a.first_name,a.last_name,a.middle_name,a.position,a.salary_expect,a.consent,a.anonymized
-        FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id JOIN hire_applicants a ON a.id=p.applicant_id WHERE p.id=$1`, [pid])).rows[0];
-    if (!p || p.anonymized) return err(reply, 404, 'not_found');
-    if (p.vacancy_state === 'closed') return err(reply, 409, 'vacancy_closed');
-    if (!String(p.description ?? '').trim()) return err(reply, 400, 'no_requirements');
-    const st = await aiStatus('recruiter', req.user!.id, hireAvailability());
-    if (!st.available) return err(reply, 503, 'ai_unavailable', { reason: st.reason });
-    const pr = (await currentResumeProfile(p.applicant_id)).rows[0];
-    if (!canReviewProfile(pr)) return err(reply, 400, 'no_resume');
-    const others = (await q("SELECT id,title,description FROM hire_vacancies WHERE state='open' AND id<>$1 ORDER BY id DESC LIMIT 12", [p.vacancy_id])).rows;
-    try {
-      const r = await aiReviewCandidate({ user: req.user!, lang: req.user!.lang === 'uz' ? 'uz' : 'ru', vacancy: { id: p.vacancy_id, title: p.title, description: p.description }, others, profile: pr.data, rawText: pr.raw_text,
-        names: [p.first_name, p.last_name, p.middle_name], position: p.position, salaryExpect: p.salary_expect, pipelineId: pid });
-      if (!r) return err(reply, 502, 'ai_bad_answer');
-      const row = (await q('INSERT INTO hire_ai_reviews(pipeline_id,applicant_id,result,model,created_by) VALUES($1,$2,$3,$4,$5) RETURNING id,pipeline_id,result,model,created_at', [pid, p.applicant_id, JSON.stringify(r.review), r.model, req.user!.id])).rows[0];
-      await audit(req, 'hire_ai_review', String(pid), { verdict: r.review.verdict, recommendation: r.review.recommendation });
-      return { review: { ...row, by_name: req.user!.name }, consent: p.consent };
-    } catch (e) { return e instanceof AiUnavailable ? err(reply, 503, 'ai_unavailable', { reason: e.reason }) : err(reply, 502, 'ai_error'); }
+    const pid = I((req.params as any).id);
+    if (!pid || pid < 1 || pid > 2147483647) return err(reply, 404, 'not_found');
+    const user = req.user!;
+    if ((req.query as any).background === '1') {
+      const input = await reviewInput(pid, user.id);
+      if ('error' in input) return reply.code(input.status).send(input.error);
+      const job = await tx(async (c) => {
+        await c.query('SELECT pg_advisory_xact_lock(190414, $1)', [pid]);
+        const existing = (await c.query(`SELECT id FROM jobs WHERE kind='hire_review' AND payload @> $1::jsonb
+          AND (status='queued' OR (status='running' AND started_at > now() - interval '8 minutes')) ORDER BY id DESC LIMIT 1`,
+        [JSON.stringify({ pipelineId: pid, userId: user.id })])).rows[0];
+        if (existing) return existing.id;
+        return (await c.query("INSERT INTO jobs(kind,payload) VALUES('hire_review',$1) RETURNING id",
+          [JSON.stringify({ pipelineId: pid, userId: user.id })])).rows[0].id;
+      });
+      return reply.code(202).send({ job_id: String(job) });
+    }
+    const result = await runHireReview(pid, user);
+    return 'error' in result ? reply.code(result.status).send(result.error) : result;
+  });
+  app.get('/api/hire/ai-review-jobs/:id', R_ONLY, async (req, reply) => {
+    const id = String((req.params as any).id);
+    if (!/^\d{1,18}$/.test(id)) return err(reply, 404, 'not_found');
+    const job = (await q(`SELECT status,payload->'outcome' AS outcome,
+      (status='running' AND started_at < now() - interval '8 minutes') AS expired
+      FROM jobs WHERE id=$1 AND kind='hire_review' AND payload->>'userId'=$2`, [id, String(req.user!.id)])).rows[0];
+    if (!job) return err(reply, 404, 'not_found');
+    if (job.status === 'failed' || job.expired) return err(reply, 502, 'ai_error');
+    if (job.status === 'done' && job.outcome?.error) return reply.code(job.outcome.status).send(job.outcome.error);
+    return { status: job.status };
   });
   app.post('/api/hire/ai-reviews/:id/note', R_ONLY, async (req, reply) => {
     // короткая заметка ИИ в историю кандидата — только по нажатию рекрутёра
