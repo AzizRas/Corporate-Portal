@@ -3,13 +3,16 @@
   import Modal from '../components/Modal.svelte';
   import { fmtDate } from '../lib/format';
   import { app } from '../lib/state.svelte';
+  import { confirmBox } from '../lib/dialog.svelte';
   import { roleLabel } from '../lib/w18n';
   const amAdmin = $derived(!!app.user?.roles.includes('admin'));
+  const uz = $derived(app.lang === 'uz');
 
   // роли показываются словами на языке пользователя (roleLabel), а не кодами
   const ROLES = ['employee', 'newbie', 'mentor', 'senior', 'manager', 'head', 'hr', 'recruiter', 'accountant', 'editor', 'admin'];
   let users: any[] = $state([]), depts: any[] = $state([]), edit: any = $state(null), isNew = $state(false), msg = $state(''), tempPw = $state(''), q = $state('');
   let imp: any = $state(null);
+  let profile: any = $state(null), deleting = $state(false), listError = $state('');
   async function runImport(commit: boolean) {
     imp.busy = true;
     const fd = new FormData(); fd.append('dept_id', imp.dept); fd.append('commit', commit ? '1' : '0'); fd.append('file', imp.file);
@@ -43,7 +46,31 @@
       if (isNew) { const r = await api.post('/api/admin/users', body); tempPw = r.password; isNew = false; edit.id = r.id; }
       else { await api.patch(`/api/admin/users/${edit.id}`, body); edit = null; }
       await load();
-    } catch (e) { msg = e instanceof ApiError ? ({ exists: 'Такой логин или табельный уже есть', invalid: 'Заполните имя и логин (латиница)', self_lock: 'Нельзя заблокировать себя', forbidden_role: 'Роли администратора, HR и бухгалтерии и их учётные записи меняет только администратор', self: 'Свой пароль меняйте в профиле' } as any)[e.code] ?? e.code : 'Ошибка'; }
+    } catch (e) { msg = e instanceof ApiError ? ({ exists: 'Такой логин или табельный уже есть', invalid: 'Заполните имя и логин (латиница)', invalid_name: 'Укажите ФИО', invalid_roles: 'Выберите роли из списка', invalid_shift: 'Укажите время начала и окончания смены', self_lock: 'Нельзя заблокировать себя или снять с себя роль администратора', forbidden_role: 'Роли администратора, HR и бухгалтерии и их учётные записи меняет только администратор', self: 'Свой пароль меняйте в профиле' } as any)[e.code] ?? e.code : 'Ошибка'; }
+  }
+  async function remove(u: any) {
+    if (deleting || !amAdmin || u.id === app.user?.id) return;
+    deleting = true;
+    listError = '';
+    try {
+      const confirmed = await confirmBox(
+        uz ? `«${u.name}» (@${u.login}) hisobini butunlay o‘chirishga aminmisiz? Bu amalni bekor qilib bo‘lmaydi.`
+          : `Удалить учётную запись «${u.name}» (@${u.login}) без возможности восстановления?`,
+        { title: uz ? 'Hisobni o‘chirish' : 'Удаление учётной записи', ok: uz ? 'O‘chirish' : 'Удалить', danger: true },
+      );
+      if (!confirmed) return;
+      await api.post(`/api/org/users/${u.id}/delete`, { confirm_name: u.name });
+      users = users.filter((person) => person.id !== u.id);
+    } catch (error) {
+      const code = error instanceof ApiError ? error.code : '';
+      if (code === 'confirm_mismatch' || code === 'not_found') {
+        listError = uz ? 'Hisob ma’lumotlari o‘zgargan. Ro‘yxatni yangilang.' : 'Учётная запись изменилась. Обновите список.';
+      } else if (code === 'last_admin' || code === 'self_lock') {
+        listError = uz ? 'Bu administrator hisobini o‘chirib bo‘lmaydi.' : 'Эту учётную запись администратора удалить нельзя.';
+      } else {
+        listError = uz ? 'Hisobni o‘chirib bo‘lmadi.' : 'Не удалось удалить учётную запись.';
+      }
+    } finally { deleting = false; }
   }
   async function reset() {
     msg = '';
@@ -54,17 +81,41 @@
 </script>
 
 <div class="row u-87c136d"><input class="u-3521b3d" type="search" placeholder="Поиск" bind:value={q} /><span class="sp"></span><button class="btn" onclick={() => (imp = { dept: '', file: null, res: null, busy: false })}>Импорт из Excel</button><button class="btn grad" onclick={() => open(null)}>+ Сотрудник</button></div>
+{#if listError}<p class="alert" role="alert">{listError}</p>{/if}
 <div class="card scroll-x u-fdf20b9">
   <table class="table">
     <thead><tr><th>Таб.</th><th>ФИО</th><th>Должность</th><th>Отдел</th><th>Роли</th><th></th></tr></thead>
     <tbody>
-      {#each shown as u}
+      {#each shown as u (u.id)}
         <tr style:opacity={u.active ? 1 : .5}><td>{u.tab_number ?? ''}</td><td><b>{u.name}</b><div class="muted xs">{u.login}</div></td><td>{u.position}</td><td>{nodePath(u.node_id) || deptName(u.dept_id)}{#if u.employment === 'intern'} <span class="chip">стажёр</span>{/if}</td>
-          <td>{#each u.roles as r}<span class="chip u-ec1174f">{roleLabel(r)}</span>{/each}</td><td><button class="btn sm" onclick={() => open(u)}>Править</button></td></tr>
+          <td>{#each u.roles as r}<span class="chip u-ec1174f">{roleLabel(r)}</span>{/each}</td>
+          <td><div class="row wrap">
+            <button class="btn sm" onclick={() => (profile = u)}>{uz ? 'Profilni ko‘rish' : 'Посмотреть профиль'}</button>
+            <button class="btn sm" onclick={() => open(u)}>{uz ? 'Tahrirlash' : 'Править'}</button>
+            {#if amAdmin && u.id !== app.user?.id}<button class="btn sm danger" disabled={deleting} onclick={() => remove(u)}>{uz ? 'O‘chirish' : 'Удалить'}</button>{/if}
+          </div></td>
+        </tr>
       {/each}
     </tbody>
   </table>
 </div>
+
+{#if profile}
+  <Modal onclose={() => (profile = null)}>
+    <h2>{profile.name}</h2>
+    <p class="muted">@{profile.login} · {profile.active ? (uz ? 'Faol' : 'Активен') : (uz ? 'Faol emas' : 'Неактивен')}</p>
+    <dl class="profile-details">
+      <dt>{uz ? 'Tabel raqami' : 'Табельный №'}</dt><dd>{profile.tab_number || '—'}</dd>
+      <dt>{uz ? 'Lavozim' : 'Должность'}</dt><dd>{profile.position || '—'}</dd>
+      <dt>{uz ? 'Bo‘lim' : 'Отдел'}</dt><dd>{nodePath(profile.node_id) || deptName(profile.dept_id) || '—'}</dd>
+      <dt>{uz ? 'Rahbar' : 'Руководитель'}</dt><dd>{mgrName(profile.manager_id)}</dd>
+      <dt>{uz ? 'Ishga kirgan sana' : 'Дата приёма'}</dt><dd>{profile.hired_at ? fmtDate(profile.hired_at) : '—'}</dd>
+      <dt>{uz ? 'Telefon' : 'Телефон'}</dt><dd>{profile.phone || '—'}</dd>
+      <dt>{uz ? 'Rollar' : 'Роли'}</dt><dd>{profile.roles.map(roleLabel).join(', ') || '—'}</dd>
+    </dl>
+    <button class="btn" onclick={() => (profile = null)}>{uz ? 'Yopish' : 'Закрыть'}</button>
+  </Modal>
+{/if}
 
 {#if edit}
   <Modal onclose={() => (edit = null)} wide>
@@ -94,6 +145,12 @@
     </div>
   </Modal>
 {/if}
+
+<style>
+  .profile-details { display: grid; grid-template-columns: minmax(7rem, auto) 1fr; gap: 8px 16px; margin: 16px 0; }
+  .profile-details dt { color: var(--muted); }
+  .profile-details dd { margin: 0; overflow-wrap: anywhere; }
+</style>
 
 {#if imp}
   <Modal onclose={() => (imp = null)} wide>

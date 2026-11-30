@@ -85,6 +85,22 @@ test('B1: HR не выдаёт роль admin/hr/accountant и не правит
   assert.ok(log.roles_before && log.roles_after, 'в журнале было/стало');
 });
 
+test('Кадры: полная форма редактирования сохраняет роли при пустой должности', async () => {
+  const adm = await login('admin', 'admin-test-1');
+  const id = await seed.createUser({ login: 'emptyposition', name: 'Тестовая учётная запись', roles: ['admin'], password: 'demo12345' });
+  const account = (await get(adm, '/api/admin/users')).json().users.find((u: any) => u.id === id);
+  const url = `/api/admin/users/${id}`;
+  const saved = await send(adm, 'PATCH', url, { ...account, position: '', tab_number: '', roles: ['admin', 'recruiter', 'recruiter'] });
+  assert.equal(saved.statusCode, 200, saved.body);
+  const row = (await get(adm, '/api/admin/users')).json().users.find((u: any) => u.id === id);
+  assert.equal(row.position, '');
+  assert.equal(row.tab_number, null);
+  assert.deepEqual([...row.roles].sort(), ['admin', 'recruiter']);
+  assert.equal((await send(adm, 'PATCH', url, { shift_start: '' })).json().error, 'invalid_shift');
+  assert.equal((await send(adm, 'PATCH', url, { roles: ['admin', 'unknown'] })).json().error, 'invalid_roles');
+  assert.deepEqual((await pool.query('SELECT role FROM user_roles WHERE user_id=$1 ORDER BY role', [id])).rows.map((r) => r.role), ['admin', 'recruiter']);
+});
+
 test('B2: HR не сбрасывает пароль админу и бухгалтеру; себе — никто', async () => {
   const hr = await login('hr'), adm = await login('admin', 'admin-test-1');
   assert.equal((await send(hr, 'POST', `/api/admin/users/${await uid('admin')}/reset-password`)).statusCode, 403);
