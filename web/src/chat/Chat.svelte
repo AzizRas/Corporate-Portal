@@ -322,7 +322,12 @@
     <div class="ch-head">
       <div style="flex: 1; min-width: 0;">
         <h3 style="display: flex; align-items: center; gap: 8px;">
-          {#if cur?.peer?.active}<a href="#/people/{cur.peer.id}?tab=profile">{label(cur)}</a>{:else}{cur ? label(cur) : ''}{/if}
+          {#if cur?.peer?.active}
+            <a class="row" href="#/people/{cur.peer.id}?tab=profile" aria-label={label(cur)}>
+              <Avatar u={{ id: cur.peer.id, name: cur.peer.name, avatar_v: cur.peer.avatar_v, bday: false }} size={32} />
+              {label(cur)}
+            </a>
+          {:else}{cur ? label(cur) : ''}{/if}
           <span class="live-badge"><span class="live-dot"></span> Live</span>
         </h3>
       </div>

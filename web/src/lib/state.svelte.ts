@@ -56,7 +56,15 @@ export async function setLang(l: 'ru' | 'uz') {
 }
 
 /* ---- маршрутизация (hash) ---- */
-window.addEventListener('hashchange', () => { app.route = location.hash.slice(1) || '/'; window.scrollTo(0, 0); });
+export const colleaguePreview = $state<{ id: number | null }>({ id: null });
+export function openColleague(id: number) {
+  colleaguePreview.id = id;
+}
+window.addEventListener('hashchange', () => {
+  colleaguePreview.id = null;
+  app.route = location.hash.slice(1) || '/';
+  window.scrollTo(0, 0);
+});
 export const go = (p: string) => { location.hash = p; };
 
 export async function loadMe() {
