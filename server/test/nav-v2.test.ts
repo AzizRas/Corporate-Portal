@@ -169,7 +169,7 @@ test('A1 «Меню по персонам»: руководитель — 7 ра
   assert.ok(!visibleIds(FIX.lead).includes('a_users'), 'руководитель без ролей кнопку «Управление» не получает');
 });
 
-test('A1 «Меню по персонам»: HR, админ и офисные роли; кнопка «Управление» только у admin, hr, recruiter, accountant, editor', () => {
+test('A1 «Меню по персонам»: HR, админ и офисные роли; HR найм ведёт через портал сотрудников', () => {
   // профиль HR в матрице: без помощника оператора и тренажёра; «ЧАВО» и «Мой путь» ему открывает A8
   const hrCan = (s: string) => ['home', 'news', 'plan', 'growth', 'chat', 'team', 'structure', 'schedule', 'tasks', 'help', 'pay', 'library', 'tests', 'kb', 'path'].includes(s);
   const hr = tabsOf(FIX.hr, hrCan);
@@ -190,8 +190,9 @@ test('A1 «Меню по персонам»: HR, админ и офисные р
   // кнопка «Управление»: по собственным ролям
   const manage = (u: U) => u.roles.some((r) => (nav.MANAGE_ROLES as readonly string[]).includes(r));
   assert.deepEqual(['operator', 'newbie', 'lead', 'senior', 'mentor', 'external'].filter((k) => manage((FIX as any)[k])), []);
-  assert.deepEqual(['hr', 'admin', 'recruiter', 'accountant', 'editor'].filter((k) => !manage((FIX as any)[k])), []);
-  assert.deepEqual([...nav.MANAGE_ROLES], ['admin', 'hr', 'recruiter', 'accountant', 'editor']);
+  assert.deepEqual(['hr'].filter((k) => manage((FIX as any)[k])), [], 'HR не видит кнопку «Управление»');
+  assert.deepEqual(['admin', 'recruiter', 'accountant', 'editor'].filter((k) => !manage((FIX as any)[k])), []);
+  assert.deepEqual([...nav.MANAGE_ROLES], ['admin', 'recruiter', 'accountant', 'editor']);
   assert.match(web('lib/nav.ts'), /export const canManage = \(\): boolean => hasOwn\(\.\.\.MANAGE_ROLES\)/, 'кнопка проверяет собственные роли, а не has()');
 });
 
@@ -243,7 +244,7 @@ test('A1 «Управление»: группы и вкладки режима �
   assert.deepEqual(Object.keys(ids(FIX.editor)), ['m_learn', 'm_content']);
   assert.deepEqual(ids(FIX.editor).m_content, ['a_kb', 'a_wiki', 'a_assist', 'a_questions', 'a_editor']);
   const hr = ids(FIX.hr);
-  assert.deepEqual(Object.keys(hr), ['m_staff', 'm_hire', 'm_talent', 'm_learn', 'm_content', 'm_pay', 'm_system']);
+  assert.deepEqual(Object.keys(hr), ['m_staff', 'm_talent', 'm_learn', 'm_content', 'm_pay', 'm_system']);
   assert.ok(!hr.m_staff.includes('a_attendance'), 'учёт прихода — только админу');
   assert.ok(!hr.m_content.includes('a_assist'), '«Помощник оператора» в Контенте — без роли editor нет'); assert.ok(hr.m_content.includes('a_stickers'));
   assert.deepEqual(hr.m_pay, ['a_requests']); assert.deepEqual(hr.m_system, ['a_security', 'a_wellness']);
@@ -662,11 +663,11 @@ test('A7 «Управление»: у Admin.svelte нет своих вклад�
   for (const r of registry.filter((x) => x.hub.startsWith('m_'))) assert.equal(r.key, 'ai_' + r.id);
 });
 
-test('A7 «Управление»: колонка показывает только группы, где есть видимые пункты — рекрутёр «Найм», бухгалтер «Зарплата», редактор «Курсы и тесты» и «Контент», админ все 7', () => {
+test('A7 «Управление»: колонка показывает только группы, где есть видимые пункты — HR не видит группу найма', () => {
   const groups = (roles: string[]) => nav.ADMIN_HUBS.filter((h: any) => h.items.some((i: string) => nav.adminVisible(i, roles))).map((h: any) => h.id);
   assert.deepEqual(groups(['admin']), nav.ADMIN_HUBS.map((h: any) => h.id)); assert.deepEqual(groups(['employee', 'recruiter']), ['m_hire']);
   assert.deepEqual(groups(['employee', 'accountant']), ['m_pay']); assert.deepEqual(groups(['employee', 'editor']), ['m_learn', 'm_content']);
-  assert.deepEqual(groups(['employee', 'hr']), nav.ADMIN_HUBS.map((h: any) => h.id)); assert.deepEqual(groups(['employee', 'manager', 'head']), [], 'head в «Управление» не входит');
+  assert.deepEqual(groups(['employee', 'hr']), ['m_staff', 'm_talent', 'm_learn', 'm_content', 'm_pay', 'm_system']); assert.deepEqual(groups(['employee', 'manager', 'head']), [], 'head в «Управление» не входит');
   assert.deepEqual(groups(['employee']), []); assert.equal(nav.adminVisible('нет_такого', ['admin']), false);
   // чистая функция и реестр дают одно и то же (фикстуры ролей из ТЗ)
   for (const k of ['admin', 'hr', 'recruiter', 'accountant', 'editor', 'operator', 'lead'] as const) {
