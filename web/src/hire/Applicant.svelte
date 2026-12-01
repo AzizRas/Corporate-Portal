@@ -99,7 +99,7 @@
         {#each d.pipelines as p (p.id)}
           <div class="pl">
             {#if p.guided}<a class="btn sm" href="#/team/hire?tab=candidates">{app.lang==='uz'?'Keyingi qadamni bajarish':'Перейти к следующему шагу'}</a>{/if}
-            <div class="row wrap u-33fcd4c"><a class="u-c44cfd0" href={`#/hire/v/${p.vacancy_id}`}>{p.vacancy_title}</a><span class="chip sm2" style:border-color={p.status_color}>{p.status_name}</span></div>
+            <div class="row wrap u-33fcd4c"><a class="u-c44cfd0" href={p.guided?'#/team/hire?tab=candidates':`#/hire/v/${p.vacancy_id}`}>{p.vacancy_title}</a><span class="chip sm2" style:border-color={p.status_color}>{p.status_name}</span></div>
             {#if p.reason}<p class="muted small">{p.reason}</p>{/if}
             <div class="row wrap u-7e81fa2">
               {#if rec && !p.guided && p.vacancy_state !== 'closed'}<button class="btn sm" onclick={() => { sched = p.id; sf = { starts_local: '', duration_min: 60, place: '', link: '', people: [] }; serr = ''; }}>{ht('hSched')}</button>{/if}

@@ -36,7 +36,10 @@
         <p class="muted small">{ht('hFrom')}: {r.requester} · {fmtD(r.created_at)}{r.data.quota ? ` · ${ht('hQuota')}: ${r.data.quota}` : ''}</p>
         {#if r.data.description}<p class="u-6a9144a">{r.data.description}</p>{/if}
         {#if r.note}<p class="muted small">{r.note}</p>{/if}
-        {#if r.vacancy_id && (!guided || app.user?.roles.includes('hr'))}<a href={`#/hire/v/${r.vacancy_id}`}>{ht('hVac')} →</a>{/if}
+        {#if r.vacancy_id && (!guided || app.user?.roles.includes('hr'))}
+          {#if guided}<a href="#/team/hire?tab=candidates">{app.lang==='uz'?'Nomzod qo‘shish va davom etish':'Добавить кандидата и продолжить'} →</a>
+          {:else}<a href={`#/hire/v/${r.vacancy_id}`}>{ht('hVac')} →</a>{/if}
+        {/if}
         {#if app.user?.roles.includes('hr') && r.status === 'new'}<div class="row u-6491f85"><button class="btn sm grad" onclick={() => accept(r.id)}>{ht('hAccept')}</button><button class="btn sm danger" onclick={() => (declining = r.id)}>{ht('hDecline')}</button></div>{/if}
       </article>
     {/each}

@@ -28,6 +28,8 @@ test('vacancy approval is atomic, rejection reason required, candidates cannot s
  assert.equal((await call(hr,'POST',`/api/hire/requests/${rid}/decline`,{note:' '})).statusCode,400);
  const accepts=await Promise.all([call(hr,'POST',`/api/hire/requests/${rid}/accept`,{}),call(hr,'POST',`/api/hire/requests/${rid}/accept`,{})]);
  assert.deepEqual(accepts.map(r=>r.statusCode).sort(),[200,409]);vid=accepts.find(r=>r.statusCode===200).json().vacancy.id;
+ assert.ok((await call(hr,'GET','/api/hire/workflow')).json().vacancies.some((v:any)=>v.id===vid),'HR can select the newly approved vacancy when adding the first candidate');
+ assert.deepEqual((await call(head,'GET','/api/hire/workflow')).json().vacancies,[],'department head does not get HR vacancy controls');
  const a=await call(hr,'POST','/api/hire/applicants',{first_name:'Workflow',last_name:'Candidate',phone:'+998901110999'});assert.equal(a.statusCode,200,a.body);aid=a.json().applicant.id;
  const p=await call(hr,'POST',`/api/hire/vacancies/${vid}/applicants`,{applicant_id:aid});assert.equal(p.statusCode,200,p.body);pid=p.json().pipeline.id;
  assert.equal((await call(hr,'POST',`/api/hire/workflow/${pid}/action`,{action:'screen'})).statusCode,409);
