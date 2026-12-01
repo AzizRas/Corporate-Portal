@@ -151,7 +151,7 @@ export function visCtxOf(u: CtxUser, can: (section: string) => boolean): VisCtx 
 /** Роли, которым открыт пункт режима «Управление» (§3.5). Админ проходит любую проверку, поэтому у пунктов «только админ» список пуст. */
 export const ADMIN_ROLES: Record<string, string[]> = {
   a_users: ['hr'], a_org: ['hr'], a_onboarding: ['hr'], a_leaves: ['hr'], a_attendance: [], a_offboarding: ['hr'], a_analytics: ['hr'],
-  h_vac: ['hr', 'recruiter'], h_people: ['hr', 'recruiter'], h_req: ['hr', 'recruiter'], h_cal: ['hr', 'recruiter'], h_rep: ['hr', 'recruiter'], h_cfg: [],
+  h_vac: ['recruiter'], h_people: ['recruiter'], h_req: ['recruiter'], h_cal: ['recruiter'], h_rep: ['recruiter'], h_cfg: [],
   a_reviews: ['hr'], a_reserve: ['hr'], a_growth: ['hr'],
   a_training: ['hr', 'editor'], a_tests: ['hr', 'editor'],
   a_kb: ['hr', 'editor'], a_wiki: ['hr', 'editor'], a_assist: ['editor'], a_questions: ['hr', 'editor'], a_editor: ['hr', 'editor'], a_stickers: ['hr'],
@@ -159,7 +159,8 @@ export const ADMIN_ROLES: Record<string, string[]> = {
   a_access: [], a_security: ['hr'], a_ai: [], a_decide: [], a_wellness: ['hr'], a_usage: [], a_audit: [],
 };
 /** Роли, с которых начинается режим «Управление»: кнопка входа видна только им (по собственным ролям, не через has()). */
-export const MANAGE_ROLES = ['admin', 'hr', 'recruiter', 'accountant', 'editor'] as const;
+// HR and department heads run recruitment from the regular employee portal.
+export const MANAGE_ROLES = ['admin', 'recruiter', 'accountant', 'editor'] as const;
 /** Виден ли пункт режима «Управление» человеку с такими ролями. */
 export const adminVisible = (id: string, roles: string[]): boolean =>
   id in ADMIN_ROLES && (roles.includes('admin') || ADMIN_ROLES[id].some((r) => roles.includes(r)));

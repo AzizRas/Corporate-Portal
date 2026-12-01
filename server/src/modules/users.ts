@@ -69,7 +69,8 @@ export async function usersRoutes(app: FastifyInstance) {
   app.post('/api/admin/users', pre, async (req, reply) => {
     const b = (req.body ?? {}) as any;
     const login = String(b.login || b.tab_number || '').trim().toLowerCase();
-    if (!/^[a-z0-9_.-]{3,32}$/.test(login) || !b.name) return reply.code(400).send({ error: 'invalid' });
+    if (!b.name) return reply.code(400).send({ error: 'invalid_name' });
+    if (!/^[a-z0-9_.-]{3,32}$/.test(login)) return reply.code(400).send({ error: 'invalid_login' });
     const password = b.password ? String(b.password) : simplePassword();
     if (!isAdmin(req.user) && (rolesOf(b).some((r) => PRIVILEGED.includes(r)) || b.is_system)) { await audit(req, 'access_denied', 'user_create_privileged'); return reply.code(403).send({ error: 'forbidden_role' }); }
     try {
