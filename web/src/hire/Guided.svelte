@@ -8,14 +8,15 @@
   import Onboard from './Onboard.svelte';
   import Modal from '../components/Modal.svelte';
   import AddCandidate from './AddCandidate.svelte';
+  import Applicant from './Applicant.svelte';
   const uz = $derived(app.lang==='uz');
   const tr=(a:string,b:string)=>uz?a:b;
   const hr=$derived(has('hr')), admin=$derived(has('admin'));
-  let tab=$state(new URLSearchParams(location.hash.split('?')[1]??'').get('tab')||'requests');
+  let tab=$state(new URLSearchParams(location.hash.split('?')[1]??'').get('tab')||'requests'), applicantId=$state(Number(new URLSearchParams(location.hash.split('?')[1]??'').get('applicant'))||0);
   let data:any=$state(null), error=$state(''),busy=$state(false), modal:any=$state(null), note=$state(''),date=$state(''),reviewer=$state(0),onboard=$state(0), addVacancy=$state(0);
   let form=$state({starts_local:'',kind:'office',place:'',link:'',people:[] as number[],duration_min:60});
   let push=$state('loading');
-  $effect(()=>{const chosen=new URLSearchParams(app.route.split('?')[1]??'').get('tab');if(chosen&&['requests','candidates','interviews','ready'].includes(chosen))tab=chosen;});
+  $effect(()=>{const params=new URLSearchParams(app.route.split('?')[1]??'');const chosen=params.get('tab');if(chosen&&['requests','candidates','interviews','ready'].includes(chosen))tab=chosen;applicantId=Number(params.get('applicant'))||0;});
   async function subscribe(){try{push=await enablePush();}catch{error=tr('Bildirishnomani yoqib bo‘lmadi. Sozlamalarni tekshiring.','Не удалось включить уведомления. Проверьте настройки.');}}
   const labels:Record<string,[string,string]>={interview_done:['Suhbat o‘tkazildi','Собеседование проведено'],resume:['Rezyume va AI tahlili','Резюме и анализ ИИ'],phone:['Telefon suhbati','Телефонный разговор'],interview:['Uchrashuv va xulosa','Встреча и заключение'],decision:['Rahbar qarorini kutmoqda','Ожидает решения руководителя'],approved:['Ishga chiqish sanasini belgilang','Назначьте дату выхода'],ready:['Administrator rasmiylashtiradi','Ожидает оформления администратором'],hired:['Xodim rasmiylashtirildi','Сотрудник оформлен'],rejected:['Rad etildi','Отказ']};
   const label=(s:string)=>labels[s]?tr(...labels[s]):s;
@@ -77,8 +78,11 @@
     </article>
   {:else}<p class="muted">{tr('Kutilayotgan suhbatlar yo‘q. Nomzod kartochkasidan suhbat belgilang.','Ожидаемых встреч нет. Назначьте встречу из карточки кандидата.')}</p>{/each}
   </div>
+{:else if tab==='candidates'&&applicantId}
+  <p><a class="btn" href="#/team/hire?tab=candidates">← {tr('Nomzodlar ro‘yxatiga qaytish','Вернуться к списку кандидатов')}</a></p>
+  <Applicant id={applicantId}/>
 {:else}
-  {#if hr}<div class="guide-actions"><label class="f">{tr('Nomzodni qaysi vakansiyaga qo‘shish','Выберите вакансию для кандидата')}<select bind:value={addVacancy}><option value={0}>{tr('Vakansiyani tanlang','Выберите вакансию')}</option>{#each [...new Map(data.pipelines.filter((p:any)=>p.vacancy_state==='open').map((p:any)=>[p.vacancy_id,{id:p.vacancy_id,title:p.title}])).values()] as v}<option value={v.id}>{v.title}</option>{/each}</select></label>{#if addVacancy}<button class="btn grad" onclick={()=>modal={kind:'add',p:{id:addVacancy}}}>{tr('Rezyume yoki nomzod qo‘shish','Добавить резюме или кандидата')}</button>{/if}</div>{/if}
+  {#if hr}<div class="guide-actions"><label class="f">{tr('Nomzodni qaysi vakansiyaga qo‘shish','Выберите вакансию для кандидата')}<select bind:value={addVacancy}><option value={0}>{tr('Vakansiyani tanlang','Выберите вакансию')}</option>{#each data.vacancies as v}<option value={v.id}>{v.title}</option>{/each}</select></label>{#if addVacancy}<button class="btn grad" onclick={()=>modal={kind:'add',p:{id:addVacancy}}}>{tr('Rezyume yoki nomzod qo‘shish','Добавить резюме или кандидата')}</button>{/if}</div>{/if}
   <div class="stack">
   {#each data.pipelines.filter((p:any)=>tab==='ready'?['approved','ready','hired'].includes(p.flow_step):true) as p (p.id)}
     <article class="card stack">
@@ -89,7 +93,7 @@
       {#if p.approval_summary}<p><b>{tr('HR xulosasi: ','Заключение HR: ')}</b>{p.approval_summary}</p>{/if}
       {#if p.decision_reason || (p.flow_step==='rejected'&&p.comment)}<p>{p.decision_reason||p.comment}</p>{/if}
       <div class="guide-actions">
-        {#if hr}<a class="btn" href={`#/hire/a/${p.applicant_id}`}>{tr('Rezyume va AI tahlili','Резюме и анализ ИИ')}</a>{/if}
+        {#if hr}<a class="btn" href={`#/team/hire?tab=candidates&applicant=${p.applicant_id}`}>{tr('Rezyume va AI tahlili','Резюме и анализ ИИ')}</a>{/if}
         {#if hr && p.vacancy_state==='open'}
           {#if p.flow_step==='resume'}<button class="btn grad" disabled={busy||!p.has_ai||!p.has_resume} onclick={()=>action(p,'screen')}>{tr('Telefon suhbatiga o‘tish','Перейти к звонку')}</button>{/if}
           {#if ['phone','interview'].includes(p.flow_step)&&!pending(p)}<button class="btn grad" onclick={()=>show('schedule',p)}>{tr('Suhbat belgilash','Назначить собеседование')}</button>{/if}

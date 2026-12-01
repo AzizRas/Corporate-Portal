@@ -30,7 +30,9 @@ export async function hireWorkflowRoutes(app: FastifyInstance) {
       WHERE pipeline_id=ANY($1::int[]) ORDER BY l.id DESC`,[ids])).rows : [];
     const heads = (await q(`SELECT DISTINCT u.id,u.name FROM users u JOIN user_roles r ON r.user_id=u.id AND r.role='head'
       WHERE u.active AND u.employment<>'dismissed' AND NOT u.is_system ORDER BY u.name`)).rows;
-    return { pipelines:rows, interviews, history, heads, today:tzDate() };
+    const vacancies = all ? (await q(`SELECT id,title,node_id FROM hire_vacancies
+      WHERE guided AND state='open' ORDER BY created_at DESC`)).rows : [];
+    return { pipelines:rows, interviews, history, heads, vacancies, today:tzDate() };
   });
 
   app.post('/api/hire/workflow/:id/action',hr,async(req,reply)=>{
