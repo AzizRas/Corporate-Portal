@@ -157,14 +157,15 @@ test('A1 «Меню по персонам»: новичок — 5 раздело
 test('A1 «Меню по персонам»: руководитель — 7 разделов; старший оператор и наставник — одна вкладка «Новички»', () => {
   const lead = tabsOf(FIX.lead);
   assert.deepEqual(Object.keys(lead), ['home', 'chat', 'team', 'work', 'learn', 'grow', 'company']);
-  assert.deepEqual(lead.team, ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire']);
+  assert.deepEqual(lead.team, ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks']);
+  assert.deepEqual(tabsOf(user(['employee','head'])).team,['team_hire']);
   assert.deepEqual(lead.learn, ['courses', 'trainer', 'tests', 'library', 'lead_school']);
   for (const who of [FIX.senior, FIX.mentor]) {
     const t = tabsOf(who);
     assert.deepEqual(t.team, ['team_newbies'], `${who.roles}`); assert.deepEqual(t.learn, ['courses', 'trainer', 'tests', 'library']);
   }
   // роли manager и head без узла «Моей команды» не дают: раньше они открывали меню руководителя, но данные не отдавались
-  for (const r of ['manager', 'head']) assert.ok(!('team' in tabsOf(user(['employee', r]))), r);
+  for (const r of ['manager']) assert.ok(!('team' in tabsOf(user(['employee', r]))), r);
   assert.ok(!visibleIds(FIX.lead).includes('a_users'), 'руководитель без ролей кнопку «Управление» не получает');
 });
 
@@ -172,19 +173,19 @@ test('A1 «Меню по персонам»: HR, админ и офисные р
   // профиль HR в матрице: без помощника оператора и тренажёра; «ЧАВО» и «Мой путь» ему открывает A8
   const hrCan = (s: string) => ['home', 'news', 'plan', 'growth', 'chat', 'team', 'structure', 'schedule', 'tasks', 'help', 'pay', 'library', 'tests', 'kb', 'path'].includes(s);
   const hr = tabsOf(FIX.hr, hrCan);
-  assert.deepEqual(Object.keys(hr), ['home', 'chat', 'work', 'learn', 'grow', 'company']);
+  assert.deepEqual(Object.keys(hr), ['home', 'chat', 'team', 'work', 'learn', 'grow', 'company']);
   assert.deepEqual(hr.learn, ['courses', 'tests', 'library', 'lead_school']);
   assert.deepEqual(hr.grow, GROW, '«Карьера» у HR есть всегда: пустое состояние, если модели для должности нет');
   assert.deepEqual(hr.company, ['news', 'people', 'kb', 'surveys']);
-  assert.ok(!('team' in hr), '«Моя команда» у HR — только если он возглавляет узел');
+  assert.deepEqual(hr.team,['team_hire'],'HR sees recruitment without heading a team');
   assert.ok('team' in tabsOf(user(['employee', 'hr'], { team_nodes: 1 }), hrCan));
   // админ-человек видит все личные разделы, даже без роли employee: владелец заходит администратором и обязан увидеть всё; «Моя команда» — только если возглавляет узел
-  assert.deepEqual(Object.keys(tabsOf(FIX.admin)), ['home', 'chat', 'work', 'learn', 'grow', 'company']);
-  assert.deepEqual(Object.keys(tabsOf(user(['admin', 'employee']))), ['home', 'chat', 'work', 'learn', 'grow', 'company']);
+  assert.deepEqual(Object.keys(tabsOf(FIX.admin)), ['home', 'chat', 'team', 'work', 'learn', 'grow', 'company']);
+  assert.deepEqual(Object.keys(tabsOf(user(['admin', 'employee']))), ['home', 'chat', 'team', 'work', 'learn', 'grow', 'company']);
   assert.deepEqual(Object.keys(tabsOf(user(['admin'], { team_nodes: 2 }))), ['home', 'chat', 'team', 'work', 'learn', 'grow', 'company'], 'админ, возглавляющий узел, видит все 7 разделов');
   // служебная учётная запись (users.is_system): только Главная, Чаты, Компания — даже если ей выдали роль employee
-  assert.deepEqual(Object.keys(tabsOf(FIX.service)), ['home', 'chat', 'company']);
-  assert.deepEqual(Object.keys(tabsOf(user(['admin', 'employee'], { is_system: true }))), ['home', 'chat', 'company']);
+  assert.deepEqual(Object.keys(tabsOf(FIX.service)), ['home', 'chat', 'team', 'company']);
+  assert.deepEqual(Object.keys(tabsOf(user(['admin', 'employee'], { is_system: true }))), ['home', 'chat', 'team', 'company']);
   for (const k of ['recruiter', 'accountant', 'editor'] as const) assert.deepEqual(Object.keys(tabsOf(FIX[k])), ['home', 'chat', 'work', 'learn', 'grow', 'company'], k);
   // кнопка «Управление»: по собственным ролям
   const manage = (u: U) => u.roles.some((r) => (nav.MANAGE_ROLES as readonly string[]).includes(r));
@@ -213,7 +214,7 @@ test('A1 «Меню по персонам»: внешнее подразделе
 test('A1 «Меню по персонам»: у любой персоны не больше 7 разделов; «Моя работа», «Обучение», «Рост» скрыты только у служебной учётной записи (is_system)', () => {
   for (const [name, u] of Object.entries(FIX)) assert.ok(Object.keys(tabsOf(u)).length <= 7, name);
   const service = tabsOf(FIX.service);
-  for (const h of ['work', 'learn', 'grow', 'team']) assert.ok(!(h in service), h);
+  for (const h of ['work', 'learn', 'grow']) assert.ok(!(h in service), h);
   // правило 8 привязано к признаку users.is_system, а не к ролям employee/newbie: администратор-человек без роли сотрудника, офисные роли без employee и стажёр с одной ролью newbie — в штате
   for (const roles of [['admin'], ['hr'], ['recruiter'], ['accountant'], ['editor'], ['newbie'], ['manager']]) {
     const t = tabsOf(user(roles, { team_nodes: roles[0] === 'manager' ? 1 : 0 }));
@@ -221,7 +222,7 @@ test('A1 «Меню по персонам»: у любой персоны не �
   }
   assert.ok('learn' in tabsOf(user(['newbie'], { onboarding: { active: true } })));
   // а признак важнее ролей: служебная запись с ролью employee по-прежнему не видит личных разделов
-  for (const roles of [['employee'], ['employee', 'newbie'], ['admin', 'employee']]) assert.deepEqual(Object.keys(tabsOf(user(roles, { is_system: true }))), ['home', 'chat', 'company'], `${roles}`);
+  for (const roles of [['employee'], ['employee', 'newbie'], ['admin', 'employee']]) assert.deepEqual(Object.keys(tabsOf(user(roles, { is_system: true }))), roles.includes('admin') ? ['home', 'chat', 'team', 'company'] : ['home', 'chat', 'company'], `${roles}`);
   // стажёр без роли newbie и без признака onboarding — обычный сотрудник без «Зарплаты и KPI»
   assert.deepEqual(tabsOf(user(['employee'], { employment: 'intern' })).work, ['schedule', 'requests']);
   // служебной записи недоступны и заявки: те же условия, что у личных разделов (сервер: isStaffUser)
@@ -485,7 +486,8 @@ test('A4 «Роутер»: оператору на #/team, #/admin/users, #/hire
     assert.equal(nav.isGated(p), true, p);
     assert.equal(open(p, FIX.operator), false, `оператор не должен открывать ${p}`);
   }
-  assert.equal(open('/team', FIX.lead), true); assert.equal(open('/team/hire', FIX.lead), true); assert.equal(open('/training/lead', FIX.lead), true);
+  assert.equal(open('/team', FIX.lead), true); assert.equal(open('/team/hire', FIX.lead), false);
+  for (const u of [FIX.hr,FIX.admin,user(['head'])]) assert.equal(open('/team/hire',u),true); assert.equal(open('/training/lead', FIX.lead), true);
   assert.equal(open('/team', FIX.mentor), false, 'у наставника в «Моей команде» только «Новички»'); assert.equal(open('/team/newbies', FIX.mentor), true); assert.equal(open('/team/newbies', FIX.senior), true);
   assert.equal(open('/admin/users', FIX.hr), true); assert.equal(open('/admin/payroll', FIX.hr), false, 'HR не открывает расчёт зарплаты'); assert.equal(open('/admin/payroll', FIX.accountant), true);
   assert.equal(open('/hire', FIX.recruiter), true); assert.equal(open('/hire/cfg', FIX.recruiter), false, 'настройки найма — только админу'); assert.equal(open('/hire/cfg', FIX.admin), true);
@@ -763,7 +765,7 @@ test('A11 «Каркас»: оператор не видит «Мою коман
   const manage = (u: U) => nav.firstAdminHref(u.roles) !== null;
   assert.ok(!hubsOf(FIX.operator).includes('team') && !manage(FIX.operator));
   assert.ok(hubsOf(FIX.lead).includes('team') && !manage(FIX.lead));
-  assert.ok(manage(FIX.hr) && !hubsOf(FIX.hr).includes('team'));
+  assert.ok(manage(FIX.hr) && hubsOf(FIX.hr).includes('team'));
   assert.ok(!hubsOf(FIX.newbie).includes('grow') && hubsOf(FIX.newbie).includes('learn'));
   assert.ok(manage(FIX.admin) && manage(FIX.recruiter) && manage(FIX.accountant) && manage(FIX.editor));
   for (const [name, u] of Object.entries(FIX)) assert.ok(hubsOf(u).length <= 7, name);
@@ -917,8 +919,8 @@ test('G2 «Ещё»: сборка списка — чистая функция m
   assert.deepEqual(more(FIX.newbie), { work: ['requests'], learn: ['courses', 'trainer', 'tests', 'library'], company: COMPANY });
   assert.deepEqual(more(FIX.lead), { work: ['schedule', 'requests', 'pay'], learn: ['courses', 'trainer', 'tests', 'library', 'lead_school'], grow: GROW, company: COMPANY });
   const hrCan = (s: string) => !['assist', 'trainer', 'ready'].includes(s);
-  assert.deepEqual(more(FIX.hr, hrCan), { work: ['schedule', 'requests', 'pay'], learn: ['courses', 'tests', 'library', 'lead_school'], grow: GROW, company: ['news', 'kb', 'surveys'] }, 'у HR «Люди» уже в панели');
-  assert.deepEqual(more(FIX.admin), { work: ['schedule', 'requests', 'pay'], learn: ['courses', 'trainer', 'tests', 'library'], grow: GROW, company: COMPANY });
+  assert.deepEqual(more(FIX.hr, hrCan), { team:['team_hire'], work: ['schedule', 'requests', 'pay'], learn: ['courses', 'tests', 'library', 'lead_school'], grow: GROW, company: ['news', 'kb', 'surveys'] }, 'у HR «Люди» уже в панели');
+  assert.deepEqual(more(FIX.admin), { team:['team_hire'], work: ['schedule', 'requests', 'pay'], learn: ['courses', 'trainer', 'tests', 'library'], grow: GROW, company: COMPANY });
   assert.deepEqual(more(FIX.external), {}, 'у внешнего с чатом и обучением всё уже в панели: в «Ещё» остаются профиль, помощь и выход');
   const ext = user(['employee'], { external: ['chat', 'training', 'tests', 'news'] });
   assert.deepEqual(more(ext), { company: ['news'] }, 'вкладка «Обучение» покрывает и «Проверку знаний»; «Новости» в панель внешнего не входят — они в «Ещё»');

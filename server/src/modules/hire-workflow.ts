@@ -1,0 +1,78 @@
+import { setHireStep } from '../hire-flow.js';
+import type { FastifyInstance } from 'fastify';
+import { requireRole, hasRole } from '../auth.js';
+import { q, tx } from '../db.js';
+import { tzDate } from '../settings.js';
+
+const access = { preHandler: requireRole('hr','head') };
+const hr = { preHandler: requireRole('hr') };
+const visible = `( $1::boolean OR EXISTS(SELECT 1 FROM hire_vacancy_members m WHERE m.vacancy_id=p.vacancy_id AND m.user_id=$2 AND m.role='hm') )`;
+export async function hireWorkflowRoutes(app: FastifyInstance) {
+  app.get('/api/hire/workflow', access, async (req) => {
+    const u = req.user!, all = hasRole(u,'hr');
+    const rows = (await q(`SELECT p.*,a.first_name,a.last_name,v.title,v.state AS vacancy_state,
+      ARRAY(SELECT m.user_id FROM hire_vacancy_members m WHERE m.vacancy_id=p.vacancy_id AND m.role='hm') AS head_ids,
+      h.id AS approval_id,h.status AS approval_status,h.reviewer_id,h.summary AS approval_summary,h.snapshot,h.reason AS decision_reason,
+      EXISTS(SELECT 1 FROM hire_resumes r WHERE r.applicant_id=p.applicant_id) AS has_resume,
+      EXISTS(SELECT 1 FROM hire_ai_reviews ar WHERE ar.pipeline_id=p.id AND ar.result->>'kind' IS DISTINCT FROM 'screen'
+        AND NOT EXISTS(SELECT 1 FROM hire_resumes r WHERE r.applicant_id=p.applicant_id AND r.created_at>ar.created_at)
+        AND NOT EXISTS(SELECT 1 FROM hire_applicant_profile pr WHERE pr.applicant_id=p.applicant_id AND pr.updated_at>ar.created_at)) AS has_ai
+      FROM hire_pipeline p JOIN hire_applicants a ON a.id=p.applicant_id JOIN hire_vacancies v ON v.id=p.vacancy_id
+      LEFT JOIN LATERAL(SELECT * FROM hire_approvals WHERE pipeline_id=p.id ORDER BY id DESC LIMIT 1) h ON true
+      WHERE v.guided AND NOT a.anonymized AND a.user_id IS DISTINCT FROM $2 AND ${visible}
+      AND ($1::boolean OR p.user_id IS NOT NULL OR NOT EXISTS(SELECT 1 FROM users cu WHERE cu.id=a.user_id AND (cu.manager_id=$2 OR cu.node_id=ANY($3::int[]))))
+      ORDER BY p.created_at DESC`,[all,u.id,u.branch_nodes])).rows;
+    const ids = rows.map(r=>r.id);
+    const interviews = ids.length ? (await q(`SELECT i.*,a.first_name,a.last_name,v.title AS vacancy_title FROM hire_interviews i
+      JOIN hire_pipeline p ON p.id=i.pipeline_id JOIN hire_applicants a ON a.id=p.applicant_id
+      JOIN hire_vacancies v ON v.id=p.vacancy_id WHERE i.pipeline_id=ANY($1::int[]) ORDER BY i.starts_at`,[ids])).rows : [];
+    const history = ids.length ? (await q(`SELECT l.*,u.name AS author FROM hire_flow_log l JOIN users u ON u.id=l.by_id
+      WHERE pipeline_id=ANY($1::int[]) ORDER BY l.id DESC`,[ids])).rows : [];
+    const heads = (await q(`SELECT DISTINCT u.id,u.name FROM users u JOIN user_roles r ON r.user_id=u.id AND r.role='head'
+      WHERE u.active AND u.employment<>'dismissed' AND NOT u.is_system ORDER BY u.name`)).rows;
+    return { pipelines:rows, interviews, history, heads, today:tzDate() };
+  });
+
+  app.post('/api/hire/workflow/:id/action',hr,async(req,reply)=>{
+    const b = (req.body ?? {}) as any, id=Number((req.params as any).id), me=req.user!;
+    const note=typeof b.note==='string' ? b.note.trim().slice(0,4000) : '';
+    const result=await tx(async c=>{
+      const p=(await c.query(`SELECT p.*,v.guided,v.state FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id
+        WHERE p.id=$1 FOR UPDATE OF p`,[id])).rows[0];
+      if(!p?.guided) return 'not_found';
+      if(p.user_id || p.state!=='open' || ['hired','rejected'].includes(p.flow_step)) return 'closed';
+      let step='';
+      if(b.action==='screen' && p.flow_step==='resume') {
+        const ai=(await c.query(`SELECT ar.id FROM hire_ai_reviews ar WHERE ar.pipeline_id=$1 AND ar.result->>'kind' IS DISTINCT FROM 'screen'
+          AND EXISTS(SELECT 1 FROM hire_resumes r WHERE r.applicant_id=$2)
+          AND NOT EXISTS(SELECT 1 FROM hire_resumes r WHERE r.applicant_id=$2 AND r.created_at>ar.created_at)
+          AND NOT EXISTS(SELECT 1 FROM hire_applicant_profile pr WHERE pr.applicant_id=$2 AND pr.updated_at>ar.created_at)
+          ORDER BY ar.id DESC LIMIT 1`,[id,p.applicant_id])).rows[0];
+        if(!ai) return 'approval_ai_required';
+        step='phone';
+      } else if(b.action==='phone' && p.flow_step==='phone') {
+        if(!note) return 'reason_required';
+        if ((await c.query("SELECT 1 FROM hire_interviews WHERE pipeline_id=$1 AND status='planned'",[id])).rows.length) return 'interview_pending';
+        await c.query('UPDATE hire_pipeline SET phone_summary=$2 WHERE id=$1',[id,note]);
+        step='interview';
+      } else if(b.action==='start' && p.flow_step==='approved') {
+        const date=String(b.start_date??'');
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0,10)!==date || date<tzDate()) return 'invalid';
+        const approval=(await c.query(`SELECT status FROM hire_approvals WHERE pipeline_id=$1 ORDER BY id DESC LIMIT 1`,[id])).rows[0];
+        if(approval?.status!=='approved') return 'approval_required';
+        await c.query('UPDATE hire_pipeline SET start_date=$2 WHERE id=$1',[id,date]);
+        await c.query(`INSERT INTO notifications(user_id,kind,title,body,link)
+          SELECT u.id,'hire','Ishga chiqish / Выход сотрудника',$1,'#/team/hire?tab=ready' FROM users u
+          WHERE u.active AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='admin')`,[`#${id} · ${date}`]);
+        step='ready';
+      } else if(b.action==='reject' && ['resume','phone','interview'].includes(p.flow_step)) {
+        if(!note) return 'reason_required';
+        step='rejected';
+        await c.query(`UPDATE hire_interviews SET status='cancelled' WHERE pipeline_id=$1 AND status='planned'`,[id]);
+      } else return 'stale';
+      await setHireStep(c,id,step,me.id,note);
+      return null;
+    });
+    return result ? reply.code(result==='not_found'?404:409).send({error:result}) : {ok:true};
+  });
+}

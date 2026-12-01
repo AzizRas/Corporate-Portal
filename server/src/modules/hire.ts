@@ -1,3 +1,4 @@
+import { setHireStep } from '../hire-flow.js';
 import { orgNodes, pathName } from '../org-core.js';
 import crypto from 'node:crypto';
 // Найм: вакансии, воронка по этапам, кандидаты, заявки руководителей, встречи, офферы, отчёты.
@@ -473,34 +474,46 @@ export async function hireRoutes(app: FastifyInstance) {
     }
     // узел, куда нужен человек: указан в заявке или первый узел, которым руководит автор
     const node = I((req.body as any)?.node_id) || (await q('SELECT id FROM org_nodes WHERE head_user_id=$1 AND NOT archived ORDER BY id LIMIT 1', [req.user!.id])).rows[0]?.id || null;
+    if ((req.body as any)?.guided) {
+      if (!req.user!.roles.includes('head')) return err(reply, 403, 'forbidden');
+      clean.guided = true;
+    }
     const r = await q('INSERT INTO hire_requests(requester_id,data,node_id) VALUES($1,$2,$3) RETURNING *', [req.user!.id, JSON.stringify(clean), node]);
-    const recs = (await q(`SELECT DISTINCT user_id FROM user_roles WHERE role IN ('hr','recruiter','admin')`)).rows.map((x) => x.user_id as number);
-    await notify(recs, 'hire', `📋 Заявка на подбор: ${S(clean.title, 80)}`, `От: ${req.user!.name}`, '#/hire/req');
+    const recs = (await q(`SELECT DISTINCT user_id FROM user_roles WHERE role IN ('hr','admin') OR (role='recruiter' AND NOT $1::boolean)`,[!!clean.guided])).rows.map((x) => x.user_id as number);
+    await notify(recs, 'hire', `📋 Заявка на подбор: ${S(clean.title, 80)}`, `От: ${req.user!.name}`, clean.guided ? '#/team/hire' : '#/hire/req');
     return { request: r.rows[0] };
   });
   app.post('/api/hire/requests/:id/accept', R_ONLY, async (req, reply) => {
     const rq = (await q('SELECT * FROM hire_requests WHERE id=$1', [Number((req.params as any).id)])).rows[0];
     if (!rq) return err(reply, 404, 'not_found');
     if (rq.status !== 'new') return err(reply, 409, 'decided');
+    if (rq.data.guided && !hasRole(req.user!, 'hr')) return err(reply, 403, 'forbidden');
     const d = rq.data as Record<string, any>, b = (req.body ?? {}) as any, me = req.user!;
     const pos = S(b.position_code, 10) || null;
     const vid = await tx(async (c) => {
+      const locked = (await c.query('SELECT status FROM hire_requests WHERE id=$1 FOR UPDATE', [rq.id])).rows[0];
+      if (locked.status !== 'new') return null;
       const v = await c.query(`INSERT INTO hire_vacancies(title,dept_id,position_code,description,quota,owner_id,node_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
         [S(b.title || d.title, 120) || `Заявка №${rq.id}`, I(b.dept_id) || null, pos && POSITIONS[pos] ? pos : null, S(d.description, 5000), Math.max(1, I(d.quota) || 1), me.id, I(b.node_id) || rq.node_id || null]);
       await c.query(`INSERT INTO hire_vacancy_members(vacancy_id,user_id,role) VALUES($1,$2,'recruiter')`, [v.rows[0].id, me.id]);
       if (rq.requester_id !== me.id) await c.query(`INSERT INTO hire_vacancy_members(vacancy_id,user_id,role) VALUES($1,$2,'hm')`, [v.rows[0].id, rq.requester_id]);
+      await c.query('UPDATE hire_vacancies SET guided=$2 WHERE id=$1', [v.rows[0].id, !!d.guided]);
       await stateLog(c, v.rows[0].id, 'open', me.id);
       await c.query(`UPDATE hire_requests SET status='accepted',vacancy_id=$1,decided_by=$2,decided_at=now() WHERE id=$3`, [v.rows[0].id, me.id, rq.id]);
       return v.rows[0].id as number;
     });
-    await notify([rq.requester_id], 'hire', '✅ Заявка принята', S(d.title, 100), `#/hire/v/${vid}`);
+    if (!vid) return err(reply, 409, 'decided');
+    await notify([rq.requester_id], 'hire', '✅ Заявка принята', S(d.title, 100), d.guided ? '#/team/hire' : `#/hire/v/${vid}`);
     return { vacancy: await vacRow(vid) };
   });
   app.post('/api/hire/requests/:id/decline', R_ONLY, async (req, reply) => {
+    if (!S((req.body as any)?.note,500).trim()) return err(reply,400,'reason_required');
+    const request = (await q('SELECT data FROM hire_requests WHERE id=$1',[Number((req.params as any).id)])).rows[0];
+    if (request?.data.guided && !hasRole(req.user!,'hr')) return err(reply,403,'forbidden');
     const r = await q(`UPDATE hire_requests SET status='declined',note=$1,decided_by=$2,decided_at=now() WHERE id=$3 AND status='new' RETURNING requester_id,data`,
       [S((req.body as any)?.note, 500), req.user!.id, Number((req.params as any).id)]);
     if (!r.rows.length) return err(reply, 409, 'decided');
-    await notify([r.rows[0].requester_id], 'hire', 'Заявка отклонена', S((req.body as any)?.note, 200), '#/hire/req');
+    await notify([r.rows[0].requester_id], 'hire', 'Заявка отклонена', S((req.body as any)?.note, 200), request?.data.guided ? '#/team/hire' : '#/hire/req');
     return { ok: true };
   });
 
@@ -572,7 +585,7 @@ export async function hireRoutes(app: FastifyInstance) {
     if (!a || !(await appVisible(u, id))) return err(reply, 404, 'not_found');
     const rec = isRec(u), vis = rec ? null : await hmVacIds(u);
     let pipes = (await q(
-      `SELECT p.*,v.title AS vacancy_title,v.state AS vacancy_state,s.name AS status_name,s.name_uz AS status_name_uz,s.type AS status_type,s.color AS status_color,rr.name AS reason
+      `SELECT p.*,v.title AS vacancy_title,v.state AS vacancy_state,v.guided,s.name AS status_name,s.name_uz AS status_name_uz,s.type AS status_type,s.color AS status_color,rr.name AS reason
          FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id JOIN hire_statuses s ON s.id=p.status_id LEFT JOIN hire_reject_reasons rr ON rr.id=p.reason_id
         WHERE p.applicant_id=$1 ORDER BY p.created_at DESC`, [id])).rows;
     if (vis) pipes = pipes.filter((p) => vis.includes(p.vacancy_id));
@@ -611,7 +624,12 @@ export async function hireRoutes(app: FastifyInstance) {
     if (!(await q('SELECT 1 FROM hire_applicants WHERE id=$1', [id])).rows.length) return err(reply, 404, 'not_found');
     const keys = (await q('SELECT storage_key FROM hire_resumes WHERE applicant_id=$1 AND storage_key IS NOT NULL', [id])).rows.map((r) => r.storage_key as string);
     await tx(async (c) => {
+      await c.query('SELECT id FROM hire_pipeline WHERE applicant_id=$1 ORDER BY id FOR UPDATE', [id]);
       await c.query('SELECT id FROM hire_applicants WHERE id=$1 FOR UPDATE', [id]);
+      await c.query('DELETE FROM hire_approvals WHERE pipeline_id IN (SELECT id FROM hire_pipeline WHERE applicant_id=$1)',[id]);
+      await c.query('DELETE FROM hire_flow_log WHERE pipeline_id IN (SELECT id FROM hire_pipeline WHERE applicant_id=$1)',[id]);
+      await c.query("UPDATE hire_interviews SET outcome='',status=CASE WHEN status='planned' THEN 'cancelled' ELSE status END WHERE pipeline_id IN (SELECT id FROM hire_pipeline WHERE applicant_id=$1)",[id]);
+      await c.query("UPDATE hire_pipeline SET phone_summary='',flow_step=CASE WHEN flow_step='hired' THEN flow_step ELSE 'rejected' END WHERE applicant_id=$1",[id]);
       await c.query('DELETE FROM hire_resumes WHERE applicant_id=$1', [id]);
       await c.query('DELETE FROM hire_logs WHERE applicant_id=$1', [id]);
       await c.query('DELETE FROM hire_applicant_tags WHERE applicant_id=$1', [id]);
@@ -810,6 +828,7 @@ export async function hireRoutes(app: FastifyInstance) {
     if (!p) return err(reply, 404, 'not_found');
     const v = await vacRow(p.vacancy_id);
     if (v.state === 'closed') return err(reply, 409, 'closed');
+    if (v.guided) return err(reply,409,'guided_workflow');
     const to = (await q('SELECT * FROM hire_statuses WHERE id=$1 AND active', [I(b.to_status_id)])).rows[0];
     if (!to) return err(reply, 400, 'bad_status');
     let reason: number | null = null;
@@ -849,33 +868,67 @@ export async function hireRoutes(app: FastifyInstance) {
 
   // встречи
   app.post('/api/hire/pipeline/:id/interviews', R_ONLY, async (req, reply) => {
-    const p = (await q('SELECT * FROM hire_pipeline WHERE id=$1', [Number((req.params as any).id)])).rows[0];
-    if (!p) return err(reply, 404, 'not_found');
     const b = (req.body ?? {}) as any, start = wallToUtc(b.starts_local);
-    if (!start) return err(reply, 400, 'invalid');
-    const dur = Math.max(5, Math.min(600, I(b.duration_min) || 60));
-    const people = [...new Set<number>([req.user!.id, ...((b.people ?? []) as unknown[]).map(Number).filter(Boolean)])];
-    const end = new Date(start.getTime() + dur * 60000);
-    const near = (await q(`SELECT i.id,i.starts_at,i.duration_min,ip.user_id FROM hire_interviews i JOIN hire_interview_people ip ON ip.interview_id=i.id WHERE i.status='planned' AND ip.user_id IN (${inList(people)})`)).rows;
-    const conflicts = near.filter((i) => { const s = new Date(i.starts_at).getTime(); return s < end.getTime() && s + i.duration_min * 60000 > start.getTime(); }).map((i) => ({ interview_id: i.id, user_id: i.user_id }));
-    const id = await tx(async (c) => {
-      const r = await c.query('INSERT INTO hire_interviews(pipeline_id,starts_at,duration_min,place,link,note,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id',
-        [p.id, start, dur, S(b.place, 200), S(b.link, 300), S(b.note, 1000), req.user!.id]);
-      for (const u of people) await c.query('INSERT INTO hire_interview_people(interview_id,user_id) VALUES($1,$2)', [r.rows[0].id, u]);
-      return r.rows[0].id as number;
+    if (!start) return err(reply,400,'invalid');
+    const dur = Math.max(5,Math.min(600,I(b.duration_min)||60));
+    const kind = ['phone','office','online','final'].includes(b.kind) ? b.kind : 'office';
+    if (b.link && !/^https?:\/\//i.test(String(b.link))) return err(reply,400,'invalid');
+    if (!Array.isArray(b.people ?? [])) return err(reply,400,'invalid');
+    const people = [...new Set<number>([req.user!.id,...(b.people??[]).map(Number).filter(Number.isSafeInteger)])];
+    const result = await tx(async c => {
+      const p=(await c.query(`SELECT p.*,v.guided,v.state FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id WHERE p.id=$1 FOR UPDATE OF p`,[Number((req.params as any).id)])).rows[0];
+      if (!p) return {error:'not_found'};
+      if (p.state!=='open' || p.user_id) return {error:'closed'};
+      if(p.guided && start.getTime()<=Date.now()) return {error:'invalid'};
+      if (p.guided && (!hasRole(req.user!,'hr') || p.flow_step!==(kind==='phone'?'phone':'interview'))) return {error:'guided_workflow'};
+      const valid=(await c.query(`SELECT DISTINCT u.id FROM users u JOIN user_roles r ON r.user_id=u.id
+        WHERE u.id=ANY($1::int[]) AND u.active AND r.role IN ('hr','head','admin','manager','recruiter')`,[people])).rows;
+      if(valid.length!==people.length) return {error:'invalid'};
+      if(p.guided && (await c.query(`SELECT count(*)::int AS n FROM hire_vacancy_members m JOIN user_roles r ON r.user_id=m.user_id AND r.role='head'
+        WHERE m.vacancy_id=$1 AND m.role='hm' AND m.user_id=ANY($2::int[])`,[p.vacancy_id,people.filter(x=>x!==req.user!.id)])).rows[0].n!==people.filter(x=>x!==req.user!.id).length) return {error:'invalid'};
+      if(p.guided && (await c.query(`SELECT 1 FROM hire_interviews WHERE pipeline_id=$1 AND status='planned'`,[p.id])).rows.length) return {error:'interview_pending'};
+      const id=(await c.query(`INSERT INTO hire_interviews(pipeline_id,starts_at,duration_min,place,link,note,created_by,kind)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,[p.id,start,dur,S(b.place,200),S(b.link,300),S(b.note,1000),req.user!.id,kind])).rows[0].id;
+      for(const uid of people) await c.query('INSERT INTO hire_interview_people(interview_id,user_id) VALUES($1,$2)',[id,uid]);
+      return {id};
     });
-    await notify(people.filter((x) => x !== req.user!.id), 'hire', '📅 Назначена встреча с кандидатом', String(b.starts_local).replace('T', ' '), '#/hire/cal');
-    return { interview: (await q('SELECT * FROM hire_interviews WHERE id=$1', [id])).rows[0], conflicts };
+    if ('error' in result) return err(reply,result.error==='not_found'?404:409,result.error!);
+    const near=(await q(`SELECT i.id AS interview_id,ip.user_id FROM hire_interviews i JOIN hire_interview_people ip ON ip.interview_id=i.id
+      WHERE i.id<>$1 AND i.status='planned' AND ip.user_id=ANY($2::int[]) AND i.starts_at<$3::timestamptz + ($4 || ' minutes')::interval
+      AND i.starts_at+(i.duration_min || ' minutes')::interval>$3`,[result.id,people,start,dur])).rows;
+    await notify(people.filter(x=>x!==req.user!.id),'hire','Suhbat belgilandi / Назначена встреча',String(b.starts_local).replace('T',' '),'#/team/hire?tab=interviews');
+    return {interview:(await q('SELECT * FROM hire_interviews WHERE id=$1',[result.id])).rows[0],conflicts:near};
   });
   app.patch('/api/hire/interviews/:id', R_ONLY, async (req, reply) => {
-    const cur = (await q('SELECT * FROM hire_interviews WHERE id=$1', [Number((req.params as any).id)])).rows[0];
-    if (!cur) return err(reply, 404, 'not_found');
-    const b = (req.body ?? {}) as any, start = b.starts_local ? wallToUtc(b.starts_local) : new Date(cur.starts_at);
-    if (!start) return err(reply, 400, 'invalid');
-    const st = ['planned', 'done', 'cancelled'].includes(b.status) ? b.status : cur.status;
-    const r = await q('UPDATE hire_interviews SET starts_at=$1,duration_min=$2,place=$3,link=$4,note=$5,status=$6 WHERE id=$7 RETURNING *',
-      [start, Math.max(5, Math.min(600, I(b.duration_min) || cur.duration_min)), b.place === undefined ? cur.place : S(b.place, 200), b.link === undefined ? cur.link : S(b.link, 300), b.note === undefined ? cur.note : S(b.note, 1000), st, cur.id]);
-    return { interview: r.rows[0] };
+    const b=(req.body??{}) as any;
+    const result=await tx(async c=>{
+      // Lock pipeline first, matching other workflow operations.
+      const ref=(await c.query('SELECT pipeline_id FROM hire_interviews WHERE id=$1',[Number((req.params as any).id)])).rows[0];
+      if(!ref) return {error:'not_found'};
+      const p=(await c.query(`SELECT p.*,v.guided FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id WHERE p.id=$1 FOR UPDATE OF p`,[ref.pipeline_id])).rows[0];
+      const cur=(await c.query('SELECT * FROM hire_interviews WHERE id=$1 FOR UPDATE',[Number((req.params as any).id)])).rows[0];
+      if(p.guided && (!hasRole(req.user!,'hr') || !['phone','interview'].includes(p.flow_step))) return {error:'guided_workflow'};
+      const start=b.starts_local ? wallToUtc(b.starts_local) : new Date(cur.starts_at);
+      if(!start || (b.starts_local && start.getTime()<=Date.now())) return {error:'invalid'};
+      const st=['planned','done','cancelled'].includes(b.status)?b.status:cur.status;
+      const outcome=typeof b.outcome==='string'?b.outcome.trim().slice(0,2000):cur.outcome;
+      if(p.guided && st==='done' && !outcome) return {error:'reason_required'};
+      if(b.link && !/^https?:\/\//i.test(String(b.link))) return {error:'invalid'};
+      const reset=start.getTime()!==new Date(cur.starts_at).getTime() || (st==='planned' && cur.status!=='planned');
+      if(p.guided && st==='planned' && (await c.query(`SELECT 1 FROM hire_interviews WHERE pipeline_id=$1 AND id<>$2 AND status='planned'`,[p.id,cur.id])).rows.length) return {error:'interview_pending'};
+      const row=(await c.query(`UPDATE hire_interviews SET starts_at=$1,duration_min=$2,place=$3,link=$4,note=$5,status=$6,outcome=$8,
+        reminder_version=reminder_version+CASE WHEN $9 THEN 1 ELSE 0 END,scheduled_at=CASE WHEN $9 THEN now() ELSE scheduled_at END WHERE id=$7 RETURNING *`,
+        [start,Math.max(5,Math.min(600,I(b.duration_min)||cur.duration_min)),b.place===undefined?cur.place:S(b.place,200),b.link===undefined?cur.link:S(b.link,300),b.note===undefined?cur.note:S(b.note,1000),st,cur.id,outcome,reset])).rows[0];
+      if(p.guided && st==='done') {
+        if(cur.kind==='phone') {
+          await c.query('UPDATE hire_pipeline SET phone_summary=$2 WHERE id=$1',[p.id,outcome]);
+          await setHireStep(c,p.id,'interview',req.user!.id,outcome);
+        }
+        await c.query(`INSERT INTO hire_flow_log(pipeline_id,step,note,by_id) VALUES($1,'interview_done',$2,$3)`,[p.id,outcome,req.user!.id]);
+      }
+      return {interview:row};
+    });
+    return 'error' in result ? err(reply,result.error==='not_found'?404:409,result.error!) : result;
   });
   app.get('/api/hire/interviews', R_OR_H, async (req) => {
     const u = req.user!, qs = req.query as any, mine = String(qs.mine) === '1' || !isRec(u);

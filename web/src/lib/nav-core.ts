@@ -187,7 +187,7 @@ const RULES: Record<string, (c: VisCtx) => boolean> = {
   team_learning: (c) => inner(c) && c.hasTeam,
   team_growth: (c) => inner(c) && c.hasTeam,
   team_tasks: (c) => inner(c) && c.hasTeam,
-  team_hire: (c) => inner(c) && c.hasTeam,
+  team_hire: (c) => inner(c) && c.own('hr', 'head', 'admin'),
   schedule: (c) => c.can('schedule') && c.staff && ext(c, 'schedule'),
   requests: (c) => inner(c) && c.staff,
   pay: (c) => c.can('pay') && !c.intern && inner(c) && c.staff,

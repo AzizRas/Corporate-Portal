@@ -205,3 +205,17 @@ scripts/  import-assist.mjs, shots.mjs (скриншоты), e2e.mjs (сквоз
 - **Telegram.** `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_NAME`: стикерпаки по ссылке `t.me/addstickers/...`; уведомления в Telegram (привязка в профиле; вебхук `/api/telegram/webhook/<sha256(токена)[:32]>`).
 - **Платформа.** Очередь фоновых задач в Postgres и периодические задачи под блокировкой (несколько экземпляров безопасны; `WORKER=0` выключает задачи на экземпляре); события чата между экземплярами — `LISTEN/NOTIFY`; Docker — многоэтапная сборка, запуск не от root.
 - Миграции `027`–`032`, тесты `stage1-p0` … `stage6-platform`.
+
+### Xodim portalida ishga qabul qilish
+
+`Mening jamoam → Ishga qabul qilish` (`#/team/hire`) HR, `head` (bo‘lim boshlig‘i) va administratorga ochiq. Oddiy xodim va faqat `manager` rolidagi supervayzer yangi jarayonga kira olmaydi. Rekruterning avvalgi boshqaruv moduli saqlanadi.
+
+- Bo‘lim boshlig‘i vakansiya so‘rovi yaratadi; HR tasdiqlaydi yoki sabab yozib rad etadi.
+- HR tasdiqlangan vakansiyaga nomzod/rezyume qo‘shadi, AI tahlilidan keyin telefon suhbatini va uchrashuvni yuritadi. Uchrashuv yakunida xulosa majburiy; qo‘shimcha yakuniy uchrashuv ixtiyoriy.
+- HR xulosa, rezyume va AI natijasini tegishli bo‘lim boshlig‘iga qaror uchun yuboradi. Tasdiqdan keyin HR ishga chiqish sanasini belgilaydi; administratorga portal bildirishnomasi keladi va faqat administrator xodimni rasmiylashtiradi.
+- “Suhbatlar” va bosh sahifadagi “Bugungi suhbatlar” tugallanmagan suhbatlarni ham ko‘rsatadi. Nomzod kelmaganini qayd qilish, uchrashuvni ko‘chirish va bekor qilish mumkin.
+- Server har daqiqada belgilangan suhbatlarni tekshiradi; suhbatni yaratgan HR va qatnashuvchilarga 1 kun hamda 30 daqiqa oldin eslatadi. O‘tib ketgan muddat bilan yangi eslatma yaratilmaydi; ko‘chirilgan/bekor qilingan suhbatning eski vaqti ishlatilmaydi. Portal eslatmalari tranzaksiyada saqlanadi va takrorlanishdan himoyalangan.
+
+Ishga tushirish: `npm run build`, keyin odatdagi serverni qayta ishga tushirish. `037_hire_approvals.sql` va `038_hire_workflow.sql` migratsiyalari server startida avtomatik qo‘llanadi. Avvalgi vakansiyalar eski tartibini saqlaydi; yangi yo‘naltirilgan tartib portalda yaratilgan so‘rovlarga tegishli. Eslatma yuboradigan serverda `WORKER=0` bo‘lmasligi kerak. Qurilmaga push uchun mavjud `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY` sozlamalari va foydalanuvchining brauzer ruxsati kerak; push o‘chiq bo‘lsa ham portal ichidagi eslatma saqlanadi.
+
+Tekshirish: `server/test/hire-workflow.test.ts` alohida `portal_test_hire_workflow` bazasida vakolatlar, ikki marta tasdiqlash, bosqichlarni chetlab o‘tish, eslatma muddati, ko‘chirish/bekor qilish va administrator tomonidan rasmiylashtirishni tekshiradi. Boshqa DB testlari kabi `TEST_DATABASE_URL` test bazalarini yaratish huquqiga ega mahalliy PostgreSQL manziliga yo‘naltiriladi.

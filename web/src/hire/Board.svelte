@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { app } from '../lib/state.svelte';
   import { onDestroy } from 'svelte';
   import { api } from '../lib/api';
   import Modal from '../components/Modal.svelte';
@@ -14,7 +15,7 @@
   let view = $state<'list' | 'board'>((() => { try { return localStorage.getItem('hire_view') === 'board' ? 'board' : 'list'; } catch { return 'list'; } })());
   let stage = $state(0), sel = $state(0), det: any = $state(null);
   const rec = $derived(isRec());
-  const canMove = $derived(rec && d?.vacancy.state !== 'closed');
+  const canMove = $derived(!d?.vacancy.guided && rec && d?.vacancy.state !== 'closed');
   const setView = (v: 'list' | 'board') => { view = v; try { localStorage.setItem('hire_view', v); } catch { /* приватный режим */ } };
 
   async function load() {
@@ -123,6 +124,7 @@
 {#if failed}<p class="alert">{hg('hErr', 'not_found')}</p>
 {:else if !d}<p class="muted"><span class="spin"></span></p>
 {:else}
+  {#if d.vacancy.guided}<p class="card"><a class="btn" href="#/team/hire?tab=candidates">{app.lang==='uz'?'Nomzodlarning keyingi qadami':'Следующие шаги кандидатов'}</a></p>{/if}
   <header class="vh">
     <div class="vh-main">
       <a class="muted small" href="#/hire">← {ht('hBack')}</a>

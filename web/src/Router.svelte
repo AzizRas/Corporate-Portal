@@ -122,7 +122,7 @@
       {:else if parts[1] === 'growth'}
         {#if query.get('user')}<Lazy load={talkLoader} who={num(query.get('user'))} />{:else}<Lazy load={reserveLoader} />{/if}
       {:else if parts[1] === 'tasks'}<Lazy load={tasksLoader} title="team_tasks" />
-      {:else if parts[1] === 'hire'}<Lazy load={hireLoader} parts={['req']} />
+      {:else if parts[1] === 'hire'}<Lazy load={hireLoader} parts={['guided']} />
       {:else}<div class="card"><p class="muted">404</p><a href="#/">{t('nav_home')}</a></div>{/if}
     {:else if head === 'admin'}
       <!-- режим «Управление»: новые адреса показывают существующие страницы на нужной вкладке (J1 разнесёт их по отдельным страницам), остальное — Admin.svelte -->
