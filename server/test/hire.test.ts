@@ -587,5 +587,5 @@ test('Миграция найма ничего не меняет в сущест
   const cols = (await pool.query(`SELECT column_name FROM information_schema.columns WHERE table_name='users'`)).rows.map((r) => r.column_name);
   assert.ok(!cols.some((c: string) => c.startsWith('hire_')), 'в users нет колонок найма');
   const t = (await pool.query(`SELECT count(*)::int n FROM information_schema.tables WHERE table_schema='public' AND table_name LIKE 'hire_%'`)).rows[0].n;
-  assert.equal(t, 24, 'создано 24 таблицы найма');
+  assert.equal(t, 27, '24 таблицы найма и 3 таблицы согласования, истории и напоминаний');
 });

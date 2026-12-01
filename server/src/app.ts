@@ -1,3 +1,5 @@
+import { hireWorkflowRoutes } from './modules/hire-workflow.js';
+import { hireApprovalRoutes } from './modules/hire-approvals.js';
 import { telegramRoutes } from './modules/telegram.js';
 import { installRateLimit, securityRoutes } from './rate-limit.js';
 import { decideRoutes } from './ai-decide.js';
@@ -121,6 +123,8 @@ export async function buildApp() {
   await app.register(libraryRoutes);
   await app.register(wellnessRoutes);
   await app.register(hireRoutes);
+  await app.register(hireWorkflowRoutes);
+  await app.register(hireApprovalRoutes);
   await app.register(accessAdminRoutes);
   await app.register(usageRoutes);
   await app.register(stickersRoutes);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HireToday from '../hire/Today.svelte';
   import { api } from '../lib/api';
   import { app, go, can } from '../lib/state.svelte';
   import { t } from '../lib/i18n';
@@ -33,6 +34,7 @@
   <div><h1>{t('hello')}, <span class="grad-text">{app.user?.name.split(' ')[0]}</span></h1><p class="sub">{t('home_sub')}</p></div>
 </header>
 
+{#if app.user?.roles.some(r=>['hr','head','admin'].includes(r))}<HireToday />{/if}
 <Checklist />
 <MoodCard />
 

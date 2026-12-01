@@ -33,7 +33,7 @@ async function pipeInfo(pid: number) {
   return (await q(
     `SELECT p.id, p.user_id, p.vacancy_id, p.applicant_id, s.type AS status_type,
             a.first_name, a.last_name, a.middle_name, a.phone, a.email, to_char(a.birthday,'YYYY-MM-DD') AS birthday, a.user_id AS applicant_user,
-            v.title, v.position_code, v.dept_id, v.node_id, v.owner_id, o.data AS offer, o.status AS offer_status
+            v.guided,p.flow_step,p.start_date,v.title, v.position_code, v.dept_id, v.node_id, v.owner_id, o.data AS offer, o.status AS offer_status
        FROM hire_pipeline p JOIN hire_applicants a ON a.id=p.applicant_id JOIN hire_vacancies v ON v.id=p.vacancy_id
        JOIN hire_statuses s ON s.id=p.status_id LEFT JOIN hire_offers o ON o.pipeline_id=p.id WHERE p.id=$1`, [pid])).rows[0];
 }
@@ -51,7 +51,7 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
     if (!p) return err(reply, 404, 'not_found');
     const all = await orgNodes();
     const name = fullName(p);
-    const start = isDay(p.offer?.start_date) ? p.offer.start_date : tzDate();
+    const start = p.start_date || (isDay(p.offer?.start_date) ? p.offer.start_date : tzDate());
     const code = p.position_code && POSITIONS[p.position_code] ? p.position_code : 'op';
     let login = loginFrom(name), i = 1;
     while ((await q('SELECT 1 FROM users WHERE lower(login)=$1', [login])).rows.length) login = `${loginFrom(name)}${++i}`;
@@ -79,6 +79,8 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
     if (!p) return err(reply, 404, 'not_found');
     const quick = b.name === undefined && b.login === undefined && typeof b.position === 'string';
     if (!quick && !me.roles.includes('hr') && !me.roles.includes('admin')) return err(reply, 403, 'forbidden');
+    if (p.guided && !me.roles.includes('admin')) return err(reply,403,'forbidden');
+    if (p.guided && p.flow_step!=='ready') return err(reply,409,'approval_required');
     if (p.user_id) return reply.code(409).send({ error: 'already', user_id: p.user_id });
     const name = String(b.name ?? (quick ? fullName(p) : '')).trim().replace(/\s+/g, ' ').slice(0, 120);
     let login = String(b.login ?? '').trim().toLowerCase();
@@ -91,7 +93,7 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
     const code = POSITIONS[b.position_code] ? String(b.position_code) : quick && POSITIONS[p.position_code] ? String(p.position_code) : 'op';
     const all = await orgNodes();
     const node = all.find((n) => n.id === Number(b.node_id) && !n.archived && (quick || n.kind !== 'root'));
-    const start = isDay(b.start_date) ? b.start_date : tzDate();
+    const start = p.guided ? p.start_date : isDay(b.start_date) ? b.start_date : tzDate();
     const probEnd = b.probation_end === null || b.probation_end === '' ? null : isDay(b.probation_end) ? b.probation_end : addMonths(start, 3);
     const salary = b.salary === null || b.salary === '' || b.salary === undefined ? null : Number(b.salary);
     if (!name || !/^[a-z0-9_.-]{3,32}$/.test(login) || !node) return err(reply, 400, 'invalid');
@@ -107,7 +109,12 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
     try {
       uid = await tx(async (c) => {
         // защита от двойного нажатия: карточка блокируется на время транзакции
-        const lock = (await c.query('SELECT user_id FROM hire_pipeline WHERE id=$1 FOR UPDATE', [pid])).rows[0];
+        const lock = (await c.query('SELECT user_id,flow_step FROM hire_pipeline WHERE id=$1 FOR UPDATE', [pid])).rows[0];
+        if (p.guided && lock?.flow_step !== 'ready') throw Object.assign(new Error('approval_required'), { code:'approval_required' });
+        // Lock the applicant too: the same person can apply to multiple vacancies.
+        const applicant = (await c.query('SELECT user_id,anonymized FROM hire_applicants WHERE id=$1 FOR UPDATE',[p.applicant_id])).rows[0];
+        if (applicant?.anonymized) throw Object.assign(new Error('approval_required'), {code:'approval_required'});
+        if (applicant?.user_id) throw Object.assign(new Error('already'), { code:'already' });
         if (lock?.user_id) throw Object.assign(new Error('already'), { code: 'already' });
         const id = (await c.query(
           `INSERT INTO users(login,pass_hash,name,position,position_code,node_id,employment,lang,phone,hired_at,birthday,shift_start,shift_end,days_off,must_change_password)
@@ -116,6 +123,10 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
            b.lang === 'uz' ? 'uz' : 'ru', String(b.phone ?? p.phone ?? '').slice(0, 40) || null, start, isDay(b.birthday) ? b.birthday : p.birthday, pol.start, pol.end])).rows[0].id as number;
         for (const r of roles) await c.query('INSERT INTO user_roles VALUES($1,$2) ON CONFLICT DO NOTHING', [id, r]);
         await c.query('UPDATE hire_pipeline SET user_id=$2, hired_at=COALESCE(hired_at, now()) WHERE id=$1', [pid, id]);
+        if (p.guided) {
+          await c.query("UPDATE hire_pipeline SET flow_step='hired' WHERE id=$1",[pid]);
+          await c.query("INSERT INTO hire_flow_log(pipeline_id,step,by_id) VALUES($1,'hired',$2)",[pid,me.id]);
+        }
         await c.query('UPDATE hire_applicants SET user_id=$2 WHERE id=$1', [p.applicant_id, id]);
         await c.query(`UPDATE hire_offers SET status='accepted', updated_at=now() WHERE pipeline_id=$1 AND status<>'accepted'`, [pid]);
         if (salary !== null) await c.query('INSERT INTO employee_compensation(user_id,base_salary,effective_from,note,created_by) VALUES($1,$2,$3,$4,$5)', [id, salary, start, 'оффер', me.id]);
@@ -130,6 +141,7 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
         return id;
       });
     } catch (e: any) {
+      if (e.code === 'approval_required') return err(reply,409,'approval_required');
       if (e.code === 'already') return reply.code(409).send({ error: 'already' });
       if (e.code === '23505') return err(reply, 409, 'login_taken');
       throw e;

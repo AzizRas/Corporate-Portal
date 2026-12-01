@@ -98,12 +98,13 @@
         <h3 class="card-title">{ht('hVacancies')}</h3>
         {#each d.pipelines as p (p.id)}
           <div class="pl">
+            {#if p.guided}<a class="btn sm" href="#/team/hire?tab=candidates">{app.lang==='uz'?'Keyingi qadamni bajarish':'Перейти к следующему шагу'}</a>{/if}
             <div class="row wrap u-33fcd4c"><a class="u-c44cfd0" href={`#/hire/v/${p.vacancy_id}`}>{p.vacancy_title}</a><span class="chip sm2" style:border-color={p.status_color}>{p.status_name}</span></div>
             {#if p.reason}<p class="muted small">{p.reason}</p>{/if}
             <div class="row wrap u-7e81fa2">
-              {#if rec && p.vacancy_state !== 'closed'}<button class="btn sm" onclick={() => { sched = p.id; sf = { starts_local: '', duration_min: 60, place: '', link: '', people: [] }; serr = ''; }}>{ht('hSched')}</button>{/if}
+              {#if rec && !p.guided && p.vacancy_state !== 'closed'}<button class="btn sm" onclick={() => { sched = p.id; sf = { starts_local: '', duration_min: 60, place: '', link: '', people: [] }; serr = ''; }}>{ht('hSched')}</button>{/if}
               {#if rec && ['offer', 'hired'].includes(p.status_type)}<button class="btn sm" onclick={() => (offerFor = p.id)}>{ht('hOffer')}</button>{/if}
-              {#if has('hr') && ['offer', 'hired'].includes(p.status_type)}{#if p.user_id}<a class="btn sm" href="#/team/{p.user_id}">{app.lang === 'uz' ? 'Xodim kartochkasi' : 'Карточка сотрудника'}</a>{:else}<button class="btn sm grad" onclick={() => (onboardFor = p.id)}>{app.lang === 'uz' ? 'Xodimni rasmiylashtirish' : 'Оформить сотрудника'}</button>{/if}{/if}
+              {#if !p.guided && has('hr') && ['offer', 'hired'].includes(p.status_type)}{#if p.user_id}<a class="btn sm" href="#/team/{p.user_id}">{app.lang === 'uz' ? 'Xodim kartochkasi' : 'Карточка сотрудника'}</a>{:else}<button class="btn sm grad" onclick={() => (onboardFor = p.id)}>{app.lang === 'uz' ? 'Xodimni rasmiylashtirish' : 'Оформить сотрудника'}</button>{/if}{/if}
               <button class="btn sm" onclick={() => openFb(p.id)}>{ht('hFeedback')}</button>
               {#if rec && p.vacancy_state !== 'closed'}<button class="btn sm" disabled={reviewBusy} onclick={() => reviewPanel?.evaluate(p.id)}>{ht('aiRun')}</button>{/if}
             </div>
@@ -182,7 +183,8 @@
   <Modal onclose={() => (fbFor = null)}>
     <form class="stack" onsubmit={saveFb}>
       <h2>{ht('hFeedback')}</h2>
-      {#each fbList as f}<div class="pl"><b>{f.author}</b> · {f.rating}/5 · {hg('hRecom', f.recommendation)}<div class="small">{f.comment}</div></div>{/each}
+      {#each fbList as f}<div class="pl">
+            {#if p.guided}<a class="btn sm" href="#/team/hire?tab=candidates">{app.lang==='uz'?'Keyingi qadamni bajarish':'Перейти к следующему шагу'}</a>{/if}<b>{f.author}</b> · {f.rating}/5 · {hg('hRecom', f.recommendation)}<div class="small">{f.comment}</div></div>{/each}
       <label class="f">{ht('hRating')} *<input type="number" min="1" max="5" bind:value={fb.rating} required /></label>
       <label class="f">{ht('hStatus')}<select bind:value={fb.recommendation}>{#each ['yes', 'maybe', 'no'] as k}<option value={k}>{hg('hRecom', k)}</option>{/each}</select></label>
       <label class="f">{ht('hComment')}<textarea bind:value={fb.comment} maxlength="2000"></textarea></label>

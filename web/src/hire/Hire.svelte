@@ -2,6 +2,7 @@
   import { hs, loadMeta, isAdm, toast, dismiss, ht } from './store.svelte';
   import { app } from '../lib/state.svelte';
   import { pageTitle } from '../lib/nav';
+  import Guided from './Guided.svelte';
   import Vacancies from './Vacancies.svelte';
   import Board from './Board.svelte';
   import People from './People.svelte';
@@ -21,13 +22,14 @@
 </script>
 
 <!-- заголовок — подпись открытой вкладки («Вакансии», «Кандидаты», у руководителя «Подбор»): название раздела «Найм» уже показывает HubTabs -->
-<header class="page-head"><div><h1>{pageTitle(app.route, ht('hTitleP'))}</h1><p class="sub">{ht('hSubP')}</p></div></header>
+<header class="page-head"><div><h1>{pageTitle(app.route, ht('hTitleP'))}</h1><p class="sub">{head==='guided' ? (app.lang==='uz'?'Vakansiyadan xodimni rasmiylashtirishgacha':'От вакансии до оформления сотрудника') : ht('hSubP')}</p></div></header>
 
 {#if !ready}<p class="muted"><span class="spin"></span></p>
 {:else if failed || !hs.meta}<p class="alert">{ht('hNoAccess')}</p>
 {:else}
   {#key parts.join('/')}
-    {#if head === 'v' && parts[1]}<Board id={Number(parts[1])} />
+    {#if head === 'guided'}<Guided />
+    {:else if head === 'v' && parts[1]}<Board id={Number(parts[1])} />
     {:else if head === 'people'}<People />
     {:else if head === 'a' && parts[1]}<Applicant id={Number(parts[1])} />
     {:else if head === 'req'}<Requests />
