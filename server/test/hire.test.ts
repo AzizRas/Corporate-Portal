@@ -228,10 +228,12 @@ test('Рабочие дни: выходные и праздники не счи�
 });
 
 test('Заявки руководителей: подача, обязательные поля, принятие создаёт вакансию', async () => {
-  const hr = await login('hr'), hm = await login('rustam');
+  const hr = await login('hr'), hm = await login('rustam'), adm = await admin();
   assert.equal((await send(hm, 'POST', '/api/hire/requests', { data: { quota: 1 } })).json().field, 'title');
   const rq = (await send(hm, 'POST', '/api/hire/requests', { data: { title: 'Кладовщик', quota: 2, description: 'Склад, смены' } })).json().request;
   assert.equal((await get(hm, '/api/hire/requests')).json().requests.length, 1);
+  assert.equal((await send(adm, 'POST', `/api/hire/requests/${rq.id}/accept`, {})).statusCode, 403, 'только HR подтверждает заявку');
+  assert.equal((await send(adm, 'POST', `/api/hire/requests/${rq.id}/decline`, { note: 'Не подходит' })).statusCode, 403, 'только HR отклоняет заявку');
   const acc = (await send(hr, 'POST', `/api/hire/requests/${rq.id}/accept`, {})).json();
   assert.equal(acc.vacancy.title, 'Кладовщик'); assert.equal(acc.vacancy.quota, 2);
   assert.equal((await get(hm, `/api/hire/vacancies/${acc.vacancy.id}`)).statusCode, 200, 'автор заявки участник вакансии');

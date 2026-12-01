@@ -1,8 +1,8 @@
 <script lang="ts">
   import { api } from '../lib/api';
-  import { app, has } from '../lib/state.svelte';
+  import { app } from '../lib/state.svelte';
   import Modal from '../components/Modal.svelte';
-  import { hs, isRec, toast, errText, ht, hg, fmtD } from './store.svelte';
+  import { hs, toast, errText, ht, hg, fmtD } from './store.svelte';
 
   let { guided = false }: { guided?: boolean } = $props();
   let busy = $state(false);
@@ -36,8 +36,8 @@
         <p class="muted small">{ht('hFrom')}: {r.requester} · {fmtD(r.created_at)}{r.data.quota ? ` · ${ht('hQuota')}: ${r.data.quota}` : ''}</p>
         {#if r.data.description}<p class="u-6a9144a">{r.data.description}</p>{/if}
         {#if r.note}<p class="muted small">{r.note}</p>{/if}
-        {#if r.vacancy_id && (!guided || has('hr'))}<a href={`#/hire/v/${r.vacancy_id}`}>{ht('hVac')} →</a>{/if}
-        {#if (guided ? has('hr') : isRec()) && r.status === 'new'}<div class="row u-6491f85"><button class="btn sm grad" onclick={() => accept(r.id)}>{ht('hAccept')}</button><button class="btn sm danger" onclick={() => (declining = r.id)}>{ht('hDecline')}</button></div>{/if}
+        {#if r.vacancy_id && (!guided || app.user?.roles.includes('hr'))}<a href={`#/hire/v/${r.vacancy_id}`}>{ht('hVac')} →</a>{/if}
+        {#if app.user?.roles.includes('hr') && r.status === 'new'}<div class="row u-6491f85"><button class="btn sm grad" onclick={() => accept(r.id)}>{ht('hAccept')}</button><button class="btn sm danger" onclick={() => (declining = r.id)}>{ht('hDecline')}</button></div>{/if}
       </article>
     {/each}
   </div>

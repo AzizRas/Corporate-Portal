@@ -111,6 +111,10 @@ const role = (u: AuthUser) => (hasRole(u, 'admin') ? 'admin' : isRec(u) ? 'recru
 const R_OR_H = { preHandler: requireLead('hr', 'recruiter') };
 const R_ONLY = { preHandler: requireRole('hr', 'recruiter') };
 const ADMIN = { preHandler: requireRole('admin') };
+const HR_ONLY = { preHandler: async (req: import('fastify').FastifyRequest, reply: import('fastify').FastifyReply) => {
+  if (!req.user) return reply.code(401).send({ error: 'auth' });
+  if (!req.user.roles.includes('hr')) { await audit(req, 'access_denied', req.url); return reply.code(403).send({ error: 'forbidden' }); }
+} };
 
 const hmVacIds = async (u: AuthUser): Promise<number[]> => {
   const a = (await q('SELECT vacancy_id FROM hire_vacancy_members WHERE user_id=$1', [u.id])).rows.map((r) => r.vacancy_id as number);
@@ -479,15 +483,16 @@ export async function hireRoutes(app: FastifyInstance) {
       clean.guided = true;
     }
     const r = await q('INSERT INTO hire_requests(requester_id,data,node_id) VALUES($1,$2,$3) RETURNING *', [req.user!.id, JSON.stringify(clean), node]);
-    const recs = (await q(`SELECT DISTINCT user_id FROM user_roles WHERE role IN ('hr','admin') OR (role='recruiter' AND NOT $1::boolean)`,[!!clean.guided])).rows.map((x) => x.user_id as number);
+    const recs = (await q(clean.guided
+      ? `SELECT DISTINCT user_id FROM user_roles WHERE role='hr'`
+      : `SELECT DISTINCT user_id FROM user_roles WHERE role IN ('hr','admin') OR role='recruiter'`)).rows.map((x) => x.user_id as number);
     await notify(recs, 'hire', `📋 Заявка на подбор: ${S(clean.title, 80)}`, `От: ${req.user!.name}`, clean.guided ? '#/team/hire' : '#/hire/req');
     return { request: r.rows[0] };
   });
-  app.post('/api/hire/requests/:id/accept', R_ONLY, async (req, reply) => {
+  app.post('/api/hire/requests/:id/accept', HR_ONLY, async (req, reply) => {
     const rq = (await q('SELECT * FROM hire_requests WHERE id=$1', [Number((req.params as any).id)])).rows[0];
     if (!rq) return err(reply, 404, 'not_found');
     if (rq.status !== 'new') return err(reply, 409, 'decided');
-    if (rq.data.guided && !hasRole(req.user!, 'hr')) return err(reply, 403, 'forbidden');
     const d = rq.data as Record<string, any>, b = (req.body ?? {}) as any, me = req.user!;
     const pos = S(b.position_code, 10) || null;
     const vid = await tx(async (c) => {
@@ -506,10 +511,9 @@ export async function hireRoutes(app: FastifyInstance) {
     await notify([rq.requester_id], 'hire', '✅ Заявка принята', S(d.title, 100), d.guided ? '#/team/hire' : `#/hire/v/${vid}`);
     return { vacancy: await vacRow(vid) };
   });
-  app.post('/api/hire/requests/:id/decline', R_ONLY, async (req, reply) => {
+  app.post('/api/hire/requests/:id/decline', HR_ONLY, async (req, reply) => {
     if (!S((req.body as any)?.note,500).trim()) return err(reply,400,'reason_required');
     const request = (await q('SELECT data FROM hire_requests WHERE id=$1',[Number((req.params as any).id)])).rows[0];
-    if (request?.data.guided && !hasRole(req.user!,'hr')) return err(reply,403,'forbidden');
     const r = await q(`UPDATE hire_requests SET status='declined',note=$1,decided_by=$2,decided_at=now() WHERE id=$3 AND status='new' RETURNING requester_id,data`,
       [S((req.body as any)?.note, 500), req.user!.id, Number((req.params as any).id)]);
     if (!r.rows.length) return err(reply, 409, 'decided');
