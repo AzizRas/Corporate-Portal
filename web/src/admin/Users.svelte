@@ -45,7 +45,7 @@
       if (isNew) { const r = await api.post('/api/admin/users', body); tempPw = r.password; isNew = false; edit.id = r.id; }
       else { await api.patch(`/api/admin/users/${edit.id}`, body); edit = null; }
       await load();
-    } catch (e) { msg = e instanceof ApiError ? ({ exists: 'Такой логин или табельный уже есть', invalid: 'Заполните имя и логин (латиница)', invalid_name: 'Укажите ФИО', invalid_roles: 'Выберите роли из списка', invalid_shift: 'Укажите время начала и окончания смены', self_lock: 'Нельзя заблокировать себя или снять с себя роль администратора', forbidden_role: 'Роли администратора, HR и бухгалтерии и их учётные записи меняет только администратор', self: 'Свой пароль меняйте в профиле' } as any)[e.code] ?? e.code : 'Ошибка'; }
+    } catch (e) { msg = e instanceof ApiError ? ({ exists: 'Такой логин или табельный уже есть', invalid: 'Проверьте введённые данные', invalid_login: 'Логин должен быть латиницей и содержать от 3 до 32 символов', invalid_name: 'Укажите ФИО', invalid_roles: 'Выберите роли из списка', invalid_shift: 'Укажите время начала и окончания смены', self_lock: 'Нельзя заблокировать себя или снять с себя роль администратора', forbidden_role: 'Роли администратора, HR и бухгалтерии и их учётные записи меняет только администратор', self: 'Свой пароль меняйте в профиле' } as any)[e.code] ?? e.code : 'Ошибка'; }
   }
   async function remove(u: any) {
     if (deleting || !amAdmin || u.id === app.user?.id) return;
@@ -128,7 +128,7 @@
     <h2>{isNew ? 'Новый сотрудник' : edit.name}</h2>
     <div class="grid u-e5976ac">
       <label class="f">ФИО<input bind:value={edit.name} /></label>
-      <label class="f">Логин (латиница){#if !isNew}<input value={edit.login} disabled />{:else}<input bind:value={edit.login} />{/if}</label>
+      <label class="f">Логин (латиница){#if !isNew}<input value={edit.login} disabled />{:else}<input bind:value={edit.login} minlength="3" maxlength="32" pattern="[a-zA-Z0-9_.-]{3,32}" autocomplete="off" /><span class="muted xs">От 3 до 32 символов: латинские буквы, цифры, точка, дефис или подчёркивание. Например: hr1</span>{/if}</label>
       <label class="f">Табельный №<input bind:value={edit.tab_number} /></label>
       <label class="f">Должность<input bind:value={edit.position} /></label>
       <label class="f">Код должности<select bind:value={edit.position_code}>{#each ['op', 'sr', 'sv', 'hd', 'wh', 'ex'] as c}<option>{c}</option>{/each}</select></label>
