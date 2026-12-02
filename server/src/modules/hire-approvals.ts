@@ -41,12 +41,13 @@ export async function hireApprovalRoutes(app: FastifyInstance) {
     if (!Number.isSafeInteger(pid) || !Number.isSafeInteger(reviewer) || !summary || summary.length > 4000 || reviewer === me)
       return reply.code(400).send({ error: 'invalid' });
     const result = await tx(async (c) => {
-      const p = (await c.query(`SELECT p.*,a.first_name,a.last_name,a.user_id AS applicant_user_id,a.anonymized,
+      const p = (await c.query(`SELECT p.*,a.first_name,a.last_name,a.user_id AS applicant_user_id,a.anonymized,a.do_not_contact,
         v.title,v.description,v.state,v.guided,s.type,
         (SELECT rq.requester_id FROM hire_requests rq WHERE rq.vacancy_id=v.id AND rq.status='accepted' ORDER BY rq.id LIMIT 1) AS hiring_head_id
         FROM hire_pipeline p JOIN hire_applicants a ON a.id=p.applicant_id
         JOIN hire_vacancies v ON v.id=p.vacancy_id JOIN hire_statuses s ON s.id=p.status_id WHERE p.id=$1 FOR UPDATE OF p`, [pid])).rows[0];
       if (!p || p.anonymized) return { error: 'not_found', code: 404 };
+      if (p.do_not_contact) return {error:'do_not_contact',code:409};
       if (p.guided) {
         if (!hasRole(req.user!,'hr')) return {error:'forbidden',code:403};
         if (p.flow_step !== 'interview') return {error:'guided_workflow',code:409};
@@ -97,10 +98,11 @@ export async function hireApprovalRoutes(app: FastifyInstance) {
     if (!Number.isSafeInteger(id) || !['approved','rejected'].includes(b.status) || reason.length > 2000 || (b.status === 'rejected' && !reason))
       return reply.code(400).send({ error: 'reason_required' });
     const result = await tx(async (c) => {
-      const h = (await c.query(`SELECT h.*,a.user_id AS applicant_user_id,a.anonymized,a.first_name,a.last_name,v.title,v.state,v.guided,p.flow_step FROM hire_approvals h
+      const h = (await c.query(`SELECT h.*,a.user_id AS applicant_user_id,a.anonymized,a.do_not_contact,a.first_name,a.last_name,v.title,v.state,v.guided,p.flow_step FROM hire_approvals h
         JOIN hire_pipeline p ON p.id=h.pipeline_id JOIN hire_applicants a ON a.id=p.applicant_id
         JOIN hire_vacancies v ON v.id=p.vacancy_id WHERE h.id=$1 FOR UPDATE OF p,h`, [id])).rows[0];
       if (!h || h.reviewer_id !== req.user!.id || h.applicant_user_id === req.user!.id || h.anonymized) return { error: 'not_found', code: 404 };
+      if (h.do_not_contact) return {error:'do_not_contact',code:409};
       if (h.guided && (!req.user!.roles.includes('head') || h.flow_step!=='decision')) return {error:'forbidden',code:403};
       if (h.status !== 'pending' || h.state === 'closed') return { error: 'stale', code: 409 };
       await c.query('UPDATE hire_approvals SET status=$2,reason=$3,decided_at=now() WHERE id=$1', [id,b.status,reason]);

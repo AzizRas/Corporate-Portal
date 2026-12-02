@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, ApiError } from '../lib/api';
+  import { app } from '../lib/state.svelte';
   import Modal from '../components/Modal.svelte';
   import { hs, toast, errText, ht, fullName, EXTRA_KINDS, extraLabel } from './store.svelte';
 
@@ -57,7 +58,7 @@
       const r = await api.post('/api/hire/applicants', body);
       if (tab === 'file' && file && attach) { try { const fd = new FormData(); fd.append('file', file); await api.upload(`/api/hire/applicants/${r.applicant.id}/resume`, fd); } catch (x) { toast(errText(x), true); } }
       await attachTo(r.applicant.id);
-    } catch (x) { if (x instanceof ApiError && x.code === 'duplicates') { dupes = x.body.duplicates; force = true; } else err = errText(x); }
+    } catch (x) { if (x instanceof ApiError && x.code === 'duplicates') { dupes = x.body.duplicates; force = true; } else if (x instanceof ApiError && x.code === 'do_not_contact') err = app.lang==='uz'?'Bu nomzod qayta murojaat qilinmasin deb belgilangan.':'С кандидатом решили больше не связываться.'; else err = errText(x); }
     finally { busy = false; }
   }
 </script>
@@ -124,7 +125,7 @@
           {#if tab === 'file' && file}<label class="chk"><input type="checkbox" bind:checked={attach} /> {ht('vResumeFile')}: {file.name}</label>{/if}
           {#if dupes.length}
             <div class="alert info"><b>{ht('hDupes')}</b>
-              {#each dupes as d}<div class="row u-fe7b497"><span class="u-97445a8">{fullName(d)}</span><button type="button" class="btn sm" onclick={() => attachTo(d.id)}>{ht('hAdd')}</button></div>{/each}</div>
+              {#each dupes as d}<div class="row u-fe7b497"><span class="u-97445a8">{fullName(d)}</span>{#if d.do_not_contact}<span class="muted small">{app.lang==='uz'?'Qayta murojaat qilmang':'Не связываться повторно'}</span>{:else}<button type="button" class="btn sm" onclick={() => attachTo(d.id)}>{ht('hAdd')}</button>{/if}</div>{/each}</div>
           {/if}
           {#if err}<p class="alert">{err}</p>{/if}
           <button class="btn grad" disabled={busy}>{force ? ht('hCreateAnyway') : ht('hCreate')}</button>

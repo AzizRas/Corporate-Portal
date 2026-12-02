@@ -44,6 +44,7 @@
   function show(kind:string,p:any,interviewKind?:string){modal={kind,p};note='';date='';error='';reviewer=choices(p)[0]?.id??0;form={starts_local:'',kind:interviewKind??(p.flow_step==='phone'?'phone':'office'),place:'',link:'',people:[],duration_min:60};}
   async function action(p:any,action:string){if(busy)return;busy=true;error='';try{await api.post(`/api/hire/workflow/${p.id}/action`,{action,note,start_date:date});modal=null;await load();}catch(e){error=message(e);}finally{busy=false;}}
   async function setBucket(p:any,bucket:string|null){if(busy)return;busy=true;error='';try{await api.patch(`/api/hire/workflow/${p.id}/bucket`,{bucket});await load();}catch(e){error=message(e);}finally{busy=false;}}
+  async function attachReserve(p:any){if(busy||!addVacancy)return;busy=true;error='';try{await api.post(`/api/hire/vacancies/${addVacancy}/applicants`,{applicant_id:p.applicant_id});await load();}catch(e){error=message(e);}finally{busy=false;}}
   async function submit(e:Event){e.preventDefault();if(busy)return;const {kind,p}=modal;
     if(['phone','reject','start','screen'].includes(kind))return action(p,kind);
     busy=true;error='';try{
@@ -52,11 +53,12 @@
       if(kind==='done'||kind==='absent'||kind==='cancel')await api.patch(`/api/hire/interviews/${p.id}`,{status:kind==='done'?'done':'cancelled',outcome:kind==='absent'?tr('Nomzod kelmadi: ','Кандидат не пришёл: ')+note:note});
       if(kind==='approval')await api.post(`/api/hire/pipeline/${p.id}/approval`,{reviewer_id:reviewer,summary:note});
       if(kind==='approve'||kind==='decline')await api.post(`/api/hire/approvals/${p.approval_id}/decision`,{status:kind==='approve'?'approved':'rejected',reason:note,start_date:date});
+      if(kind==='do_not_contact')await api.post(`/api/hire/workflow/${p.id}/do-not-contact`,{reason:note});
       modal=null;await load();
     }catch(e){error=message(e);}finally{busy=false;}
   }
   const tabs=$derived([['requests',tr('Vakansiyalar','Вакансии')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]);
-  const modalTitle=()=>(({schedule:tr('Suhbat belgilash','Назначить собеседование'),reschedule:tr('Vaqtini o‘zgartirish','Перенести встречу'),done:tr('Suhbat xulosasi','Итоги собеседования'),absent:tr('Nomzod kelmadi','Кандидат не пришёл'),cancel:tr('Suhbatni bekor qilish','Отменить встречу'),approval:tr('Rahbarga qaror uchun yuborish','Отправить руководителю на решение'),approve:tr('Nomzodni tasdiqlash','Одобрить кандидата'),decline:tr('Nomzodni rad etish','Отклонить кандидата'),reject:tr('Nomzodni rad etish','Отклонить кандидата'),phone:tr('Telefon suhbati natijasi','Итог телефонного разговора'),start:tr('Ishga chiqish sanasi','Дата выхода')} as Record<string,string>)[modal?.kind as string]??tr('Keyingi qadam','Следующий шаг'));
+  const modalTitle=()=>(({schedule:tr('Suhbat belgilash','Назначить собеседование'),reschedule:tr('Vaqtini o‘zgartirish','Перенести встречу'),done:tr('Suhbat xulosasi','Итоги собеседования'),absent:tr('Nomzod kelmadi','Кандидат не пришёл'),cancel:tr('Suhbatni bekor qilish','Отменить встречу'),approval:tr('Rahbarga qaror uchun yuborish','Отправить руководителю на решение'),approve:tr('Nomzodni tasdiqlash','Одобрить кандидата'),decline:tr('Nomzodni rad etish','Отклонить кандидата'),reject:tr('Nomzodni rad etish','Отклонить кандидата'),phone:tr('Telefon suhbati natijasi','Итог телефонного разговора'),start:tr('Ishga chiqish sanasi','Дата выхода'),do_not_contact:tr('Rezervdan chiqarish','Удалить из резерва')} as Record<string,string>)[modal?.kind as string]??tr('Keyingi qadam','Следующий шаг'));
 </script>
 
 <section class="card guide-intro">
@@ -97,7 +99,7 @@
     </nav>
     <div class="guide-actions candidate-filters">
       <label class="f">{tr('Vakansiya bo‘yicha','По вакансии')}<select bind:value={vacancyFilter}><option value={0}>{tr('Barcha vakansiyalar','Все вакансии')}</option>{#each data.vacancies as v}<option value={v.id}>{v.title}{v.state==='open'?'':` · ${label(v.state)}`}</option>{/each}</select></label>
-      {#if hr}<label class="f">{tr('Yangi nomzod qo‘shish','Добавить кандидата')}<select bind:value={addVacancy}><option value={0}>{tr('Ochiq vakansiyani tanlang','Выберите открытую вакансию')}</option>{#each data.vacancies.filter((v:any)=>v.state==='open') as v}<option value={v.id}>{v.title}</option>{/each}</select></label>{#if addVacancy}<button class="btn grad add-candidate" onclick={()=>modal={kind:'add',p:{id:addVacancy}}}>{tr('Nomzod qo‘shish','Добавить кандидата')}</button>{/if}{/if}
+      {#if hr}<label class="f">{tr('Nomzodni vakansiyaga qo‘shish','Добавить кандидата в вакансию')}<select bind:value={addVacancy}><option value={0}>{tr('Ochiq vakansiyani tanlang','Выберите открытую вакансию')}</option>{#each data.vacancies.filter((v:any)=>v.state==='open') as v}<option value={v.id}>{v.title}</option>{/each}</select></label>{#if addVacancy}<button class="btn grad add-candidate" onclick={()=>modal={kind:'add',p:{id:addVacancy}}}>{tr('Yangi nomzod tanlash','Добавить нового кандидата')}</button>{/if}{/if}
     </div>
   {/if}
   <div class="stack">
@@ -114,6 +116,8 @@
       <div class="guide-actions">
         {#if hr}<a class="btn" href={`#/team/hire?tab=candidates&applicant=${p.applicant_id}`}>{tr('Rezyume va AI tahlili','Резюме и анализ ИИ')}</a>{/if}
         {#if hr&&tab==='candidates'&&p.flow_step!=='rejected'&&p.flow_step!=='hired'}<button class="btn" disabled={busy||bucketOf(p)==='match'} onclick={()=>setBucket(p,'match')}>{tr('Mos keladiganlarga qo‘shish','В подходящие')}</button><button class="btn" disabled={busy||bucketOf(p)==='reserve'} onclick={()=>setBucket(p,'reserve')}>{tr('Rezervga olish','В резерв')}</button>{#if p.guided_bucket}<button class="btn" disabled={busy} onclick={()=>setBucket(p,null)}>{tr('Belgini olib tashlash','Снять отметку')}</button>{/if}{/if}
+        {#if hr&&tab==='candidates'&&bucketOf(p)==='reserve'&&addVacancy&&p.vacancy_id!==Number(addVacancy)&&!data.pipelines.some((x:any)=>x.applicant_id===p.applicant_id&&x.vacancy_id===Number(addVacancy))}<button class="btn grad" disabled={busy} onclick={()=>attachReserve(p)}>{tr('Tanlangan vakansiyaga qo‘shish','Добавить в выбранную вакансию')}</button>{/if}
+        {#if hr&&tab==='candidates'&&bucketOf(p)==='reserve'}<button class="btn danger" disabled={busy} onclick={()=>show('do_not_contact',p)}>{tr('Qayta murojaat qilinmasin','Больше не связываться')}</button>{/if}
         {#if hr && p.vacancy_state==='open'}
           {#if p.flow_step==='resume'}<button class="btn grad" disabled={busy} onclick={()=>action(p,'call')}>{tr('Telefon suhbatini boshlash','Начать телефонный разговор')}</button>{#if p.has_resume}<button class="btn" disabled={busy||!p.has_ai} onclick={()=>action(p,'screen')}>{tr('AI tahlilidan keyin davom etish','Продолжить после анализа ИИ')}</button>{/if}{/if}
           {#if p.flow_step==='phone'&&!pending(p)}<button class="btn grad" onclick={()=>show('schedule',p)}>{tr('Telefon suhbatini belgilash','Назначить звонок')}</button>{/if}
@@ -159,7 +163,8 @@
     {:else}
         {#if modal.kind==='approval'}<p>{tr('Vakansiyani yaratgan bo‘lim boshlig‘i','Руководитель отдела, создавший вакансию')}: <b>{choices(modal.p)[0]?.name}</b></p>{/if}
         {#if modal.kind==='approve'}<label class="f">{tr('Nomzod ishni qaysi sanadan boshlaydi?','С какой даты кандидат выходит на работу?')}<input type="date" min={data.today} required bind:value={date}/></label><p class="muted">{tr('Tasdiqlangach, nomzod administratorga xodimlar bazasiga qo‘shish uchun yuboriladi.','После подтверждения кандидат будет передан администратору для оформления в базе сотрудников.')}</p>{/if}
-      <label class="f">{tr('Xulosa yoki sabab','Заключение или причина')}<textarea bind:value={note} required={modal.kind!=='approve'} maxlength="2000" rows="5"></textarea></label>
+      {#if modal.kind==='do_not_contact'}<p>{tr('Nomzod rezervdan olib tashlanadi va HR bu nomzodni boshqa vakansiyaga qo‘sha olmaydi. Sabab bazada saqlanadi.','Кандидат будет удалён из резерва. HR не сможет добавить его в другие вакансии. Причина сохранится в базе.')}</p>{/if}
+      <label class="f">{tr(modal.kind==='do_not_contact'?'Nega qayta murojaat qilinmasin?':'Xulosa yoki sabab',modal.kind==='do_not_contact'?'Почему больше не связываться?':'Заключение или причина')}<textarea bind:value={note} required={modal.kind!=='approve'} maxlength="2000" rows="5"></textarea></label>
     {/if}
     {#if error}<p class="alert" role="alert">{error}</p>{/if}
     <div class="guide-actions"><button type="button" class="btn" disabled={busy} onclick={()=>{modal=null;error='';}}>{tr('Yopish','Закрыть')}</button><button class="btn grad" disabled={busy}>{busy?tr('Saqlanmoqda…','Сохранение…'):tr('Saqlash','Сохранить')}</button></div>
@@ -168,7 +173,7 @@
 {#if onboard}<Onboard pipelineId={onboard} onclose={()=>onboard=0} ondone={load}/>{/if}
 <style>
   .guide-intro { margin-bottom: 1rem; } .guide-intro p { margin: .6rem 0; }
-  .candidate-tabs { margin-bottom:.75rem; } .candidate-filters { align-items:end; margin-bottom:1rem; } .candidate-filters .f { min-width:min(20rem,100%); } .add-candidate { align-self:end; }
+  .candidate-tabs { margin-bottom:.75rem; } .candidate-filters { align-items:end; margin-bottom:1rem; } .candidate-filters .f { min-width:min(20rem,100%); } .add-candidate { align-self:end; } .danger { color:var(--danger,#e66); }
   .next-step { display:grid; gap:.65rem; padding:1rem; border:1px solid var(--border); border-radius:.8rem; background:var(--card-2); } .next-step h3,.next-step p { margin:0; }
   .guide-tabs,.guide-actions { display:flex;flex-wrap:wrap;gap:.65rem; } .guide-tabs { margin:1rem 0 1.5rem; }
   .next { font-weight:650;background:var(--card-2);padding:.8rem 1rem;border-radius:.65rem;border-left:3px solid var(--accent); }
