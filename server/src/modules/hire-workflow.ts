@@ -1,15 +1,15 @@
 import { setHireStep } from '../hire-flow.js';
 import type { FastifyInstance } from 'fastify';
-import { requireRole, hasRole } from '../auth.js';
+import { requireRole } from '../auth.js';
 import { q, tx } from '../db.js';
 import { tzDate } from '../settings.js';
 
 const access = { preHandler: requireRole('hr','head') };
 const hr = { preHandler: requireRole('hr') };
-const visible = `( $1::boolean OR EXISTS(SELECT 1 FROM hire_vacancy_members m WHERE m.vacancy_id=p.vacancy_id AND m.user_id=$2 AND m.role='hm') )`;
+const visible = `( $1::boolean OR ($4::boolean AND p.flow_step='ready') OR EXISTS(SELECT 1 FROM hire_vacancy_members m WHERE m.vacancy_id=p.vacancy_id AND m.user_id=$2 AND m.role='hm') )`;
 export async function hireWorkflowRoutes(app: FastifyInstance) {
   app.get('/api/hire/workflow', access, async (req) => {
-    const u = req.user!, all = hasRole(u,'hr');
+    const u = req.user!, all = u.roles.includes('hr'), onboardingAdmin = u.roles.includes('admin');
     const rows = (await q(`SELECT p.*,a.first_name,a.last_name,v.title,v.state AS vacancy_state,
       ARRAY(SELECT m.user_id FROM hire_vacancy_members m WHERE m.vacancy_id=p.vacancy_id AND m.role='hm') AS head_ids,
       h.id AS approval_id,h.status AS approval_status,h.reviewer_id,h.summary AS approval_summary,h.snapshot,h.reason AS decision_reason,
@@ -20,8 +20,8 @@ export async function hireWorkflowRoutes(app: FastifyInstance) {
       FROM hire_pipeline p JOIN hire_applicants a ON a.id=p.applicant_id JOIN hire_vacancies v ON v.id=p.vacancy_id
       LEFT JOIN LATERAL(SELECT * FROM hire_approvals WHERE pipeline_id=p.id ORDER BY id DESC LIMIT 1) h ON true
       WHERE v.guided AND NOT a.anonymized AND a.user_id IS DISTINCT FROM $2 AND ${visible}
-      AND ($1::boolean OR p.user_id IS NOT NULL OR NOT EXISTS(SELECT 1 FROM users cu WHERE cu.id=a.user_id AND (cu.manager_id=$2 OR cu.node_id=ANY($3::int[]))))
-      ORDER BY p.created_at DESC`,[all,u.id,u.branch_nodes])).rows;
+      AND ($1::boolean OR $4::boolean OR p.user_id IS NOT NULL OR NOT EXISTS(SELECT 1 FROM users cu WHERE cu.id=a.user_id AND (cu.manager_id=$2 OR cu.node_id=ANY($3::int[]))))
+      ORDER BY p.created_at DESC`,[all,u.id,u.branch_nodes,onboardingAdmin])).rows;
     const ids = rows.map(r=>r.id);
     const interviews = ids.length ? (await q(`SELECT i.*,a.first_name,a.last_name,v.title AS vacancy_title FROM hire_interviews i
       JOIN hire_pipeline p ON p.id=i.pipeline_id JOIN hire_applicants a ON a.id=p.applicant_id

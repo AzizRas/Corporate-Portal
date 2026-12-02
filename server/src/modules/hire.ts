@@ -462,7 +462,8 @@ export async function hireRoutes(app: FastifyInstance) {
   // ===================== заявки руководителей =====================
   app.get('/api/hire/requests', R_OR_H, async (req) => {
     const u = req.user!;
-    const rows = isRec(u)
+    // История заявки доступна HR и только её автору, включая администратора без роли HR.
+    const rows = u.roles.includes('hr')
       ? (await q('SELECT r.*,u.name AS requester FROM hire_requests r JOIN users u ON u.id=r.requester_id ORDER BY r.created_at DESC LIMIT 200')).rows
       : (await q('SELECT r.*,u.name AS requester FROM hire_requests r JOIN users u ON u.id=r.requester_id WHERE r.requester_id=$1 ORDER BY r.created_at DESC LIMIT 200', [u.id])).rows;
     return { requests: rows };

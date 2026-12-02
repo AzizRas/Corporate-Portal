@@ -6,15 +6,17 @@ const base=process.env.TEST_DATABASE_URL||'postgres://portal:portal@localhost:54
 process.env.DATABASE_URL=`${base}/portal_test_hire_workflow`;
 process.env.ADMIN_PASSWORD='admin-test-1';
 process.env.UPLOAD_DIR='/tmp/portal-test-hire-workflow';
-let app:any,pool:pg.Pool,hr:string,head:string,admin:string,op:string,manager:string;
+let app:any,pool:pg.Pool,hr:string,head:string,otherHead:string,admin:string,op:string,manager:string;
 let pid:number,aid:number,vid:number,hrid:number,headid:number;
 const call=(cookie:string,method:string,url:string,payload?:any)=>app.inject({method,url,headers:{cookie},payload});
 async function login(login:string,password='demo12345') {const r=await app.inject({method:'POST',url:'/api/login',payload:{login,password}});assert.equal(r.statusCode,200,r.body);return r.headers['set-cookie'].split(';')[0];}
 before(async()=>{
  const c=new pg.Client({connectionString:`${base}/postgres`});await c.connect();await c.query('DROP DATABASE IF EXISTS portal_test_hire_workflow WITH (FORCE)');await createDb(c,'portal_test_hire_workflow');await c.end();
  await (await import('../src/migrate.js')).migrate(false);const seed=await import('../src/seed.js');await seed.ensureBase();await seed.seedDemo();
- pool=(await import('../src/db.js')).pool;app=await(await import('../src/app.js')).buildApp();
- hr=await login('hr');head=await login('head');op=await login('op1');manager=await login('rustam');admin=await login('admin','admin-test-1');
+ pool=(await import('../src/db.js')).pool;
+ await pool.query("INSERT INTO user_roles(user_id,role) SELECT id,'head' FROM users WHERE login='op2' ON CONFLICT DO NOTHING");
+ app=await(await import('../src/app.js')).buildApp();
+ hr=await login('hr');head=await login('head');otherHead=await login('op2');op=await login('op1');manager=await login('rustam');admin=await login('admin','admin-test-1');
  hrid=(await pool.query("SELECT id FROM users WHERE login='hr'")).rows[0].id;headid=(await pool.query("SELECT id FROM users WHERE login='head'")).rows[0].id;
 });
 after(async()=>{await app?.close();await pool?.end();});
@@ -25,6 +27,13 @@ test('guided portal rejects employees and supervisors; accepts HR and department
 test('vacancy approval is atomic, rejection reason required, candidates cannot skip stages',async()=>{
  const r=await call(head,'POST','/api/hire/requests',{guided:true,data:{title:'Workflow test',description:'Sales experience',quota:1}});assert.equal(r.statusCode,200,r.body);
  const rid=r.json().request.id;
+ const other=await call(otherHead,'POST','/api/hire/requests',{guided:true,data:{title:'Other department',description:'Separate request',quota:1}});assert.equal(other.statusCode,200,other.body);
+ const own=(await call(head,'GET','/api/hire/requests')).json().requests;
+ assert.deepEqual(own.map((x:any)=>x.id),[rid],'department head only sees requests they submitted');
+ assert.deepEqual((await call(otherHead,'GET','/api/hire/requests')).json().requests.map((x:any)=>x.id),[other.json().request.id],'another department head sees only their own request');
+ const all=(await call(hr,'GET','/api/hire/requests')).json().requests.map((x:any)=>x.id);
+ assert.ok(all.includes(rid)&&all.includes(other.json().request.id),'HR sees requests from all departments');
+ assert.deepEqual((await call(admin,'GET','/api/hire/requests')).json().requests,[],'admin without HR role does not see hiring request history');
  assert.equal((await call(hr,'POST',`/api/hire/requests/${rid}/decline`,{note:' '})).statusCode,400);
  const accepts=await Promise.all([call(hr,'POST',`/api/hire/requests/${rid}/accept`,{}),call(hr,'POST',`/api/hire/requests/${rid}/accept`,{})]);
  assert.deepEqual(accepts.map(r=>r.statusCode).sort(),[200,409]);vid=accepts.find(r=>r.statusCode===200).json().vacancy.id;
