@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { api, ApiError } from '../lib/api';
   import { app, has } from '../lib/state.svelte';
+  import { confirmBox } from '../lib/dialog.svelte';
   import { pushState, enablePush } from '../lib/push';
   import { fmtDT } from './store.svelte';
   import Requests from './Requests.svelte';
@@ -36,7 +37,7 @@
   function goTab(next:string){tab=next;applicantId=0;const hash=next==='requests'?'#/team/hire':`#/team/hire?tab=${encodeURIComponent(next)}`;if(location.hash!==hash)location.hash=hash;}
   function message(e:unknown) {
     const code=e instanceof ApiError?e.code:'';
-    const messages:Record<string,[string,string]>={reason_required:['Xulosa yoki rad etish sababini yozing.','Укажите заключение или причину отказа.'],approval_ai_required:['Rezyumeni yuklang va yangi AI tahlilini bajaring.','Загрузите резюме и выполните актуальный анализ ИИ.'],approval_ai_stale:['Rezyume yangilangan. AI tahlilini qayta bajaring.','Резюме изменилось. Повторите анализ ИИ.'],interview_required:['Avval uchrashuvni o‘tkazing va xulosasini yozing.','Сначала завершите встречу и запишите заключение.'],interview_pending:['Avval belgilangan suhbatni yakunlang yoki bekor qiling.','Завершите или отмените уже назначенную встречу.'],invalid:['Sana va kiritilgan ma’lumotlarni tekshiring.','Проверьте дату и введённые данные.'],stale:['Holat o‘zgardi. Sahifani yangilang.','Состояние изменилось. Обновите страницу.']};
+    const messages:Record<string,[string,string]>={already_hired:['Bu nomzod allaqachon xodim sifatida rasmiylashtirilgan, uni o‘chirib bo‘lmaydi.','Кандидат уже оформлен сотрудником, удалить его нельзя.'],reason_required:['Xulosa yoki rad etish sababini yozing.','Укажите заключение или причину отказа.'],approval_ai_required:['Rezyumeni yuklang va yangi AI tahlilini bajaring.','Загрузите резюме и выполните актуальный анализ ИИ.'],approval_ai_stale:['Rezyume yangilangan. AI tahlilini qayta bajaring.','Резюме изменилось. Повторите анализ ИИ.'],interview_required:['Avval uchrashuvni o‘tkazing va xulosasini yozing.','Сначала завершите встречу и запишите заключение.'],interview_pending:['Avval belgilangan suhbatni yakunlang yoki bekor qiling.','Завершите или отмените уже назначенную встречу.'],invalid:['Sana va kiritilgan ma’lumotlarni tekshiring.','Проверьте дату и введённые данные.'],stale:['Holat o‘zgardi. Sahifani yangilang.','Состояние изменилось. Обновите страницу.']};
     return messages[code]?tr(...messages[code]):tr('Amal bajarilmadi. Qayta urinib ko‘ring.','Не удалось выполнить действие. Попробуйте ещё раз.');
   }
   async function load(){try{data=await api.get('/api/hire/workflow');error='';}catch(e){error=message(e);}}
@@ -45,6 +46,12 @@
   async function action(p:any,action:string){if(busy)return;busy=true;error='';try{await api.post(`/api/hire/workflow/${p.id}/action`,{action,note,start_date:date});modal=null;await load();}catch(e){error=message(e);}finally{busy=false;}}
   async function setBucket(p:any,bucket:string|null){if(busy)return;busy=true;error='';try{await api.patch(`/api/hire/workflow/${p.id}/bucket`,{bucket});await load();}catch(e){error=message(e);}finally{busy=false;}}
   async function attachReserve(p:any){if(busy||!addVacancy)return;busy=true;error='';try{await api.post(`/api/hire/vacancies/${addVacancy}/applicants`,{applicant_id:p.applicant_id});await load();}catch(e){error=message(e);}finally{busy=false;}}
+  async function deleteReserveCandidate(p:any){
+    const prompt=tr(`${name(p)} nomzodini butunlay o‘chirasizmi? Uning barcha rezyumelari, vakansiyalardagi arizalari va tanlov tarixi ham o‘chadi. Bu amalni qaytarib bo‘lmaydi.`,`Удалить кандидата «${name(p)}» полностью? Все его резюме, заявки на вакансии и история подбора также будут удалены. Это действие нельзя отменить.`);
+    if(!await confirmBox(prompt)||busy)return;busy=true;error='';
+    try{await api.del(`/api/hire/applicants/${p.applicant_id}`);await load();}
+    catch(e){error=message(e);}finally{busy=false;}
+  }
   async function submit(e:Event){e.preventDefault();if(busy)return;const {kind,p}=modal;
     if(['phone','reject','start','screen'].includes(kind))return action(p,kind);
     busy=true;error='';try{
@@ -117,7 +124,7 @@
         {#if hr}<a class="btn" href={`#/team/hire?tab=candidates&applicant=${p.applicant_id}`}>{tr('Rezyume va AI tahlili','Резюме и анализ ИИ')}</a>{/if}
         {#if hr&&tab==='candidates'&&p.flow_step!=='rejected'&&p.flow_step!=='hired'}<button class="btn" disabled={busy||bucketOf(p)==='match'} onclick={()=>setBucket(p,'match')}>{tr('Mos keladiganlarga qo‘shish','В подходящие')}</button><button class="btn" disabled={busy||bucketOf(p)==='reserve'} onclick={()=>setBucket(p,'reserve')}>{tr('Rezervga olish','В резерв')}</button>{#if p.guided_bucket}<button class="btn" disabled={busy} onclick={()=>setBucket(p,null)}>{tr('Belgini olib tashlash','Снять отметку')}</button>{/if}{/if}
         {#if hr&&tab==='candidates'&&bucketOf(p)==='reserve'&&addVacancy&&p.vacancy_id!==Number(addVacancy)&&!data.pipelines.some((x:any)=>x.applicant_id===p.applicant_id&&x.vacancy_id===Number(addVacancy))}<button class="btn grad" disabled={busy} onclick={()=>attachReserve(p)}>{tr('Tanlangan vakansiyaga qo‘shish','Добавить в выбранную вакансию')}</button>{/if}
-        {#if hr&&tab==='candidates'&&bucketOf(p)==='reserve'}<button class="btn danger" disabled={busy} onclick={()=>show('do_not_contact',p)}>{tr('Qayta murojaat qilinmasin','Больше не связываться')}</button>{/if}
+        {#if hr&&tab==='candidates'&&bucketOf(p)==='reserve'}<button class="btn danger" disabled={busy} onclick={()=>show('do_not_contact',p)}>{tr('Qayta murojaat qilinmasin','Больше не связываться')}</button><button class="btn danger" disabled={busy} onclick={()=>deleteReserveCandidate(p)}>{tr('Nomzod va rezyumelarni butunlay o‘chirish','Удалить кандидата и резюме полностью')}</button>{/if}
         {#if hr && p.vacancy_state==='open'}
           {#if p.flow_step==='resume'}<button class="btn grad" disabled={busy} onclick={()=>action(p,'call')}>{tr('Telefon suhbatini boshlash','Начать телефонный разговор')}</button>{#if p.has_resume}<button class="btn" disabled={busy||!p.has_ai} onclick={()=>action(p,'screen')}>{tr('AI tahlilidan keyin davom etish','Продолжить после анализа ИИ')}</button>{/if}{/if}
           {#if p.flow_step==='phone'&&!pending(p)}<button class="btn grad" onclick={()=>show('schedule',p)}>{tr('Telefon suhbatini belgilash','Назначить звонок')}</button>{/if}
