@@ -442,7 +442,7 @@ export async function hireRoutes(app: FastifyInstance) {
       return { id: v.id };
     });
     if ('error' in result && result.error) {
-      const code = result.error === 'not_found' ? 404 : result.error === 'forbidden' ? 403 : result.error === 'close_note_required' || result.error === 'invalid' ? 400 : 409;
+      const code = result.error === 'not_found' ? 404 : result.error === 'forbidden' ? 403 : result.error === 'close_note_required' ? 400 : 409;
       return err(reply, code, result.error, 'remaining' in result ? { remaining: result.remaining } : {});
     }
     return { vacancy: await vacRow(result.id) };
