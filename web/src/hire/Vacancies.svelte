@@ -71,10 +71,12 @@
 
   <div class="hf-workspace">
     <aside class="hf-tools">
+      <a class="hf-brand" href="#/home"><i></i><b>Qadam</b><span>{tr('Portalga qaytish','Вернуться в портал')}</span></a>
       <a href={immersive?'#/team/hire?tab=candidates':'#/hire/people'}>♙ <span>{tr('Barcha nomzodlar','Все кандидаты')}</span></a>
       {#if !immersive}<a href="#/hire/rep">▥ <span>{tr('Analitika','Аналитика')}</span></a>{/if}
       <a href={immersive?'#/team/hire?tab=interviews':'#/hire/cal'}>▦ <span>{tr('Kalendar','Календарь')}</span></a>
       <a href={immersive?'#/team/hire?tab=requests':'#/hire/req'}>▤ <span>{tr('Arizalar','Заявки')}</span></a>
+      {#if immersive}<a href="#/team/hire?tab=ready">✓ <span>{tr('Ishga chiqish','Выход на работу')}</span></a>{/if}
       <button type="button" class:active={stateFilter==='open'} onclick={() => { stateFilter=stateFilter==='open'?'':'open'; load(); }}>▰ <span>{tr('Mening vakansiyalarim','Мои вакансии')}</span></button>
       <button type="button" class:active={stateFilter==='closed'} onclick={() => { stateFilter=stateFilter==='closed'?'':'closed'; load(); }}>▱ <span>{tr('Yopilgan vakansiyalar','Закрытые вакансии')}</span></button>
       <div class="hf-plus-wrap">
@@ -156,6 +158,10 @@
   .hf-workspace { display:grid; grid-template-columns:210px minmax(0,1fr); gap:1rem; align-items:start; }
   .hf-tools { position:relative; display:flex; flex-direction:column; gap:.25rem; padding:.55rem; min-height:390px; border-radius:14px; background:var(--hf-side); color:#e8eef8; }
   .hf-tools a,.hf-tools>button { display:flex; align-items:center; gap:.7rem; width:100%; border:0; border-radius:8px; padding:.65rem .7rem; background:transparent; color:inherit; text-align:left; text-decoration:none; font:inherit; cursor:pointer; }
+  .hf-tools .hf-brand { display:grid; grid-template-columns:28px 1fr; gap:0 .65rem; align-items:center; margin-bottom:.7rem; padding:.55rem .65rem .8rem; border-bottom:1px solid #ffffff20; }
+  .hf-brand i { grid-row:span 2; width:28px; height:28px; border-radius:50%; background:#25cfe8; }
+  .hf-brand b { font-size:1rem; }
+  .hf-brand span { color:#aab5c8; font-size:.72rem; }
   .hf-tools a:hover,.hf-tools>button:hover,.hf-tools .active { background:var(--hf-side-hover); }
   .hf-tools span { flex:1; }
   .hf-plus-wrap { position:absolute; left:.75rem; bottom:.75rem; }
