@@ -10,6 +10,11 @@
 .ch-main { display: flex; flex-direction: column; padding: 0; overflow: hidden; min-width: 0; background: var(--card); border-radius: 18px; border: 1px solid var(--border); }
 .ch-head { padding: 14px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; background: var(--card); }
 .ch-head h3 { font-size: 17px; color: var(--text); font-weight: 700; }
+.ch-title { margin: 0; display: flex; align-items: center; gap: 8px; }
+.ch-title-button { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; font-weight: inherit; cursor: pointer; text-align: left; }
+.ch-title-button:hover { color: var(--accent); }
+.ch-subtitle { margin: 2px 0 0 40px; color: var(--muted); font-size: 12px; }
+.ch-subtitle.ch-online { color: #10b981; }
 .ch-head .live-badge { font-size: 11px; color: #10b981; background: rgba(16, 185, 129, 0.12); padding: 2px 8px; border-radius: 99px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
 .ch-head .live-dot { width: 6px; height: 6px; border-radius: 50%; background: #10b981; animation: pulse 2s infinite; }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }

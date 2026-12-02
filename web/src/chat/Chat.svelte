@@ -6,7 +6,7 @@
   import { st } from '../lib/s18n';
   import { wt } from '../lib/w18n';
   import { notif, refreshNotify } from '../lib/notify.svelte';
-  import { fmtTime, fmtDate } from '../lib/format';
+  import { fmtTime, fmtDate, fmtDateTime } from '../lib/format';
   import Avatar from '../components/Avatar.svelte';
   import Icon from '../components/Icon.svelte';
   import NewChat from './NewChat.svelte';
@@ -67,6 +67,9 @@
   const byId = $derived(new Map(people.map((p) => [p.id, p])));
   const archived = $derived(!!cur?.archived);
   const peerGone = $derived(cur?.kind === 'dm' && cur.peer && !cur.peer.active);
+  const dmPeer = $derived(members.find((m) => m.id !== app.user?.id));
+  const onlineMembers = $derived(members.filter((m) => m.online).length);
+  const presenceLabel = (m: any) => m?.online ? wt('ch_online') : m?.recently ? wt('ch_last_recent') : m?.last_active_at ? wt('ch_last_seen', { at: fmtDateTime(m.last_active_at) }) : wt('ch_offline');
   const common = $derived(channels.filter((c) => ['company', 'dept', 'ext'].includes(c.kind)));
   const groups = $derived(channels.filter((c) => c.kind === 'group' && !c.archived));
   const dms = $derived(channels.filter((c) => c.kind === 'dm'));
@@ -130,7 +133,7 @@
 
   onMount(() => {
     const t = setInterval(() => { if (!document.hidden && (!eventSource || eventSource.readyState === EventSource.CLOSED)) poll(); }, 3500);
-    const c = setInterval(() => { if (!document.hidden) loadChannels(); }, 20000);
+    const c = setInterval(() => { if (!document.hidden) { loadChannels(); loadMembers(); } }, 20000);
     return () => { clearInterval(t); clearInterval(c); if (eventSource) eventSource.close(); };
   });
 
@@ -321,15 +324,17 @@
   <section class="ch-main">
     <div class="ch-head">
       <div style="flex: 1; min-width: 0;">
-        <h3 style="display: flex; align-items: center; gap: 8px;">
-          {#if cur?.peer?.active}
-            <a class="row" href="#/people/{cur.peer.id}?tab=profile" aria-label={label(cur)}>
-              <Avatar u={{ id: cur.peer.id, name: cur.peer.name, avatar_v: cur.peer.avatar_v, bday: false }} size={32} />
+        <h3 class="ch-title">
+          {#if cur?.kind === 'dm'}
+            <button type="button" class="ch-title-button row" onclick={() => (showInfo = true)} aria-label={label(cur)}>
+              <Avatar u={{ id: cur.peer?.id, name: cur.peer?.name ?? label(cur), avatar_v: cur.peer?.avatar_v, bday: false }} size={32} />
               {label(cur)}
-            </a>
+            </button>
+          {:else if cur?.kind === 'group'}<button type="button" class="ch-title-button" onclick={() => (showInfo = true)}>{cur ? label(cur) : ''}</button>
           {:else}{cur ? label(cur) : ''}{/if}
-          <span class="live-badge"><span class="live-dot"></span> Live</span>
         </h3>
+        {#if cur?.kind === 'group'}<div class="ch-subtitle">{wt('ch_members_n', { n: members.length })} · {wt('ch_online_n', { n: onlineMembers })}</div>
+        {:else if cur?.kind === 'dm' && dmPeer}<div class="ch-subtitle" class:ch-online={dmPeer.online}>{presenceLabel(dmPeer)}</div>{/if}
       </div>
       <button class="ch-ib" title={wt('ch_search')} aria-label={wt('ch_search')} onclick={() => (panel = panel === 'search' ? 'none' : 'search')}><Icon name="search" size={18} /></button>
       <button class="ch-ib" title={wt('ch_pins')} aria-label={wt('ch_pins')} onclick={() => (panel = panel === 'pins' ? 'none' : 'pins')}>📌</button>

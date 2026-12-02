@@ -33,6 +33,7 @@ const ru: Record<string, string> = {
   ch_virtual: 'Состав задаёт структура компании: приём, перевод и увольнение обновляют его автоматически.', ch_no_chats: 'Для вас пока нет доступных чатов.', ch_read_n: 'Прочитали: {n}', ch_read: 'Прочитано', ch_none_found: 'Ничего не найдено',
   ch_sys_created: '{a} создал(а) группу «{n}»', ch_sys_added: '{a} добавил(а): {names}', ch_sys_removed: '{a} исключил(а): {names}', ch_sys_left: '{names} вышел(ла) из группы', ch_sys_renamed: '{a} переименовал(а) группу: «{n}»', ch_members_n: 'участников: {n}',
   ch_dm_info: 'Личный чат — его видите только вы двое', ch_err: 'Не получилось. Попробуйте ещё раз.', ch_close: 'Закрыть',
+  ch_online: 'в сети', ch_online_n: 'в сети: {n}', ch_last_recent: 'был(а) недавно', ch_last_seen: 'был(а) {at}', ch_offline: 'не в сети',
   np_title: 'Уведомления', np_chat: 'Считать новые сообщения чата', np_mentions: 'Упоминания и ответы', np_news: 'Объявления', np_quiet: 'Тихие часы: без всплывающих уведомлений', np_from: 'С', np_to: 'До', np_saved: 'Сохранено', np_off: 'Выключить', np_hint: 'Счётчик на значке остаётся. Отдельный чат можно отключить в его меню.',
   // структура
   o_title: 'Структура компании', o_sub: 'Руководитель → отдел → подотдел → группа → сотрудник → стажёр', o_tab_tree: 'Структура', o_tab_archive: 'Архив', o_tab_log: 'Журнал', o_tab_deleg: 'Замещение',
@@ -106,6 +107,7 @@ const uz: Record<string, string> = {
   ch_virtual: 'Tarkibni kompaniya tuzilmasi belgilaydi: qabul, ko‘chirish va bo‘shatish uni avtomatik yangilaydi.', ch_no_chats: 'Siz uchun hozircha ochiq chatlar yo‘q.', ch_read_n: 'O‘qiganlar: {n}', ch_read: 'O‘qildi', ch_none_found: 'Hech narsa topilmadi',
   ch_sys_created: '{a} «{n}» guruhini yaratdi', ch_sys_added: '{a} qo‘shdi: {names}', ch_sys_removed: '{a} chiqarib yubordi: {names}', ch_sys_left: '{names} guruhdan chiqdi', ch_sys_renamed: '{a} guruh nomini o‘zgartirdi: «{n}»', ch_members_n: 'qatnashchilar: {n}',
   ch_dm_info: 'Shaxsiy chat — uni faqat ikkovingiz ko‘rasiz', ch_err: 'Bajarib bo‘lmadi. Qayta urinib ko‘ring.', ch_close: 'Yopish',
+  ch_online: 'onlayn', ch_online_n: 'onlayn: {n}', ch_last_recent: 'yaqinda faol edi', ch_last_seen: '{at} faol bo‘lgan', ch_offline: 'tarmoqda emas',
   np_title: 'Bildirishnomalar', np_chat: 'Chatdagi yangi xabarlarni hisoblash', np_mentions: 'Belgilashlar va javoblar', np_news: 'E’lonlar', np_quiet: 'Tinch soatlar: qalqib chiquvchi bildirishnomalarsiz', np_from: 'Dan', np_to: 'Gacha', np_saved: 'Saqlandi', np_off: 'O‘chirish', np_hint: 'Belgidagi hisoblagich qoladi. Alohida chatni uning menyusida o‘chirish mumkin.',
   o_title: 'Kompaniya tuzilmasi', o_sub: 'Rahbar → bo‘lim → ichki bo‘lim → guruh → xodim → stajyor', o_tab_tree: 'Tuzilma', o_tab_archive: 'Arxiv', o_tab_log: 'Jurnal', o_tab_deleg: 'O‘rinbosarlik',
   o_k_root: 'Rahbar', o_k_dept: 'Bo‘lim', o_k_subdept: 'Ichki bo‘lim', o_k_group: 'Guruh', o_k_external: 'Tashqi bo‘linma',
