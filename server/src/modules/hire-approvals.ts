@@ -105,6 +105,11 @@ export async function hireApprovalRoutes(app: FastifyInstance) {
       if (h.do_not_contact) return {error:'do_not_contact',code:409};
       if (h.guided && (!req.user!.roles.includes('head') || h.flow_step!=='decision')) return {error:'forbidden',code:403};
       if (h.status !== 'pending' || h.state === 'closed') return { error: 'stale', code: 409 };
+      if (h.guided && b.status === 'approved') {
+        const start=String(b.start_date??'');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || Number.isNaN(Date.parse(start))
+          || new Date(start).toISOString().slice(0,10)!==start || start<tzDate()) return {error:'invalid',code:400};
+      }
       await c.query('UPDATE hire_approvals SET status=$2,reason=$3,decided_at=now() WHERE id=$1', [id,b.status,reason]);
       if (h.guided) {
         const step=b.status==='approved'?'ready':'rejected';
