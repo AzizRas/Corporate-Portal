@@ -5,6 +5,7 @@
   import Modal from '../components/Modal.svelte';
   import Avatar from '../components/Avatar.svelte';
   import Icon from '../components/Icon.svelte';
+  import { presenceText } from '../lib/presence';
 
   let { chan, people, onclose, onchange }: { chan: any; people: any[]; onclose: () => void; onchange: (leave?: boolean) => void } = $props();
   let data: any = $state(null), err = $state(''), find = $state(''), adding = $state(false), picked: number[] = $state([]), name = $state(''), busy = $state(false);
@@ -19,7 +20,7 @@
   const candidates = $derived(people.filter((p) => !ids.has(p.id) && p.id !== app.user!.id && (!find || p.name.toLowerCase().includes(find.toLowerCase()))).slice(0, 40));
   const roleL = (r: string) => wt(`ch_role_${r}`);
   const enc = $derived(encodeURIComponent(chan.id));
-  const presenceLabel = (m: any) => m?.online ? wt('ch_online') : m?.recently ? wt('ch_last_recent') : m?.last_active_at ? wt('ch_last_seen', { at: new Intl.DateTimeFormat(app.lang === 'uz' ? 'uz' : 'ru', { timeZone: 'Asia/Tashkent', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(m.last_active_at)) }) : wt('ch_offline');
+  const presenceLabel = (m: any) => m?.online ? wt('ch_online') : presenceText(m?.last_active_at, !!m?.recently, app.lang);
   const media = $derived([
     ['▧', 'ch_photos', Number(data?.media?.photos ?? 0)], ['▷', 'ch_videos', Number(data?.media?.videos ?? 0)],
     ['▤', 'ch_files', Number(data?.media?.files ?? 0)], ['♫', 'ch_audio', Number(data?.media?.audio ?? 0)],
@@ -67,8 +68,10 @@
           <div class="mi-list">
             {#each data.members.filter((m: any) => !find || m.name.toLowerCase().includes(find.toLowerCase())) as m (m.id)}
               <div class="mi-row">
-                <Avatar u={{ ...m, bday: false }} size={42} />
-                <span class="member-main"><b>{m.name}</b><span class="member-presence" class:online={m.online}>{presenceLabel(m)}</span></span>
+                <a class="member-profile-link" href={`#/people/${m.id}?tab=profile`}>
+                  <Avatar u={{ ...m, bday: false }} size={42} />
+                  <span class="member-main"><b>{m.name}</b><span class="member-presence" class:online={m.online}>{presenceLabel(m)}</span></span>
+                </a>
                 {#if m.role !== 'member'}<span class="role-tag">{roleL(m.role)}</span>{/if}
                 {#if mine === 'owner' && m.role !== 'owner'}<button class="member-manage" disabled={busy} title={m.role === 'admin' ? wt('ch_make_member') : wt('ch_make_admin')} onclick={() => run(() => api.post(`/api/chat/${enc}/role`, { user_id: m.id, role: m.role === 'admin' ? 'member' : 'admin' }))}>{m.role === 'admin' ? '−' : '⋮'}</button>{/if}
                 {#if canManage && m.role !== 'owner' && m.id !== app.user!.id && !(m.role === 'admin' && mine !== 'owner')}<button class="member-remove" disabled={busy} title={wt('ch_remove')} onclick={() => run(() => api.del(`/api/chat/${enc}/members/${m.id}`))}>×</button>{/if}
@@ -148,6 +151,8 @@
   .member-search { margin: 0 20px 10px; width: calc(100% - 40px); }
   .mi-list { display: flex; flex-direction: column; gap: 2px; max-height: 38vh; overflow-y: auto; padding: 0 20px 16px; }
   .mi-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px; border-radius: 12px; flex-wrap: wrap; }
+  .member-profile-link { display:flex; align-items:center; gap:12px; flex:1; min-width:0; color:inherit; text-decoration:none; border-radius:10px; }
+  .member-profile-link:hover .member-main b { color:var(--accent); }
   .member-main { flex: 1; min-width: 100px; display: flex; flex-direction: column; gap: 3px; }
   .member-presence { color: var(--muted); font-size: 12px; }
   .member-presence.online { color: #10b981; }
