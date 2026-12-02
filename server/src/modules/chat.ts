@@ -390,7 +390,7 @@ export async function chatRoutes(app: FastifyInstance) {
     if (c.kind === 'dm' || c.kind === 'group') {
       const r = await q(`SELECT u.id,u.name,u.position,u.avatar_v,NOT u.active AS former,m.role,
                                 (u.show_presence AND u.activity_at > now() - interval '2 minutes') AS online,
-                                (NOT u.show_presence AND u.activity_at > now() - interval '7 days') AS recently,
+                                NOT u.show_presence AS recently,
                                 CASE WHEN u.show_presence THEN date_trunc('minute',u.last_active_at) END AS last_active_at
                            FROM chat_members m JOIN users u ON u.id=m.user_id
                           WHERE m.channel=$1 AND m.left_at IS NULL ORDER BY (m.role='owner') DESC,(m.role='admin') DESC,u.name`, [ch]);
