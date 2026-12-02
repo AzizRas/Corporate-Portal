@@ -8,6 +8,12 @@
   let busy = $state(false);
   let items: any[] = $state([]), loading = $state(true), creating = $state(false), data: Record<string, any> = $state({}), err = $state(''), declining: null | number = $state(null), closing: any = $state(null), note = $state(''), closeNote = $state('');
   let vacancyGroup = $state('all');
+  $effect(() => {
+    if (app.route.startsWith('/hire/req?') && new URLSearchParams(app.route.split('?')[1]).has('new')) {
+      creating = true;
+      history.replaceState(null, '', `${location.pathname}${location.search}#/hire/req`);
+    }
+  });
   const fields = $derived(hs.meta!.fields.filter((f) => f.form === 'request' && f.active));
   const label = (f: any) => (app.lang === 'uz' && f.label_uz) || f.label;
   const vacancyGroups = $derived([
@@ -94,7 +100,8 @@
       <h2>{ht('hNewReq')}</h2>
       {#each fields as f (f.id)}
         <label class="f">{label(f)}{f.required ? ' *' : ''}
-          {#if f.type === 'textarea'}<textarea bind:value={data[f.key]} maxlength="2000" required={f.required}></textarea>
+          {#if f.key === 'dept_id'}<select bind:value={data[f.key]} required={f.required}><option value="">{app.lang==='uz'?'Bo‘limni tanlang':'Выберите отдел'}</option>{#each hs.meta?.departments ?? [] as d}<option value={String(d.id)}>{app.lang==='uz'?d.name_uz:d.name_ru}</option>{/each}</select>
+          {:else if f.type === 'textarea'}<textarea bind:value={data[f.key]} maxlength="2000" required={f.required}></textarea>
           {:else}<input type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'} bind:value={data[f.key]} required={f.required} />{/if}</label>
       {/each}
       {#if err}<p class="alert">{err}</p>{/if}
