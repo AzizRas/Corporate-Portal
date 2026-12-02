@@ -2,6 +2,7 @@
   import { api } from '../lib/api';
   import Modal from '../components/Modal.svelte';
   import Icon from '../components/Icon.svelte';
+  import Requests from './Requests.svelte';
   import { app, go } from '../lib/state.svelte';
   import { hs, isRec, toast, errText, ht, hg, posName } from './store.svelte';
   import { hn } from './h18n';
@@ -10,6 +11,8 @@
 
   let stateFilter = $state(''), items: any[] = $state([]), loading = $state(true), failed = $state(false);
   let creating = $state(false), busy = $state(false), err = $state(''), actionsOpen = $state(false);
+  let requestModal = $state(false);
+  let requestSource = $state<'new'|'previous'>('new');
   let recruiterFilter = $state(''), groupBy = $state('recruiter'), stageFilter = $state(0), view = $state<'vacancies'|'plan'>('vacancies'), vacancyTreeOpen = $state(true), requestsOpen = $state(false);
   let f = $state({ title: '', dept_id: '', node_id: '', position_code: '', quota: 1, description: '', salary_range: '', category: '', opening_reason: '' });
 
@@ -66,13 +69,10 @@
     } catch (x) { err = errText(x); } finally { busy = false; }
   }
   function quick(action: string) {
-    actionsOpen = false;
+    if (action !== 'request') actionsOpen = false;
     if (action === 'vacancy' || action === 'multi') { f = { title: '', dept_id: '', node_id: '', position_code: '', quota: action === 'multi' ? 2 : 1, description: '', salary_range: '', category: '', opening_reason: '' }; creating = true; err = ''; }
     else if (action === 'candidate') immersive ? inWorkspace('candidates') : go('/hire/people?add=1');
-    else if (action === 'request') {
-      if (immersive && app.user?.roles.includes('head')) location.hash = '#/team/hire?tab=requests&new=1';
-      else go('/hire/req?new=1');
-    }
+    else if (action === 'request' || action === 'request-previous') { requestSource = action === 'request-previous' ? 'previous' : 'new'; requestModal = true; }
     else if (action === 'event') immersive ? inWorkspace('interviews') : go('/hire/cal?new=1');
   }
   const ageDays = (v: any) => Math.max(0, Math.floor((Date.now() - new Date(v.opened_at ?? v.created_at).getTime()) / 86400000));
@@ -114,7 +114,13 @@
           {#if isRec()}<button onclick={() => quick('vacancy')}>{tr('Vakansiya yaratish','Добавить вакансию')}</button>{/if}
           <button onclick={() => quick('multi')}>{tr('Bir nechta xodim uchun vakansiya','Добавить мультивакансию')}</button>
           <button onclick={() => quick('candidate')}>{tr('Nomzod qo‘shish','Добавить кандидата')}</button>
-          <button onclick={() => quick('request')}>{tr('Vakansiya uchun ariza','Заявка на подбор')}</button>
+          <div class="hf-request-menu">
+            <button onclick={() => quick('request')}>{tr('Vakansiya uchun ariza','Заявка на подбор')} <span aria-hidden="true">›</span></button>
+            <div class="hf-request-submenu">
+              <button onclick={() => quick('request')}>{tr('Yangi ariza','Новая заявка на подбор')}</button>
+              <button onclick={() => quick('request-previous')}>{tr('Oldingi arizadan foydalanish','Подставить текст из прошлой заявки')}</button>
+            </div>
+          </div>
           <button onclick={() => quick('event')}>{tr('Suhbat yoki tadbir','Добавить событие')}</button>
         </div>{/if}
       </div>
@@ -163,6 +169,8 @@
   </div>
 </section>
 
+{#if requestModal}<Requests modalOnly initialOpen initialSource={requestSource} guided={!!app.user?.roles.includes('head')} onclose={() => { requestModal = false; actionsOpen = false; }} />{/if}
+
 {#if creating}
   <Modal onclose={() => { if(!busy) creating=false; }}>
     <form class="stack" onsubmit={create}>
@@ -191,7 +199,7 @@
   .hf-pipeline button.active { color:var(--accent-ink); border-color:var(--accent); font-weight:700; }
   .hf-pipeline b { font-size:.75rem; color:var(--muted); }
   .hf-workspace { display:grid; grid-template-columns:250px minmax(0,1fr); gap:0; align-items:stretch; min-height:100vh; }
-  .hf-tools { position:sticky; top:0; display:flex; flex-direction:column; gap:.25rem; box-sizing:border-box; width:250px; height:100vh; min-height:100vh; overflow:hidden; padding:1rem; background:linear-gradient(160deg,#203d63 0%,#172b47 42%,#142239 100%); color:#e8eef8; }
+  .hf-tools { position:sticky; top:0; z-index:2; display:flex; flex-direction:column; gap:.25rem; box-sizing:border-box; width:250px; height:100vh; min-height:100vh; overflow:visible; padding:1rem; background:linear-gradient(160deg,#203d63 0%,#172b47 42%,#142239 100%); color:#e8eef8; }
   .hf-tools a,.hf-tools>button,.hf-side-section button { display:flex; align-items:center; gap:.7rem; width:100%; border:0; border-radius:8px; padding:.65rem .7rem; background:transparent; color:inherit; text-align:left; text-decoration:none; font:inherit; cursor:pointer; }
   .hf-tools .hf-brand { display:grid; grid-template-columns:28px 1fr; gap:0 .65rem; align-items:center; margin-bottom:.7rem; padding:.55rem .65rem .8rem; border-bottom:1px solid #ffffff20; }
   .hf-brand i { grid-row:span 2; width:28px; height:28px; border-radius:50%; background:#25cfe8; }
@@ -214,6 +222,11 @@
   .hf-plus-menu { position:absolute; left:0; bottom:52px; z-index:5; width:245px; padding:.4rem; background:var(--card); border:1px solid var(--border); border-radius:12px; box-shadow:0 10px 28px #0003; }
   .hf-plus-menu button { display:block; width:100%; border:0; border-radius:8px; padding:.65rem .7rem; background:transparent; color:var(--text); text-align:left; cursor:pointer; }
   .hf-plus-menu button:hover { background:var(--card-2); }
+  .hf-request-menu { position:relative; }
+  .hf-request-menu>button { display:flex; justify-content:space-between; align-items:center; }
+  .hf-request-menu>button span { color:var(--muted); }
+  .hf-request-submenu { display:none; position:absolute; left:100%; bottom:0; z-index:6; width:245px; padding:.4rem; background:var(--card); border:1px solid var(--border); border-radius:12px; box-shadow:0 10px 28px #0003; }
+  .hf-request-menu:hover .hf-request-submenu,.hf-request-menu:focus-within .hf-request-submenu { display:block; }
   .hf-content { min-width:0; padding:0 36px 48px; }
   .hf-main { min-width:0; max-width:1100px; }
   .hf-main-head { display:flex; align-items:center; gap:1rem; border-bottom:1px solid var(--border); }
