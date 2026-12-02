@@ -32,10 +32,11 @@
   <div class="stack">
     {#each items as r (r.id)}
       <article class="card">
-        <div class="row wrap u-33fcd4c"><b class="u-5915f0f">{r.data.title ?? `#${r.id}`}</b><span class="chip sm2" class:warn={r.status === 'new'}>{hg('hReqSt', r.status)}</span></div>
-        <p class="muted small">{ht('hFrom')}: {r.requester} · {fmtD(r.created_at)}{r.data.quota ? ` · ${ht('hQuota')}: ${r.data.quota}` : ''}</p>
+        <div class="row wrap u-33fcd4c"><b class="u-5915f0f">{r.data.title ?? `#${r.id}`}</b><span class="chip sm2 req-status" class:pending={r.status === 'new'} class:accepted={r.status === 'accepted'} class:declined={r.status === 'declined'}>{hg('hReqSt', r.status)}</span></div>
+        <p class="muted small">{guided ? (app.lang==='uz'?'Yaratgan':'Создал') : ht('hFrom')}: <b>{r.requester}</b> · {fmtD(r.created_at)}{r.data.quota ? ` · ${ht('hQuota')}: ${r.data.quota}` : ''}</p>
         {#if r.data.description}<p class="u-6a9144a">{r.data.description}</p>{/if}
-        {#if r.note}<p class="muted small">{r.note}</p>{/if}
+        {#if r.status === 'declined' && r.note}<div class="decision-note"><b>{app.lang==='uz'?'Rad etilish sababi':'Причина отказа'}</b><p>{r.note}</p></div>
+        {:else if r.note}<p class="muted small">{r.note}</p>{/if}
         {#if r.vacancy_id && (!guided || app.user?.roles.includes('hr'))}
           {#if guided}<a href="#/team/hire?tab=candidates">{app.lang==='uz'?'Nomzod qo‘shish va davom etish':'Добавить кандидата и продолжить'} →</a>
           {:else}<a href={`#/hire/v/${r.vacancy_id}`}>{ht('hVac')} →</a>{/if}
@@ -73,5 +74,10 @@
 
 <style>
   .sm2 { padding: 4px 10px; font-size: 12px; }
-  .warn { color: var(--warn); }
+  .req-status { border-color: transparent; }
+  .req-status.pending { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+  .req-status.accepted { color: var(--good); background: color-mix(in srgb, var(--good) 14%, transparent); }
+  .req-status.declined { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+  .decision-note { margin-top: .75rem; padding: .75rem 1rem; border-left: 3px solid var(--bad); border-radius: .5rem; background: color-mix(in srgb, var(--bad) 9%, var(--card)); }
+  .decision-note p { margin: .35rem 0 0; white-space: pre-wrap; }
 </style>
