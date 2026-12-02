@@ -4,6 +4,7 @@
   import { api } from '../lib/api';
   import { app, colleaguePreview, go, lead, has } from '../lib/state.svelte';
   import Avatar from '../components/Avatar.svelte';
+  import { presenceText } from '../lib/presence';
 
   type Person = { id: number; name: string; position: string; avatar_v: number; dept_ru?: string; dept_uz?: string; last_active_at?: string; recently?: boolean };
   let { id, preview = false }: { id: number; preview?: boolean } = $props();
@@ -23,19 +24,6 @@
     const timer = setInterval(load, 60_000);
     return () => { closed = true; clearInterval(timer); };
   });
-
-  function presence(at: string) {
-    const minutes = Math.max(0, Math.floor((now - Date.parse(at)) / 60_000));
-    if (minutes < 2) return uz ? 'Onlayn' : 'В сети';
-    const time = new Intl.DateTimeFormat(uz ? 'uz-UZ' : 'ru-RU', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' }).format(new Date(at));
-    const dateKey = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-    const today = dateKey(new Date(now)), day = dateKey(new Date(at));
-    const yesterday = dateKey(new Date(now - 86_400_000));
-    if (day === today) return uz ? `Bugun soat ${time} da faol bo‘lgan` : `Был(а) сегодня в ${time}`;
-    if (day === yesterday) return uz ? `Kecha soat ${time} da faol bo‘lgan` : `Был(а) вчера в ${time}`;
-    const date = new Intl.DateTimeFormat(uz ? 'uz-UZ' : 'ru-RU', { timeZone: 'Asia/Tashkent', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(at));
-    return uz ? `${date}, soat ${time} da faol bo‘lgan` : `Был(а) ${date} в ${time}`;
-  }
 
   async function message() {
     if (busy || !person) return;
@@ -61,7 +49,7 @@
       <Avatar u={person} size={84} />
       <h1>{person.name}</h1>
       {#if person.last_active_at}
-        <time class="presence small" class:online={now - Date.parse(person.last_active_at) < 120_000} datetime={person.last_active_at}>{presence(person.last_active_at)}</time>
+        <time class="presence small" class:online={now - Date.parse(person.last_active_at) < 120_000} datetime={person.last_active_at}>{presenceText(person.last_active_at, false, app.lang, now)}</time>
       {:else if person.recently}<span class="presence small">{uz ? 'Yaqinda faol edi' : 'Был(а) недавно'}</span>
       {/if}
     </header>
