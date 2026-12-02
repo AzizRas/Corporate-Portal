@@ -649,11 +649,22 @@ export async function hireRoutes(app: FastifyInstance) {
     await audit(req, 'hire_anonymize', String(id));
     return { ok: true };
   });
-  app.delete('/api/hire/applicants/:id', ADMIN, async (req) => {
+  app.delete('/api/hire/applicants/:id', { preHandler: requireRole('admin', 'hr', 'recruiter') }, async (req, reply) => {
     const id = Number((req.params as any).id);
-    const keys = (await q('SELECT storage_key FROM hire_resumes WHERE applicant_id=$1 AND storage_key IS NOT NULL', [id])).rows.map((r) => r.storage_key as string);
-    await q('DELETE FROM hire_applicants WHERE id=$1', [id]);
-    for (const k of keys) await deleteFile(k);          // файлы в хранилище удаляем вместе с кандидатом
+    if (!Number.isSafeInteger(id) || id < 1) return err(reply, 400, 'invalid');
+    const result = await tx(async (c) => {
+      const applicant = (await c.query('SELECT id,user_id FROM hire_applicants WHERE id=$1 FOR UPDATE', [id])).rows[0];
+      if (!applicant) return { error: 'not_found' as const };
+      if (applicant.user_id || (await c.query(`SELECT 1 FROM hire_pipeline p LEFT JOIN hire_statuses s ON s.id=p.status_id
+        WHERE p.applicant_id=$1 AND (p.user_id IS NOT NULL OR p.flow_step='hired' OR s.type='hired') LIMIT 1`, [id])).rows.length)
+        return { error: 'already_hired' as const };
+      await c.query('SELECT id FROM hire_pipeline WHERE applicant_id=$1 ORDER BY id FOR UPDATE', [id]);
+      const keys = (await c.query('SELECT storage_key FROM hire_resumes WHERE applicant_id=$1 AND storage_key IS NOT NULL', [id])).rows.map((r) => r.storage_key as string);
+      await c.query('DELETE FROM hire_applicants WHERE id=$1', [id]);
+      return { keys };
+    });
+    if ('error' in result && result.error) return err(reply, result.error === 'not_found' ? 404 : 409, result.error);
+    for (const key of result.keys) await deleteFile(key); // удалить файлы из S3/диска вместе с резюме в БД
     await audit(req, 'hire_delete_applicant', String(id));
     return { ok: true };
   });

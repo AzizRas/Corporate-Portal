@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, ApiError } from '../lib/api';
+  import { confirmBox } from '../lib/dialog.svelte';
   import { app } from '../lib/state.svelte';
   import Modal from '../components/Modal.svelte';
   import { hs, toast, errText, ht, fullName, EXTRA_KINDS, extraLabel } from './store.svelte';
@@ -27,6 +28,19 @@
     if (!vacancyId) { ondone(aid); return; }
     try { await api.post(`/api/hire/vacancies/${vacancyId}/applicants`, { applicant_id: aid }); ondone(aid); }
     catch (e: any) { if (e?.code === 'already') ondone(aid); else toast(errText(e), true); }
+  }
+
+  async function removeFromBase(a: any) {
+    const message = app.lang === 'uz'
+      ? `${fullName(a)} nomzodini butunlay o‘chirasizmi? Barcha rezyumelari, vakansiyalardagi arizalari va tanlov tarixi ham o‘chadi. Bu amalni qaytarib bo‘lmaydi.`
+      : `Удалить кандидата «${fullName(a)}» полностью? Все резюме, заявки на вакансии и история подбора также будут удалены. Это действие нельзя отменить.`;
+    if (!await confirmBox(message)) return;
+    busy = true; err = '';
+    try { await api.del(`/api/hire/applicants/${a.id}`); found = found.filter((x) => x.id !== a.id); }
+    catch (e) { err = e instanceof ApiError && e.code === 'already_hired'
+      ? (app.lang === 'uz' ? 'Bu nomzod allaqachon xodim sifatida rasmiylashtirilgan, uni o‘chirib bo‘lmaydi.' : 'Кандидат уже оформлен сотрудником, удалить его нельзя.')
+      : errText(e); }
+    finally { busy = false; }
   }
 
   // файл → поля формы; ничего не сохраняется, пока рекрутер не нажмёт «Создать»
@@ -76,9 +90,10 @@
       <input type="search" placeholder={ht('hSearchPh')} aria-label={ht('hSearchPh')} bind:value={q} oninput={onq} />
       <div class="stack u-e9953b7">
         {#each found as a (a.id)}
-          <div class="row"><div class="u-97445a8"><b>{fullName(a)}</b><div class="muted small">{a.position}</div></div><button class="btn sm grad" onclick={() => attachTo(a.id)}>{ht('hAdd')}</button></div>
+          <div class="row"><div class="u-97445a8"><b>{fullName(a)}</b><div class="muted small">{a.position}</div></div><button class="btn sm danger" disabled={busy} onclick={() => removeFromBase(a)}>{app.lang==='uz'?'Butunlay o‘chirish':'Удалить'}</button><button class="btn sm grad" disabled={busy} onclick={() => attachTo(a.id)}>{ht('hAdd')}</button></div>
         {:else}<p class="muted">{ht('hEmptyCand')}</p>{/each}
       </div>
+      {#if err}<p class="alert" role="alert">{err}</p>{/if}
     {:else}
       {#if tab === 'file' && !imp}
         <label class="drop" class:drag ondragover={(e) => { e.preventDefault(); drag = true; }} ondragleave={() => (drag = false)} ondrop={onDrop}>
