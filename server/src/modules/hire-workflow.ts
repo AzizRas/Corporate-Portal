@@ -11,7 +11,7 @@ export async function hireWorkflowRoutes(app: FastifyInstance) {
   app.get('/api/hire/workflow', access, async (req) => {
     const u = req.user!, all = u.roles.includes('hr'), onboardingAdmin = u.roles.includes('admin');
     const rows = (await q(`SELECT p.*,a.first_name,a.last_name,a.phone,v.title,v.state AS vacancy_state,
-      ARRAY(SELECT m.user_id FROM hire_vacancy_members m WHERE m.vacancy_id=p.vacancy_id AND m.role='hm') AS head_ids,
+      ARRAY(SELECT r.requester_id FROM hire_requests r WHERE r.vacancy_id=p.vacancy_id AND r.status='accepted' ORDER BY r.id LIMIT 1) AS head_ids,
       h.id AS approval_id,h.status AS approval_status,h.reviewer_id,h.summary AS approval_summary,h.snapshot,h.reason AS decision_reason,
       EXISTS(SELECT 1 FROM hire_resumes r WHERE r.applicant_id=p.applicant_id) AS has_resume,
       (SELECT ar.result->>'recommendation' FROM hire_ai_reviews ar WHERE ar.pipeline_id=p.id AND ar.result->>'kind' IS DISTINCT FROM 'screen'
@@ -79,10 +79,6 @@ export async function hireWorkflowRoutes(app: FastifyInstance) {
           SELECT u.id,'hire','Ishga chiqish / Выход сотрудника',$1,'#/team/hire?tab=ready' FROM users u
           WHERE u.active AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='admin')`,[`#${id} · ${date}`]);
         step='ready';
-      } else if(b.action==='hire' && p.flow_step==='interview') {
-        if ((await c.query(`SELECT 1 FROM hire_interviews WHERE pipeline_id=$1 AND kind<>'phone' AND status='done' AND length(trim(outcome))>0`,[id])).rows.length===0) return 'interview_required';
-        if ((await c.query("SELECT 1 FROM hire_interviews WHERE pipeline_id=$1 AND status='planned'",[id])).rows.length) return 'interview_pending';
-        step='approved';
       } else if(b.action==='reject' && ['resume','phone','interview'].includes(p.flow_step)) {
         if(!note) return 'reason_required';
         step='rejected';

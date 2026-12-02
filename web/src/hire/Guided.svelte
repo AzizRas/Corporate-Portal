@@ -51,7 +51,7 @@
       if(kind==='reschedule')await api.patch(`/api/hire/interviews/${p.id}`,{starts_local:form.starts_local,status:'planned'});
       if(kind==='done'||kind==='absent'||kind==='cancel')await api.patch(`/api/hire/interviews/${p.id}`,{status:kind==='done'?'done':'cancelled',outcome:kind==='absent'?tr('Nomzod kelmadi: ','Кандидат не пришёл: ')+note:note});
       if(kind==='approval')await api.post(`/api/hire/pipeline/${p.id}/approval`,{reviewer_id:reviewer,summary:note});
-      if(kind==='approve'||kind==='decline')await api.post(`/api/hire/approvals/${p.approval_id}/decision`,{status:kind==='approve'?'approved':'rejected',reason:note});
+      if(kind==='approve'||kind==='decline')await api.post(`/api/hire/approvals/${p.approval_id}/decision`,{status:kind==='approve'?'approved':'rejected',reason:note,start_date:date});
       modal=null;await load();
     }catch(e){error=message(e);}finally{busy=false;}
   }
@@ -121,9 +121,10 @@
           {#if p.flow_step==='phone'&&!pending(p)}<button class="btn" onclick={()=>show('phone',p)}>{tr('Telefon suhbati o‘tkazildi','Звонок уже состоялся')}</button>{/if}
           {#if p.flow_step==='interview'&&done(p)&&!pending(p)}
             <section class="next-step" aria-label={tr('Suhbatdan keyingi qadam','Следующий шаг после собеседования')}>
-              <h3>{finalDone(p)?tr('Yakuniy suhbat tugadi. HR qarorini tanlang:','Заключительная встреча завершена. Выберите решение HR:'):tr('Uchrashuv yakunlandi. Keyingi qadamni tanlang:','Встреча завершена. Выберите следующий шаг:')}</h3>
-              {#if !finalDone(p)}<p>{tr('Yana yakuniy suhbat o‘tkazish yoki hozir ishga olish qarorini berish mumkin.','Можно провести заключительную встречу или сразу принять решение о найме.')}</p><button class="btn" onclick={()=>show('schedule',p,'final')}>{tr('Yakuniy suhbat belgilash','Назначить заключительную встречу')}</button>{/if}
-              <button class="btn grad" disabled={busy} onclick={()=>action(p,'hire')}>{tr('Nomzodni ishga olishni ma’qullash','Одобрить кандидата на работу')}</button>
+              <h3>{finalDone(p)?tr('Yakuniy suhbat tugadi. Qaror uchun yuboring:','Заключительная встреча завершена. Передайте кандидата на решение:'):tr('Uchrashuv yakunlandi. Keyingi qadamni tanlang:','Встреча завершена. Выберите следующий шаг:')}</h3>
+              {#if !finalDone(p)}<p>{tr('Yakuniy suhbat o‘tkazish yoki nomzodni suhbat natijasi bilan vakansiyani yaratgan bo‘lim boshlig‘iga yuborish mumkin.','Можно провести заключительную встречу или отправить кандидата с итогом собеседования руководителю отдела, создавшему вакансию.')}</p><button class="btn" onclick={()=>show('schedule',p,'final')}>{tr('Yakuniy suhbat belgilash','Назначить заключительную встречу')}</button>{/if}
+              {#if choices(p).length}<p class="muted">{tr('Qaror beruvchi bo‘lim boshlig‘i','Руководитель, принимающий решение')}: <b>{choices(p)[0].name}</b></p><button class="btn grad" onclick={()=>show('approval',p)}>{tr('Bo‘lim boshlig‘iga yuborish','Отправить руководителю отдела')}</button>
+              {:else}<p class="muted">{tr('Vakansiyani yaratgan bo‘lim boshlig‘i topilmadi. HR vakansiya so‘rovini tekshirishi kerak.','Не найден руководитель, создавший вакансию. HR нужно проверить заявку на вакансию.')}</p>{/if}
               <button class="btn" onclick={()=>show('reject',p)}>{tr('Nomzodni rad etish','Отклонить кандидата')}</button>
             </section>
           {/if}
@@ -156,7 +157,8 @@
       <p class="muted">{tr('Eslatmalar avtomatik: 1 kun va 30 daqiqa oldin. O‘tib ketgan eslatmalar yuborilmaydi.','Напоминания автоматически: за день и за 30 минут. Прошедшие напоминания не отправляются.')}</p>
     {:else if modal.kind==='start'}<label class="f">{tr('Ishga chiqish sanasi','Дата выхода')}<input type="date" min={data.today} required bind:value={date}/></label><p>{tr('Administratorga rasmiylashtirish uchun xabar yuboriladi.','Администратор получит уведомление для оформления.')}</p>
     {:else}
-      {#if modal.kind==='approval'}<label class="f">{tr('Qaror beradigan rahbar','Руководитель для решения')}<select required bind:value={reviewer}>{#each choices(modal.p) as h}<option value={h.id}>{h.name}</option>{/each}</select></label>{/if}
+        {#if modal.kind==='approval'}<p>{tr('Vakansiyani yaratgan bo‘lim boshlig‘i','Руководитель отдела, создавший вакансию')}: <b>{choices(modal.p)[0]?.name}</b></p>{/if}
+        {#if modal.kind==='approve'}<label class="f">{tr('Nomzod ishni qaysi sanadan boshlaydi?','С какой даты кандидат выходит на работу?')}<input type="date" min={data.today} required bind:value={date}/></label><p class="muted">{tr('Tasdiqlangach, nomzod administratorga xodimlar bazasiga qo‘shish uchun yuboriladi.','После подтверждения кандидат будет передан администратору для оформления в базе сотрудников.')}</p>{/if}
       <label class="f">{tr('Xulosa yoki sabab','Заключение или причина')}<textarea bind:value={note} required={modal.kind!=='approve'} maxlength="2000" rows="5"></textarea></label>
     {/if}
     {#if error}<p class="alert" role="alert">{error}</p>{/if}
