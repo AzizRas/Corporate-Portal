@@ -60,15 +60,6 @@
 </script>
 
 <section class="hf-dashboard">
-  <header class="hf-title-row">
-    <div><h2>◈ {tr('Kun manzarasi','Картина дня')}</h2><p class="muted small">{tr('Vakansiyalar, nomzodlar va bugungi ishlar','Вакансии, кандидаты и текущие задачи')}</p></div>
-    <label class="f hf-filter">{tr('Rekruterlar','Рекрутеры')}<select bind:value={recruiterFilter}><option value="">{tr('Barchasi','Все')}</option>{#each recruiters as r}<option value={r.id}>{r.name}</option>{/each}</select></label>
-  </header>
-
-  <nav class="hf-pipeline" aria-label={tr('Nomzodlar bosqichlari','Этапы кандидатов')}>
-    {#each stages as s (s.id)}<button type="button" class:active={stageFilter===s.id} onclick={() => stageFilter=s.id}><span>{s.label}</span><b>{s.count}</b></button>{/each}
-  </nav>
-
   <div class="hf-workspace">
     <aside class="hf-tools">
       <a class="hf-brand" href="#/home"><i></i><b>Qadam</b><span>{tr('Portalga qaytish','Вернуться в портал')}</span></a>
@@ -91,7 +82,17 @@
       </div>
     </aside>
 
-    <main class="hf-main">
+    <main class="hf-content">
+      <header class="hf-title-row">
+        <div><h2>◈ {tr('Kun manzarasi','Картина дня')}</h2><p class="muted small">{tr('Vakansiyalar, nomzodlar va bugungi ishlar','Вакансии, кандидаты и текущие задачи')}</p></div>
+        <label class="f hf-filter">{tr('Rekruterlar','Рекрутеры')}<select bind:value={recruiterFilter}><option value="">{tr('Barchasi','Все')}</option>{#each recruiters as r}<option value={r.id}>{r.name}</option>{/each}</select></label>
+      </header>
+
+      <nav class="hf-pipeline" aria-label={tr('Nomzodlar bosqichlari','Этапы кандидатов')}>
+        {#each stages as s (s.id)}<button type="button" class:active={stageFilter===s.id} onclick={() => stageFilter=s.id}><span>{s.label}</span><b>{s.count}</b></button>{/each}
+      </nav>
+
+      <div class="hf-main">
       <div class="hf-main-head">
         <div class="hf-switch"><button class:active={view==='vacancies'} onclick={() => view='vacancies'}>{tr('Vakansiyalar','Вакансии')}</button><button class:active={view==='plan'} onclick={() => view='plan'}>{tr('Yollash rejasi','План подбора')}</button></div>
         <div class="row wrap">
@@ -122,6 +123,7 @@
           </a>
         {/each}
       {/if}
+      </div>
     </main>
   </div>
 </section>
@@ -146,7 +148,7 @@
 {/if}
 
 <style>
-  .hf-dashboard { --hf-side:#18243a; --hf-side-hover:#273653; }
+  .hf-dashboard { --hf-side:#18243a; --hf-side-hover:#273653; min-height:100vh; }
   .hf-title-row { display:flex; justify-content:space-between; align-items:end; gap:1rem; margin-bottom:1rem; }
   .hf-title-row h2 { font-size:1.35rem; margin:0; }
   .hf-title-row p { margin:.25rem 0 0; }
@@ -155,8 +157,8 @@
   .hf-pipeline button { display:flex; align-items:center; gap:.5rem; white-space:nowrap; border:0; border-bottom:2px solid transparent; padding:.7rem .8rem; background:transparent; color:var(--muted); cursor:pointer; }
   .hf-pipeline button.active { color:var(--accent-ink); border-color:var(--accent); font-weight:700; }
   .hf-pipeline b { font-size:.75rem; color:var(--muted); }
-  .hf-workspace { display:grid; grid-template-columns:210px minmax(0,1fr); gap:1rem; align-items:start; }
-  .hf-tools { position:relative; display:flex; flex-direction:column; gap:.25rem; padding:.55rem; min-height:390px; border-radius:14px; background:var(--hf-side); color:#e8eef8; }
+  .hf-workspace { display:grid; grid-template-columns:250px minmax(0,1fr); gap:0; align-items:stretch; min-height:100vh; }
+  .hf-tools { position:sticky; top:0; display:flex; flex-direction:column; gap:.25rem; box-sizing:border-box; width:250px; height:100vh; min-height:100vh; padding:1rem 1rem 4.5rem; background:linear-gradient(160deg,#203d63 0%,#172b47 42%,#142239 100%); color:#e8eef8; }
   .hf-tools a,.hf-tools>button { display:flex; align-items:center; gap:.7rem; width:100%; border:0; border-radius:8px; padding:.65rem .7rem; background:transparent; color:inherit; text-align:left; text-decoration:none; font:inherit; cursor:pointer; }
   .hf-tools .hf-brand { display:grid; grid-template-columns:28px 1fr; gap:0 .65rem; align-items:center; margin-bottom:.7rem; padding:.55rem .65rem .8rem; border-bottom:1px solid #ffffff20; }
   .hf-brand i { grid-row:span 2; width:28px; height:28px; border-radius:50%; background:#25cfe8; }
@@ -169,6 +171,7 @@
   .hf-plus-menu { position:absolute; left:0; bottom:52px; z-index:5; width:245px; padding:.4rem; background:var(--card); border:1px solid var(--border); border-radius:12px; box-shadow:0 10px 28px #0003; }
   .hf-plus-menu button { display:block; width:100%; border:0; border-radius:8px; padding:.65rem .7rem; background:transparent; color:var(--text); text-align:left; cursor:pointer; }
   .hf-plus-menu button:hover { background:var(--card-2); }
+  .hf-content { min-width:0; padding:28px 36px 48px; }
   .hf-main { min-width:0; }
   .hf-main-head { display:flex; justify-content:space-between; align-items:center; gap:1rem; margin-bottom:.75rem; }
   .hf-switch { display:flex; gap:.4rem; }
@@ -190,6 +193,6 @@
   .hf-plan-row>div { display:flex; flex-direction:column; gap:.25rem; }
   .hf-plan-row small,.hf-plan-row>span:last-child { color:var(--muted); }
   .hf-plan-row .late { color:var(--bad)!important; }
-  @media(max-width:950px) { .hf-workspace { grid-template-columns:1fr; } .hf-tools { min-height:0; flex-direction:row; flex-wrap:wrap; padding-bottom:3.8rem; } .hf-tools a,.hf-tools>button { width:auto; } .hf-plus-wrap { bottom:.55rem; } }
-  @media(max-width:650px) { .hf-title-row,.hf-main-head { align-items:stretch; flex-direction:column; } .hf-table-head { display:none; } .hf-vacancy { grid-template-columns:1fr auto; gap:.25rem .75rem; } .hf-v-title { grid-column:1/-1; } .hf-plan-row { grid-template-columns:1fr 1fr; } .hf-filter { min-width:0; } }
+  @media(max-width:950px) { .hf-workspace { grid-template-columns:1fr; } .hf-tools { position:relative; top:auto; width:100%; height:auto; min-height:0; flex-direction:row; flex-wrap:wrap; padding:1rem 1rem 4rem; } .hf-tools a,.hf-tools>button { width:auto; } .hf-tools .hf-brand { flex:1 0 100%; } .hf-plus-wrap { bottom:.55rem; } .hf-content { padding:20px 18px 36px; } }
+  @media(max-width:650px) { .hf-title-row,.hf-main-head { align-items:stretch; flex-direction:column; } .hf-table-head { display:none; } .hf-vacancy { grid-template-columns:1fr auto; gap:.25rem .75rem; } .hf-v-title { grid-column:1/-1; } .hf-plan-row { grid-template-columns:1fr 1fr; } .hf-filter { min-width:0; } .hf-content { padding:18px 12px 28px; } }
 </style>
