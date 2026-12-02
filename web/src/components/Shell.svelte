@@ -112,13 +112,7 @@
   </aside>{/if}
 
   <main class="main" class:hire-main={standaloneHire}>
-    {#if standaloneHire}
-      <header class="hire-mode-bar">
-        <a href="#/home"><Icon name="back" /> {wt('am_back')}</a>
-        <strong>{app.lang === 'uz' ? 'Ishga qabul qilish' : 'Подбор персонала'}</strong>
-        <a href="#/profile" aria-label={wt('ut_profile_settings')}><Avatar u={{ ...app.user!, bday: false }} size={32} /></a>
-      </header>
-    {:else}
+    {#if !standaloneHire}
     <div class="topbar">
       {#if adminMode}
         <a class="am-back-m" href="#/home">{wt('am_back')}</a>
