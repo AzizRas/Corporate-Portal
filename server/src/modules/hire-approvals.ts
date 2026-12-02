@@ -60,14 +60,14 @@ export async function hireApprovalRoutes(app: FastifyInstance) {
       if (last && last.status !== 'rejected') return { error: 'stale', code: 409 };
       const profile = (await c.query('SELECT * FROM hire_applicant_profile WHERE applicant_id=$1', [p.applicant_id])).rows[0];
       const review = (await c.query(`SELECT * FROM hire_ai_reviews WHERE pipeline_id=$1 AND result->>'kind' IS DISTINCT FROM 'screen' ORDER BY id DESC LIMIT 1`, [pid])).rows[0];
-      if (!profile || !review) return { error: 'approval_ai_required', code: 409 };
-      if (new Date(profile.updated_at) > new Date(review.created_at) || (await c.query(
-        'SELECT 1 FROM hire_resumes WHERE applicant_id=$1 AND created_at>$2', [p.applicant_id, review.created_at])).rows.length)
+      if (!p.guided && (!profile || !review)) return { error: 'approval_ai_required', code: 409 };
+      if (profile && review && (new Date(profile.updated_at) > new Date(review.created_at) || (await c.query(
+        'SELECT 1 FROM hire_resumes WHERE applicant_id=$1 AND created_at>$2', [p.applicant_id, review.created_at])).rows.length))
         return { error: 'approval_ai_stale', code: 409 };
       const interviews=(await c.query("SELECT kind,starts_at,outcome FROM hire_interviews WHERE pipeline_id=$1 AND status='done' ORDER BY starts_at",[pid])).rows;
       const snapshot = { interviews, applicant_id: p.applicant_id, name: [p.last_name,p.first_name].filter(Boolean).join(' '),
-        vacancy_title: p.title, requirements: p.description, profile: { data: profile.data, raw_text: profile.raw_text, source: profile.source },
-        review: { id: review.id, result: review.result, created_at: review.created_at } };
+        vacancy_title: p.title, requirements: p.description, profile: profile ? { data: profile.data, raw_text: profile.raw_text, source: profile.source } : null,
+        review: review ? { id: review.id, result: review.result, created_at: review.created_at } : null };
       const row = (await c.query(`INSERT INTO hire_approvals(pipeline_id,submitted_by,reviewer_id,summary,snapshot)
         VALUES($1,$2,$3,$4,$5) RETURNING *`, [pid,me,reviewer,summary,JSON.stringify(snapshot)])).rows[0];
       // Portal-only notification. Never contact the applicant or invoke candidate messaging.
