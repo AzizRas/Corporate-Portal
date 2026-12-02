@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api } from '../lib/api';
   import Modal from '../components/Modal.svelte';
+  import Icon from '../components/Icon.svelte';
   import { app, go } from '../lib/state.svelte';
   import { hs, isRec, toast, errText, ht, hg, posName } from './store.svelte';
   import { hn } from './h18n';
@@ -125,7 +126,7 @@
       </nav>
 
       <div class="hf-main">
-      <header class="hf-title-row"><h2>🚀 {tr('Kun manzarasi','Картина дня')}</h2></header>
+      <header class="hf-title-row"><h2><Icon inline name="rocket" /> {tr('Kun manzarasi','Картина дня')}</h2></header>
       <div class="hf-main-head">
         <div class="hf-switch"><button class:active={view==='vacancies'} onclick={() => view='vacancies'}>{tr('Vakansiyalar','Вакансии')}</button><button class:active={view==='plan'} onclick={() => view='plan'}>{tr('Yollash rejasi','План подбора')}</button></div>
       </div>
