@@ -24,6 +24,7 @@
   let readers: { user_id: number; last_id: number }[] = $state([]), hasMore = $state(false), canMod = $state(false), pins: any[] = $state([]);
   let panel = $state<'none' | 'search' | 'pins'>('none'), sq = $state(''), results: any[] = $state([]);
   let showNew = $state(false), showInfo = $state(false), uploading = $state(false), loaded = $state(false);
+  let previewImage: { url: string; name: string } | null = $state(null), imageDialog: HTMLDialogElement | undefined = $state();
   let pasteFile: File | null = $state(null), pasteUrl: string = $state('');
   let eventSource: EventSource | null = null;
   let last = 0, since = 0;
@@ -85,6 +86,11 @@
   });
 
   const scroll = async (smooth = false) => { await tick(); box?.scrollTo({ top: box.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }); };
+  async function openImage(url: string, name: string) {
+    previewImage = { url, name };
+    await tick();
+    if (imageDialog && !imageDialog.open) imageDialog.showModal();
+  }
   
   async function poll(reset = false) {
     try {
@@ -115,7 +121,7 @@
       eventSource.onmessage = async (e) => {
         try {
           const ev = JSON.parse(e.data);
-          if (ev.type === 'new_msg' || ev.type === 'reaction' || ev.type === 'edit_msg' || ev.type === 'del_msg') {
+          if (ev.type === 'new_msg' || ev.type === 'reaction' || ev.type === 'edit_msg' || ev.type === 'del_msg' || ev.type === 'read') {
             await poll(false);
           }
         } catch { /* ping or comment */ }
@@ -378,7 +384,7 @@
                 <img class="ch-sticker-img" src={m.sticker.file_path} alt={m.sticker.emoji || 'Стикер'} />
               {/if}
               {#if m.file}
-                {#if /^image\//.test(m.file.mime)}<a href="/api/chat/file/{m.file.id}" target="_blank" rel="noopener"><img class="ch-img" src="/api/chat/file/{m.file.id}" alt={m.file.name} loading="lazy" /></a>
+                {#if /^image\//.test(m.file.mime)}<button type="button" class="ch-img-open" aria-label={m.file.name} onclick={() => openImage(`/api/chat/file/${m.file.id}`, m.file.name)}><img class="ch-img" src="/api/chat/file/{m.file.id}" alt={m.file.name} loading="lazy" /></button>
                 {:else}<a class="ch-file" href="/api/chat/file/{m.file.id}" download={m.file.name}>📎 <span><b>{m.file.name}</b><small>{sizeL(m.file.size)}</small></span></a>{/if}
               {/if}
               {#if m.body && !m.sticker}<div class="ch-body">{#each parts(m.body) as p}{#if p.mn}<span class="mn">{p.s}</span>{:else}{p.s}{/if}{/each}</div>{/if}
@@ -498,3 +504,7 @@
 
 {#if showNew}<NewChat {people} onclose={() => (showNew = false)} ondone={loadChannels} />{/if}
 {#if showInfo && cur}<ChatInfo chan={cur} {people} onclose={() => (showInfo = false)} onchange={async (leave) => { await loadChannels(); await loadMembers(); if (leave) { showInfo = false; go('/chat'); } }} />{/if}
+<dialog class="ch-image-dialog" bind:this={imageDialog} aria-label={previewImage?.name ?? ''} onclose={() => (previewImage = null)} onclick={(e) => { if (e.target === e.currentTarget) imageDialog?.close(); }}>
+  <button class="ch-image-close" type="button" aria-label={app.lang === 'uz' ? 'Yopish' : 'Закрыть'} onclick={() => imageDialog?.close()}>×</button>
+  {#if previewImage}<img src={previewImage.url} alt={previewImage.name} />{/if}
+</dialog>
