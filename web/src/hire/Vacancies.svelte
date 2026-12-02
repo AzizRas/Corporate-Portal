@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api } from '../lib/api';
   import Modal from '../components/Modal.svelte';
+  import Icon from '../components/Icon.svelte';
   import { app, go } from '../lib/state.svelte';
   import { hs, isRec, toast, errText, ht, hg, posName } from './store.svelte';
   import { hn } from './h18n';
@@ -9,7 +10,7 @@
 
   let stateFilter = $state(''), items: any[] = $state([]), loading = $state(true), failed = $state(false);
   let creating = $state(false), busy = $state(false), err = $state(''), actionsOpen = $state(false);
-  let recruiterFilter = $state(''), stageFilter = $state(0), view = $state<'vacancies'|'plan'>('vacancies'), vacancyTreeOpen = $state(true), requestsOpen = $state(false);
+  let recruiterFilter = $state(''), groupBy = $state('recruiter'), stageFilter = $state(0), view = $state<'vacancies'|'plan'>('vacancies'), vacancyTreeOpen = $state(true), requestsOpen = $state(false);
   let f = $state({ title: '', dept_id: '', node_id: '', position_code: '', quota: 1, description: '', salary_range: '', category: '', opening_reason: '' });
 
   const uz = $derived(app.lang === 'uz');
@@ -23,7 +24,8 @@
   const recruiters = $derived([...new Map(items.flatMap((v) => v.members ?? []).filter((m: any) => m.role === 'recruiter').map((m: any) => [m.id, m])).values()]);
   const filtered = $derived(items.filter((v) => (!stateFilter || v.state === stateFilter)
     && (!recruiterFilter || (v.members ?? []).some((m: any) => String(m.id) === recruiterFilter))
-    && (!stageFilter || Number(v.status_counts?.[stageFilter] ?? 0) > 0)));
+    && (!stageFilter || Number(v.status_counts?.[stageFilter] ?? 0) > 0))
+    .sort((a,b) => groupBy === 'recruiter' ? String(a.owner_name ?? '').localeCompare(String(b.owner_name ?? ''), app.lang === 'uz' ? 'uz' : 'ru') : 0));
   const plans = $derived(recruiters.map((person: any) => {
     const own = items.filter((v) => (v.members ?? []).some((m: any) => m.id === person.id));
     return { ...person, vacancies: own.filter((v) => v.state === 'open').length,
@@ -119,24 +121,18 @@
     </aside>
 
     <main class="hf-content">
-      <header class="hf-title-row">
-        <div><h2>{tr('Kun manzarasi','Картина дня')}</h2></div>
-        <label class="f hf-filter">{tr('Rekruterlar bo‘yicha','По рекрутерам')}<select bind:value={recruiterFilter}><option value="">{tr('Rekruterlar: barchasi','Рекрутеры: Все')}</option>{#each recruiters as r}<option value={r.id}>{r.name}</option>{/each}</select></label>
-      </header>
-
       <nav class="hf-pipeline" aria-label={tr('Nomzodlar bosqichlari','Этапы кандидатов')}>
         {#each stages as s (s.id)}<button type="button" class:active={stageFilter===s.id} onclick={() => stageFilter=s.id}><span>{s.label}</span><b>{s.count}</b></button>{/each}
       </nav>
 
       <div class="hf-main">
+      <header class="hf-title-row"><h2><Icon inline name="rocket" /> {tr('Kun manzarasi','Картина дня')}</h2></header>
       <div class="hf-main-head">
         <div class="hf-switch"><button class:active={view==='vacancies'} onclick={() => view='vacancies'}>{tr('Vakansiyalar','Вакансии')}</button><button class:active={view==='plan'} onclick={() => view='plan'}>{tr('Yollash rejasi','План подбора')}</button></div>
-        <div class="row wrap">
-          <select aria-label={tr('Vakansiyalar holati','Статус вакансий')} bind:value={stateFilter}>
-            <option value="">{tr('Barcha holatlar','Все статусы')}</option><option value="open">{stateLabel('open')}</option><option value="hold">{stateLabel('hold')}</option><option value="closed">{stateLabel('closed')}</option>
-          </select>
-          {#if isRec()}<button class="btn grad" onclick={() => quick('vacancy')}>+ {ht('hNewVac')}</button>{/if}
-        </div>
+      </div>
+      <div class="hf-filters">
+        <select aria-label={tr('Tartiblash','Сортировка')} bind:value={groupBy}><option value="recruiter">{tr('Rekruterlar bo‘yicha','По рекрутерам')}</option><option value="vacancy">{tr('Vakansiyalar bo‘yicha','По вакансиям')}</option></select>
+        <select aria-label={tr('Rekruterlar','Рекрутеры')} bind:value={recruiterFilter}><option value="">{tr('Rekruterlar: barchasi','Рекрутеры: Все')}</option>{#each recruiters as r}<option value={r.id}>{r.name}</option>{/each}</select>
       </div>
 
       {#if loading}<p class="muted"><span class="spin"></span></p>
@@ -148,14 +144,17 @@
         </div>
       {:else if !filtered.length}<section class="card"><p class="muted">{stageFilter ? tr('Bu bosqichda nomzodli vakansiyalar yo‘q.','Нет вакансий с кандидатами на этом этапе.') : ht('hEmptyVac')}</p></section>
       {:else}
-        <div class="hf-table-head"><span>{tr('Vakansiya','Вакансия')}</span><span>{tr('Ish vaqti, kun','В работе, дн')}</span><span>{tr('Nomzodlar','Кандидатов')}</span><span>{tr('Mas’ul','Рекрутер')}</span></div>
-        {#each filtered as v (v.id)}
-          <a class="hf-vacancy" href={`#/hire/v/${v.id}`}>
+        {#if groupBy !== 'recruiter'}<div class="hf-table-head"><span>{tr('Vakansiya','Вакансия')}</span><span>{tr('Ish vaqti, kun','В работе, дн')}</span><span>{tr('Nomzodlar','Кандидатов')}</span><span>{tr('Mas’ul','Рекрутер')}</span></div>{/if}
+        {#each filtered as v, i (v.id)}
+          {#if groupBy === 'recruiter' && (i === 0 || filtered[i-1].owner_name !== v.owner_name)}
+            <div class="hf-table-head grouped"><span>♙ {v.owner_name || '—'} <small>{filtered.filter((row) => row.owner_name === v.owner_name).length}</small></span><span>{tr('Ish vaqti, kun','В работе, дн')}</span><span>{tr('Nomzodlar','Кандидатов')}</span></div>
+          {/if}
+          <a class="hf-vacancy" class:grouped={groupBy==='recruiter'} href={`#/hire/v/${v.id}`}>
             <div class="hf-v-title"><b>⚑ {v.title}</b><span class="hf-state" class:hold={v.state==='hold'} class:closed={v.state==='closed'}>{stateLabel(v.state)} · {v.hired}/{v.quota}</span>
               <small>{deptName(v.dept_id) || v.node_id || posName(v.position_code) || tr('Bo‘lim ko‘rsatilmagan','Подразделение не указано')} · {v.active} {tr('ochiq nomzod','активных кандидатов')}{v.request_count?` · ${v.request_count} ${tr('ariza','заявки')}`:''}</small>
               {#if v.late_count}<em>{tr(`${v.late_count} ta bosqich kechikmoqda`,`Просрочено этапов: ${v.late_count}`)}</em>{/if}
             </div>
-            <span>{ageDays(v)}</span><span>{v.total}</span><span>{v.owner_name || '—'}</span>
+            <span>{ageDays(v)}</span><span>{v.total}</span>{#if groupBy !== 'recruiter'}<span>{v.owner_name || '—'}</span>{/if}
           </a>
         {/each}
       {/if}
@@ -185,10 +184,9 @@
 
 <style>
   .hf-dashboard { --hf-side:#18243a; --hf-side-hover:#273653; min-height:100vh; }
-  .hf-title-row { display:flex; justify-content:space-between; align-items:end; gap:1rem; margin-bottom:1rem; }
+  .hf-title-row { display:flex; align-items:center; margin:1.5rem 0 .8rem; }
   .hf-title-row h2 { font-size:1.35rem; margin:0; }
-  .hf-filter { min-width:220px; }
-  .hf-pipeline { display:flex; overflow:auto; gap:.3rem; border-bottom:1px solid var(--border); margin-bottom:1rem; }
+  .hf-pipeline { display:flex; overflow:auto; gap:.3rem; margin:0 -36px; padding:0 20px; border-bottom:1px solid var(--border); background:var(--card-2); }
   .hf-pipeline button { display:flex; align-items:center; gap:.5rem; white-space:nowrap; border:0; border-bottom:2px solid transparent; padding:.7rem .8rem; background:transparent; color:var(--muted); cursor:pointer; }
   .hf-pipeline button.active { color:var(--accent-ink); border-color:var(--accent); font-weight:700; }
   .hf-pipeline b { font-size:.75rem; color:var(--muted); }
@@ -216,14 +214,18 @@
   .hf-plus-menu { position:absolute; left:0; bottom:52px; z-index:5; width:245px; padding:.4rem; background:var(--card); border:1px solid var(--border); border-radius:12px; box-shadow:0 10px 28px #0003; }
   .hf-plus-menu button { display:block; width:100%; border:0; border-radius:8px; padding:.65rem .7rem; background:transparent; color:var(--text); text-align:left; cursor:pointer; }
   .hf-plus-menu button:hover { background:var(--card-2); }
-  .hf-content { min-width:0; padding:28px 36px 48px; }
-  .hf-main { min-width:0; }
-  .hf-main-head { display:flex; justify-content:space-between; align-items:center; gap:1rem; margin-bottom:.75rem; }
+  .hf-content { min-width:0; padding:0 36px 48px; }
+  .hf-main { min-width:0; max-width:1100px; }
+  .hf-main-head { display:flex; align-items:center; gap:1rem; border-bottom:1px solid var(--border); }
   .hf-switch { display:flex; gap:.4rem; }
   .hf-switch button { border:0; padding:.45rem .2rem; margin-right:.65rem; background:transparent; color:var(--muted); font:inherit; cursor:pointer; }
   .hf-switch button.active { color:var(--accent); font-weight:700; border-bottom:2px solid var(--accent); }
+  .hf-filters { display:flex; align-items:center; gap:.5rem; margin:1rem 0 1.3rem; }
+  .hf-filters select { width:auto; min-width:180px; }
   .hf-table-head,.hf-vacancy { display:grid; grid-template-columns:minmax(240px,1fr) 130px 110px minmax(150px,.55fr); gap:1rem; align-items:center; }
+  .hf-table-head.grouped,.hf-vacancy.grouped { grid-template-columns:minmax(240px,1fr) 130px 110px; }
   .hf-table-head { padding:.55rem .85rem; border-radius:8px; background:var(--card-2); color:var(--muted); font-size:.78rem; }
+  .hf-table-head small { margin-left:.35rem; color:var(--muted); }
   .hf-vacancy { padding:.9rem .85rem; border-bottom:1px solid var(--border); color:var(--text); text-decoration:none; }
   .hf-vacancy:hover { background:color-mix(in srgb,var(--accent) 7%,var(--card)); }
   .hf-v-title { display:flex; flex-direction:column; gap:.25rem; }
@@ -242,6 +244,6 @@
   .hf-dashboard.immersive .hf-workspace { height:100%; min-height:0; overflow:hidden; }
   .hf-dashboard.immersive .hf-tools { height:100%; min-height:0; }
   .hf-dashboard.immersive .hf-content { position:sticky; top:0; height:100%; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
-  @media(max-width:950px) { .hf-dashboard.immersive { height:auto; min-height:100vh; overflow:visible; } .hf-workspace,.hf-dashboard.immersive .hf-workspace { height:auto; min-height:100vh; overflow:visible; grid-template-columns:1fr; } .hf-tools,.hf-dashboard.immersive .hf-tools { position:relative; top:auto; width:100%; height:auto; min-height:0; flex-direction:row; flex-wrap:wrap; padding:1rem 1rem 4rem; } .hf-vacancy-list { flex:1 0 100%; max-height:260px; } .hf-tools a,.hf-tools>button { width:auto; } .hf-tools .hf-brand { flex:1 0 100%; } .hf-plus-wrap { margin-top:0; } .hf-content,.hf-dashboard.immersive .hf-content { position:relative; top:auto; height:auto; overflow:visible; padding:20px 18px 36px; } }
-  @media(max-width:650px) { .hf-title-row,.hf-main-head { align-items:stretch; flex-direction:column; } .hf-table-head { display:none; } .hf-vacancy { grid-template-columns:1fr auto; gap:.25rem .75rem; } .hf-v-title { grid-column:1/-1; } .hf-plan-row { grid-template-columns:1fr 1fr; } .hf-filter { min-width:0; } .hf-content { padding:18px 12px 28px; } }
+  @media(max-width:950px) { .hf-dashboard.immersive { height:auto; min-height:100vh; overflow:visible; } .hf-workspace,.hf-dashboard.immersive .hf-workspace { height:auto; min-height:100vh; overflow:visible; grid-template-columns:1fr; } .hf-tools,.hf-dashboard.immersive .hf-tools { position:relative; top:auto; width:100%; height:auto; min-height:0; flex-direction:row; flex-wrap:wrap; padding:1rem 1rem 4rem; } .hf-vacancy-list { flex:1 0 100%; max-height:260px; } .hf-tools a,.hf-tools>button { width:auto; } .hf-tools .hf-brand { flex:1 0 100%; } .hf-plus-wrap { margin-top:0; } .hf-content,.hf-dashboard.immersive .hf-content { position:relative; top:auto; height:auto; overflow:visible; padding:0 18px 36px; } .hf-pipeline { margin:0 -18px; } }
+  @media(max-width:650px) { .hf-filters { flex-wrap:wrap; } .hf-filters select { min-width:0; } .hf-table-head { display:none; } .hf-vacancy,.hf-vacancy.grouped { grid-template-columns:1fr auto; gap:.25rem .75rem; } .hf-v-title { grid-column:1/-1; } .hf-plan-row { grid-template-columns:1fr 1fr; } .hf-content { padding:0 12px 28px; } .hf-pipeline { margin:0 -12px; } }
 </style>
