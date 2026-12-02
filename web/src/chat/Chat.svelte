@@ -6,7 +6,8 @@
   import { st } from '../lib/s18n';
   import { wt } from '../lib/w18n';
   import { notif, refreshNotify } from '../lib/notify.svelte';
-  import { fmtTime, fmtDate, fmtDateTime } from '../lib/format';
+  import { fmtTime, fmtDate } from '../lib/format';
+  import { presenceText } from '../lib/presence';
   import Avatar from '../components/Avatar.svelte';
   import Icon from '../components/Icon.svelte';
   import NewChat from './NewChat.svelte';
@@ -69,7 +70,7 @@
   const peerGone = $derived(cur?.kind === 'dm' && cur.peer && !cur.peer.active);
   const dmPeer = $derived(members.find((m) => m.id !== app.user?.id));
   const onlineMembers = $derived(members.filter((m) => m.online).length);
-  const presenceLabel = (m: any) => m?.online ? wt('ch_online') : m?.recently ? wt('ch_last_recent') : m?.last_active_at ? wt('ch_last_seen', { at: fmtDateTime(m.last_active_at) }) : wt('ch_offline');
+  const presenceLabel = (m: any) => m?.online ? wt('ch_online') : presenceText(m?.last_active_at, !!m?.recently, app.lang);
   const common = $derived(channels.filter((c) => ['company', 'dept', 'ext'].includes(c.kind)));
   const groups = $derived(channels.filter((c) => c.kind === 'group' && !c.archived));
   const dms = $derived(channels.filter((c) => c.kind === 'dm'));
