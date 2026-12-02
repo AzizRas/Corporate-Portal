@@ -154,8 +154,8 @@
   </div>
   <Wellness />
   <!-- «Спросить ИИ»: штатным с помощником оператора или базой знаний (HR — по базе), не внешним и не в мессенджере -->
-  {#if !standaloneHire && !app.user!.external && (can('assist') || can('kb')) && head !== 'chat'}<AssistChat />{/if}
   {#if !standaloneHire}<Tour />{/if}
   {/if}
+  {#if !app.user!.external && (can('assist') || can('kb')) && head !== 'chat'}<AssistChat />{/if}
   <Dialogs />
 </div>
