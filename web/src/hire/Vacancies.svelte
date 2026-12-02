@@ -67,7 +67,10 @@
     actionsOpen = false;
     if (action === 'vacancy' || action === 'multi') { f = { title: '', dept_id: '', node_id: '', position_code: '', quota: action === 'multi' ? 2 : 1, description: '', salary_range: '', category: '', opening_reason: '' }; creating = true; err = ''; }
     else if (action === 'candidate') immersive ? inWorkspace('candidates') : go('/hire/people?add=1');
-    else if (action === 'request') immersive ? inWorkspace('requests') : go('/hire/req?new=1');
+    else if (action === 'request') {
+      if (immersive && app.user?.roles.includes('head')) location.hash = '#/team/hire?tab=requests&new=1';
+      else go('/hire/req?new=1');
+    }
     else if (action === 'event') immersive ? inWorkspace('interviews') : go('/hire/cal?new=1');
   }
   const ageDays = (v: any) => Math.max(0, Math.floor((Date.now() - new Date(v.opened_at ?? v.created_at).getTime()) / 86400000));
@@ -195,13 +198,11 @@
   .hf-tools .hf-brand { display:grid; grid-template-columns:28px 1fr; gap:0 .65rem; align-items:center; margin-bottom:.7rem; padding:.55rem .65rem .8rem; border-bottom:1px solid #ffffff20; }
   .hf-brand i { grid-row:span 2; width:28px; height:28px; border-radius:50%; background:#25cfe8; }
   .hf-brand b { font-size:1rem; }
-  .hf-brand span { color:#aab5c8; font-size:.72rem; }
   .hf-tools a:hover,.hf-tools>button:hover,.hf-side-section button:hover,.hf-tools .active { background:var(--hf-side-hover); }
   .hf-tools span { flex:1; }
   .hf-tools .hf-side-section { margin-top:.5rem; padding-top:.45rem; border-top:1px solid #ffffff20; }
   .hf-side-section button small { color:#aab5c8; font-size:.7rem; }
   .hf-side-section .hf-sub-link { margin-left:1.9rem; width:calc(100% - 1.9rem); padding:.4rem .55rem; color:#c4cede; font-size:.78rem; }
-  .hf-side-section a small { color:#aab5c8; font-size:.7rem; }
   .hf-vacancy-toggle { flex:none; }
   .hf-vacancy-toggle b { color:#bcc8db; font-weight:500; }
   .hf-vacancy-list { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#ffffff40 transparent; padding:0 .1rem .5rem; }

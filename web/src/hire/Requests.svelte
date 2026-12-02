@@ -6,16 +6,23 @@
 
   let { guided = false, onopenCandidates = () => {} }: { guided?: boolean; onopenCandidates?: (vacancyId: number) => void } = $props();
   let busy = $state(false);
-  let items: any[] = $state([]), loading = $state(true), creating = $state(false), data: Record<string, any> = $state({}), err = $state(''), declining: null | number = $state(null), closing: any = $state(null), note = $state(''), closeNote = $state('');
+  let items: any[] = $state([]), loading = $state(true), creating = $state(false), createStep = $state<'choose'|'form'>('choose'), requestSource = $state<'new'|'previous'>('new'), data: Record<string, any> = $state({}), err = $state(''), declining: null | number = $state(null), closing: any = $state(null), note = $state(''), closeNote = $state('');
   let vacancyGroup = $state('all');
   $effect(() => {
-    if (app.route.startsWith('/hire/req?') && new URLSearchParams(app.route.split('?')[1]).has('new')) {
-      creating = true;
-      history.replaceState(null, '', `${location.pathname}${location.search}#/hire/req`);
+    const routeBase = app.route.split('?')[0], params = new URLSearchParams(app.route.split('?')[1] ?? '');
+    const isRequestRoute = routeBase === '/hire/req' || (guided && routeBase === '/team/hire' && params.get('tab') === 'requests');
+    if (isRequestRoute && params.has('new')) {
+      startCreate();
+      const cleanHash = guided ? '#/team/hire?tab=requests' : '#/hire/req';
+      history.replaceState(null, '', `${location.pathname}${location.search}${cleanHash}`);
     }
   });
   const fields = $derived(hs.meta!.fields.filter((f) => f.form === 'request' && f.active));
   const label = (f: any) => (app.lang === 'uz' && f.label_uz) || f.label;
+  const previousRequests = $derived(items.filter((r) => r.requester_id === app.user?.id));
+  const requestFieldOrder = ['title','dept_id','salary_range','category','opening_reason','description'];
+  const mainFields = $derived(fields.filter((f) => !['quota','start_date'].includes(f.key)).sort((a,b) => requestFieldOrder.indexOf(a.key)-requestFieldOrder.indexOf(b.key)));
+  const sideFields = $derived(fields.filter((f) => ['quota','start_date'].includes(f.key)));
   const vacancyGroups = $derived([
     { id: 'all', label: app.lang === 'uz' ? 'Barchasi' : 'Все', count: items.length },
     { id: 'active', label: app.lang === 'uz' ? 'Faol' : 'Активные', count: items.filter((r) => r.status === 'accepted' && r.vacancy_state === 'open').length },
@@ -35,6 +42,16 @@
 
   async function load() { try { items = (await api.get('/api/hire/requests')).requests.filter((r: any) => !guided || r.data.guided); } catch (e) { err=errText(e); } finally { loading = false; } }
   load();
+  function startCreate() { creating = true; createStep = 'choose'; requestSource = 'new'; data = { quota: 1 }; err = ''; }
+  function continueCreate() {
+    if (requestSource === 'previous' && previousRequests.length) {
+      const previous = structuredClone(previousRequests[0].data ?? {});
+      delete previous.guided;
+      data = previous;
+    } else data = { quota: 1 };
+    createStep = 'form';
+    err = '';
+  }
   async function create(e: Event) {
     e.preventDefault(); if(busy) return; busy=true; err = '';
     try { await api.post('/api/hire/requests', { data, guided }); creating = false; data = {}; toast(ht('hReqSent')); await load(); } catch (x) { err = errText(x); } finally {busy=false;}
@@ -55,7 +72,7 @@
   }
 </script>
 
-{#if !guided || app.user?.roles.includes('head')}<div class="row u-251bc14"><button class="btn grad" onclick={() => { creating = true; err = ''; }}>{guided ? (app.lang==='uz'?'Vakansiya yaratish':'Создать заявку на вакансию') : ht('hNewReq')}</button></div>{/if}
+{#if !guided || app.user?.roles.includes('head')}<div class="row u-251bc14"><button class="btn grad" onclick={startCreate}>{guided ? (app.lang==='uz'?'Vakansiya yaratish':'Создать заявку на вакансию') : ht('hNewReq')}</button></div>{/if}
 
 {#if err && !creating}<p class="alert" role="alert">{err}</p>{/if}
 {#if loading}<p class="muted"><span class="spin"></span></p>
@@ -96,17 +113,37 @@
 
 {#if creating}
   <Modal onclose={() => (creating = false)}>
-    <form class="stack" onsubmit={create}>
-      <h2>{ht('hNewReq')}</h2>
-      {#each fields as f (f.id)}
-        <label class="f">{label(f)}{f.required ? ' *' : ''}
-          {#if f.key === 'dept_id'}<select bind:value={data[f.key]} required={f.required}><option value="">{app.lang==='uz'?'Bo‘limni tanlang':'Выберите отдел'}</option>{#each hs.meta?.departments ?? [] as d}<option value={String(d.id)}>{app.lang==='uz'?d.name_uz:d.name_ru}</option>{/each}</select>
-          {:else if f.type === 'textarea'}<textarea bind:value={data[f.key]} maxlength="2000" required={f.required}></textarea>
-          {:else}<input type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'} bind:value={data[f.key]} required={f.required} />{/if}</label>
-      {/each}
-      {#if err}<p class="alert">{err}</p>{/if}
-      <div class="row u-455f8cc"><button type="button" class="btn" onclick={() => (creating = false)}>{ht('hCancel')}</button><button class="btn grad" disabled={busy}>{ht('hSubmit')}</button></div>
-    </form>
+    {#if createStep === 'choose'}
+      <section class="stack request-choice">
+        <h2>{ht('hNewReq')}</h2>
+        <label><input type="radio" name="request-source" value="new" bind:group={requestSource} /> {app.lang==='uz'?'Yangi ariza':'Новая заявка'}</label>
+        <label class:disabled-choice={!previousRequests.length}><input type="radio" name="request-source" value="previous" bind:group={requestSource} disabled={!previousRequests.length} /> {app.lang==='uz'?'Oldingi arizadagi matnni qo‘llash':'Подставить текст из прошлой заявки'}</label>
+        {#if requestSource==='previous' && previousRequests.length}<p class="muted small">{app.lang==='uz'?'Oxirgi yuborilgan ariza ma’lumotlari olinadi.':'Будут подставлены данные последней отправленной заявки.'}</p>{/if}
+        <div class="row request-actions"><button type="button" class="btn" onclick={() => (creating = false)}>{ht('hCancel')}</button><button type="button" class="btn grad" onclick={continueCreate}>{app.lang==='uz'?'Davom etish':'Продолжить'}</button></div>
+      </section>
+    {:else}
+      <form class="stack request-form" onsubmit={create}>
+        <header class="request-form-head"><h2>{ht('hNewReq')}</h2></header>
+        <div class="request-form-grid">
+          <div class="request-main-fields">
+            {#each mainFields as f (f.id)}
+              <label class="f">{label(f)}{f.required ? ' *' : ''}
+                {#if f.key === 'dept_id'}<select bind:value={data[f.key]} required={f.required}><option value="">{app.lang==='uz'?'Tanlanmagan':'Не выбрано'}</option>{#each hs.meta?.departments ?? [] as d}<option value={String(d.id)}>{app.lang==='uz'?d.name_uz:d.name_ru}</option>{/each}</select>
+                {:else if f.type === 'textarea'}<textarea bind:value={data[f.key]} maxlength="2000" required={f.required}></textarea>
+                {:else}<input type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'} bind:value={data[f.key]} required={f.required} />{/if}</label>
+            {/each}
+          </div>
+          <aside class="request-side-fields">
+            {#each sideFields as f (f.id)}
+              <label class="f">{label(f)}{f.required ? ' *' : ''}<input type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'} min={f.type==='number'?'1':undefined} bind:value={data[f.key]} required={f.required} /></label>
+            {/each}
+            <div class="request-approval"><b>{app.lang==='uz'?'Tasdiqlash uchun yuboriladi':'Отправить на согласование'}</b><span>{app.lang==='uz'?'Ariza Qadam ichida HR’ga yuboriladi':'Заявка будет отправлена HR в Qadam'}</span></div>
+          </aside>
+        </div>
+        {#if err}<p class="alert">{err}</p>{/if}
+        <div class="row request-actions"><button type="button" class="btn" disabled={busy} onclick={() => (creating = false)}>{ht('hCancel')}</button><button class="btn grad" disabled={busy}>{app.lang==='uz'?'Saqlash':'Сохранить'}</button></div>
+      </form>
+    {/if}
   </Modal>
 {/if}
 
@@ -149,4 +186,18 @@
   .decision-note p { margin: .35rem 0 0; white-space: pre-wrap; }
   .link-action { border: 0; padding: 0; background: transparent; color: var(--accent); cursor: pointer; font: inherit; text-align: left; }
   .link-action:hover { text-decoration: underline; }
+  .request-choice { min-width:min(480px,75vw); }
+  .request-choice>label { display:flex; align-items:center; gap:.55rem; padding:.2rem 0; }
+  .request-choice>label.disabled-choice { opacity:.55; }
+  .request-choice input[type="radio"] { accent-color:var(--accent); }
+  .request-actions { justify-content:flex-start; padding-top:.45rem; }
+  .request-form { min-width:min(700px,85vw); }
+  .request-form-head { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
+  .request-form-head h2 { margin:0; }
+  .request-form-grid { display:grid; grid-template-columns:minmax(0,1fr) 190px; gap:1rem; align-items:start; }
+  .request-main-fields,.request-side-fields { display:flex; flex-direction:column; gap:.65rem; }
+  .request-approval { display:flex; flex-direction:column; gap:.25rem; padding:.7rem; border-radius:.5rem; background:var(--card-2); font-size:.8rem; }
+  .request-approval span { color:var(--muted); }
+  .request-form textarea { min-height:120px; }
+  @media(max-width:700px) { .request-form { min-width:0; } .request-form-grid { grid-template-columns:1fr; } .request-side-fields { display:grid; grid-template-columns:1fr 1fr; } .request-side-fields .f:last-child { grid-column:1/-1; } }
 </style>
