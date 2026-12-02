@@ -133,8 +133,9 @@ export async function socialRoutes(app: FastifyInstance) {
   });
 
   app.post('/api/me/presence', auth, async (req, reply) => {
-    await q(`UPDATE users SET last_active_at=now() WHERE id=$1 AND show_presence
-      AND (last_active_at IS NULL OR last_active_at < now() - interval '45 seconds')`, [req.user!.id]);
+    await q(`UPDATE users SET activity_at=now(),
+      last_active_at=CASE WHEN show_presence THEN now() ELSE NULL END
+      WHERE id=$1 AND (activity_at IS NULL OR activity_at < now() - interval '45 seconds')`, [req.user!.id]);
     return reply.code(204).send();
   });
 
