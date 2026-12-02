@@ -151,9 +151,19 @@
   onMount(() => {
     const onDoubleClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
-      const bubble = target?.closest('.ch-bub');
-      if (!bubble || target?.closest('a,button,input,textarea,select,[contenteditable="true"]')) return;
-      const row = bubble.closest<HTMLElement>('[data-id]');
+      if (!target || target.closest('a,button,input,textarea,select,[contenteditable="true"]')) return;
+      const bubble = target.closest('.ch-bub');
+      let row = bubble?.closest<HTMLElement>('.ch-m[data-id]') ?? null;
+      if (!row && target.closest('.ch-list') && box) {
+        const rows = [...box.querySelectorAll<HTMLElement>('.ch-m[data-id]')];
+        let nearestDistance = Number.POSITIVE_INFINITY;
+        for (const candidate of rows) {
+          const rect = candidate.getBoundingClientRect();
+          const distance = e.clientY < rect.top ? rect.top - e.clientY : e.clientY > rect.bottom ? e.clientY - rect.bottom : 0;
+          if (distance < nearestDistance) { nearestDistance = distance; row = candidate; }
+        }
+        if (nearestDistance > 28) row = null;
+      }
       const message = row ? msgs.find((m) => m.id === Number(row.dataset.id)) : null;
       if (message) onMessageDoubleClick(e, message);
     };
