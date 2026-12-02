@@ -361,6 +361,7 @@ export async function chatRoutes(app: FastifyInstance) {
       await q(`INSERT INTO chat_members(channel,user_id) VALUES($1,$2),($1,$3)`, [ch, u.id, peer]);
       await q(`INSERT INTO chat_reads(user_id,channel,last_id) VALUES($1,$3,0),($2,$3,0) ON CONFLICT DO NOTHING`, [u.id, peer, ch]);
     } else await q(`INSERT INTO chat_members(channel,user_id) VALUES($1,$2),($1,$3) ON CONFLICT (channel,user_id) DO UPDATE SET left_at=NULL`, [ch, u.id, peer]);
+    chatChanged(ch);
     return { channel: ch };
   });
 
@@ -379,6 +380,7 @@ export async function chatRoutes(app: FastifyInstance) {
     await sysMsg(ch, u.id, { type: 'created', actor: u.name, name });
     await notify(ids, 'chat', `👥 ${name}`, `${u.name}`, `#/chat/${encodeURIComponent(ch)}`);
     await audit(req, 'chat_group_create', ch, { name, members: ids.length });
+    chatChanged(ch);
     return { channel: ch };
   });
 
