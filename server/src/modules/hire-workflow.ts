@@ -10,10 +10,12 @@ const visible = `( $1::boolean OR ($4::boolean AND p.flow_step='ready') OR EXIST
 export async function hireWorkflowRoutes(app: FastifyInstance) {
   app.get('/api/hire/workflow', access, async (req) => {
     const u = req.user!, all = u.roles.includes('hr'), onboardingAdmin = u.roles.includes('admin');
-    const rows = (await q(`SELECT p.*,a.first_name,a.last_name,v.title,v.state AS vacancy_state,
+    const rows = (await q(`SELECT p.*,a.first_name,a.last_name,a.phone,v.title,v.state AS vacancy_state,
       ARRAY(SELECT m.user_id FROM hire_vacancy_members m WHERE m.vacancy_id=p.vacancy_id AND m.role='hm') AS head_ids,
       h.id AS approval_id,h.status AS approval_status,h.reviewer_id,h.summary AS approval_summary,h.snapshot,h.reason AS decision_reason,
       EXISTS(SELECT 1 FROM hire_resumes r WHERE r.applicant_id=p.applicant_id) AS has_resume,
+      (SELECT ar.result->>'recommendation' FROM hire_ai_reviews ar WHERE ar.pipeline_id=p.id AND ar.result->>'kind' IS DISTINCT FROM 'screen'
+        ORDER BY ar.id DESC LIMIT 1) AS ai_recommendation,
       EXISTS(SELECT 1 FROM hire_ai_reviews ar WHERE ar.pipeline_id=p.id AND ar.result->>'kind' IS DISTINCT FROM 'screen'
         AND NOT EXISTS(SELECT 1 FROM hire_resumes r WHERE r.applicant_id=p.applicant_id AND r.created_at>ar.created_at)
         AND NOT EXISTS(SELECT 1 FROM hire_applicant_profile pr WHERE pr.applicant_id=p.applicant_id AND pr.updated_at>ar.created_at)) AS has_ai
@@ -30,9 +32,19 @@ export async function hireWorkflowRoutes(app: FastifyInstance) {
       WHERE pipeline_id=ANY($1::int[]) ORDER BY l.id DESC`,[ids])).rows : [];
     const heads = (await q(`SELECT DISTINCT u.id,u.name FROM users u JOIN user_roles r ON r.user_id=u.id AND r.role='head'
       WHERE u.active AND u.employment<>'dismissed' AND NOT u.is_system ORDER BY u.name`)).rows;
-    const vacancies = all ? (await q(`SELECT id,title,node_id FROM hire_vacancies
-      WHERE guided AND state='open' ORDER BY created_at DESC`)).rows : [];
+    const vacancies = all ? (await q(`SELECT id,title,node_id,state FROM hire_vacancies
+      WHERE guided ORDER BY created_at DESC`)).rows : [];
     return { pipelines:rows, interviews, history, heads, vacancies, today:tzDate() };
+  });
+
+  app.patch('/api/hire/workflow/:id/bucket',hr,async(req,reply)=>{
+    const id=Number((req.params as any).id), b=(req.body??{}) as any;
+    const bucket=b.bucket===null?null:String(b.bucket??'');
+    if(!Number.isInteger(id)||id<1||!([null,'match','reserve'] as any[]).includes(bucket)) return reply.code(400).send({error:'invalid'});
+    const r=await q(`UPDATE hire_pipeline p SET guided_bucket=$2
+      FROM hire_vacancies v WHERE p.id=$1 AND v.id=p.vacancy_id AND v.guided
+      AND p.flow_step NOT IN ('hired','rejected') RETURNING p.id`,[id,bucket]);
+    return r.rowCount?{ok:true}:reply.code(404).send({error:'not_found'});
   });
 
   app.post('/api/hire/workflow/:id/action',hr,async(req,reply)=>{
@@ -51,6 +63,8 @@ export async function hireWorkflowRoutes(app: FastifyInstance) {
           AND NOT EXISTS(SELECT 1 FROM hire_applicant_profile pr WHERE pr.applicant_id=$2 AND pr.updated_at>ar.created_at)
           ORDER BY ar.id DESC LIMIT 1`,[id,p.applicant_id])).rows[0];
         if(!ai) return 'approval_ai_required';
+        step='phone';
+      } else if(b.action==='call' && p.flow_step==='resume') {
         step='phone';
       } else if(b.action==='phone' && p.flow_step==='phone') {
         if(!note) return 'reason_required';
