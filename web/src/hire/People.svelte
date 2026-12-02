@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api } from '../lib/api';
+  import { app } from '../lib/state.svelte';
   import Modal from '../components/Modal.svelte';
 import AddCandidate from './AddCandidate.svelte';
   import { hs, isRec, toast, errText, ht, hg, fullName } from './store.svelte';
@@ -8,6 +9,12 @@ import AddCandidate from './AddCandidate.svelte';
   let items: any[] = $state([]), total = $state(0), loading = $state(true), failed = $state(false);
   let creating = $state(false), picking = $state(false), people: any[] = $state([]);
   let tm: ReturnType<typeof setTimeout>;
+  $effect(() => {
+    if (app.route.startsWith('/hire/people?') && new URLSearchParams(app.route.split('?')[1]).has('add') && isRec()) {
+      creating = true;
+      history.replaceState(null, '', `${location.pathname}${location.search}#/hire/people`);
+    }
+  });
   const pages = $derived(Math.max(1, Math.ceil(total / 30)));
 
   async function load() {

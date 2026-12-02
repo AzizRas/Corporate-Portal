@@ -355,13 +355,23 @@ export async function hireRoutes(app: FastifyInstance) {
     let rows = (await q('SELECT * FROM hire_vacancies ORDER BY created_at DESC,id DESC')).rows;
     if (!isRec(u)) { const ids = await hmVacIds(u); rows = rows.filter((v) => ids.includes(v.id)); }
     if (['open', 'hold', 'closed'].includes(st)) rows = rows.filter((v) => v.state === st);
-    const cnt = (await q('SELECT p.vacancy_id,s.type,count(*)::int AS n FROM hire_pipeline p JOIN hire_statuses s ON s.id=p.status_id GROUP BY p.vacancy_id,s.type')).rows;
+    const cnt = (await q('SELECT p.vacancy_id,s.id AS status_id,s.type,count(*)::int AS n FROM hire_pipeline p JOIN hire_statuses s ON s.id=p.status_id GROUP BY p.vacancy_id,s.id,s.type')).rows;
     const mem = (await q('SELECT m.vacancy_id,m.role,u.id,u.name FROM hire_vacancy_members m JOIN users u ON u.id=m.user_id')).rows;
+    const late = (await q(`SELECT p.vacancy_id,count(*)::int AS n FROM hire_pipeline p JOIN hire_statuses s ON s.id=p.status_id
+      WHERE s.max_days IS NOT NULL AND s.type NOT IN ('hired','rejected')
+      AND p.status_changed_at < now() - (s.max_days * interval '1 day') GROUP BY p.vacancy_id`)).rows;
+    const owners = (await q(`SELECT v.id,u.name FROM hire_vacancies v JOIN users u ON u.id=v.owner_id`)).rows;
+    const requestCounts = (await q(`SELECT vacancy_id,count(*)::int AS n FROM hire_requests WHERE vacancy_id IS NOT NULL GROUP BY vacancy_id`)).rows;
     return {
       vacancies: rows.map((v) => {
         const c = cnt.filter((x) => x.vacancy_id === v.id);
         return { ...v, total: c.reduce((s, x) => s + x.n, 0), active: c.filter((x) => !['rejected', 'hired'].includes(x.type)).reduce((s, x) => s + x.n, 0),
-          hired: (c.find((x) => x.type === 'hired') ?? { n: 0 }).n, members: mem.filter((m) => m.vacancy_id === v.id) };
+          hired: c.filter((x) => x.type === 'hired').reduce((s, x) => s + x.n, 0),
+          status_counts: Object.fromEntries(c.map((x) => [x.status_id, x.n])),
+          late_count: Number(late.find((x) => x.vacancy_id === v.id)?.n ?? 0),
+          owner_name: owners.find((x) => x.id === v.id)?.name ?? '',
+          request_count: Number(requestCounts.find((x) => x.vacancy_id === v.id)?.n ?? 0),
+          members: mem.filter((m) => m.vacancy_id === v.id) };
       }),
     };
   });
@@ -371,8 +381,10 @@ export async function hireRoutes(app: FastifyInstance) {
     const pos = S(b.position_code, 10) || null;
     if (pos && !POSITIONS[pos]) return err(reply, 400, 'invalid');
     const id = await tx(async (c) => {
-      const r = await c.query(`INSERT INTO hire_vacancies(title,dept_id,position_code,description,quota,owner_id,node_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-        [title, I(b.dept_id) || null, pos, S(b.description ?? b.requirements, 5000), Math.max(1, I(b.quota) || 1), req.user!.id, I(b.node_id) || null]);
+      const r = await c.query(`INSERT INTO hire_vacancies(title,dept_id,position_code,description,quota,owner_id,node_id,salary_range,category,opening_reason)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+        [title, I(b.dept_id) || null, pos, S(b.description ?? b.requirements, 5000), Math.max(1, I(b.quota) || 1), req.user!.id, I(b.node_id) || null,
+          S(b.salary_range, 200), S(b.category, 120), S(b.opening_reason, 500)]);
       await c.query(`INSERT INTO hire_vacancy_members(vacancy_id,user_id,role) VALUES($1,$2,'recruiter')`, [r.rows[0].id, req.user!.id]);
       await stateLog(c, r.rows[0].id, 'open', req.user!.id);
       return r.rows[0].id as number;
@@ -409,8 +421,12 @@ export async function hireRoutes(app: FastifyInstance) {
     const b = (req.body ?? {}) as any;
     const pos = b.position_code === undefined ? v.position_code : (S(b.position_code, 10) || null);
     if (pos && !POSITIONS[pos]) return err(reply, 400, 'invalid');
-    const r = await q(`UPDATE hire_vacancies SET title=$1,dept_id=$2,position_code=$3,description=$4,quota=$5,node_id=$7,updated_at=now() WHERE id=$6 RETURNING *`,
-      [S(b.title, 120) || v.title, b.dept_id === undefined ? v.dept_id : (I(b.dept_id) || null), pos, b.description === undefined ? v.description : S(b.description, 5000), Math.max(1, I(b.quota) || v.quota), v.id, b.node_id === undefined ? v.node_id : (I(b.node_id) || null)]);
+    const r = await q(`UPDATE hire_vacancies SET title=$1,dept_id=$2,position_code=$3,description=$4,quota=$5,node_id=$7,
+      salary_range=$8,category=$9,opening_reason=$10,updated_at=now() WHERE id=$6 RETURNING *`,
+      [S(b.title, 120) || v.title, b.dept_id === undefined ? v.dept_id : (I(b.dept_id) || null), pos,
+        b.description === undefined ? v.description : S(b.description, 5000), Math.max(1, I(b.quota) || v.quota), v.id,
+        b.node_id === undefined ? v.node_id : (I(b.node_id) || null), S(b.salary_range ?? v.salary_range, 200),
+        S(b.category ?? v.category, 120), S(b.opening_reason ?? v.opening_reason, 500)]);
     return { vacancy: r.rows[0] };
   });
   app.post('/api/hire/vacancies/:id/state', R_ONLY, async (req, reply) => {
@@ -525,8 +541,11 @@ export async function hireRoutes(app: FastifyInstance) {
     const vid = await tx(async (c) => {
       const locked = (await c.query('SELECT status FROM hire_requests WHERE id=$1 FOR UPDATE', [rq.id])).rows[0];
       if (locked.status !== 'new') return null;
-      const v = await c.query(`INSERT INTO hire_vacancies(title,dept_id,position_code,description,quota,owner_id,node_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-        [S(b.title || d.title, 120) || `Заявка №${rq.id}`, I(b.dept_id) || null, pos && POSITIONS[pos] ? pos : null, S(d.description, 5000), Math.max(1, I(d.quota) || 1), me.id, I(b.node_id) || rq.node_id || null]);
+      const v = await c.query(`INSERT INTO hire_vacancies(title,dept_id,position_code,description,quota,owner_id,node_id,salary_range,category,opening_reason)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+        [S(b.title || d.title, 120) || `Заявка №${rq.id}`, I(b.dept_id) || I(d.dept_id) || null, pos && POSITIONS[pos] ? pos : null,
+          S(d.description, 5000), Math.max(1, I(d.quota) || 1), me.id, I(b.node_id) || rq.node_id || null,
+          S(d.salary_range, 200), S(d.category, 120), S(d.opening_reason, 500)]);
       await c.query(`INSERT INTO hire_vacancy_members(vacancy_id,user_id,role) VALUES($1,$2,'recruiter')`, [v.rows[0].id, me.id]);
       if (rq.requester_id !== me.id) await c.query(`INSERT INTO hire_vacancy_members(vacancy_id,user_id,role) VALUES($1,$2,'hm')`, [v.rows[0].id, rq.requester_id]);
       await c.query('UPDATE hire_vacancies SET guided=$2 WHERE id=$1', [v.rows[0].id, !!d.guided]);
