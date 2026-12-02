@@ -25,6 +25,7 @@
   const todayInterviews=$derived(openInterviews.filter((i:any)=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tashkent'}).format(new Date(i.starts_at))===data?.today));
   const pending=(p:any)=>openInterviews.some((i:any)=>i.pipeline_id===p.id);
   const done=(p:any)=>(data?.interviews??[]).some((i:any)=>i.pipeline_id===p.id && i.kind!=='phone' && i.status==='done');
+  const finalDone=(p:any)=>(data?.interviews??[]).some((i:any)=>i.pipeline_id===p.id && i.kind==='final' && i.status==='done');
   const choices=(p:any)=>(data?.heads??[]).filter((h:any)=>p.head_ids.includes(h.id) && h.id!==app.user?.id);
   const bucketOf=(p:any)=>p.guided_bucket||(p.ai_recommendation==='advance'?'match':p.ai_recommendation==='reserve'?'reserve':'');
   const candidatePipelines=$derived((data?.pipelines??[]).filter((p:any)=>
@@ -40,7 +41,7 @@
   }
   async function load(){try{data=await api.get('/api/hire/workflow');error='';}catch(e){error=message(e);}}
   onMount(()=>{load();pushState().then(s=>push=s).catch(()=>push='off');const timer=setInterval(()=>{if(!modal&&!busy)load();},60000);return()=>clearInterval(timer);});
-  function show(kind:string,p:any){modal={kind,p};note='';date='';error='';reviewer=choices(p)[0]?.id??0;form={starts_local:'',kind:p.flow_step==='phone'?'phone':'office',place:'',link:'',people:[],duration_min:60};}
+  function show(kind:string,p:any,interviewKind?:string){modal={kind,p};note='';date='';error='';reviewer=choices(p)[0]?.id??0;form={starts_local:'',kind:interviewKind??(p.flow_step==='phone'?'phone':'office'),place:'',link:'',people:[],duration_min:60};}
   async function action(p:any,action:string){if(busy)return;busy=true;error='';try{await api.post(`/api/hire/workflow/${p.id}/action`,{action,note,start_date:date});modal=null;await load();}catch(e){error=message(e);}finally{busy=false;}}
   async function setBucket(p:any,bucket:string|null){if(busy)return;busy=true;error='';try{await api.patch(`/api/hire/workflow/${p.id}/bucket`,{bucket});await load();}catch(e){error=message(e);}finally{busy=false;}}
   async function submit(e:Event){e.preventDefault();if(busy)return;const {kind,p}=modal;
@@ -115,9 +116,17 @@
         {#if hr&&tab==='candidates'&&p.flow_step!=='rejected'&&p.flow_step!=='hired'}<button class="btn" disabled={busy||bucketOf(p)==='match'} onclick={()=>setBucket(p,'match')}>{tr('Mos keladiganlarga qo‘shish','В подходящие')}</button><button class="btn" disabled={busy||bucketOf(p)==='reserve'} onclick={()=>setBucket(p,'reserve')}>{tr('Rezervga olish','В резерв')}</button>{#if p.guided_bucket}<button class="btn" disabled={busy} onclick={()=>setBucket(p,null)}>{tr('Belgini olib tashlash','Снять отметку')}</button>{/if}{/if}
         {#if hr && p.vacancy_state==='open'}
           {#if p.flow_step==='resume'}<button class="btn grad" disabled={busy} onclick={()=>action(p,'call')}>{tr('Telefon suhbatini boshlash','Начать телефонный разговор')}</button>{#if p.has_resume}<button class="btn" disabled={busy||!p.has_ai} onclick={()=>action(p,'screen')}>{tr('AI tahlilidan keyin davom etish','Продолжить после анализа ИИ')}</button>{/if}{/if}
-          {#if ['phone','interview'].includes(p.flow_step)&&!pending(p)}<button class="btn grad" onclick={()=>show('schedule',p)}>{tr('Suhbat belgilash','Назначить собеседование')}</button>{/if}
+          {#if p.flow_step==='phone'&&!pending(p)}<button class="btn grad" onclick={()=>show('schedule',p)}>{tr('Telefon suhbatini belgilash','Назначить звонок')}</button>{/if}
+          {#if p.flow_step==='interview'&&!done(p)&&!pending(p)}<button class="btn grad" onclick={()=>show('schedule',p)}>{tr('Uchrashuv belgilash','Назначить встречу')}</button>{/if}
           {#if p.flow_step==='phone'&&!pending(p)}<button class="btn" onclick={()=>show('phone',p)}>{tr('Telefon suhbati o‘tkazildi','Звонок уже состоялся')}</button>{/if}
-          {#if p.flow_step==='interview'&&done(p)&&!pending(p)}<button class="btn grad" disabled={!choices(p).length} onclick={()=>show('approval',p)}>{tr('Rahbarga yuborish','Передать руководителю')}</button>{/if}
+          {#if p.flow_step==='interview'&&done(p)&&!pending(p)}
+            <section class="next-step" aria-label={tr('Suhbatdan keyingi qadam','Следующий шаг после собеседования')}>
+              <h3>{finalDone(p)?tr('Yakuniy suhbat tugadi. Keyingi qadam:','Заключительная встреча завершена. Следующий шаг:'):tr('Uchrashuv yakunlandi. Endi nima qilamiz?','Встреча завершена. Что делаем дальше?')}</h3>
+              {#if !finalDone(p)}<p>{tr('Nomzod bilan yana yakuniy suhbat o‘tkazishingiz yoki bu bosqichni o‘tkazib yuborib qarorga yuborishingiz mumkin.','Можно провести с кандидатом заключительную встречу или пропустить её и отправить кандидата на решение.')}</p><button class="btn" onclick={()=>show('schedule',p,'final')}>{tr('Yakuniy suhbat belgilash','Назначить заключительную встречу')}</button>{/if}
+              {#if choices(p).length}<button class="btn grad" onclick={()=>show('approval',p)}>{tr(finalDone(p)?'Ishga olish qaroriga yuborish':'Yakuniy suhbatsiz qarorga yuborish',finalDone(p)?'Передать на решение о найме':'Передать на решение без заключительной встречи')}</button>
+              {:else}<p class="muted">{tr('Qaror berish uchun bu vakansiyaga bo‘lim boshlig‘i biriktirilmagan. Vakansiya sozlamalarida mas’ul bo‘lim boshlig‘ini biriktiring.','К вакансии не назначен руководитель отдела. Укажите ответственного руководителя в настройках вакансии.')}</p>{/if}
+            </section>
+          {/if}
           {#if p.flow_step==='approved'}<button class="btn grad" onclick={()=>show('start',p)}>{tr('Ishga chiqish sanasini belgilash','Назначить дату выхода')}</button>{/if}
           {#if ['resume','phone','interview'].includes(p.flow_step)}<button class="btn" onclick={()=>show('reject',p)}>{tr('Rad etish','Отклонить')}</button>{/if}
         {/if}
@@ -158,6 +167,7 @@
 <style>
   .guide-intro { margin-bottom: 1rem; } .guide-intro p { margin: .6rem 0; }
   .candidate-tabs { margin-bottom:.75rem; } .candidate-filters { align-items:end; margin-bottom:1rem; } .candidate-filters .f { min-width:min(20rem,100%); } .add-candidate { align-self:end; }
+  .next-step { display:grid; gap:.65rem; padding:1rem; border:1px solid var(--border); border-radius:.8rem; background:var(--card-2); } .next-step h3,.next-step p { margin:0; }
   .guide-tabs,.guide-actions { display:flex;flex-wrap:wrap;gap:.65rem; } .guide-tabs { margin:1rem 0 1.5rem; }
   .next { font-weight:650;background:var(--card-2);padding:.8rem 1rem;border-radius:.65rem;border-left:3px solid var(--accent); }
   summary { cursor:pointer;font-weight:600; } details { border-top:1px solid var(--border);padding-top:.8rem; }
