@@ -4,6 +4,7 @@
   import { wt } from '../lib/w18n';
   import Modal from '../components/Modal.svelte';
   import Avatar from '../components/Avatar.svelte';
+  import Icon from '../components/Icon.svelte';
 
   let { chan, people, onclose, onchange }: { chan: any; people: any[]; onclose: () => void; onchange: (leave?: boolean) => void } = $props();
   let data: any = $state(null), err = $state(''), find = $state(''), adding = $state(false), picked: number[] = $state([]), name = $state(''), busy = $state(false);
@@ -43,7 +44,7 @@
         </header>
 
         <div class="group-quick-actions">
-          <button class="group-action" disabled={busy} onclick={toggleMute}><span>{chan.muted ? '🔔' : '🔕'}</span><small>{chan.muted ? wt('ch_unmute') : wt('ch_mute')}</small></button>
+          <button class="group-action" disabled={busy} onclick={toggleMute}><Icon name={chan.muted ? 'bell' : 'mute'} inline /><small>{chan.muted ? wt('ch_unmute') : wt('ch_mute')}</small></button>
           {#if canManage}<button class="group-action" onclick={() => { view = 'settings'; moreOpen = false; }}><span>⚙</span><small>{wt('ch_manage')}</small></button>{/if}
           <button class="group-action" disabled={busy} onclick={() => run(() => api.post(`/api/chat/${enc}/leave`), true)}><span>↪</span><small>{wt('ch_leave')}</small></button>
           <button class="group-action" aria-expanded={moreOpen} onclick={() => moreOpen = !moreOpen}><span>•••</span><small>{wt('ch_more')}</small></button>
@@ -97,9 +98,9 @@
         <div class="setting-row"><span>◉</span><div><b>{wt('ch_group_type')}</b><small>{wt('ch_private')} · {wt('ch_invite_only')}</small></div><strong>{wt('ch_private')}</strong></div>
         <h3 class="settings-section-title">{wt('ch_permissions')}</h3>
         <div class="setting-row"><span>✓</span><div><b>{wt('ch_perm_send')}</b><small>{wt('ch_everyone')}</small></div><strong class="perm-on">✓</strong></div>
-        <div class="setting-row"><span>＋</span><div><b>{wt('ch_perm_add')}</b><small>{wt('ch_admins_only')}</small></div><strong>🔒</strong></div>
-        <div class="setting-row"><span>⌑</span><div><b>{wt('ch_perm_pin')}</b><small>{wt('ch_admins_only')}</small></div><strong>🔒</strong></div>
-        <div class="setting-row"><span>✎</span><div><b>{wt('ch_perm_info')}</b><small>{wt('ch_admins_only')}</small></div><strong>🔒</strong></div>
+        <div class="setting-row"><span>＋</span><div><b>{wt('ch_perm_add')}</b><small>{wt('ch_admins_only')}</small></div><strong><Icon name="lock" inline /></strong></div>
+        <div class="setting-row"><span>⌑</span><div><b>{wt('ch_perm_pin')}</b><small>{wt('ch_admins_only')}</small></div><strong><Icon name="lock" inline /></strong></div>
+        <div class="setting-row"><span>✎</span><div><b>{wt('ch_perm_info')}</b><small>{wt('ch_admins_only')}</small></div><strong><Icon name="lock" inline /></strong></div>
         <div class="settings-links">
           <button onclick={() => view = 'info'}><span>♙</span><b>{wt('ch_admins')}</b><em>{data.members.filter((m: any) => m.role === 'owner' || m.role === 'admin').length}</em></button>
           <button onclick={() => view = 'info'}><span>♧</span><b>{wt('ch_members')}</b><em>{data.count}</em></button>
