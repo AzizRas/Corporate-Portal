@@ -114,7 +114,8 @@ export async function socialRoutes(app: FastifyInstance) {
     if (!Number.isInteger(id) || id < 1 || id > 2147483647) return reply.code(404).send({ error: 'not_found' });
     const scope = await peopleScope(req.user!);
     const person = (await q(`SELECT u.id,u.name,u.position,u.avatar_v,d.name_ru AS dept_ru,d.name_uz AS dept_uz,
-      CASE WHEN u.show_presence THEN date_trunc('minute',u.last_active_at) END AS last_active_at
+      CASE WHEN u.show_presence THEN date_trunc('minute',u.last_active_at) END AS last_active_at,
+      NOT u.show_presence AS recently
       FROM users u LEFT JOIN departments d ON d.id=u.dept_id
       WHERE u.id=$2 AND u.active AND NOT ${SYSTEM_USER_SQL} AND ($1::int[] IS NULL OR u.node_id=ANY($1))`, [scope,id])).rows[0];
     if (!person) return reply.code(404).send({ error: 'not_found' });
