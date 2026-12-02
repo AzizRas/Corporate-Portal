@@ -1,6 +1,6 @@
 // Чат: общий канал, отделы и внешние подразделения (состав по дереву), личные чаты и группы с ролями, файлы, ответы, @упоминания,
 // прочитано, закреплённое, поиск по истории. Личные чаты и группы читают только их участники — админ тоже нет.
-import { deleteFile, getFile, putFile } from '../storage.js';
+import { deleteFile, getFile, putFile, storageKind } from '../storage.js';
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { q, tx } from '../db.js';
@@ -48,8 +48,13 @@ const shape = (m: any, viewerId: number) => ({
   reactions: (m.reactions ?? []).map(({ users, ...reaction }: any) => ({ ...reaction, has_mine: users.includes(viewerId) })),
   reply_body: m.reply_body ? String(m.reply_body).slice(0, 140) : null
 });
-const markRead = (uid: number, ch: string, id: number) =>
-  q(`INSERT INTO chat_reads(user_id,channel,last_id) VALUES($1,$2,$3) ON CONFLICT (user_id,channel) DO UPDATE SET last_id=GREATEST(chat_reads.last_id,$3)`, [uid, ch, id]);
+const markRead = async (uid: number, ch: string, id: number) => {
+  const r = await q(`INSERT INTO chat_reads(user_id,channel,last_id) VALUES($1,$2,$3)
+    ON CONFLICT (user_id,channel) DO UPDATE SET last_id=EXCLUDED.last_id
+    WHERE chat_reads.last_id < EXCLUDED.last_id RETURNING last_id`, [uid, ch, id]);
+  if (r.rowCount) chatBus.emit(`chat:${ch}`, { type: 'read', channel: ch, userId: uid, lastId: id });
+  return r;
+};
 
 let hooked = false;
 const typing = new Map<string, Map<number, ReturnType<typeof setTimeout>>>();
@@ -121,7 +126,7 @@ export async function chatRoutes(app: FastifyInstance) {
     return { messages: msgs, updated, now, typing: activeTyping, peer, has_more: more, readers, channel: c, can_moderate: canModerate(u, c) };
   });
 
-  async function post(req: any, reply: any, ch: string, fields: { body: string; reply_to?: number; mentions?: number[]; sticker?: any; fwd_from?: string }, file?: { name: string; mime: string; size: number; path: string }) {
+  async function post(req: any, reply: any, ch: string, fields: { body: string; reply_to?: number; mentions?: number[]; sticker?: any; fwd_from?: string }, file?: { name: string; mime: string; size: number; path: string; data?: Buffer | null }) {
     const u = req.user as AuthUser;
     const c = await chatAccess(u, ch);
     if (!c) return err(reply, 403, 'forbidden');
@@ -160,7 +165,7 @@ export async function chatRoutes(app: FastifyInstance) {
     }
     const finalBody = body || (fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : '🎨 [Стикер]');
     const id = Number((await q('INSERT INTO chat_messages(channel,user_id,body,reply_to,mentions,sticker,fwd_from) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id', [ch, u.id, finalBody, replyTo, mentions, sticker, fields.fwd_from?.slice(0, 80) ?? null])).rows[0].id);
-    if (file) await q('INSERT INTO chat_files(message_id,name,mime,size,path) VALUES($1,$2,$3,$4,$5)', [id, file.name, file.mime, file.size, file.path]);
+    if (file) await q('INSERT INTO chat_files(message_id,name,mime,size,path,data) VALUES($1,$2,$3,$4,$5,$6)', [id, file.name, file.mime, file.size, file.path, file.data ?? null]);
     await markRead(u.id, ch, id);
     const link = `#/chat/${encodeURIComponent(ch)}`, preview = (body || (fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : `📎 ${file?.name ?? ''}`)).slice(0, 160);
     await notify(mentions, 'mention', `@ ${u.name}`, preview, link);
@@ -286,17 +291,18 @@ export async function chatRoutes(app: FastifyInstance) {
     const buf = await file.toBuffer();
     if (buf.length > 10 * 1024 * 1024) return err(reply, 413, 'too_big');
     const rel = `chat/${crypto.randomUUID()}.${ext}`;
+    const useObjectStorage = storageKind() === 's3';
     try { await putFile(rel, buf, MIME[ext] ?? 'application/octet-stream'); } catch (e) { req.log.error(e); return err(reply, 502, 'storage'); }
     const f = (file.fields as any) ?? {};
     const res: any = await post(req, reply, ch, { body: String(f.body?.value ?? ''), reply_to: Number(f.reply_to?.value) || undefined },
-      { name: file.filename.slice(0, 120), mime: MIME[ext] ?? 'application/octet-stream', size: buf.length, path: rel });
+      { name: file.filename.slice(0, 120), mime: MIME[ext] ?? 'application/octet-stream', size: buf.length, path: rel, data: useObjectStorage ? null : buf });
     if (!res?.ok) await deleteFile(rel);
     return res;
   });
   app.get('/api/chat/file/:id', auth, async (req, reply) => {
     const f = (await q(`SELECT f.*,m.channel FROM chat_files f JOIN chat_messages m ON m.id=f.message_id WHERE f.id=$1`, [Number((req.params as any).id)])).rows[0];
     if (!f || !(await chatAccess(req.user!, f.channel))) return err(reply, 404, 'not_found');
-    const buf = await getFile(f.path).catch(() => null);
+    const buf = f.data ? Buffer.from(f.data) : await getFile(f.path).catch(() => null);
     if (!buf) return err(reply, 404, 'not_found');
     const inline = IMAGE.test(f.mime);
     reply.header('content-type', f.mime).header('x-content-type-options', 'nosniff').header('cache-control', 'private, max-age=3600')

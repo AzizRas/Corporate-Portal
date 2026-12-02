@@ -151,6 +151,11 @@
 .ch-who small.former { color: #f59e0b; }
 .ch-img { max-width: min(340px, 100%); max-height: 280px; border-radius: 12px; display: block; margin-bottom: 4px; cursor: pointer; transition: opacity .15s; }
 .ch-img:hover { opacity: .95; }
+.ch-img-open { display:block; max-width:100%; padding:0; border:0; background:transparent; cursor:zoom-in; }
+.ch-image-dialog { position:fixed; inset:0; width:min(94vw, 1200px); height:min(92vh, 900px); max-width:none; max-height:none; padding:48px 20px 20px; border:1px solid var(--border); border-radius:16px; background:var(--card); color:var(--text); }
+.ch-image-dialog::backdrop { background:rgba(0,0,0,.82); }
+.ch-image-dialog > img { display:block; width:100%; height:100%; object-fit:contain; }
+.ch-image-close { position:absolute; top:8px; right:10px; width:38px; height:38px; border:0; border-radius:50%; background:var(--card-2); color:inherit; font-size:26px; cursor:pointer; }
 .ch-file { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 10%, transparent); color: inherit; text-decoration: none; margin-bottom: 4px; }
 .ch-file span { display: flex; flex-direction: column; min-width: 0; }
 .ch-file b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
