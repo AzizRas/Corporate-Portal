@@ -26,6 +26,7 @@
   const pending=(p:any)=>openInterviews.some((i:any)=>i.pipeline_id===p.id);
   const done=(p:any)=>(data?.interviews??[]).some((i:any)=>i.pipeline_id===p.id && i.kind!=='phone' && i.status==='done');
   const choices=(p:any)=>(data?.heads??[]).filter((h:any)=>p.head_ids.includes(h.id) && h.id!==app.user?.id);
+  function goTab(next:string){tab=next;applicantId=0;const hash=next==='requests'?'#/team/hire':`#/team/hire?tab=${encodeURIComponent(next)}`;if(location.hash!==hash)location.hash=hash;}
   function message(e:unknown) {
     const code=e instanceof ApiError?e.code:'';
     const messages:Record<string,[string,string]>={reason_required:['Xulosa yoki rad etish sababini yozing.','Укажите заключение или причину отказа.'],approval_ai_required:['Rezyumeni yuklang va yangi AI tahlilini bajaring.','Загрузите резюме и выполните актуальный анализ ИИ.'],approval_ai_stale:['Rezyume yangilangan. AI tahlilini qayta bajaring.','Резюме изменилось. Повторите анализ ИИ.'],interview_required:['Avval uchrashuvni o‘tkazing va xulosasini yozing.','Сначала завершите встречу и запишите заключение.'],interview_pending:['Avval belgilangan suhbatni yakunlang yoki bekor qiling.','Завершите или отмените уже назначенную встречу.'],invalid:['Sana va kiritilgan ma’lumotlarni tekshiring.','Проверьте дату и введённые данные.'],stale:['Holat o‘zgardi. Sahifani yangilang.','Состояние изменилось. Обновите страницу.']};
@@ -60,10 +61,10 @@
   </details>
 </section>
 <nav class="guide-tabs" aria-label={tr('Ishga qabul qilish bo‘limlari','Разделы найма')}>
-  {#each tabs as t}<button class="btn" class:grad={tab===t[0]} aria-current={tab===t[0]?'page':undefined} onclick={()=>{tab=t[0];}}>{t[1]}{t[0]==='interviews'?` (${openInterviews.length})`:''}</button>{/each}
+  {#each tabs as t}<button class="btn" class:grad={tab===t[0]} aria-current={tab===t[0]?'page':undefined} onclick={()=>goTab(t[0])}>{t[1]}{t[0]==='interviews'?` (${openInterviews.length})`:''}</button>{/each}
 </nav>
 {#if error&&!modal}<div class="alert" role="alert">{error} <button class="btn" onclick={load}>{tr('Qayta urinish','Повторить')}</button></div>{/if}
-{#if tab==='requests'}<Requests guided />
+{#if tab==='requests'}<Requests guided onopenCandidates={()=>goTab('candidates')} />
 {:else if !data}<p>{tr('Yuklanmoqda…','Загрузка…')}</p>
 {:else if tab==='interviews'}
   <h2>{tr('Bugungi suhbatlar','Сегодняшние встречи')} · {todayInterviews.length}</h2>
