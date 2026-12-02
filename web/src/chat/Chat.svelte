@@ -27,6 +27,7 @@
   let previewImage: { url: string; name: string } | null = $state(null), imageDialog: HTMLDialogElement | undefined = $state();
   let pasteFile: File | null = $state(null), pasteUrl: string = $state('');
   let eventSource: EventSource | null = null;
+  let listEventSource: EventSource | null = null;
   let last = 0, since = 0;
   let showStickers = $state(false), stickerPacks: any[] = $state([]), currentPackIdx = $state(0), tgUrl = $state(''), tgImporting = $state(false);
 
@@ -139,9 +140,15 @@
   $effect(() => { cur?.id; if (cur) loadMembers(); });
 
   onMount(() => {
+    try {
+      listEventSource = new EventSource('/api/chat/stream');
+      listEventSource.onmessage = (e) => {
+        try { if (JSON.parse(e.data).channel) { void loadChannels().catch(() => {}); void refreshNotify(); } } catch { /* ping or comment */ }
+      };
+    } catch { /* channel list still refreshes when the chat page opens */ }
     const t = setInterval(() => { if (!document.hidden && (!eventSource || eventSource.readyState === EventSource.CLOSED)) poll(); }, 3500);
     const c = setInterval(() => { if (!document.hidden) { loadChannels(); loadMembers(); } }, 20000);
-    return () => { clearInterval(t); clearInterval(c); if (eventSource) eventSource.close(); };
+    return () => { clearInterval(t); clearInterval(c); if (eventSource) eventSource.close(); if (listEventSource) listEventSource.close(); };
   });
 
   async function older() {
