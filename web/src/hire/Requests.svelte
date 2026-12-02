@@ -6,7 +6,7 @@
 
   let { guided = false, onopenCandidates = () => {} }: { guided?: boolean; onopenCandidates?: (vacancyId: number) => void } = $props();
   let busy = $state(false);
-  let items: any[] = $state([]), loading = $state(true), creating = $state(false), data: Record<string, any> = $state({}), err = $state(''), declining: null | number = $state(null), note = $state('');
+  let items: any[] = $state([]), loading = $state(true), creating = $state(false), data: Record<string, any> = $state({}), err = $state(''), declining: null | number = $state(null), closing: any = $state(null), note = $state(''), closeNote = $state('');
   const fields = $derived(hs.meta!.fields.filter((f) => f.form === 'request' && f.active));
   const label = (f: any) => (app.lang === 'uz' && f.label_uz) || f.label;
 
@@ -20,6 +20,15 @@
   async function decline(e: Event) {
     e.preventDefault();
     try { await api.post(`/api/hire/requests/${declining}/decline`, { note }); declining = null; note = ''; await load(); } catch (x) { toast(errText(x), true); }
+  }
+  const remaining = (r: any) => Math.max(0, Number(r.vacancy_quota ?? r.data?.quota ?? 1) - Number(r.vacancy_hired ?? 0));
+  async function closeVacancy(e: Event) {
+    e.preventDefault(); if (busy || !closing) return; busy = true; err = '';
+    try {
+      const left = remaining(closing);
+      await api.post(`/api/hire/vacancies/${closing.vacancy_id}/state`, { action: 'close', reason: left ? 'cancelled' : 'filled', note: closeNote.trim() });
+      closing = null; closeNote = ''; await load();
+    } catch (x) { err = errText(x); } finally { busy = false; }
   }
 </script>
 
@@ -37,7 +46,16 @@
         {#if r.data.description}<p class="u-6a9144a">{r.data.description}</p>{/if}
         {#if r.status === 'declined' && r.note}<div class="decision-note"><b>{app.lang==='uz'?'Rad etilish sababi':'Причина отказа'}</b><p>{r.note}</p></div>
         {:else if r.note}<p class="muted small">{r.note}</p>{/if}
-        {#if r.vacancy_id && (!guided || app.user?.roles.includes('hr'))}
+        {#if guided && r.vacancy_id && app.user?.roles.includes('hr')}
+          <div class="row wrap u-6491f85">
+            <span class="muted small">{app.lang==='uz'?'Ishga olingan':'Принято'}: {r.vacancy_hired ?? 0} / {r.vacancy_quota ?? r.data.quota ?? 1}</span>
+            {#if r.vacancy_state !== 'closed'}
+              <button type="button" class="btn sm danger" onclick={() => { closing = r; closeNote = ''; err = ''; }}>{app.lang==='uz'?'Vakansiyani yopish':'Закрыть вакансию'}</button>
+            {:else}<span class="chip sm2 accepted">{app.lang==='uz'?'Vakansiya yopilgan':'Вакансия закрыта'}</span>{/if}
+          </div>
+          {#if r.vacancy_state === 'closed' && r.vacancy_close_note}<div class="decision-note"><b>{app.lang==='uz'?'Yopilish sababi':'Причина закрытия'}</b><p>{r.vacancy_close_note}</p></div>{/if}
+        {/if}
+        {#if r.vacancy_id && r.vacancy_state !== 'closed' && (!guided || app.user?.roles.includes('hr'))}
           {#if guided}<button type="button" class="link-action" onclick={() => onopenCandidates(r.vacancy_id)}>{app.lang==='uz'?'Nomzod qo‘shish va davom etish':'Добавить кандидата и продолжить'} →</button>
           {:else}<a href={`#/hire/v/${r.vacancy_id}`}>{ht('hVac')} →</a>{/if}
         {/if}
@@ -68,6 +86,24 @@
       <h2>{ht('hDecline')}</h2>
       <label class="f">{ht('hComment')}<textarea bind:value={note} maxlength="500" required></textarea></label>
       <div class="row u-455f8cc"><button type="button" class="btn" onclick={() => (declining = null)}>{ht('hCancel')}</button><button class="btn danger">{ht('hDecline')}</button></div>
+    </form>
+  </Modal>
+{/if}
+
+{#if closing}
+  <Modal onclose={() => { if (!busy) { closing = null; closeNote = ''; err = ''; } }}>
+    <form class="stack" onsubmit={closeVacancy}>
+      <h2>{app.lang==='uz'?'Vakansiyani yopish':'Закрыть вакансию'} · {closing.data.title}</h2>
+      {#if remaining(closing) > 0}
+        <div class="decision-note"><b>{app.lang==='uz'?'Diqqat: reja to‘liq bajarilmadi':'Внимание: план выполнен не полностью'}</b>
+          <p>{app.lang==='uz'?`Yana ${remaining(closing)} ta xodim kerak. Yopilsa, bu vakansiyaga boshqa nomzod qo‘shib bo‘lmaydi. HR baribir yopishi mumkin.`:`Осталось принять ещё ${remaining(closing)} чел. После закрытия добавить кандидатов на эту вакансию будет нельзя. HR всё равно может её закрыть.`}</p>
+        </div>
+        <label class="f">{app.lang==='uz'?'Yopish sababi *':'Причина закрытия *'}<textarea bind:value={closeNote} maxlength="1000" rows="4" required></textarea></label>
+      {:else}
+        <p>{app.lang==='uz'?'Rejadagi xodimlar soni to‘ldi. Vakansiya faqat HR tasdiqlagach yopiladi.':'Нужное количество кандидатов принято. Вакансия закроется только после подтверждения HR.'}</p>
+      {/if}
+      {#if err}<p class="alert" role="alert">{err}</p>{/if}
+      <div class="row u-455f8cc"><button type="button" class="btn" disabled={busy} onclick={() => { closing = null; closeNote = ''; }}>{app.lang==='uz'?'Bekor qilish':'Отмена'}</button><button class="btn danger" disabled={busy}>{busy?(app.lang==='uz'?'Yopilmoqda…':'Закрытие…'):(app.lang==='uz'?'Vakansiyani yopish':'Закрыть вакансию')}</button></div>
     </form>
   </Modal>
 {/if}
