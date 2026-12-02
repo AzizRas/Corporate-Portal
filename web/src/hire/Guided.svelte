@@ -6,6 +6,7 @@
   import { pushState, enablePush } from '../lib/push';
   import { fmtDT } from './store.svelte';
   import Requests from './Requests.svelte';
+  import Vacancies from './Vacancies.svelte';
   import Onboard from './Onboard.svelte';
   import Modal from '../components/Modal.svelte';
   import AddCandidate from './AddCandidate.svelte';
@@ -13,11 +14,11 @@
   const uz = $derived(app.lang==='uz');
   const tr=(a:string,b:string)=>uz?a:b;
   const hr=$derived(app.user?.roles.includes('hr')??false), admin=$derived(has('admin'));
-  let tab=$state(new URLSearchParams(location.hash.split('?')[1]??'').get('tab')||'requests'), applicantId=$state(Number(new URLSearchParams(location.hash.split('?')[1]??'').get('applicant'))||0);
+  let tab=$state(new URLSearchParams(location.hash.split('?')[1]??'').get('tab')||(app.user?.roles.includes('hr')?'vacancies':'requests')), applicantId=$state(Number(new URLSearchParams(location.hash.split('?')[1]??'').get('applicant'))||0);
   let data:any=$state(null), error=$state(''),busy=$state(false), modal:any=$state(null), note=$state(''),date=$state(''),reviewer=$state(0),onboard=$state(0), addVacancy=$state(0), vacancyFilter=$state(0),candidateGroup=$state('all');
   let form=$state({starts_local:'',kind:'office',place:'',link:'',people:[] as number[],duration_min:60});
   let push=$state('loading');
-  $effect(()=>{const params=new URLSearchParams(app.route.split('?')[1]??'');const chosen=params.get('tab');if(chosen&&['requests','candidates','interviews','ready'].includes(chosen))tab=chosen;applicantId=Number(params.get('applicant'))||0;});
+  $effect(()=>{const params=new URLSearchParams(app.route.split('?')[1]??'');const chosen=params.get('tab');if(chosen&&['vacancies','requests','candidates','interviews','ready'].includes(chosen))tab=chosen;applicantId=Number(params.get('applicant'))||0;});
   async function subscribe(){try{push=await enablePush();}catch{error=tr('Bildirishnomani yoqib bo‘lmadi. Sozlamalarni tekshiring.','Не удалось включить уведомления. Проверьте настройки.');}}
   const labels:Record<string,[string,string]>={interview_done:['Suhbat o‘tkazildi','Собеседование проведено'],resume:['Rezyume va AI tahlili','Резюме и анализ ИИ'],phone:['Telefon suhbati','Телефонный разговор'],interview:['Uchrashuv va xulosa','Встреча и заключение'],decision:['Rahbar qarorini kutmoqda','Ожидает решения руководителя'],approved:['Ishga chiqish sanasini belgilang','Назначьте дату выхода'],ready:['Administrator rasmiylashtiradi','Ожидает оформления администратором'],hired:['Xodim rasmiylashtirildi','Сотрудник оформлен'],rejected:['Rad etildi','Отказ']};
   const label=(s:string)=>labels[s]?tr(...labels[s]):s;
@@ -34,7 +35,7 @@
     (candidateGroup==='all'||bucketOf(p)===candidateGroup)
   ));
   const candidateTabs=$derived([['match',tr('Mos keladiganlar','Подходящие')],['reserve',tr('Rezervdagilar','В резерве')],['all',tr('Barcha nomzodlar','Все кандидаты')]]);
-  function goTab(next:string){tab=next;applicantId=0;const hash=next==='requests'?'#/team/hire':`#/team/hire?tab=${encodeURIComponent(next)}`;if(location.hash!==hash)location.hash=hash;}
+  function goTab(next:string){tab=next;applicantId=0;const hash=next==='requests'&&!hr?'#/team/hire':`#/team/hire?tab=${encodeURIComponent(next)}`;if(location.hash!==hash)location.hash=hash;}
   function addCandidateToVacancy(vacancyId:number){
     goTab('candidates');
     addVacancy=vacancyId;vacancyFilter=vacancyId;candidateGroup='all';
@@ -69,7 +70,9 @@
       modal=null;await load();
     }catch(e){error=message(e);}finally{busy=false;}
   }
-  const tabs=$derived([['requests',tr('Vakansiyalar','Вакансии')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]);
+  const tabs=$derived(hr
+    ? [['vacancies',tr('Vakansiyalar','Вакансии')],['requests',tr('Arizalar','Заявки')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]
+    : [['requests',tr('Vakansiyalar','Вакансии')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]);
   const modalTitle=()=>(({schedule:tr('Suhbat belgilash','Назначить собеседование'),reschedule:tr('Vaqtini o‘zgartirish','Перенести встречу'),done:tr('Suhbat xulosasi','Итоги собеседования'),absent:tr('Nomzod kelmadi','Кандидат не пришёл'),cancel:tr('Suhbatni bekor qilish','Отменить встречу'),approval:tr('Rahbarga qaror uchun yuborish','Отправить руководителю на решение'),approve:tr('Nomzodni tasdiqlash','Одобрить кандидата'),decline:tr('Nomzodni rad etish','Отклонить кандидата'),reject:tr('Nomzodni rad etish','Отклонить кандидата'),phone:tr('Telefon suhbati natijasi','Итог телефонного разговора'),start:tr('Ishga chiqish sanasi','Дата выхода'),do_not_contact:tr('Rezervdan chiqarish','Удалить из резерва')} as Record<string,string>)[modal?.kind as string]??tr('Keyingi qadam','Следующий шаг'));
 </script>
 
@@ -86,7 +89,8 @@
   {#each tabs as t}<button class="btn" class:grad={tab===t[0]} aria-current={tab===t[0]?'page':undefined} onclick={()=>goTab(t[0])}>{t[1]}{t[0]==='interviews'?` (${openInterviews.length})`:''}</button>{/each}
 </nav>
 {#if error&&!modal}<div class="alert" role="alert">{error} <button class="btn" onclick={load}>{tr('Qayta urinish','Повторить')}</button></div>{/if}
-{#if tab==='requests'}<Requests guided onopenCandidates={addCandidateToVacancy} />
+{#if tab==='vacancies'}<Vacancies />
+{:else if tab==='requests'}<Requests guided onopenCandidates={addCandidateToVacancy} />
 {:else if !data}<p>{tr('Yuklanmoqda…','Загрузка…')}</p>
 {:else if tab==='interviews'}
   <h2>{tr('Bugungi suhbatlar','Сегодняшние встречи')} · {todayInterviews.length}</h2>
