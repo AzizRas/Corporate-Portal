@@ -306,7 +306,7 @@ h1, h2, h3 { letter-spacing: -.015em; }
 .hire-standalone .ac-fab, .hire-standalone .ac { display: none !important; }
 .hire-standalone .guide-tabs { margin: 0; padding: 12px 28px 0; border-bottom: 1px solid var(--border); }
 .hire-standalone .guide-tabs > button { border-radius: 8px 8px 0 0; }
-.hire-standalone .hf-dashboard { padding: 24px 28px 48px; }
+.hire-standalone .hf-dashboard { padding: 24px 28px 0; }
 .hire-standalone .candidate-tabs { padding: 0; border: 0; margin: 0 0 .75rem; }
 @media (max-width: 880px) {
   .hire-standalone .main.hire-main { padding: 0; }
