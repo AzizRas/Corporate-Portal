@@ -23,6 +23,7 @@
 
   let { children }: { children: Snippet } = $props();
   const head = $derived(app.route.split('?')[0].split('/').filter(Boolean)[0] ?? '');
+  const standaloneHire = $derived(app.route.split('?')[0] === '/team/hire');
   const key = $derived(head === '' ? landing() : head);
 
   let collapsed = $state(false);
@@ -69,8 +70,8 @@
   const tabOn = $derived(activeTab(tabs.map((tb) => tb.id), active));
 </script>
 
-<div class="shell" class:app--admin={adminMode}>
-  <aside class="side" class:collapsed>
+<div class="shell" class:app--admin={adminMode} class:hire-standalone={standaloneHire}>
+  {#if !standaloneHire}<aside class="side" class:collapsed>
     <div class="side-top">
       <div class="logo"><i></i><span class="lbl">Qadam</span></div>
       <div class="side-btns">
@@ -108,9 +109,16 @@
       <a class="nv" class:on={active === 'help'} href="#/help" title={collapsed ? wt('ut_help') : undefined}><i><Icon name="help" /></i><span class="lbl">{wt('ut_help')}</span></a>
       <button class="nv" onclick={logout} title={wt('ut_logout')}><i><Icon name="logout" /></i><span class="lbl">{wt('ut_logout')}</span></button>
     </div>
-  </aside>
+  </aside>{/if}
 
-  <main class="main">
+  <main class="main" class:hire-main={standaloneHire}>
+    {#if standaloneHire}
+      <header class="hire-mode-bar">
+        <a href="#/home"><Icon name="back" /> {wt('am_back')}</a>
+        <strong>{app.lang === 'uz' ? 'Ishga qabul qilish' : 'Подбор персонала'}</strong>
+        <a href="#/profile" aria-label={wt('ut_profile_settings')}><Avatar u={{ ...app.user!, bday: false }} size={32} /></a>
+      </header>
+    {:else}
     <div class="topbar">
       {#if adminMode}
         <a class="am-back-m" href="#/home">{wt('am_back')}</a>
@@ -124,28 +132,30 @@
         <a href="#/profile" data-tour="me-card" aria-label={wt('ut_profile_settings')}><Avatar u={{ ...app.user!, bday: false }} size={36} /></a>
       </div>
     </div>
-    {#if head !== 'chat'}<CheckIn />{/if}
+    {/if}
+    {#if !standaloneHire && head !== 'chat'}<CheckIn />{/if}
     <!-- заголовок раздела, строка «для кого» и единственный ряд вкладок; у группы режима «Управление» подзаголовка нет; мессенджер занимает всю область и свой заголовок рисует сам -->
-    {#if curHub && key !== 'chat'}<HubTabs items={curHub.items} active={active ?? undefined} title={hubLabel(curHub.id)} sub={curHub.id.startsWith('m_') ? '' : wt('hs_' + curHub.id)} />{/if}
+    {#if !standaloneHire && curHub && key !== 'chat'}<HubTabs items={curHub.items} active={active ?? undefined} title={hubLabel(curHub.id)} sub={curHub.id.startsWith('m_') ? '' : wt('hs_' + curHub.id)} />{/if}
     {@render children()}
   </main>
 
-  <nav class="tabbar" class:n3={tabs.length === 3} class:n4={tabs.length === 4} class:n2={tabs.length <= 2} aria-label="menu">
+  {#if !standaloneHire}<nav class="tabbar" class:n3={tabs.length === 3} class:n4={tabs.length === 4} class:n2={tabs.length <= 2} aria-label="menu">
     {#each tabs as tb (tb.id)}
       <a href={tb.href} data-tour={'tab-' + tb.id} class:on={tb.id === tabOn} aria-current={tb.id === tabOn ? 'page' : undefined}>
         <i><Icon name={tb.icon} />{#if tb.badge}<em>{tb.badge > 99 ? '99+' : tb.badge}</em>{/if}</i>{tb.label}
       </a>
     {/each}
-  </nav>
+  </nav>{/if}
 
-  <div class="toasts">
+  {#if !standaloneHire}<div class="toasts">
     {#each notif.toasts as ts (ts.id)}
       <button class="toast card" onclick={() => ts.link && go(ts.link.replace(/^#/, ''))}><b>{ts.title}</b>{#if ts.body && !ts.body.startsWith('#')}<span class="muted small">{ts.body}</span>{/if}</button>
     {/each}
   </div>
   <Wellness />
   <!-- «Спросить ИИ»: штатным с помощником оператора или базой знаний (HR — по базе), не внешним и не в мессенджере -->
+  {#if !standaloneHire}<Tour />{/if}
+  {/if}
   {#if !app.user!.external && (can('assist') || can('kb')) && head !== 'chat'}<AssistChat />{/if}
-  <Tour />
   <Dialogs />
 </div>

@@ -5,6 +5,8 @@
   import { hs, isRec, toast, errText, ht, hg, posName } from './store.svelte';
   import { hn } from './h18n';
 
+  let { immersive = false }: { immersive?: boolean } = $props();
+
   let stateFilter = $state(''), items: any[] = $state([]), loading = $state(true), failed = $state(false);
   let creating = $state(false), busy = $state(false), err = $state(''), actionsOpen = $state(false);
   let recruiterFilter = $state(''), stageFilter = $state(0), view = $state<'vacancies'|'plan'>('vacancies');
@@ -12,6 +14,7 @@
 
   const uz = $derived(app.lang === 'uz');
   const tr = (a: string, b: string) => uz ? a : b;
+  const inWorkspace = (tab: string) => { if (immersive) location.hash = `#/team/hire?tab=${tab}`; else go(tab === 'candidates' ? '/hire/people' : tab === 'interviews' ? '/hire/cal' : '/hire/req'); };
   const statuses = $derived((hs.meta?.statuses ?? []).filter((s: any) => s.active).sort((a: any,b: any) => a.ord-b.ord));
   const stages = $derived([
     { id: 0, label: tr('Barcha nomzodlar','Все кандидаты'), count: matchingCandidates() },
@@ -47,9 +50,9 @@
   function quick(action: string) {
     actionsOpen = false;
     if (action === 'vacancy' || action === 'multi') { f = { title: '', dept_id: '', node_id: '', position_code: '', quota: action === 'multi' ? 2 : 1, description: '', salary_range: '', category: '', opening_reason: '' }; creating = true; err = ''; }
-    else if (action === 'candidate') go('/hire/people?add=1');
-    else if (action === 'request') go('/hire/req?new=1');
-    else if (action === 'event') go('/hire/cal?new=1');
+    else if (action === 'candidate') immersive ? inWorkspace('candidates') : go('/hire/people?add=1');
+    else if (action === 'request') immersive ? inWorkspace('requests') : go('/hire/req?new=1');
+    else if (action === 'event') immersive ? inWorkspace('interviews') : go('/hire/cal?new=1');
   }
   const ageDays = (v: any) => Math.max(0, Math.floor((Date.now() - new Date(v.opened_at ?? v.created_at).getTime()) / 86400000));
   const deptName = (id: number) => { const d = hs.meta?.departments.find((x: any) => x.id === id); return d ? (uz ? d.name_uz : d.name_ru) : ''; };
@@ -68,16 +71,16 @@
 
   <div class="hf-workspace">
     <aside class="hf-tools">
-      <a href="#/hire/people">♙ <span>{tr('Barcha nomzodlar','Все кандидаты')}</span></a>
-      <a href="#/hire/rep">▥ <span>{tr('Analitika','Аналитика')}</span></a>
-      <a href="#/hire/cal">▦ <span>{tr('Kalendar','Календарь')}</span></a>
-      <a href="#/hire/req">▤ <span>{tr('Arizalar','Заявки')}</span></a>
+      <a href={immersive?'#/team/hire?tab=candidates':'#/hire/people'}>♙ <span>{tr('Barcha nomzodlar','Все кандидаты')}</span></a>
+      {#if !immersive}<a href="#/hire/rep">▥ <span>{tr('Analitika','Аналитика')}</span></a>{/if}
+      <a href={immersive?'#/team/hire?tab=interviews':'#/hire/cal'}>▦ <span>{tr('Kalendar','Календарь')}</span></a>
+      <a href={immersive?'#/team/hire?tab=requests':'#/hire/req'}>▤ <span>{tr('Arizalar','Заявки')}</span></a>
       <button type="button" class:active={stateFilter==='open'} onclick={() => { stateFilter=stateFilter==='open'?'':'open'; load(); }}>▰ <span>{tr('Mening vakansiyalarim','Мои вакансии')}</span></button>
       <button type="button" class:active={stateFilter==='closed'} onclick={() => { stateFilter=stateFilter==='closed'?'':'closed'; load(); }}>▱ <span>{tr('Yopilgan vakansiyalar','Закрытые вакансии')}</span></button>
       <div class="hf-plus-wrap">
         <button class="hf-plus" type="button" aria-label={tr('Yaratish','Создать')} aria-expanded={actionsOpen} onclick={() => actionsOpen=!actionsOpen}>+</button>
         {#if actionsOpen}<div class="hf-plus-menu">
-          <button onclick={() => quick('vacancy')}>{tr('Vakansiya yaratish','Добавить вакансию')}</button>
+          {#if isRec()}<button onclick={() => quick('vacancy')}>{tr('Vakansiya yaratish','Добавить вакансию')}</button>{/if}
           <button onclick={() => quick('multi')}>{tr('Bir nechta xodim uchun vakansiya','Добавить мультивакансию')}</button>
           <button onclick={() => quick('candidate')}>{tr('Nomzod qo‘shish','Добавить кандидата')}</button>
           <button onclick={() => quick('request')}>{tr('Vakansiya uchun ariza','Заявка на подбор')}</button>
