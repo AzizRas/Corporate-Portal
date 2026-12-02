@@ -7,8 +7,25 @@
   let { guided = false, onopenCandidates = () => {} }: { guided?: boolean; onopenCandidates?: (vacancyId: number) => void } = $props();
   let busy = $state(false);
   let items: any[] = $state([]), loading = $state(true), creating = $state(false), data: Record<string, any> = $state({}), err = $state(''), declining: null | number = $state(null), closing: any = $state(null), note = $state(''), closeNote = $state('');
+  let vacancyGroup = $state('all');
   const fields = $derived(hs.meta!.fields.filter((f) => f.form === 'request' && f.active));
   const label = (f: any) => (app.lang === 'uz' && f.label_uz) || f.label;
+  const vacancyGroups = $derived([
+    { id: 'all', label: app.lang === 'uz' ? 'Barchasi' : 'Все', count: items.length },
+    { id: 'active', label: app.lang === 'uz' ? 'Faol' : 'Активные', count: items.filter((r) => r.status === 'accepted' && r.vacancy_state === 'open').length },
+    { id: 'review', label: app.lang === 'uz' ? 'Ko‘rib chiqilmoqda' : 'На рассмотрении', count: items.filter((r) => r.status === 'new').length },
+    { id: 'hold', label: app.lang === 'uz' ? 'To‘xtatilgan' : 'Приостановленные', count: items.filter((r) => r.status === 'accepted' && r.vacancy_state === 'hold').length },
+    { id: 'closed', label: app.lang === 'uz' ? 'Yopilgan' : 'Закрытые', count: items.filter((r) => r.status === 'accepted' && r.vacancy_state === 'closed').length },
+    { id: 'declined', label: app.lang === 'uz' ? 'Rad etilgan' : 'Отклонённые', count: items.filter((r) => r.status === 'declined').length },
+  ]);
+  const visibleItems = $derived(items.filter((r) => {
+    if (!guided || vacancyGroup === 'all') return true;
+    if (vacancyGroup === 'active') return r.status === 'accepted' && r.vacancy_state === 'open';
+    if (vacancyGroup === 'review') return r.status === 'new';
+    if (vacancyGroup === 'hold') return r.status === 'accepted' && r.vacancy_state === 'hold';
+    if (vacancyGroup === 'closed') return r.status === 'accepted' && r.vacancy_state === 'closed';
+    return vacancyGroup === 'declined' && r.status === 'declined';
+  }));
 
   async function load() { try { items = (await api.get('/api/hire/requests')).requests.filter((r: any) => !guided || r.data.guided); } catch (e) { err=errText(e); } finally { loading = false; } }
   load();
@@ -38,8 +55,13 @@
 {#if loading}<p class="muted"><span class="spin"></span></p>
 {:else if !items.length}<section class="card u-a4c941d"><p class="muted">{ht('hNoReq')}</p></section>
 {:else}
+  {#if guided}<nav class="vacancy-groups" aria-label={app.lang==='uz'?'Vakansiyalar holati':'Статус вакансий'}>
+    {#each vacancyGroups as group (group.id)}<button type="button" class="btn" class:grad={vacancyGroup===group.id} aria-pressed={vacancyGroup===group.id} onclick={()=>vacancyGroup=group.id}>{group.label} ({group.count})</button>{/each}
+  </nav>{/if}
+  {#if !visibleItems.length}<section class="card u-a4c941d"><p class="muted">{app.lang==='uz'?'Bu bo‘limda vakansiyalar yo‘q.':'В этом разделе вакансий пока нет.'}</p></section>
+  {:else}
   <div class="stack">
-    {#each items as r (r.id)}
+    {#each visibleItems as r (r.id)}
       <article class="card">
         <div class="row wrap u-33fcd4c"><b class="u-5915f0f">{r.data.title ?? `#${r.id}`}</b><span class="chip sm2 req-status" class:pending={r.status === 'new'} class:accepted={r.status === 'accepted'} class:declined={r.status === 'declined'}>{hg('hReqSt', r.status)}</span></div>
         <p class="muted small">{guided ? (app.lang==='uz'?'Yaratgan':'Создал') : ht('hFrom')}: <b>{r.requester}</b> · {fmtD(r.created_at)}{r.data.quota ? ` · ${ht('hQuota')}: ${r.data.quota}` : ''}</p>
@@ -63,6 +85,7 @@
       </article>
     {/each}
   </div>
+  {/if}
 {/if}
 
 {#if creating}
@@ -109,6 +132,7 @@
 {/if}
 
 <style>
+  .vacancy-groups { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1rem 0; }
   .sm2 { padding: 4px 10px; font-size: 12px; }
   .req-status { border-color: transparent; }
   .req-status.pending { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
