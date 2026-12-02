@@ -49,9 +49,18 @@ const shape = (m: any, viewerId: number) => ({
   reply_body: m.reply_body ? String(m.reply_body).slice(0, 140) : null
 });
 const markRead = async (uid: number, ch: string, id: number) => {
-  const r = await q(`INSERT INTO chat_reads(user_id,channel,last_id) VALUES($1,$2,$3)
-    ON CONFLICT (user_id,channel) DO UPDATE SET last_id=EXCLUDED.last_id
-    WHERE chat_reads.last_id < EXCLUDED.last_id RETURNING last_id`, [uid, ch, id]);
+  const r = await q(`WITH prior AS (
+      SELECT COALESCE((SELECT last_id FROM chat_reads WHERE user_id=$1 AND channel=$2),0) AS last_id
+    ), advance AS (
+      INSERT INTO chat_reads(user_id,channel,last_id) VALUES($1,$2,$3)
+      ON CONFLICT (user_id,channel) DO UPDATE SET last_id=EXCLUDED.last_id
+      WHERE chat_reads.last_id < EXCLUDED.last_id RETURNING last_id
+    ), logged AS (
+      INSERT INTO chat_message_reads(message_id,user_id,read_at)
+      SELECT m.id,$1,now() FROM chat_messages m,prior p
+      WHERE m.channel=$2 AND m.id>p.last_id AND m.id<=$3 AND m.user_id<>$1 AND m.system IS NULL
+      ON CONFLICT(message_id,user_id) DO NOTHING RETURNING message_id
+    ) SELECT * FROM advance`, [uid, ch, id]);
   if (r.rowCount) chatBus.emit(`chat:${ch}`, { type: 'read', channel: ch, userId: uid, lastId: id });
   return r;
 };
@@ -124,6 +133,19 @@ export async function chatRoutes(app: FastifyInstance) {
     const activeTyping = [...(typing.get(ch)?.keys() ?? [])].filter((id) => id !== u.id);
     const peer = c.peer ? { online: typing.get(ch)?.has(c.peer.id) ?? false } : null;
     return { messages: msgs, updated, now, typing: activeTyping, peer, has_more: more, readers, channel: c, can_moderate: canModerate(u, c) };
+  });
+
+  app.get('/api/chat/message/:id/readers', auth, async (req, reply) => {
+    const id = Number((req.params as any).id), u = req.user!;
+    const message = (await q('SELECT channel,user_id,system FROM chat_messages WHERE id=$1', [id])).rows[0];
+    if (!message || message.system) return err(reply, 404, 'not_found');
+    const channel = await chatAccess(u, message.channel);
+    if (!channel) return err(reply, 404, 'not_found');
+    if (channel.kind !== 'group' || message.user_id !== u.id) return err(reply, 403, 'forbidden');
+    const readers = (await q(`SELECT u.id AS user_id,u.name,u.avatar_v,r.read_at
+      FROM chat_message_reads r JOIN users u ON u.id=r.user_id
+      WHERE r.message_id=$1 ORDER BY r.read_at,u.name`, [id])).rows;
+    return { readers };
   });
 
   async function post(req: any, reply: any, ch: string, fields: { body: string; reply_to?: number; mentions?: number[]; sticker?: any; fwd_from?: string }, file?: { name: string; mime: string; size: number; path: string; data?: Buffer | null }) {

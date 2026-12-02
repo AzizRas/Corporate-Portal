@@ -27,6 +27,7 @@
 .ch-m.me { align-self: flex-end; flex-direction: row-reverse; }
 .ch-m.cont { margin-top: 2px; }
 .ch-m .sp-av { width: 36px; flex: none; }
+.ch-bub { touch-action: manipulation; }
 
 .ch-bub {
   padding: 8px 14px 6px;
@@ -44,6 +45,7 @@
 }
 .ch-m.cont .ch-bub { border-radius: 16px; }
 .ch-m.hit .ch-bub { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+.ch-m.ctx-selected .ch-bub { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .ch-who { font-size: 12px; font-weight: 700; color: var(--accent); display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 2px; }
 .ch-m.me .ch-who { display: none; }
@@ -67,6 +69,32 @@
 .ch-edited { font-size: 10px; font-style: italic; opacity: .8; }
 .tick { letter-spacing: -2px; font-weight: 700; }
 .tick.seen { color: var(--accent); }
+.ch-read-wrap { position: relative; display: inline-flex; }
+.ch-read-trigger { border: 0; padding: 0 2px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.ch-read-trigger:hover { color: var(--accent); }
+.ch-read-pop { position: absolute; z-index: 8; right: 0; bottom: calc(100% + 9px); width: min(280px, 75vw); max-height: 300px; overflow: auto; padding: 10px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); color: var(--text); box-shadow: 0 10px 30px rgba(0,0,0,.28); text-align: left; }
+.ch-read-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 2px 8px; margin-bottom: 4px; border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 700; }
+.ch-read-title button { border: 0; padding: 0 4px; background: transparent; color: var(--muted); font-size: 20px; cursor: pointer; }
+.ch-read-person { display: flex; align-items: center; gap: 8px; padding: 6px 2px; font-size: 13px; }
+.ch-read-person span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-read-person small { color: var(--muted); font-size: 11px; }
+.ch-read-pop p { margin: 10px 2px 4px; color: var(--muted); font-size: 13px; }
+.ch-context-menu { position: fixed; z-index: 100; width: 276px; max-height: min(420px, 80vh); overflow-y: auto; padding: 6px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); color: var(--text); box-shadow: 0 12px 35px rgba(0,0,0,.35); }
+.ch-context-menu > button { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; border-radius: 8px; padding: 9px 10px; background: transparent; color: inherit; text-align: left; font-size: 14px; cursor: pointer; }
+.ch-context-menu > button:hover { background: var(--card-2); }
+.ch-context-menu > button > span { flex: 1; }
+.ch-context-menu > button.danger { color: #fb7185; }
+.ch-context-reactions { display: flex; justify-content: space-between; gap: 2px; padding: 4px 2px 8px; margin-bottom: 3px; border-bottom: 1px solid var(--border); }
+.ch-context-reactions button { border: 0; padding: 4px; background: transparent; font-size: 18px; cursor: pointer; }
+.ch-context-readers { padding: 8px 10px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); font-size: 12px; }
+.ch-context-readers b { display: block; margin-bottom: 5px; color: var(--muted); }
+.ch-context-readers div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
+.ch-context-readers div span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-context-readers time,.ch-context-readers small { color: var(--muted); white-space: nowrap; }
+.ch-forward-pick { display: flex; gap: 6px; padding: 6px; }
+.ch-forward-pick select { flex: 1; min-width: 0; }
+.ch-forward-pick button { border: 0; border-radius: 8px; padding: 7px 10px; background: var(--accent); color: var(--accent-ink); cursor: pointer; }
+.ch-forward-pick button:disabled { opacity: .5; cursor: default; }
 
 /* Цитаты */
 .ch-quote { border-left: 3px solid var(--accent); padding: 4px 10px; margin-bottom: 6px; background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 0 8px 8px 0; font-size: 12.5px; cursor: pointer; }

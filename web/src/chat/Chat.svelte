@@ -19,6 +19,11 @@
   let channels: any[] = $state([]), msgs: any[] = $state([]), people: any[] = $state([]), members: any[] = $state([]);
   let text = $state(''), box: HTMLElement | undefined = $state(), ta: HTMLTextAreaElement | undefined = $state(), fileIn: HTMLInputElement | undefined = $state();
   let err = $state(''), replyTo: any = $state(null), picked: { id: number; name: string }[] = $state([]);
+  let readInfoId = $state<number | null>(null);
+  let contextMessageId = $state<number | null>(null), contextX = $state(0), contextY = $state(0);
+  let messageReaders: any[] = $state([]), readersLoading = $state(false);
+  let forwardMessageId = $state<number | null>(null), forwardTo = $state('');
+  let selectedMessageId = $state<number | null>(null);
   let editingMsg: any = $state(null);
   let mentionQ: string | null = $state(null), mIdx = $state(0), hit = $state(0);
   let readers: { user_id: number; last_id: number }[] = $state([]), hasMore = $state(false), canMod = $state(false), pins: any[] = $state([]);
@@ -138,8 +143,32 @@
     poll(true); loadPins(); setupSSE();
   });
   $effect(() => { cur?.id; if (cur) loadMembers(); });
+  $effect(() => {
+    const target = Number(new URLSearchParams(app.route.split('?')[1] ?? '').get('message'));
+    if (target && msgs.some((m) => m.id === target)) void jump(target);
+  });
 
   onMount(() => {
+    const onDoubleClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      const bubble = target?.closest('.ch-bub');
+      if (!bubble || target?.closest('a,button,input,textarea,select,[contenteditable="true"]')) return;
+      const row = bubble.closest<HTMLElement>('[data-id]');
+      const message = row ? msgs.find((m) => m.id === Number(row.dataset.id)) : null;
+      if (message) onMessageDoubleClick(e, message);
+    };
+    const onContextMenu = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      const row = target?.closest<HTMLElement>('.ch-m[data-id]');
+      const message = row ? msgs.find((m) => m.id === Number(row.dataset.id)) : null;
+      if (message) openMessageMenu(e, message);
+    };
+    const onDocumentClick = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement | null)?.closest('.ch-context-menu')) { contextMessageId = null; forwardMessageId = null; }
+    };
+    document.addEventListener('dblclick', onDoubleClick);
+    document.addEventListener('contextmenu', onContextMenu);
+    document.addEventListener('click', onDocumentClick);
     try {
       listEventSource = new EventSource('/api/chat/stream');
       listEventSource.onmessage = (e) => {
@@ -148,7 +177,7 @@
     } catch { /* channel list still refreshes when the chat page opens */ }
     const t = setInterval(() => { if (!document.hidden && (!eventSource || eventSource.readyState === EventSource.CLOSED)) poll(); }, 3500);
     const c = setInterval(() => { if (!document.hidden) { loadChannels(); loadMembers(); } }, 20000);
-    return () => { clearInterval(t); clearInterval(c); if (eventSource) eventSource.close(); if (listEventSource) listEventSource.close(); };
+    return () => { clearInterval(t); clearInterval(c); document.removeEventListener('dblclick', onDoubleClick); document.removeEventListener('contextmenu', onContextMenu); document.removeEventListener('click', onDocumentClick); if (eventSource) eventSource.close(); if (listEventSource) listEventSource.close(); };
   });
 
   async function older() {
@@ -302,6 +331,40 @@
   const sysText = (s: any) => wt(`ch_sys_${s.type}`, { a: s.actor ?? '', n: s.name ?? '', names: (s.names ?? []).join(', ') });
   const sizeL = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
   const readN = (m: any) => readers.filter((r) => r.last_id >= m.id).length;
+  const readBy = (m: any) => members.filter((member) => member.id !== app.user?.id && readers.some((r) => r.user_id === member.id && r.last_id >= m.id));
+  function replyToMessage(m: any) { if (archived || peerGone) return; replyTo = m; readInfoId = null; ta?.focus(); }
+  function onMessageDoubleClick(e: MouseEvent, m: any) {
+    if (!['dm', 'group'].includes(cur?.kind)) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('a,button,input,textarea,select,[contenteditable="true"]')) return;
+    replyToMessage(m);
+  }
+  function openMessageMenu(e: MouseEvent, m: any) {
+    if (!['dm', 'group'].includes(cur?.kind)) return;
+    e.preventDefault();
+    contextMessageId = m.id;
+    contextX = Math.max(8, Math.min(e.clientX, window.innerWidth - 290));
+    contextY = Math.max(8, Math.min(e.clientY, window.innerHeight - 330));
+    messageReaders = []; readersLoading = cur?.kind === 'group' && mine(m);
+    if (readersLoading) void api.get(`/api/chat/message/${m.id}/readers`).then((r) => { if (contextMessageId === m.id) messageReaders = r.readers ?? []; }).catch(() => {}).finally(() => { readersLoading = false; });
+  }
+  async function copyMessageText(m: any) {
+    const value = m.body || m.file?.name || m.sticker?.emoji || (typeof m.sticker === 'string' ? m.sticker : '');
+    if (value) await navigator.clipboard.writeText(value);
+    contextMessageId = null;
+  }
+  async function copyMessageLink(m: any) {
+    const route = location.hash.slice(1).replace(/^\//, '');
+    await navigator.clipboard.writeText(`${location.origin}/#/${route}?message=${m.id}`);
+    contextMessageId = null;
+  }
+  async function forwardMessage() {
+    if (!forwardMessageId || !forwardTo) return;
+    try { await api.post(`/api/chat/message/${forwardMessageId}/forward`, { to: forwardTo }); forwardMessageId = null; contextMessageId = null; forwardTo = ''; }
+    catch (error) { err = sendError(error); }
+  }
+  const contextMessage = $derived(msgs.find((m) => m.id === contextMessageId));
+  const readDateTime = (iso: string) => new Intl.DateTimeFormat(app.lang === 'uz' ? 'uz-UZ' : 'ru-RU', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
   const pinned = $derived(pins[0]);
   const EMOJIS = ['👍', '❤️', '🔥', '😂', '👏', '🫡'];
 </script>
@@ -374,7 +437,7 @@
           <div class="ch-sys">{sysText(m.system)}</div>
         {:else}
           {@const cont = prev && !prev.system && prev.user_id === m.user_id && dayKey(prev.created_at) === dayKey(m.created_at) && !m.reply_to}
-          <div class="ch-m" class:me={mine(m)} class:cont class:hit={hit === m.id} data-id={m.id} role="group" aria-label="Сообщение">
+          <div class="ch-m" class:me={mine(m)} class:cont class:hit={hit === m.id} class:ctx-selected={selectedMessageId === m.id} data-id={m.id} role="group" aria-label="Сообщение">
             {#if cont}<span class="sp-av"></span>{:else if !m.former}<a href="#/people/{m.user_id}?tab=profile" aria-label={m.author}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: m.bday }} size={36} /></a>{:else}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: false }} size={36} />{/if}
             <div class="ch-bub" class:sticker-bubble={!!m.sticker}>
               {#if !cont && !mine(m)}<div class="ch-who">{#if m.former}{m.author}{:else}<a href="#/people/{m.user_id}?tab=profile">{m.author}</a>{/if}{#if m.former}<small class="former">{wt('ch_former')}</small>{:else if m.bday}<small>🎂 {st('c_birthday')}</small>{:else if m.status}<small>{m.status}</small>{/if}</div>{/if}
@@ -401,9 +464,22 @@
                 {#if m.pinned}<span>📌</span>{/if}
                 {#if m.edited_at}<span class="ch-edited">изм.</span>{/if}
                 <span>{fmtTime(m.created_at)}</span>
-                {#if mine(m) && readers.length}
+                {#if mine(m) && (cur?.kind === 'group' || readers.length)}
                   {#if cur?.kind === 'dm'}<span class="tick" class:seen={readN(m) > 0}>{readN(m) ? '✓✓' : '✓'}</span>
-                  {:else if readN(m)}<span class="tick seen">✓✓ {readN(m)}</span>{:else}<span class="tick">✓</span>{/if}
+                  {:else if cur?.kind === 'group'}
+                    <span class="ch-read-wrap">
+                      <button type="button" class="tick ch-read-trigger" class:seen={readN(m) > 0} aria-label={app.lang === 'uz' ? `Xabarni ${readN(m)} kishi ko‘rgan` : `Просмотрели: ${readN(m)}`} aria-expanded={readInfoId === m.id} onclick={(e) => { e.stopPropagation(); readInfoId = readInfoId === m.id ? null : m.id; }}>{readN(m) ? `✓✓ ${readN(m)}` : '✓'}</button>
+                      {#if readInfoId === m.id}
+                        {@const seen = readBy(m)}
+                        <div class="ch-read-pop" role="dialog" aria-label={app.lang === 'uz' ? 'Xabarni ko‘rganlar' : 'Кто прочитал сообщение'}>
+                          <div class="ch-read-title">{app.lang === 'uz' ? `Ko‘rganlar · ${seen.length}` : `Просмотрели · ${seen.length}`}<button type="button" aria-label={app.lang === 'uz' ? 'Yopish' : 'Закрыть'} onclick={(e) => { e.stopPropagation(); readInfoId = null; }}>×</button></div>
+                          {#if seen.length}
+                            {#each seen as member (member.id)}<div class="ch-read-person"><Avatar u={{ id: member.id, name: member.name, avatar_v: member.avatar_v }} size={28} /><span>{member.name}</span><small>{app.lang === 'uz' ? 'ko‘rdi' : 'прочитал(а)'}</small></div>{/each}
+                          {:else}<p>{app.lang === 'uz' ? 'Hozircha hech kim ko‘rmadi' : 'Пока никто не просмотрел'}</p>{/if}
+                        </div>
+                      {/if}
+                    </span>
+                  {/if}
                 {/if}
               </div>
 
@@ -424,7 +500,7 @@
               <div class="ch-quick-react">
                 {#each EMOJIS as em}<button onclick={() => react(m, em)}>{em}</button>{/each}
               </div>
-              {#if !archived && !peerGone}<button onclick={() => { replyTo = m; ta?.focus(); }} title={st('c_reply')}>↩</button>{/if}
+              {#if !archived && !peerGone}<button onclick={() => replyToMessage(m)} title={st('c_reply')}>↩</button>{/if}
               {#if mine(m) && !m.system && !m.file}<button onclick={() => startEdit(m)} title="Редактировать">✏️</button>{/if}
               {#if canPin(m)}<button onclick={() => pin(m)} title={m.pinned ? wt('ch_unpin') : wt('ch_pin')}>📌</button>{/if}
               {#if !mine(m) && cur?.kind !== 'dm' && byId.get(m.user_id)}<button onclick={() => addMention(byId.get(m.user_id))} title={st('c_mention')}>＠</button>{/if}
@@ -434,6 +510,32 @@
         {/if}
       {:else}{#if loaded && !hasMore}<p class="muted" style="text-align: center; margin: 40px 0;">{st('c_empty')}</p>{/if}{/each}
     </div>
+
+    {#if contextMessage}
+      <div class="ch-context-menu" role="menu" style={`left:${contextX}px;top:${contextY}px`}>
+        <div class="ch-context-reactions">{#each EMOJIS as em}<button type="button" title={em} onclick={() => { react(contextMessage, em); contextMessageId = null; }}>{em}</button>{/each}</div>
+        {#if !archived && !peerGone}<button type="button" role="menuitem" onclick={() => { replyToMessage(contextMessage); contextMessageId = null; }}>↩ <span>{app.lang === 'uz' ? 'Javob berish' : 'Reply'}</span></button>{/if}
+        <button type="button" role="menuitem" onclick={() => copyMessageText(contextMessage)}>▢ <span>{app.lang === 'uz' ? 'Matnni nusxalash' : 'Copy Text'}</span></button>
+        <button type="button" role="menuitem" onclick={() => copyMessageLink(contextMessage)}>↗ <span>{app.lang === 'uz' ? 'Xabar havolasini nusxalash' : 'Copy Message Link'}</span></button>
+        {#if contextMessage.body || contextMessage.sticker}
+          <button type="button" role="menuitem" onclick={() => (forwardMessageId = contextMessage.id)}>➦ <span>{app.lang === 'uz' ? 'Uzatish' : 'Forward'}</span></button>
+        {/if}
+        {#if cur?.kind === 'group' && mine(contextMessage)}
+          <div class="ch-context-readers">
+            <b>{app.lang === 'uz' ? 'Kim ko‘rdi' : 'Кто просмотрел'}</b>
+            {#if readersLoading}<small>{app.lang === 'uz' ? 'Yuklanmoqda…' : 'Загрузка…'}</small>
+            {:else if messageReaders.length}
+              {#each messageReaders as reader (reader.user_id)}<div><span>{reader.name}</span><time>{readDateTime(reader.read_at)}</time></div>{/each}
+            {:else}<small>{app.lang === 'uz' ? 'Hozircha hech kim ko‘rmadi' : 'Пока никто не просмотрел'}</small>{/if}
+          </div>
+        {/if}
+        <button type="button" role="menuitem" onclick={() => { selectedMessageId = selectedMessageId === contextMessage.id ? null : contextMessage.id; contextMessageId = null; }}>☑ <span>{app.lang === 'uz' ? 'Tanlash' : 'Select'}</span></button>
+        {#if canDel(contextMessage)}<button type="button" role="menuitem" class="danger" onclick={() => { del(contextMessage); contextMessageId = null; }}>▤ <span>{app.lang === 'uz' ? 'O‘chirish' : 'Delete'}</span></button>{/if}
+        {#if forwardMessageId === contextMessage.id}
+          <div class="ch-forward-pick"><select bind:value={forwardTo}><option value="">{app.lang === 'uz' ? 'Chatni tanlang' : 'Choose chat'}</option>{#each channels.filter((c) => c.id !== channel && !c.archived) as c}<option value={c.id}>{label(c)}</option>{/each}</select><button type="button" disabled={!forwardTo} onclick={forwardMessage}>{app.lang === 'uz' ? 'Yuborish' : 'Send'}</button></div>
+        {/if}
+      </div>
+    {/if}
 
     <div class="ch-form">
       {#if err}<div class="alert">{err}</div>{/if}
