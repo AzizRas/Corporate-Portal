@@ -35,6 +35,11 @@
   ));
   const candidateTabs=$derived([['match',tr('Mos keladiganlar','Подходящие')],['reserve',tr('Rezervdagilar','В резерве')],['all',tr('Barcha nomzodlar','Все кандидаты')]]);
   function goTab(next:string){tab=next;applicantId=0;const hash=next==='requests'?'#/team/hire':`#/team/hire?tab=${encodeURIComponent(next)}`;if(location.hash!==hash)location.hash=hash;}
+  function addCandidateToVacancy(vacancyId:number){
+    goTab('candidates');
+    addVacancy=vacancyId;vacancyFilter=vacancyId;candidateGroup='all';
+    modal={kind:'add',p:{id:vacancyId}};
+  }
   function message(e:unknown) {
     const code=e instanceof ApiError?e.code:'';
     const messages:Record<string,[string,string]>={already_hired:['Bu nomzod allaqachon xodim sifatida rasmiylashtirilgan, uni o‘chirib bo‘lmaydi.','Кандидат уже оформлен сотрудником, удалить его нельзя.'],reason_required:['Xulosa yoki rad etish sababini yozing.','Укажите заключение или причину отказа.'],approval_ai_required:['Rezyumeni yuklang va yangi AI tahlilini bajaring.','Загрузите резюме и выполните актуальный анализ ИИ.'],approval_ai_stale:['Rezyume yangilangan. AI tahlilini qayta bajaring.','Резюме изменилось. Повторите анализ ИИ.'],interview_required:['Avval uchrashuvni o‘tkazing va xulosasini yozing.','Сначала завершите встречу и запишите заключение.'],interview_pending:['Avval belgilangan suhbatni yakunlang yoki bekor qiling.','Завершите или отмените уже назначенную встречу.'],invalid:['Sana va kiritilgan ma’lumotlarni tekshiring.','Проверьте дату и введённые данные.'],stale:['Holat o‘zgardi. Sahifani yangilang.','Состояние изменилось. Обновите страницу.']};
@@ -81,7 +86,7 @@
   {#each tabs as t}<button class="btn" class:grad={tab===t[0]} aria-current={tab===t[0]?'page':undefined} onclick={()=>goTab(t[0])}>{t[1]}{t[0]==='interviews'?` (${openInterviews.length})`:''}</button>{/each}
 </nav>
 {#if error&&!modal}<div class="alert" role="alert">{error} <button class="btn" onclick={load}>{tr('Qayta urinish','Повторить')}</button></div>{/if}
-{#if tab==='requests'}<Requests guided onopenCandidates={()=>goTab('candidates')} />
+{#if tab==='requests'}<Requests guided onopenCandidates={addCandidateToVacancy} />
 {:else if !data}<p>{tr('Yuklanmoqda…','Загрузка…')}</p>
 {:else if tab==='interviews'}
   <h2>{tr('Bugungi suhbatlar','Сегодняшние встречи')} · {todayInterviews.length}</h2>
@@ -153,7 +158,7 @@
   </div>
 {/if}
 
-{#if modal?.kind==='add'}<AddCandidate vacancyId={modal.p.id} onclose={()=>modal=null} ondone={()=>{modal=null;load();}} />
+{#if modal?.kind==='add'}<AddCandidate vacancyId={modal.p.id} onclose={()=>modal=null} ondone={()=>{const vacancyId=modal.p.id;modal=null;addVacancy=vacancyId;vacancyFilter=vacancyId;candidateGroup='all';void load();}} />
 {:else if modal}<Modal onclose={()=>{if(!busy){modal=null;error='';}}}>
   <form class="stack" onsubmit={submit}>
     <h2>{modalTitle()}</h2><p>{name(modal.p)}</p>

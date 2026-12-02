@@ -4,7 +4,7 @@
   import Modal from '../components/Modal.svelte';
   import { hs, toast, errText, ht, hg, fmtD } from './store.svelte';
 
-  let { guided = false, onopenCandidates = () => {} }: { guided?: boolean; onopenCandidates?: () => void } = $props();
+  let { guided = false, onopenCandidates = () => {} }: { guided?: boolean; onopenCandidates?: (vacancyId: number) => void } = $props();
   let busy = $state(false);
   let items: any[] = $state([]), loading = $state(true), creating = $state(false), data: Record<string, any> = $state({}), err = $state(''), declining: null | number = $state(null), note = $state('');
   const fields = $derived(hs.meta!.fields.filter((f) => f.form === 'request' && f.active));
@@ -38,7 +38,7 @@
         {#if r.status === 'declined' && r.note}<div class="decision-note"><b>{app.lang==='uz'?'Rad etilish sababi':'Причина отказа'}</b><p>{r.note}</p></div>
         {:else if r.note}<p class="muted small">{r.note}</p>{/if}
         {#if r.vacancy_id && (!guided || app.user?.roles.includes('hr'))}
-          {#if guided}<button type="button" class="link-action" onclick={onopenCandidates}>{app.lang==='uz'?'Nomzod qo‘shish va davom etish':'Добавить кандидата и продолжить'} →</button>
+          {#if guided}<button type="button" class="link-action" onclick={() => onopenCandidates(r.vacancy_id)}>{app.lang==='uz'?'Nomzod qo‘shish va davom etish':'Добавить кандидата и продолжить'} →</button>
           {:else}<a href={`#/hire/v/${r.vacancy_id}`}>{ht('hVac')} →</a>{/if}
         {/if}
         {#if app.user?.roles.includes('hr') && r.status === 'new'}<div class="row u-6491f85"><button class="btn sm grad" onclick={() => accept(r.id)}>{ht('hAccept')}</button><button class="btn sm danger" onclick={() => (declining = r.id)}>{ht('hDecline')}</button></div>{/if}

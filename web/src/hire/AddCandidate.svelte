@@ -9,7 +9,7 @@
   let { vacancyId = 0, onclose, ondone }: { vacancyId?: number; onclose: () => void; ondone: (applicantId?: number) => void } = $props();
   let tab = $state<'file' | 'new' | 'base'>('file'), q = $state(''), found: any[] = $state([]), dupes: any[] = $state([]), err = $state(''), busy = $state(false), force = $state(false);
   let f = $state({ first_name: '', last_name: '', middle_name: '', phone: '', email: '', position: '', company: '', birthday: '', salary_expect: '' as string | number, source_id: '' });
-  let file: File | null = $state(null), reading = $state(false), imp: any = $state(null), drag = $state(false), attach = $state(true);
+  let file: File | null = $state(null), reading = $state(false), imp: any = $state(null), drag = $state(false), attach = $state(true), pendingApplicantId = $state(0);
   let tm: ReturnType<typeof setTimeout>;
   // куски текста из файла: что узнали сами и что осталось; рекрутер выбирает, куда каждый положить
   let chunks: { text: string; target: string; auto: boolean }[] = $state([]);
@@ -69,9 +69,9 @@
       const body = { ...f, birthday: f.birthday || null, salary_expect: f.salary_expect === '' ? null : Number(f.salary_expect), source_id: f.source_id || null, force, resume_text: tab === 'file' && imp ? imp.text : undefined,
         extras: chunks.filter((c) => (EXTRA_KINDS as readonly string[]).includes(c.target) && c.text.trim()).map((c) => ({ kind: c.target, value: c.text })),
         note: chunks.filter((c) => c.target === 'note').map((c) => c.text).join('\n\n') };
-      const r = await api.post('/api/hire/applicants', body);
-      if (tab === 'file' && file && attach) { try { const fd = new FormData(); fd.append('file', file); await api.upload(`/api/hire/applicants/${r.applicant.id}/resume`, fd); } catch (x) { toast(errText(x), true); } }
-      await attachTo(r.applicant.id);
+      if (!pendingApplicantId) pendingApplicantId = (await api.post('/api/hire/applicants', body)).applicant.id;
+      if (tab === 'file' && file && attach) { const fd = new FormData(); fd.append('file', file); await api.upload(`/api/hire/applicants/${pendingApplicantId}/resume`, fd); }
+      await attachTo(pendingApplicantId);
     } catch (x) { if (x instanceof ApiError && x.code === 'duplicates') { dupes = x.body.duplicates; force = true; } else if (x instanceof ApiError && x.code === 'do_not_contact') err = app.lang==='uz'?'Bu nomzod qayta murojaat qilinmasin deb belgilangan.':'С кандидатом решили больше не связываться.'; else err = errText(x); }
     finally { busy = false; }
   }
