@@ -18,6 +18,7 @@
   let data:any=$state(null), error=$state(''),busy=$state(false), modal:any=$state(null), note=$state(''),date=$state(''),reviewer=$state(0),onboard=$state(0), addVacancy=$state(0), vacancyFilter=$state(0),candidateGroup=$state('all');
   let form=$state({starts_local:'',kind:'office',place:'',link:'',people:[] as number[],duration_min:60});
   let push=$state('loading');
+  const standalone=$derived(app.route.split('?')[0]==='/team/hire');
   $effect(()=>{const params=new URLSearchParams(app.route.split('?')[1]??'');const chosen=params.get('tab');if(chosen&&['vacancies','requests','candidates','interviews','ready'].includes(chosen))tab=chosen;applicantId=Number(params.get('applicant'))||0;});
   async function subscribe(){try{push=await enablePush();}catch{error=tr('Bildirishnomani yoqib bo‘lmadi. Sozlamalarni tekshiring.','Не удалось включить уведомления. Проверьте настройки.');}}
   const labels:Record<string,[string,string]>={interview_done:['Suhbat o‘tkazildi','Собеседование проведено'],resume:['Rezyume va AI tahlili','Резюме и анализ ИИ'],phone:['Telefon suhbati','Телефонный разговор'],interview:['Uchrashuv va xulosa','Встреча и заключение'],decision:['Rahbar qarorini kutmoqda','Ожидает решения руководителя'],approved:['Ishga chiqish sanasini belgilang','Назначьте дату выхода'],ready:['Administrator rasmiylashtiradi','Ожидает оформления администратором'],hired:['Xodim rasmiylashtirildi','Сотрудник оформлен'],rejected:['Rad etildi','Отказ']};
@@ -76,7 +77,7 @@
   const modalTitle=()=>(({schedule:tr('Suhbat belgilash','Назначить собеседование'),reschedule:tr('Vaqtini o‘zgartirish','Перенести встречу'),done:tr('Suhbat xulosasi','Итоги собеседования'),absent:tr('Nomzod kelmadi','Кандидат не пришёл'),cancel:tr('Suhbatni bekor qilish','Отменить встречу'),approval:tr('Rahbarga qaror uchun yuborish','Отправить руководителю на решение'),approve:tr('Nomzodni tasdiqlash','Одобрить кандидата'),decline:tr('Nomzodni rad etish','Отклонить кандидата'),reject:tr('Nomzodni rad etish','Отклонить кандидата'),phone:tr('Telefon suhbati natijasi','Итог телефонного разговора'),start:tr('Ishga chiqish sanasi','Дата выхода'),do_not_contact:tr('Rezervdan chiqarish','Удалить из резерва')} as Record<string,string>)[modal?.kind as string]??tr('Keyingi qadam','Следующий шаг'));
 </script>
 
-<section class="card guide-intro">
+{#if !standalone}<section class="card guide-intro">
   <h2>{tr('Har bir nomzod uchun keyingi qadam aniq','Следующий шаг для каждого кандидата')}</h2>
   <p>{hr?tr('Vakansiyani tasdiqlang, nomzod bilan suhbatlashing va rahbarga qaror uchun yuboring.','Одобрите вакансию, проведите собеседование и передайте кандидата руководителю.'):tr('Vakansiya yarating, jarayonni kuzating va sizga yuborilgan nomzod bo‘yicha qaror bering.','Создайте заявку, следите за подбором и принимайте решения по направленным вам кандидатам.')}</p>
   <details><summary>{tr('Suhbat eslatmalari','Напоминания о встречах')}</summary>
@@ -84,12 +85,12 @@
   {#if push==='on'}<p>{tr('Qurilma bildirishnomalari yoqilgan.','Уведомления устройства включены.')}</p>{:else if push==='idle'}<button class="btn" onclick={subscribe}>{tr('Qurilmaga eslatmalarni yoqish','Включить напоминания на устройстве')}</button>{:else if push==='denied'}<p>{tr('Brauzer bildirishnomalari bloklangan. Eslatmalar portal ichida saqlanadi.','Уведомления заблокированы браузером. Напоминания сохраняются в портале.')}</p>{:else if push==='off'}<p>{tr('Bu qurilmada push-eslatma mavjud emas. Eslatmalarni portalda ko‘rasiz.','Push на этом устройстве недоступен. Напоминания видны в портале.')}</p>{/if}
   <a href="#/profile/settings">{tr('Telefon va brauzer bildirishnomalarini sozlash','Настроить уведомления на устройстве')}</a>
   </details>
-</section>
+</section>{/if}
 <nav class="guide-tabs" aria-label={tr('Ishga qabul qilish bo‘limlari','Разделы найма')}>
   {#each tabs as t}<button class="btn" class:grad={tab===t[0]} aria-current={tab===t[0]?'page':undefined} onclick={()=>goTab(t[0])}>{t[1]}{t[0]==='interviews'?` (${openInterviews.length})`:''}</button>{/each}
 </nav>
 {#if error&&!modal}<div class="alert" role="alert">{error} <button class="btn" onclick={load}>{tr('Qayta urinish','Повторить')}</button></div>{/if}
-{#if tab==='vacancies'}<Vacancies />
+{#if tab==='vacancies'}<Vacancies immersive={standalone} />
 {:else if tab==='requests'}<Requests guided onopenCandidates={addCandidateToVacancy} />
 {:else if !data}<p>{tr('Yuklanmoqda…','Загрузка…')}</p>
 {:else if tab==='interviews'}

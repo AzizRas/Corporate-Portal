@@ -19,10 +19,11 @@
   // Вкладки найма (вакансии, кандидаты, заявки, собеседования, отчёты, настройки) в режиме «Управление» рисует HubTabs: адреса /hire, /hire/people, /hire/req, /hire/cal, /hire/rep, /hire/cfg
   // и пункты группы «Найм» (nav.ts). Своего ряда вкладок у страницы нет; руководитель без ролей найма открывает её как «Подбор» (/team/hire) с parts=['req'].
   const head = $derived(parts[0] ?? '');
+  const standalone = $derived(app.route.split('?')[0] === '/team/hire');
 </script>
 
 <!-- заголовок — подпись открытой вкладки («Вакансии», «Кандидаты», у руководителя «Подбор»): название раздела «Найм» уже показывает HubTabs -->
-<header class="page-head"><div><h1>{pageTitle(app.route, ht('hTitleP'))}</h1><p class="sub">{head==='guided' ? (app.lang==='uz'?'Vakansiyadan xodimni rasmiylashtirishgacha':'От вакансии до оформления сотрудника') : ht('hSubP')}</p></div></header>
+{#if !standalone}<header class="page-head"><div><h1>{pageTitle(app.route, ht('hTitleP'))}</h1><p class="sub">{head==='guided' ? (app.lang==='uz'?'Vakansiyadan xodimni rasmiylashtirishgacha':'От вакансии до оформления сотрудника') : ht('hSubP')}</p></div></header>{/if}
 
 {#if !ready}<p class="muted"><span class="spin"></span></p>
 {:else if failed || !hs.meta}<p class="alert">{ht('hNoAccess')}</p>
