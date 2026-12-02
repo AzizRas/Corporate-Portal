@@ -74,13 +74,15 @@ export async function hireWorkflowRoutes(app: FastifyInstance) {
       } else if(b.action==='start' && p.flow_step==='approved') {
         const date=String(b.start_date??'');
         if(!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0,10)!==date || date<tzDate()) return 'invalid';
-        const approval=(await c.query(`SELECT status FROM hire_approvals WHERE pipeline_id=$1 ORDER BY id DESC LIMIT 1`,[id])).rows[0];
-        if(approval?.status!=='approved') return 'approval_required';
         await c.query('UPDATE hire_pipeline SET start_date=$2 WHERE id=$1',[id,date]);
         await c.query(`INSERT INTO notifications(user_id,kind,title,body,link)
           SELECT u.id,'hire','Ishga chiqish / Выход сотрудника',$1,'#/team/hire?tab=ready' FROM users u
           WHERE u.active AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='admin')`,[`#${id} · ${date}`]);
         step='ready';
+      } else if(b.action==='hire' && p.flow_step==='interview') {
+        if ((await c.query(`SELECT 1 FROM hire_interviews WHERE pipeline_id=$1 AND kind<>'phone' AND status='done' AND length(trim(outcome))>0`,[id])).rows.length===0) return 'interview_required';
+        if ((await c.query("SELECT 1 FROM hire_interviews WHERE pipeline_id=$1 AND status='planned'",[id])).rows.length) return 'interview_pending';
+        step='approved';
       } else if(b.action==='reject' && ['resume','phone','interview'].includes(p.flow_step)) {
         if(!note) return 'reason_required';
         step='rejected';

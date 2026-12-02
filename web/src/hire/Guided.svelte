@@ -121,14 +121,14 @@
           {#if p.flow_step==='phone'&&!pending(p)}<button class="btn" onclick={()=>show('phone',p)}>{tr('Telefon suhbati o‘tkazildi','Звонок уже состоялся')}</button>{/if}
           {#if p.flow_step==='interview'&&done(p)&&!pending(p)}
             <section class="next-step" aria-label={tr('Suhbatdan keyingi qadam','Следующий шаг после собеседования')}>
-              <h3>{finalDone(p)?tr('Yakuniy suhbat tugadi. Keyingi qadam:','Заключительная встреча завершена. Следующий шаг:'):tr('Uchrashuv yakunlandi. Endi nima qilamiz?','Встреча завершена. Что делаем дальше?')}</h3>
-              {#if !finalDone(p)}<p>{tr('Nomzod bilan yana yakuniy suhbat o‘tkazishingiz yoki bu bosqichni o‘tkazib yuborib qarorga yuborishingiz mumkin.','Можно провести с кандидатом заключительную встречу или пропустить её и отправить кандидата на решение.')}</p><button class="btn" onclick={()=>show('schedule',p,'final')}>{tr('Yakuniy suhbat belgilash','Назначить заключительную встречу')}</button>{/if}
-              {#if choices(p).length}<button class="btn grad" onclick={()=>show('approval',p)}>{tr(finalDone(p)?'Ishga olish qaroriga yuborish':'Yakuniy suhbatsiz qarorga yuborish',finalDone(p)?'Передать на решение о найме':'Передать на решение без заключительной встречи')}</button>
-              {:else}<p class="muted">{tr('Qaror berish uchun bu vakansiyaga bo‘lim boshlig‘i biriktirilmagan. Vakansiya sozlamalarida mas’ul bo‘lim boshlig‘ini biriktiring.','К вакансии не назначен руководитель отдела. Укажите ответственного руководителя в настройках вакансии.')}</p>{/if}
+              <h3>{finalDone(p)?tr('Yakuniy suhbat tugadi. HR qarorini tanlang:','Заключительная встреча завершена. Выберите решение HR:'):tr('Uchrashuv yakunlandi. Keyingi qadamni tanlang:','Встреча завершена. Выберите следующий шаг:')}</h3>
+              {#if !finalDone(p)}<p>{tr('Yana yakuniy suhbat o‘tkazish yoki hozir ishga olish qarorini berish mumkin.','Можно провести заключительную встречу или сразу принять решение о найме.')}</p><button class="btn" onclick={()=>show('schedule',p,'final')}>{tr('Yakuniy suhbat belgilash','Назначить заключительную встречу')}</button>{/if}
+              <button class="btn grad" disabled={busy} onclick={()=>action(p,'hire')}>{tr('Nomzodni ishga olishni ma’qullash','Одобрить кандидата на работу')}</button>
+              <button class="btn" onclick={()=>show('reject',p)}>{tr('Nomzodni rad etish','Отклонить кандидата')}</button>
             </section>
           {/if}
           {#if p.flow_step==='approved'}<button class="btn grad" onclick={()=>show('start',p)}>{tr('Ishga chiqish sanasini belgilash','Назначить дату выхода')}</button>{/if}
-          {#if ['resume','phone','interview'].includes(p.flow_step)}<button class="btn" onclick={()=>show('reject',p)}>{tr('Rad etish','Отклонить')}</button>{/if}
+          {#if ['resume','phone'].includes(p.flow_step)||p.flow_step==='interview'&&!done(p)}<button class="btn" onclick={()=>show('reject',p)}>{tr('Rad etish','Отклонить')}</button>{/if}
         {/if}
         {#if p.flow_step==='decision'&&p.reviewer_id===app.user?.id}<button class="btn grad" onclick={()=>show('approve',p)}>{tr('Tasdiqlash','Одобрить')}</button><button class="btn" onclick={()=>show('decline',p)}>{tr('Rad etish','Отклонить')}</button>{/if}
         {#if admin&&p.flow_step==='ready'}<button class="btn grad" onclick={()=>onboard=p.id}>{tr('Xodimni rasmiylashtirish','Оформить сотрудника')}</button>{/if}
