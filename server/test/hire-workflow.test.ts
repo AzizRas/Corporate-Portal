@@ -73,13 +73,15 @@ test('interview reminders survive repeats, rescheduling and cancellation; conclu
  const next=await call(hr,'POST',`/api/hire/pipeline/${pid}/interviews`,{starts_local:'2031-05-14T10:00',people:[headid]});assert.equal(next.statusCode,200,next.body);
  assert.equal((await call(hr,'PATCH',`/api/hire/interviews/${next.json().interview.id}`,{status:'done',outcome:'Good interview'})).statusCode,200);
 });
-test('department head makes decision, HR schedules start, only admin onboards',async()=>{
+test('department head makes decision and sends approved candidate to admin for onboarding',async()=>{
  const r=await call(hr,'POST',`/api/hire/pipeline/${pid}/approval`,{reviewer_id:headid,summary:'Recommend hiring'});assert.equal(r.statusCode,200,r.body);
  const approval=r.json().approval.id;
  assert.equal((await call(hr,'POST',`/api/hire/approvals/${approval}/decision`,{status:'approved'})).statusCode,404);
  assert.equal((await call(head,'POST',`/api/hire/approvals/${approval}/decision`,{status:'rejected',reason:''})).statusCode,400);
- assert.equal((await call(head,'POST',`/api/hire/approvals/${approval}/decision`,{status:'approved'})).statusCode,200);
- assert.equal((await call(hr,'POST',`/api/hire/workflow/${pid}/action`,{action:'start',start_date:'2031-05-20'})).statusCode,200);
+ assert.equal((await call(head,'POST',`/api/hire/approvals/${approval}/decision`,{status:'approved'})).statusCode,400,'approval requires a valid start date');
+ assert.equal((await call(head,'POST',`/api/hire/approvals/${approval}/decision`,{status:'approved',start_date:'2031-05-20'})).statusCode,200);
+ assert.equal((await pool.query('SELECT flow_step,start_date FROM hire_pipeline WHERE id=$1',[pid])).rows[0].flow_step,'ready');
+ assert.equal((await pool.query('SELECT start_date::text FROM hire_pipeline WHERE id=$1',[pid])).rows[0].start_date,'2031-05-20');
  assert.equal((await call(hr,'POST',`/api/hire/pipeline/${pid}/onboard`,{})).statusCode,403);
  const meta=(await call(admin,'GET',`/api/hire/pipeline/${pid}/onboard`)).json();
  const node=meta.nodes[0].id;

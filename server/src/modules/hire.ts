@@ -159,7 +159,7 @@ const appFields = (b: AppIn, cur: Record<string, any> = {}) => {
 };
 const findDupes = async (a: any, excludeId = 0) => {
   const rows = (await q(
-    `SELECT id,first_name,last_name,birthday,name_key,phone_norm,email_norm FROM hire_applicants WHERE NOT anonymized AND id<>$1 AND
+    `SELECT id,first_name,last_name,birthday,name_key,phone_norm,email_norm,do_not_contact FROM hire_applicants WHERE NOT anonymized AND id<>$1 AND
        ((email_norm<>'' AND email_norm=$2) OR (phone_norm<>'' AND phone_norm=$3) OR (name_key<>'' AND name_key=$4))`,
     [excludeId, a.email_norm || '', a.phone_norm || '', a.name_key || ''])).rows;
   return rows.map((r) => {
@@ -167,7 +167,7 @@ const findDupes = async (a: any, excludeId = 0) => {
     if (a.email_norm && r.email_norm === a.email_norm) why.push('email');
     if (a.phone_norm && r.phone_norm === a.phone_norm) why.push('phone');
     if (a.name_key && r.name_key === a.name_key) why.push(a.birthday && r.birthday && String(r.birthday) === String(a.birthday) ? 'name_birthday' : 'name');
-    return { id: r.id, first_name: r.first_name, last_name: r.last_name, why };
+    return { id: r.id, first_name: r.first_name, last_name: r.last_name, do_not_contact:r.do_not_contact, why };
   });
 };
 
@@ -386,7 +386,7 @@ export async function hireRoutes(app: FastifyInstance) {
     const statuses = (await q('SELECT * FROM hire_statuses WHERE active ORDER BY ord,id')).rows;
     const cards = (await q(
       `SELECT p.id,p.applicant_id,p.status_id,p.status_changed_at,p.comment,a.first_name,a.last_name,a.position,a.user_id,a.phone,a.email,s.name AS source
-         FROM hire_pipeline p JOIN hire_applicants a ON a.id=p.applicant_id LEFT JOIN hire_sources s ON s.id=a.source_id WHERE p.vacancy_id=$1 ORDER BY p.status_changed_at DESC`, [v.id])).rows;
+         FROM hire_pipeline p JOIN hire_applicants a ON a.id=p.applicant_id LEFT JOIN hire_sources s ON s.id=a.source_id WHERE p.vacancy_id=$1 AND NOT a.do_not_contact ORDER BY p.status_changed_at DESC`, [v.id])).rows;
     const out = [];
     for (const c of cards) {
       if (await hiddenFrom(u, c.user_id)) continue;
@@ -542,7 +542,7 @@ export async function hireRoutes(app: FastifyInstance) {
   });
   app.get('/api/hire/applicants', R_OR_H, async (req) => {
     const u = req.user!, qs = (req.query ?? {}) as any, cal = await calendar();
-    const where = ['NOT a.anonymized'], args: unknown[] = [];
+    const where = ['NOT a.anonymized','NOT a.do_not_contact'], args: unknown[] = [];
     if (!isRec(u)) {
       where.push(`a.id IN (SELECT applicant_id FROM hire_pipeline WHERE vacancy_id IN (${inList(await hmVacIds(u))}))`);
       args.push(u.id, u.branch_nodes);
@@ -571,6 +571,7 @@ export async function hireRoutes(app: FastifyInstance) {
     const b = (req.body ?? {}) as any, a = appFields(b);
     if (!a.first_name) return err(reply, 400, 'invalid');
     const dupes = await findDupes(a);
+    if (dupes.some((d:any)=>d.do_not_contact&&d.why.some((x:string)=>['phone','email','name_birthday'].includes(x)))) return err(reply,409,'do_not_contact');
     if (dupes.length && !b.force) return err(reply, 409, 'duplicates', { duplicates: dupes });
     const r = await q(`INSERT INTO hire_applicants(first_name,last_name,middle_name,phone,email,birthday,position,company,salary_expect,source_id,name_key,phone_norm,email_norm,created_by)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
@@ -587,7 +588,7 @@ export async function hireRoutes(app: FastifyInstance) {
   app.get('/api/hire/applicants/:id', R_OR_H, async (req, reply) => {
     const u = req.user!, id = Number((req.params as any).id), cal = await calendar();
     const a = (await q('SELECT a.*,s.name AS source FROM hire_applicants a LEFT JOIN hire_sources s ON s.id=a.source_id WHERE a.id=$1', [id])).rows[0];
-    if (!a || !(await appVisible(u, id))) return err(reply, 404, 'not_found');
+    if (!a || a.do_not_contact || !(await appVisible(u, id))) return err(reply, 404, 'not_found');
     const rec = isRec(u), vis = rec ? null : await hmVacIds(u);
     let pipes = (await q(
       `SELECT p.*,v.title AS vacancy_title,v.state AS vacancy_state,v.guided,s.name AS status_name,s.name_uz AS status_name_uz,s.type AS status_type,s.color AS status_color,rr.name AS reason
@@ -814,8 +815,9 @@ export async function hireRoutes(app: FastifyInstance) {
     if (!v) return err(reply, 404, 'not_found');
     if (v.state === 'closed') return err(reply, 409, 'closed');
     const b = (req.body ?? {}) as any, aid = I(b.applicant_id);
-    const a = aid && (await q('SELECT id FROM hire_applicants WHERE id=$1 AND NOT anonymized', [aid])).rows[0];
+    const a = aid && (await q('SELECT id,do_not_contact FROM hire_applicants WHERE id=$1 AND NOT anonymized', [aid])).rows[0];
     if (!a) return err(reply, 404, 'applicant_not_found');
+    if (a.do_not_contact) return err(reply,409,'do_not_contact');
     if ((await q('SELECT 1 FROM hire_pipeline WHERE applicant_id=$1 AND vacancy_id=$2', [aid, v.id])).rows.length) return err(reply, 409, 'already');
     let st = I(b.status_id) ? (await q(`SELECT * FROM hire_statuses WHERE id=$1 AND active AND type NOT IN ('rejected','hired')`, [I(b.status_id)])).rows[0]
       : (await q(`SELECT * FROM hire_statuses WHERE active AND type='new' ORDER BY ord,id LIMIT 1`)).rows[0];
@@ -881,8 +883,10 @@ export async function hireRoutes(app: FastifyInstance) {
     if (!Array.isArray(b.people ?? [])) return err(reply,400,'invalid');
     const people = [...new Set<number>([req.user!.id,...(b.people??[]).map(Number).filter(Number.isSafeInteger)])];
     const result = await tx(async c => {
-      const p=(await c.query(`SELECT p.*,v.guided,v.state FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id WHERE p.id=$1 FOR UPDATE OF p`,[Number((req.params as any).id)])).rows[0];
+      const p=(await c.query(`SELECT p.*,v.guided,v.state,a.do_not_contact FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id
+        JOIN hire_applicants a ON a.id=p.applicant_id WHERE p.id=$1 FOR UPDATE OF p`,[Number((req.params as any).id)])).rows[0];
       if (!p) return {error:'not_found'};
+      if (p.do_not_contact) return {error:'do_not_contact'};
       if (p.state!=='open' || p.user_id) return {error:'closed'};
       if(p.guided && start.getTime()<=Date.now()) return {error:'invalid'};
       if (p.guided && (!hasRole(req.user!,'hr') || p.flow_step!==(kind==='phone'?'phone':'interview'))) return {error:'guided_workflow'};
@@ -910,8 +914,10 @@ export async function hireRoutes(app: FastifyInstance) {
       // Lock pipeline first, matching other workflow operations.
       const ref=(await c.query('SELECT pipeline_id FROM hire_interviews WHERE id=$1',[Number((req.params as any).id)])).rows[0];
       if(!ref) return {error:'not_found'};
-      const p=(await c.query(`SELECT p.*,v.guided FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id WHERE p.id=$1 FOR UPDATE OF p`,[ref.pipeline_id])).rows[0];
+      const p=(await c.query(`SELECT p.*,v.guided,a.do_not_contact FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id
+        JOIN hire_applicants a ON a.id=p.applicant_id WHERE p.id=$1 FOR UPDATE OF p`,[ref.pipeline_id])).rows[0];
       const cur=(await c.query('SELECT * FROM hire_interviews WHERE id=$1 FOR UPDATE',[Number((req.params as any).id)])).rows[0];
+      if(p.do_not_contact&&b.status==='planned') return {error:'do_not_contact'};
       if(p.guided && (!hasRole(req.user!,'hr') || !['phone','interview'].includes(p.flow_step))) return {error:'guided_workflow'};
       const start=b.starts_local ? wallToUtc(b.starts_local) : new Date(cur.starts_at);
       if(!start || (b.starts_local && start.getTime()<=Date.now())) return {error:'invalid'};

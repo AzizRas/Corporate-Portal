@@ -40,7 +40,7 @@ async function pipeInfo(pid: number) {
 const fullName = (r: any) => [r.last_name, r.first_name, r.middle_name].filter(Boolean).join(' ').trim();
 
 export async function hireOnboardRoutes(app: FastifyInstance) {
-  const hr = { preHandler: requireRole('hr') };
+  const hr = { preHandler: requireRole('hr', 'admin') };
   const err = (reply: any, code: number, error: string) => reply.code(code).send({ error });
   // ответ кандидата на странице оффера приходит обычной HTML-формой (без скриптов — CSP)
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) => done(null, Object.fromEntries(new URLSearchParams(String(body)))));

@@ -2,6 +2,7 @@ import { setHireStep } from '../hire-flow.js';
 import type { FastifyInstance } from 'fastify';
 import { hasRole, requireLead, requireRole } from '../auth.js';
 import { q, tx } from '../db.js';
+import { tzDate } from '../settings.js';
 
 const access = { preHandler: requireLead('hr', 'recruiter') };
 const hr = { preHandler: requireRole('hr', 'recruiter') };
@@ -40,17 +41,26 @@ export async function hireApprovalRoutes(app: FastifyInstance) {
     if (!Number.isSafeInteger(pid) || !Number.isSafeInteger(reviewer) || !summary || summary.length > 4000 || reviewer === me)
       return reply.code(400).send({ error: 'invalid' });
     const result = await tx(async (c) => {
-      const p = (await c.query(`SELECT p.*,a.first_name,a.last_name,a.user_id AS applicant_user_id,a.anonymized,
-        v.title,v.description,v.state,v.guided,s.type FROM hire_pipeline p JOIN hire_applicants a ON a.id=p.applicant_id
+      const p = (await c.query(`SELECT p.*,a.first_name,a.last_name,a.user_id AS applicant_user_id,a.anonymized,a.do_not_contact,
+        v.title,v.description,v.state,v.guided,s.type,
+        (SELECT rq.requester_id FROM hire_requests rq WHERE rq.vacancy_id=v.id AND rq.status='accepted' ORDER BY rq.id LIMIT 1) AS hiring_head_id
+        FROM hire_pipeline p JOIN hire_applicants a ON a.id=p.applicant_id
         JOIN hire_vacancies v ON v.id=p.vacancy_id JOIN hire_statuses s ON s.id=p.status_id WHERE p.id=$1 FOR UPDATE OF p`, [pid])).rows[0];
       if (!p || p.anonymized) return { error: 'not_found', code: 404 };
+      if (p.do_not_contact) return {error:'do_not_contact',code:409};
       if (p.guided) {
         if (!hasRole(req.user!,'hr')) return {error:'forbidden',code:403};
         if (p.flow_step !== 'interview') return {error:'guided_workflow',code:409};
         if (!(await c.query(`SELECT 1 FROM hire_interviews WHERE pipeline_id=$1 AND kind<>'phone' AND status='done' AND length(trim(outcome))>0`,[pid])).rows.length
           || (await c.query(`SELECT 1 FROM hire_interviews WHERE pipeline_id=$1 AND status='planned'`,[pid])).rows.length) return {error:'interview_required',code:409};
-        if (!(await c.query(`SELECT 1 FROM hire_vacancy_members m JOIN user_roles r ON r.user_id=m.user_id AND r.role='head'
-          WHERE m.vacancy_id=$1 AND m.user_id=$2 AND m.role='hm'`,[p.vacancy_id,reviewer])).rows.length) return {error:'invalid',code:400};
+        if (p.hiring_head_id !== reviewer || !(await c.query(`SELECT 1 FROM user_roles r JOIN users u ON u.id=r.user_id
+          WHERE r.user_id=$1 AND r.role='head' AND u.active AND u.employment<>'dismissed' AND NOT u.is_system`,[reviewer])).rows.length)
+          return {error:'invalid',code:400};
+        if (b.status === 'approved') {
+          const start=String(b.start_date??'');
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || Number.isNaN(Date.parse(start)) || new Date(start).toISOString().slice(0,10)!==start || start<tzDate())
+            return {error:'invalid',code:400};
+        }
       }
       if (p.state === 'closed' || p.user_id || p.type === 'hired') return { error: 'closed', code: 409 };
       if (p.applicant_user_id === reviewer || p.applicant_user_id === me) return { error: 'forbidden', code: 403 };
@@ -88,16 +98,27 @@ export async function hireApprovalRoutes(app: FastifyInstance) {
     if (!Number.isSafeInteger(id) || !['approved','rejected'].includes(b.status) || reason.length > 2000 || (b.status === 'rejected' && !reason))
       return reply.code(400).send({ error: 'reason_required' });
     const result = await tx(async (c) => {
-      const h = (await c.query(`SELECT h.*,a.user_id AS applicant_user_id,a.anonymized,v.state,v.guided,p.flow_step FROM hire_approvals h
+      const h = (await c.query(`SELECT h.*,a.user_id AS applicant_user_id,a.anonymized,a.do_not_contact,a.first_name,a.last_name,v.title,v.state,v.guided,p.flow_step FROM hire_approvals h
         JOIN hire_pipeline p ON p.id=h.pipeline_id JOIN hire_applicants a ON a.id=p.applicant_id
         JOIN hire_vacancies v ON v.id=p.vacancy_id WHERE h.id=$1 FOR UPDATE OF p,h`, [id])).rows[0];
       if (!h || h.reviewer_id !== req.user!.id || h.applicant_user_id === req.user!.id || h.anonymized) return { error: 'not_found', code: 404 };
+      if (h.do_not_contact) return {error:'do_not_contact',code:409};
       if (h.guided && (!req.user!.roles.includes('head') || h.flow_step!=='decision')) return {error:'forbidden',code:403};
       if (h.status !== 'pending' || h.state === 'closed') return { error: 'stale', code: 409 };
+      if (h.guided && b.status === 'approved') {
+        const start=String(b.start_date??'');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || Number.isNaN(Date.parse(start))
+          || new Date(start).toISOString().slice(0,10)!==start || start<tzDate()) return {error:'invalid',code:400};
+      }
       await c.query('UPDATE hire_approvals SET status=$2,reason=$3,decided_at=now() WHERE id=$1', [id,b.status,reason]);
       if (h.guided) {
-        const step=b.status==='approved'?'approved':'rejected';
+        const step=b.status==='approved'?'ready':'rejected';
+        if(b.status==='approved') await c.query('UPDATE hire_pipeline SET start_date=$2 WHERE id=$1',[h.pipeline_id,String(b.start_date)]);
         await setHireStep(c,h.pipeline_id,step,req.user!.id,reason);
+        if(b.status==='approved') await c.query(`INSERT INTO notifications(user_id,kind,title,body,link)
+          SELECT u.id,'hire','Ishga chiqadigan nomzod / Кандидат выходит на работу',$1,'#/team/hire?tab=ready' FROM users u
+          WHERE u.active AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='admin')`,
+          [[h.last_name,h.first_name].filter(Boolean).join(' ') + ' · ' + h.title + ' · ' + String(b.start_date)]);
       }
       if (!h.guided && b.status === 'approved') {
         const stage = (await c.query("SELECT id FROM hire_statuses WHERE active AND type='offer' ORDER BY ord,id LIMIT 1")).rows[0];
