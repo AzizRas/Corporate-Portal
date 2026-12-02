@@ -11,7 +11,7 @@
   import Applicant from './Applicant.svelte';
   const uz = $derived(app.lang==='uz');
   const tr=(a:string,b:string)=>uz?a:b;
-  const hr=$derived(has('hr')), admin=$derived(has('admin'));
+  const hr=$derived(app.user?.roles.includes('hr')??false), admin=$derived(has('admin'));
   let tab=$state(new URLSearchParams(location.hash.split('?')[1]??'').get('tab')||'requests'), applicantId=$state(Number(new URLSearchParams(location.hash.split('?')[1]??'').get('applicant'))||0);
   let data:any=$state(null), error=$state(''),busy=$state(false), modal:any=$state(null), note=$state(''),date=$state(''),reviewer=$state(0),onboard=$state(0), addVacancy=$state(0);
   let form=$state({starts_local:'',kind:'office',place:'',link:'',people:[] as number[],duration_min:60});
