@@ -13,7 +13,7 @@
   let d: any = $state(null), failed = $state(false);
   let panel: any = $state(null), panelTo = $state(0), panelNote = $state('');
   let reject: null | { pid: number; from: number; to: number } = $state(null), rejReason = $state(0), rejNote = $state('');
-  let adding = $state(false), matches: any = $state(null), closing = $state(false), over = $state(0);
+  let adding = $state(false), batchFirst = $state(false), matches: any = $state(null), closing = $state(false), over = $state(0);
   let view = $state<'list' | 'board'>((() => { try { return localStorage.getItem('hire_view') === 'board' ? 'board' : 'list'; } catch { return 'list'; } })());
   let stage = $state(0), sel = $state(0), det: any = $state(null);
   const rec = $derived(isRec());
@@ -146,7 +146,7 @@
     <div class="row wrap vh-act">
       <div class="seg" role="group" aria-label={ht('vList')}><button type="button" class:on={view === 'list'} onclick={() => setView('list')}>{ht('vList')}</button><button type="button" class:on={view === 'board'} onclick={() => setView('board')}>{ht('vBoard')}</button></div>
       {#if rec}
-        {#if d.vacancy.state !== 'closed'}<button class="btn grad sm" onclick={() => (adding = true)}>+ {ht('hAddCand')}</button><button class="btn sm" onclick={openMatches}>{ht('hMatches')}</button>{/if}
+        {#if d.vacancy.state !== 'closed'}<button class="btn grad sm" onclick={() => { batchFirst = false; adding = true; }}>+ {ht('hAddCand')}</button><button class="btn sm" onclick={() => { batchFirst = true; adding = true; }}>{app.lang === 'uz' ? 'Rezyumelarni yuklash' : 'Загрузить резюме'}</button><button class="btn sm" onclick={openMatches}>{ht('hMatches')}</button>{/if}
         {#if d.vacancy.state === 'open'}<button class="btn sm" onclick={() => stateAct('hold')}>{ht('hPause')}</button>{/if}
         {#if d.vacancy.state === 'hold'}<button class="btn sm" onclick={() => stateAct('resume')}>{ht('hResume')}</button>{/if}
         {#if d.vacancy.state !== 'closed'}<button class="btn sm danger" onclick={() => (closing = true)}>{ht('hClose')}</button>{:else}<button class="btn sm" onclick={() => stateAct('reopen')}>{ht('hReopen')}</button>{/if}
@@ -283,7 +283,7 @@
   </Modal>
 {/if}
 
-{#if adding}<AddCandidate vacancyId={id} onclose={() => (adding = false)} ondone={() => { adding = false; load(); }} />{/if}
+{#if adding}<AddCandidate vacancyId={id} {batchFirst} onclose={() => (adding = false)} ondone={() => { adding = false; load(); }} />{/if}
 
 {#if matches}
   <Modal onclose={() => (matches = null)} wide>

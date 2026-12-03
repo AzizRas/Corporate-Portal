@@ -17,7 +17,7 @@
   const hr=$derived(app.user?.roles.includes('hr')??false), admin=$derived(has('admin'));
   const initialTab = () => app.user?.roles.includes('hr') ? (app.route.split('?')[0] === '/team/hire' ? 'queue' : 'vacancies') : 'requests';
   let tab=$state(new URLSearchParams(location.hash.split('?')[1]??'').get('tab')||initialTab()), applicantId=$state(Number(new URLSearchParams(location.hash.split('?')[1]??'').get('applicant'))||0);
-  let data:any=$state(null), error=$state(''),busy=$state(false), modal:any=$state(null), note=$state(''),date=$state(''),reviewer=$state(0),onboard=$state(0), addVacancy=$state(0), vacancyFilter=$state(0),candidateGroup=$state('all');
+  let data:any=$state(null), error=$state(''),busy=$state(false), modal:any=$state(null), note=$state(''),date=$state(''),reviewer=$state(0),onboard=$state(0), addVacancy=$state(0), vacancyFilter=$state(Number(new URLSearchParams(location.hash.split('?')[1]??'').get('vacancy'))||0),candidateGroup=$state('all');
   let form=$state({starts_local:'',kind:'office',place:'',link:'',people:[] as number[],duration_min:60});
   let push=$state('loading');
   let queue: ReturnType<typeof Queue> | undefined = $state();
@@ -25,7 +25,7 @@
   const stages = $derived(hs.meta?.statuses.filter(s => s.active) ?? []);
   const rejectionStage = $derived(stages.find(s => s.id === toStage)?.type === 'rejected');
   const standalone=$derived(app.route.split('?')[0]==='/team/hire');
-  $effect(()=>{const params=new URLSearchParams(app.route.split('?')[1]??'');const chosen=params.get('tab');tab=chosen&&(['vacancies','requests','candidates','interviews','ready'].includes(chosen)||(chosen==='queue'&&hr))?chosen:initialTab();applicantId=Number(params.get('applicant'))||0;});
+  $effect(()=>{const params=new URLSearchParams(app.route.split('?')[1]??'');const chosen=params.get('tab');tab=chosen&&(['vacancies','requests','candidates','interviews','ready'].includes(chosen)||(chosen==='queue'&&hr))?chosen:initialTab();applicantId=Number(params.get('applicant'))||0;vacancyFilter=Number(params.get('vacancy'))||0;});
   async function subscribe(){try{push=await enablePush();}catch{error=tr('Bildirishnomani yoqib bo‘lmadi. Sozlamalarni tekshiring.','Не удалось включить уведомления. Проверьте настройки.');}}
   const labels:Record<string,[string,string]>={interview_done:['Suhbat o‘tkazildi','Собеседование проведено'],resume:['Rezyume va AI tahlili','Резюме и анализ ИИ'],phone:['Telefon suhbati','Телефонный разговор'],interview:['Uchrashuv va xulosa','Встреча и заключение'],decision:['Rahbar qarorini kutmoqda','Ожидает решения руководителя'],approved:['Ishga chiqish sanasini belgilang','Назначьте дату выхода'],ready:['Administrator rasmiylashtiradi','Ожидает оформления администратором'],hired:['Xodim rasmiylashtirildi','Сотрудник оформлен'],rejected:['Rad etildi','Отказ']};
   const label=(s:string)=>labels[s]?tr(...labels[s]):s;
@@ -42,10 +42,9 @@
     (candidateGroup==='all'||bucketOf(p)===candidateGroup)
   ));
   const candidateTabs=$derived([['match',tr('Mos keladiganlar','Подходящие')],['reserve',tr('Rezervdagilar','В резерве')],['all',tr('Barcha nomzodlar','Все кандидаты')]]);
-  function goTab(next:string){tab=next;applicantId=0;const hash=next==='requests'&&!hr?'#/team/hire':`#/team/hire?tab=${encodeURIComponent(next)}`;if(location.hash!==hash)location.hash=hash;}
+  function goTab(next:string){tab=next;applicantId=0;const params=new URLSearchParams();if(next!=='requests'||hr)params.set('tab',next);if(vacancyFilter)params.set('vacancy',String(vacancyFilter));const hash=`#/team/hire${params.size?'?'+params:''}`;if(location.hash!==hash)location.hash=hash;}
   function addCandidateToVacancy(vacancyId:number){
-    goTab('candidates');
-    addVacancy=vacancyId;vacancyFilter=vacancyId;candidateGroup='all';
+    addVacancy=vacancyId;vacancyFilter=vacancyId;candidateGroup='all';goTab('candidates');
     modal={kind:'add',p:{id:vacancyId}};
   }
   function message(e:unknown) {
@@ -105,8 +104,8 @@
   {#each tabs as t}<button class="btn" class:grad={tab===t[0]} aria-current={tab===t[0]?'page':undefined} onclick={()=>goTab(t[0])}>{t[1]}{t[0]==='interviews'?` (${openInterviews.length})`:''}</button>{/each}
 </nav>{/if}
 {#if error&&!modal}<div class="alert" role="alert">{error} <button class="btn" onclick={load}>{tr('Qayta urinish','Повторить')}</button></div>{/if}
-{#if tab==='queue' && hr}<Queue bind:this={queue} onaction={show} onadd={id=>modal={kind:'add',p:{id}}} onrequest={()=>newRequest=true} onrequests={()=>goTab('requests')} />
-{:else if tab==='vacancies'}<Vacancies immersive={standalone} />
+{#if tab==='queue' && hr}<Queue bind:this={queue} bind:vacancyId={vacancyFilter} onaction={show} onadd={id=>modal={kind:'add',p:{id}}} onrequest={()=>newRequest=true} onrequests={()=>goTab('requests')} />
+{:else if tab==='vacancies'}<Vacancies immersive={standalone} bind:vacancyId={vacancyFilter} />
 {:else if tab==='requests'}<Requests guided onopenCandidates={addCandidateToVacancy} />
 {:else if !data}<p>{tr('Yuklanmoqda…','Загрузка…')}</p>
 {:else if tab==='interviews'}

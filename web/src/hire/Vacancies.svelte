@@ -6,12 +6,12 @@
   import { hs, isRec, toast, errText, ht, hg, posName } from './store.svelte';
   import { hn } from './h18n';
 
-  let { immersive = false }: { immersive?: boolean } = $props();
+  let { immersive = false, vacancyId = $bindable(0) }: { immersive?: boolean; vacancyId?: number } = $props();
 
   let stateFilter = $state(''), items: any[] = $state([]), loading = $state(true), failed = $state(false);
   let creating = $state(false), busy = $state(false), err = $state('');
   let selectedVacancyId = $state(0);
-  let vacancyOverlay: HTMLDivElement;
+  let vacancyOverlay = $state<HTMLDivElement>();
   let recruiterFilter = $state(''), stageFilter = $state(0), search = $state('');
   let f = $state({ title: '', dept_id: '', node_id: '', position_code: '', quota: 1, description: '', salary_range: '', category: '', opening_reason: '' });
 
@@ -66,16 +66,16 @@
     e.preventDefault(); if (busy) return; busy = true; err = '';
     try {
       const r = await api.post('/api/hire/vacancies', { ...f, dept_id: f.dept_id || null, node_id: f.node_id || null, position_code: f.position_code || null });
-      if (immersive) { creating = false; selectedVacancyId = r.vacancy.id; await load(); }
+      if (immersive) { creating = false; selectedVacancyId = r.vacancy.id; vacancyId = r.vacancy.id; await load(); }
       else location.hash = `#/hire/v/${r.vacancy.id}`;
     } catch (x) { err = errText(x); } finally { busy = false; }
   }
   function openVacancy(e: MouseEvent, id: number) {
     if (!immersive) return;
-    e.preventDefault(); selectedVacancyId = id;
+    e.preventDefault(); selectedVacancyId = id; vacancyId = id;
   }
   function switchVacancy(id: number) {
-    selectedVacancyId = id;
+    selectedVacancyId = id; vacancyId = id;
     vacancyOverlay?.scrollTo({ top: 0 });
   }
   function newVacancy() {

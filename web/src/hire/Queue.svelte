@@ -15,15 +15,15 @@
   type Request = { id: number; data: { title?: string; guided?: boolean }; status: string; approval_status: string; approval_reviewer?: string; approval_note?: string };
   type Group = 'all' | 'today' | 'new' | 'review' | 'waiting' | 'later';
   type Row = { candidate: Candidate; group: Exclude<Group, 'all'> | 'work'; meeting?: Meeting; completedInterview: boolean };
-  let { onaction, onadd, onrequest, onrequests }: {
-    onaction: (kind: string, item: any) => void; onadd: (vacancy: number) => void; onrequest: () => void; onrequests: () => void;
+  let { vacancyId = $bindable(0), onaction, onadd, onrequest, onrequests }: {
+    vacancyId?: number; onaction: (kind: string, item: any) => void; onadd: (vacancy: number) => void; onrequest: () => void; onrequests: () => void;
   } = $props();
 
   const tr = (uz: string, ru: string) => app.lang === 'uz' ? uz : ru;
   const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tashkent', dateStyle: 'short' });
   let data = $state<{ pipelines: Candidate[]; interviews: Meeting[]; vacancies: Vacancy[]; today: string } | null>(null);
   let requests = $state<Request[]>([]);
-  let vacancyId = $state(0), selectedId = $state(0), group = $state<Group>('all');
+  let selectedId = $state(0), group = $state<Group>('all');
   let detail = $state<any>(null), detailError = $state(''), error = $state(''), feedback = $state(''), detailVersion = $state(0);
   let busy = $state(false), editingLink = $state(false), postingLink = $state(''), choosingUpload = $state(false);
   let editingContact = $state(0), contact = $state({ first_name: '', last_name: '', phone: '', email: '' });
@@ -185,6 +185,16 @@
     const stage = hs.meta?.statuses.find(s => s.id === p.status_id);
     return (app.lang === 'uz' && stage?.name_uz) || stage?.name || tr('Nomzod', 'Кандидат');
   }
+  function dueReason(row: Row) {
+    const p = row.candidate;
+    if (row.meeting && row.group === 'today') return tr('Suhbat vaqti keldi', 'Время собеседования');
+    if (row.group === 'today') return tr('Bosqich muddati o‘tdi', 'Срок этапа истёк');
+    if (row.group === 'review') {
+      if (!p.has_resume) return tr('Rezyume yo‘q', 'Нет резюме');
+      return tr('Aloqa ma’lumoti yo‘q', 'Нет контактов');
+    }
+    return '';
+  }
 </script>
 
 <section class="queue">
@@ -244,7 +254,7 @@
         {#each visible as row (row.candidate.id)}
           <li><button class="queue-row" class:current={selectedId === row.candidate.id} aria-pressed={selectedId === row.candidate.id} onclick={() => { selectedId = row.candidate.id; editingContact = 0; feedback = ''; }}>
             <span><strong>{fullName(row.candidate)}</strong><small>{row.candidate.title}</small></span>
-            <span class="queue-next">{actionLabel(row)}{#if row.meeting}<small>{fmtDT(row.meeting.starts_at)}</small>{/if}</span>
+            <span class="queue-next">{actionLabel(row)}{#if dueReason(row)}<small>{dueReason(row)}</small>{/if}{#if row.meeting}<small>{fmtDT(row.meeting.starts_at)}</small>{/if}</span>
           </button></li>
         {:else}
           <li class="queue-empty">{tr('Bu navbatda hozircha ish yo‘q.', 'В этой очереди пока нет задач.')}</li>
