@@ -5,6 +5,8 @@
 
   const TZ = 'Asia/Tashkent';
   type Ev = { id: number; vacancy_id: number; vacancy_title: string; first_name: string; last_name: string; position: string; starts_at: string; duration_min: number; place: string; link: string; note: string; status: 'planned' | 'done' | 'cancelled'; people: { user_id: number; name: string; kind: string }[] };
+  let { guidedEvents = null, selectedVacancyId = 0, onGuidedAction }: { guidedEvents?: Ev[] | null; selectedVacancyId?: number; onGuidedAction?: (kind: string, interviewId: number) => void } = $props();
+  const guided = $derived(guidedEvents !== null);
 
   // дни — строки YYYY-MM-DD по часам компании; арифметика через UTC, чтобы не зависеть от пояса браузера
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -36,7 +38,7 @@
     loading = true;
     try { items = (await api.get(`/api/hire/interviews?from=${range.from}&to=${range.to}${mine ? '&mine=1' : ''}`)).interviews; } catch { items = []; } finally { loading = false; }
   }
-  $effect(() => { range.from; range.to; mine; load(); });
+  $effect(() => { if (guidedEvents !== null) { items = guidedEvents.filter(e => !selectedVacancyId || e.vacancy_id === selectedVacancyId); loading = false; } else { range.from; range.to; mine; void load(); } });
   const setMode = (m: 'month' | 'week' | 'list') => { mode = m; try { localStorage.setItem('hire_cal', m); } catch { /* приватный режим */ } };
   const shift = (n: number) => {
     if (mode === 'week') anchor = addDays(anchor, 7 * n);
@@ -77,6 +79,7 @@
   async function mark(e: Ev, status: string) {
     try { await api.patch(`/api/hire/interviews/${e.id}`, { status }); openEv = null; await load(); } catch (x) { toast(errText(x), true); }
   }
+  function guidedAction(kind: string, e: Ev) { openEv = null; onGuidedAction?.(kind, e.id); }
   const dayList = $derived((byDay[openDay] ?? []).slice().sort((a, b) => +new Date(a.starts_at) - +new Date(b.starts_at)));
 </script>
 
@@ -88,11 +91,11 @@
     <h2 class="ttl">{title}</h2>
   </div>
   <div class="row wrap u-ed7b3d8">
-    {#if isRec()}<label class="row chk2"><input type="checkbox" bind:checked={mine} /> {ht('hMine')}</label>{/if}
+    {#if isRec() && !guided}<label class="row chk2"><input type="checkbox" bind:checked={mine} /> {ht('hMine')}</label>{/if}
     <div class="seg" role="group"><button type="button" class:on={mode === 'month'} onclick={() => setMode('month')}>{ht('cMonth')}</button><button type="button" class:on={mode === 'week'} onclick={() => setMode('week')}>{ht('cWeek')}</button><button type="button" class:on={mode === 'list'} onclick={() => setMode('list')}>{ht('cAgenda')}</button></div>
   </div>
 </div>
-<div class="keys row wrap"><span><i class="k hr"></i>{ht('cRoleHr')}</span><span><i class="k recruiter"></i>{ht('cRoleRec')}</span><span><i class="k manager"></i>{ht('cRoleMgr')}</span><span class="muted xs">{ht('hTzNote')}</span></div>
+{#if !guided}<div class="keys row wrap"><span><i class="k hr"></i>{ht('cRoleHr')}</span><span><i class="k recruiter"></i>{ht('cRoleRec')}</span><span><i class="k manager"></i>{ht('cRoleMgr')}</span><span class="muted xs">{ht('hTzNote')}</span></div>{/if}
 
 {#if loading && !items.length}<p class="muted"><span class="spin"></span></p>{/if}
 
@@ -157,7 +160,7 @@
         <div><h2 class="u-227f2db">{nm(e)}</h2><p class="muted">{e.position || e.vacancy_title}</p></div>
         <dl>
           <dt>{ht('hInterview')}</dt><dd>{fmtDT(e.starts_at)} — {endAt(e)} ({e.duration_min} {ht('cDur')})</dd>
-          <dt>{ht('hVac')}</dt><dd><a href={`#/hire/v/${e.vacancy_id}`}>{e.vacancy_title}</a></dd>
+          <dt>{ht('hVac')}</dt><dd>{#if guided}{e.vacancy_title}{:else}<a href={`#/hire/v/${e.vacancy_id}`}>{e.vacancy_title}</a>{/if}</dd>
           <dt>{ht('cWho')}</dt><dd class="row wrap u-f0abc1d">{#each e.people as p}<span class="who {p.kind}">{p.name} · {kindLabel(p.kind)}</span>{/each}</dd>
           {#if e.place}<dt>{ht('hPlace')}</dt><dd>{e.place}</dd>{/if}
           {#if e.link}<dt>{ht('cOpenLink')}</dt><dd><a href={e.link} target="_blank" rel="noopener noreferrer">{e.link}</a></dd>{/if}
@@ -165,11 +168,16 @@
           <dt>{ht('hStatusF')}</dt><dd>{stLabel(e.status)}</dd>
         </dl>
         <div class="row wrap u-76b9986">
-          {#if isRec()}
+          {#if guided && e.status === 'planned' && onGuidedAction}
+            <button class="btn sm grad" onclick={() => guidedAction('done', e)}>{app.lang === 'uz' ? 'O‘tkazildi' : 'Проведено'}</button>
+            <button class="btn sm" onclick={() => guidedAction('absent', e)}>{app.lang === 'uz' ? 'Kelmadi' : 'Не пришёл'}</button>
+            <button class="btn sm" onclick={() => guidedAction('reschedule', e)}>{app.lang === 'uz' ? 'Ko‘chirish' : 'Перенести'}</button>
+            <button class="btn sm" onclick={() => guidedAction('cancel', e)}>{app.lang === 'uz' ? 'Bekor qilish' : 'Отменить'}</button>
+          {:else if isRec() && !guided}
             {#if e.status === 'planned'}<button class="btn sm grad" onclick={() => mark(e, 'done')}>{ht('cMarkDone')}</button><button class="btn sm danger" onclick={() => mark(e, 'cancelled')}>{ht('cMarkCancel')}</button>
             {:else}<button class="btn sm" onclick={() => mark(e, 'planned')}>{ht('cMarkBack')}</button>{/if}
           {/if}
-          <a class="btn sm" href={`#/hire/v/${e.vacancy_id}`} onclick={() => (openEv = null)}>{ht('hVac')}</a>
+          {#if !guided}<a class="btn sm" href={`#/hire/v/${e.vacancy_id}`} onclick={() => (openEv = null)}>{ht('hVac')}</a>{/if}
           <button class="btn sm" onclick={() => (openEv = null)}>{ht('hCancel')}</button>
         </div>
       </div>

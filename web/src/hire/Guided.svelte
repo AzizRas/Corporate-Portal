@@ -12,6 +12,7 @@
   import AddCandidate from './AddCandidate.svelte';
   import Applicant from './Applicant.svelte';
   import Queue from './Queue.svelte';
+  import Interviews from './Interviews.svelte';
   const uz = $derived(app.lang==='uz');
   const tr=(a:string,b:string)=>uz?a:b;
   const hr=$derived(app.user?.roles.includes('hr')??false), admin=$derived(has('admin'));
@@ -31,7 +32,12 @@
   const label=(s:string)=>labels[s]?tr(...labels[s]):s;
   const name=(p:any)=>`${p.last_name} ${p.first_name}`.trim();
   const openInterviews=$derived((data?.interviews??[]).filter((i:any)=>i.status==='planned'));
-  const todayInterviews=$derived(openInterviews.filter((i:any)=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tashkent'}).format(new Date(i.starts_at))===data?.today));
+  const calendarInterviews=$derived((data?.interviews??[]).map((i:any)=>({
+    ...i, vacancy_id:data?.pipelines?.find((p:any)=>p.id===i.pipeline_id)?.vacancy_id??0,
+    position:data?.pipelines?.find((p:any)=>p.id===i.pipeline_id)?.position??'',
+    duration_min:i.duration_min??60, place:i.place??'', link:i.link??'', note:i.note??'', people:i.people??[]
+  })));
+  const calendarVacancies=$derived(Array.from(new Map([...(data?.vacancies??[]).map((v:any)=>[v.id,v]),...calendarInterviews.map((i:any)=>[i.vacancy_id,{id:i.vacancy_id,title:i.vacancy_title}])].filter(([id]:any)=>id)).values()) as {id:number;title:string}[]);
   const pending=(p:any)=>openInterviews.some((i:any)=>i.pipeline_id===p.id);
   const done=(p:any)=>(data?.interviews??[]).some((i:any)=>i.pipeline_id===p.id && i.kind!=='phone' && i.status==='done');
   const finalDone=(p:any)=>(data?.interviews??[]).some((i:any)=>i.pipeline_id===p.id && i.kind==='final' && i.status==='done');
@@ -109,18 +115,8 @@
 {:else if tab==='requests'}<Requests guided onopenCandidates={addCandidateToVacancy} />
 {:else if !data}<p>{tr('Yuklanmoqda…','Загрузка…')}</p>
 {:else if tab==='interviews'}
-  <h2>{tr('Bugungi suhbatlar','Сегодняшние встречи')} · {todayInterviews.length}</h2>
-  {#if !todayInterviews.length}<p class="muted">{tr('Bugunga suhbat belgilanmagan.','На сегодня встреч нет.')}</p>{/if}
-  <div class="stack">
-  {#each openInterviews as i (i.id)}
-    <article class="card">
-      <h3>{fmtDT(i.starts_at)} · {name(i)}</h3><p>{i.vacancy_title} {i.place?'· '+i.place:''}</p>
-      {#if new Date(i.starts_at).getTime()<Date.now()}<p class="next">{tr('Suhbat natijasini kiriting','Запишите результат собеседования')}</p>{/if}
-      {#if i.link}<a href={i.link} target="_blank" rel="noopener noreferrer">{tr('Onlayn uchrashuvni ochish','Открыть онлайн-встречу')}</a>{/if}
-      {#if hr}<div class="guide-actions"><button class="btn grad" onclick={()=>show('done',i)}>{tr('O‘tkazildi','Проведено')}</button><button class="btn" onclick={()=>show('absent',i)}>{tr('Nomzod kelmadi','Не пришёл')}</button><button class="btn" onclick={()=>show('reschedule',i)}>{tr('Vaqtini o‘zgartirish','Перенести')}</button><button class="btn" onclick={()=>show('cancel',i)}>{tr('Bekor qilish','Отменить')}</button></div>{/if}
-    </article>
-  {:else}<p class="muted">{tr('Kutilayotgan suhbatlar yo‘q. Nomzod kartochkasidan suhbat belgilang.','Ожидаемых встреч нет. Назначьте встречу из карточки кандидата.')}</p>{/each}
-  </div>
+  {#if calendarVacancies.length}<label class="f interview-vacancy">{tr('Vakansiya','Вакансия')}<select bind:value={vacancyFilter}><option value={0}>{tr('Barcha vakansiyalar','Все вакансии')}</option>{#each calendarVacancies as v}<option value={v.id}>{v.title}</option>{/each}</select></label>{/if}
+  <Interviews guidedEvents={calendarInterviews} selectedVacancyId={vacancyFilter} onGuidedAction={hr ? (kind,id)=>{const interview=data.interviews.find((i:any)=>i.id===id);if(interview)show(kind,interview);} : undefined} />
 {:else if tab==='candidates'&&applicantId}
   <p><a class="btn" href="#/team/hire?tab=candidates">← {tr('Nomzodlar ro‘yxatiga qaytish','Вернуться к списку кандидатов')}</a></p>
   <Applicant id={applicantId}/>
@@ -213,6 +209,7 @@
 </Modal>{/if}
 {#if onboard}<Onboard pipelineId={onboard} onclose={()=>onboard=0} ondone={load}/>{/if}
 <style>
+  .interview-vacancy { display:block; max-width:22rem; margin-bottom:1rem; }
   .guide-intro { margin-bottom: 1rem; } .guide-intro p { margin: .6rem 0; }
   .candidate-tabs { margin-bottom:.75rem; } .candidate-filters { align-items:end; margin-bottom:1rem; } .candidate-filters .f { min-width:min(20rem,100%); } .add-candidate { align-self:end; } .danger { color:var(--danger,#e66); }
   .next-step { display:grid; gap:.65rem; padding:1rem; border:1px solid var(--border); border-radius:.8rem; background:var(--card-2); } .next-step h3,.next-step p { margin:0; }

@@ -32,7 +32,13 @@ export async function hireWorkflowRoutes(app: FastifyInstance) {
       AND ($1::boolean OR $4::boolean OR p.user_id IS NOT NULL OR NOT EXISTS(SELECT 1 FROM users cu WHERE cu.id=a.user_id AND (cu.manager_id=$2 OR cu.node_id=ANY($3::int[]))))
       ORDER BY p.created_at DESC`,[all,u.id,u.branch_nodes,onboardingAdmin,queue])).rows;
     const ids = rows.map(r=>r.id);
-    const interviews = ids.length ? (await q(`SELECT i.*,a.first_name,a.last_name,v.title AS vacancy_title FROM hire_interviews i
+    const interviews = ids.length ? (await q(`SELECT i.*,a.first_name,a.last_name,v.title AS vacancy_title,
+      COALESCE((SELECT json_agg(json_build_object('user_id',ip.user_id,'name',u.name,'kind',
+        CASE WHEN EXISTS(SELECT 1 FROM user_roles ur WHERE ur.user_id=u.id AND ur.role='recruiter') THEN 'recruiter'
+          WHEN EXISTS(SELECT 1 FROM user_roles ur WHERE ur.user_id=u.id AND ur.role='hr') THEN 'hr'
+          WHEN EXISTS(SELECT 1 FROM user_roles ur WHERE ur.user_id=u.id AND ur.role IN ('manager','head')) THEN 'manager'
+          ELSE 'other' END)) FROM hire_interview_people ip JOIN users u ON u.id=ip.user_id WHERE ip.interview_id=i.id),'[]'::json) AS people
+      FROM hire_interviews i
       JOIN hire_pipeline p ON p.id=i.pipeline_id JOIN hire_applicants a ON a.id=p.applicant_id
       JOIN hire_vacancies v ON v.id=p.vacancy_id WHERE i.pipeline_id=ANY($1::int[]) ORDER BY i.starts_at`,[ids])).rows : [];
     const history = !queue && ids.length ? (await q(`SELECT l.*,u.name AS author FROM hire_flow_log l JOIN users u ON u.id=l.by_id
