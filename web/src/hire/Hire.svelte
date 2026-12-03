@@ -3,7 +3,7 @@
   import { app } from '../lib/state.svelte';
   import { pageTitle } from '../lib/nav';
   import Guided from './Guided.svelte';
-  import Vacancies from './Vacancies.svelte';
+  import VacanciesLegacy from './VacanciesLegacy.svelte';
   import Board from './Board.svelte';
   import People from './People.svelte';
   import Applicant from './Applicant.svelte';
@@ -37,7 +37,7 @@
     {:else if head === 'cal'}<Interviews />
     {:else if head === 'rep'}<Reports />
     {:else if head === 'cfg' && isAdm()}<HireCfg />
-    {:else}<Vacancies />{/if}
+    {:else}<VacanciesLegacy />{/if}
   {/key}
 {/if}
 
