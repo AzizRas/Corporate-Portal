@@ -21,6 +21,7 @@
   });
   const fields = $derived(hs.meta!.fields.filter((f) => f.form === 'request' && f.active));
   const label = (f: any) => (app.lang === 'uz' && f.label_uz) || f.label;
+  const selectedDepartment = $derived((hs.meta?.departments ?? []).find((d: any) => String(d.id) === String(data.dept_id)));
   const previousRequests = $derived(items.filter((r) => r.requester_id === app.user?.id));
   const requestFieldOrder = ['title','dept_id','salary_range','category','opening_reason','description'];
   const mainFields = $derived(fields.filter((f) => !['quota','start_date'].includes(f.key)).sort((a,b) => requestFieldOrder.indexOf(a.key)-requestFieldOrder.indexOf(b.key)));
@@ -159,7 +160,7 @@
             {#each sideFields as f (f.id)}
               <label class="f">{label(f)}{f.required ? ' *' : ''}<input type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'} min={f.type==='number'?'1':undefined} bind:value={data[f.key]} required={f.required} /></label>
             {/each}
-            <div class="request-approval"><b>{app.lang==='uz'?'Tasdiqlash uchun yuboriladi':'Отправить на согласование'}</b><span>{app.lang==='uz'?'Ariza Qadam ichida HR’ga yuboriladi':'Заявка будет отправлена HR в Qadam'}</span></div>
+            <div class="request-approval"><b>{app.lang==='uz'?'Bo‘lim rahbari bilan kelishish':'Согласование руководителем отдела'}</b><span>{selectedDepartment ? (app.lang==='uz'?`Ariza «${selectedDepartment.name_uz || selectedDepartment.name_ru}» bo‘limi rahbariga, so‘ng HR’ga yuboriladi.`:`Заявка будет направлена руководителю отдела «${selectedDepartment.name_ru}», затем — в HR.`) : (app.lang==='uz'?'Avval bo‘limni tanlang. Ariza shu bo‘lim rahbariga, so‘ng HR’ga yuboriladi.':'Сначала выберите отдел. Заявка поступит его руководителю, затем — в HR.')}</span></div>
           </aside>
         </div>
         {#if err}<p class="alert">{err}</p>{/if}
@@ -223,12 +224,12 @@
   .request-choice>label.disabled-choice { opacity:.55; }
   .request-choice input[type="radio"] { accent-color:var(--accent); }
   .request-actions { justify-content:flex-start; padding-top:.45rem; }
-  .request-form { min-width:min(900px,88vw); }
-  :global(.modal.wide) { width:min(960px,100%); }
+  .request-form { width:100%; min-width:0; box-sizing:border-box; }
+  :global(.modal.wide) { width:min(920px,calc(100vw - 32px)); box-sizing:border-box; overflow-x:hidden; }
   .request-form-head { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
   .request-form-head h2 { margin:0; }
   .request-close { border:0; background:transparent; color:var(--muted); font-size:1.5rem; line-height:1; cursor:pointer; }
-  .request-form-grid { display:grid; grid-template-columns:minmax(0,3fr) minmax(220px,1.2fr); gap:1.25rem; align-items:stretch; }
+  .request-form-grid { display:grid; grid-template-columns:minmax(0,2.2fr) minmax(210px,.9fr); gap:1.25rem; align-items:stretch; min-width:0; }
   .request-main-fields,.request-side-fields { display:flex; flex-direction:column; gap:.65rem; }
   .request-approval { display:flex; flex-direction:column; gap:.25rem; padding:.7rem; border-radius:.5rem; background:var(--card-2); font-size:.8rem; }
   .request-approval span { color:var(--muted); }
@@ -237,5 +238,6 @@
   .approval-status.rejected { background:color-mix(in srgb,var(--bad) 12%,var(--card)); }
   .approval-actions { margin:.4rem 0 .7rem; }
   .request-form textarea { min-height:120px; }
-  @media(max-width:700px) { .request-form { min-width:0; } .request-form-grid { grid-template-columns:1fr; } .request-side-fields { display:grid; grid-template-columns:1fr 1fr; } .request-side-fields .f:last-child { grid-column:1/-1; } }
+  @media(max-width:880px) { :global(.modal.wide) { width:100%; max-width:100%; } .request-form-grid { grid-template-columns:minmax(0,1fr) minmax(190px,.8fr); gap:.85rem; } }
+  @media(max-width:620px) { .request-form-grid { grid-template-columns:1fr; } .request-side-fields { display:grid; grid-template-columns:1fr 1fr; } .request-side-fields .f:last-child { grid-column:1/-1; } }
 </style>
