@@ -24,19 +24,31 @@
     { id: 0, label: tr('Barcha nomzodlar','Все'), count: matchingCandidates() },
     ...statuses.map((s: any) => ({ id: s.id, label: stageLabel(s), count: matchingCandidates(s.id) }))
   ]);
-  const recruiters = $derived([...new Map(items.flatMap((v) => v.members ?? []).filter((m: any) => m.role === 'recruiter').map((m: any) => [m.id, m])).values()]
-    .sort((a: any, b: any) => String(a.name).localeCompare(String(b.name), app.lang === 'uz' ? 'uz' : 'ru')));
+  const recruiters = $derived.by(() => {
+    const people = new Map<string, any>();
+    for (const v of items) {
+      for (const m of (v.members ?? []).filter((x: any) => x.role === 'recruiter')) people.set(String(m.id), m);
+      if (v.owner_id != null && !people.has(String(v.owner_id))) people.set(String(v.owner_id), { id: v.owner_id, name: v.owner_name || tr('Rekruter','Рекрутер') });
+    }
+    return [...people.values()].sort((a: any, b: any) => String(a.name).localeCompare(String(b.name), app.lang === 'uz' ? 'uz' : 'ru'));
+  });
   const recruitersOf = (v: any) => (v.members ?? []).filter((m: any) => m.role === 'recruiter').sort((a: any, b: any) => String(a.name).localeCompare(String(b.name), app.lang === 'uz' ? 'uz' : 'ru'));
+  const matchesRecruiter = (v: any, id: string) => String(v.owner_id) === id || recruitersOf(v).some((m: any) => String(m.id) === id);
   const filtered = $derived(items.filter((v) => (!stateFilter || v.state === stateFilter)
-    && (!recruiterFilter || recruitersOf(v).some((m: any) => String(m.id) === recruiterFilter))
+    && (!recruiterFilter || matchesRecruiter(v, recruiterFilter))
     && (!stageFilter || Number(v.status_counts?.[stageFilter] ?? 0) > 0))
     .sort((a,b) => groupBy === 'recruiter'
-      ? String(recruitersOf(a)[0]?.name ?? '').localeCompare(String(recruitersOf(b)[0]?.name ?? ''), app.lang === 'uz' ? 'uz' : 'ru') || String(a.title).localeCompare(String(b.title), app.lang === 'uz' ? 'uz' : 'ru')
+      ? String(recruitersOf(a)[0]?.name ?? a.owner_name ?? '').localeCompare(String(recruitersOf(b)[0]?.name ?? b.owner_name ?? ''), app.lang === 'uz' ? 'uz' : 'ru') || String(a.title).localeCompare(String(b.title), app.lang === 'uz' ? 'uz' : 'ru')
       : String(a.title).localeCompare(String(b.title), app.lang === 'uz' ? 'uz' : 'ru')));
   const recruiterGroups = $derived.by(() => {
     const groups = new Map<string, { id: string; name: string; vacancies: any[] }>();
     for (const v of filtered) {
-      const assigned = recruitersOf(v).filter((r: any) => !recruiterFilter || String(r.id) === recruiterFilter);
+      const assignedMembers = recruitersOf(v);
+      const assigned = recruiterFilter
+        ? (assignedMembers.filter((r: any) => String(r.id) === recruiterFilter).length
+          ? assignedMembers.filter((r: any) => String(r.id) === recruiterFilter)
+          : recruiters.filter((r: any) => String(r.id) === String(v.owner_id) && String(r.id) === recruiterFilter))
+        : assignedMembers.length ? assignedMembers : recruiters.filter((r: any) => String(r.id) === String(v.owner_id));
       const targets = assigned.length ? assigned : [{ id: 'unassigned', name: tr('Tayinlanmagan','Не назначен') }];
       for (const r of targets) {
         const key = String(r.id);
@@ -48,14 +60,14 @@
     return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, app.lang === 'uz' ? 'uz' : 'ru'));
   });
   const plans = $derived(recruiters.filter((person: any) => !recruiterFilter || String(person.id) === recruiterFilter).map((person: any) => {
-    const own = items.filter((v) => (v.members ?? []).some((m: any) => m.id === person.id));
+    const own = items.filter((v) => matchesRecruiter(v, String(person.id)));
     return { ...person, vacancies: own.filter((v) => v.state === 'open').length,
       active: own.reduce((n, v) => n + Number(v.active ?? 0), 0), hired: own.reduce((n, v) => n + Number(v.hired ?? 0), 0),
       late: own.reduce((n, v) => n + Number(v.late_count ?? 0), 0) };
   }));
 
   function matchingCandidates(statusId = 0) {
-    const rows = items.filter((v) => v.state !== 'closed' && (!recruiterFilter || recruitersOf(v).some((m: any) => String(m.id) === recruiterFilter)));
+    const rows = items.filter((v) => v.state !== 'closed' && (!recruiterFilter || matchesRecruiter(v, recruiterFilter)));
     return rows.reduce((n, v) => n + (statusId ? Number(v.status_counts?.[statusId] ?? 0) : Number(v.total ?? 0)), 0);
   }
   function stageLabel(s: any) {
@@ -176,7 +188,7 @@
           {#each plans as p (p.id)}<article class="hf-plan-row"><div><b>{p.name}</b><small>{p.vacancies} {tr('faol vakansiya','активных вакансий')}</small></div><span>{tr('Nomzodlar','Кандидаты')}: <b>{p.active}</b></span><span>{tr('Ishga olindi','Нанято')}: <b>{p.hired}</b> / {p.vacancies}</span><span class:late={p.late>0}>{p.late ? `${tr('Kechikkan bosqichlar','Просроченные этапы')}: ${p.late}` : tr('Kechikish yo‘q','Без просрочек')}</span></article>
           {:else}<p class="muted">{tr('Rekruterlar vakansiyaga tayinlanmagan.','Рекрутеры пока не назначены на вакансии.')}</p>{/each}
         </div>
-      {:else if !filtered.length}<section class="card"><p class="muted">{stageFilter ? tr('Bu bosqichda nomzodli vakansiyalar yo‘q.','Нет вакансий с кандидатами на этом этапе.') : ht('hEmptyVac')}</p></section>
+      {:else if !filtered.length}<section class="card"><p class="muted">{recruiterFilter || stageFilter || stateFilter ? tr('Tanlangan filtrlarga mos vakansiyalar yo‘q.','По выбранным фильтрам вакансий нет.') : ht('hEmptyVac')}</p>{#if recruiterFilter || stageFilter || stateFilter}<button class="btn sm" onclick={() => { recruiterFilter=''; stageFilter=0; stateFilter=''; }}>{tr('Filtrlarni tozalash','Сбросить фильтры')}</button>{/if}</section>
       {:else if groupBy === 'recruiter'}
         {#each recruiterGroups as group (group.id)}
           <div class="hf-table-head grouped"><span>♙ {group.name} <small>{group.vacancies.length}</small></span><span>{tr('Ish vaqti, kun','В работе, дн')}</span><span>{tr('Nomzodlar','Кандидатов')}</span></div>
