@@ -5,7 +5,7 @@
   import Modal from '../components/Modal.svelte';
   import { hs, toast, errText, ht, hg, fmtD } from './store.svelte';
 
-  let { guided = false, onopenCandidates = () => {}, modalOnly = false, initialOpen = false, direct = false, initialSource = 'new', onclose = () => {} }: { guided?: boolean; onopenCandidates?: (vacancyId: number) => void; modalOnly?: boolean; initialOpen?: boolean; direct?: boolean; initialSource?: 'new'|'previous'; onclose?: () => void } = $props();
+  let { guided = false, onopenCandidates = () => {}, onchanged = () => {}, modalOnly = false, initialOpen = false, direct = false, initialSource = 'new', onclose = () => {} }: { guided?: boolean; onopenCandidates?: (vacancyId: number) => void; onchanged?: () => void; modalOnly?: boolean; initialOpen?: boolean; direct?: boolean; initialSource?: 'new'|'previous'; onclose?: () => void } = $props();
   let busy = $state(false);
   let items: any[] = $state([]), loading = $state(true), creating = $state(false), createStep = $state<'choose'|'form'>('choose'), requestSource = $state<'new'|'previous'>('new'), data: Record<string, any> = $state({ quota: 1 }), err = $state(''), declining: null | number = $state(null), approvalRejecting: null | number = $state(null), approvalRejectNote = $state(''), closing: any = $state(null), note = $state(''), closeNote = $state('');
   onMount(() => { if (initialOpen) { creating = true; requestSource = initialSource; if (direct) continueCreate(); } });
@@ -44,7 +44,7 @@
     return vacancyGroup === 'declined' && r.status === 'declined';
   }));
 
-  async function load() { try { items = (await api.get('/api/hire/requests')).requests.filter((r: any) => !guided || r.data.guided); } catch (e) { err=errText(e); } finally { loading = false; } }
+  async function load() { try { items = (await api.get('/api/hire/requests')).requests.filter((r: any) => !guided || r.data.guided); onchanged(); } catch (e) { err=errText(e); } finally { loading = false; } }
   load();
   function startCreate() { creating = true; createStep = 'choose'; requestSource = 'new'; data = { quota: 1 }; err = ''; }
   function closeCreate() { creating = false; if (modalOnly) onclose(); }

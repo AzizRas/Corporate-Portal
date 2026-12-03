@@ -5,8 +5,8 @@
   import { confirmBox } from '../lib/dialog.svelte';
   import { pushState, enablePush } from '../lib/push';
   import { fmtDT, hs } from './store.svelte';
-  import Requests from './Requests.svelte';
   import Vacancies from './Vacancies.svelte';
+  import Requests from './Requests.svelte';
   import Onboard from './Onboard.svelte';
   import Modal from '../components/Modal.svelte';
   import AddCandidate from './AddCandidate.svelte';
@@ -91,8 +91,8 @@
     }catch(e){error=message(e);}finally{busy=false;}
   }
   const tabs=$derived(hr
-    ? [...(standalone?[['queue',tr('Navbat','Очередь')]]:[]),['vacancies',tr('Vakansiyalar','Вакансии')],['requests',tr('Arizalar','Заявки')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]
-    : [['requests',tr('Vakansiyalar','Вакансии')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]);
+    ? [...(standalone?[['queue',tr('Navbat','Очередь')]]:[]),['vacancies',tr('Vakansiyalar','Вакансии')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]
+    : [['vacancies',tr('Vakansiyalar','Вакансии')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]);
   const modalTitle=()=>(({schedule:tr('Suhbat belgilash','Назначить собеседование'),reschedule:tr('Vaqtini o‘zgartirish','Перенести встречу'),done:tr('Suhbat xulosasi','Итоги собеседования'),absent:tr('Nomzod kelmadi','Кандидат не пришёл'),cancel:tr('Suhbatni bekor qilish','Отменить встречу'),approval:tr('Rahbarga qaror uchun yuborish','Отправить руководителю на решение'),approve:tr('Nomzodni tasdiqlash','Одобрить кандидата'),decline:tr('Nomzodni rad etish','Отклонить кандидата'),reject:tr('Nomzodni rad etish','Отклонить кандидата'),phone:tr('Telefon suhbati natijasi','Итог телефонного разговора'),call_result:tr('Telefon suhbati natijasi','Итог телефонного разговора'),move:tr('Bosqich va natija','Этап и результат'),note:tr('Izoh yozish','Добавить заметку'),start:tr('Ishga chiqish sanasi','Дата выхода'),do_not_contact:tr('Rezervdan chiqarish','Удалить из резерва')} as Record<string,string>)[modal?.kind as string]??tr('Keyingi qadam','Следующий шаг'));
 </script>
 
@@ -112,7 +112,7 @@
 {#if error&&!modal}<div class="alert" role="alert">{error} <button class="btn" onclick={load}>{tr('Qayta urinish','Повторить')}</button></div>{/if}
 {#if tab==='queue' && hr}<Queue bind:this={queue} bind:vacancyId={vacancyFilter} onaction={show} onadd={id=>modal={kind:'add',p:{id}}} onrequest={()=>newRequest=true} onrequests={()=>goTab('requests')} />
 {:else if tab==='vacancies'}<Vacancies immersive={standalone} bind:vacancyId={vacancyFilter} />
-{:else if tab==='requests'}<Requests guided onopenCandidates={addCandidateToVacancy} />
+{:else if tab==='requests'}<Vacancies immersive={standalone} bind:vacancyId={vacancyFilter} />
 {:else if !data}<p>{tr('Yuklanmoqda…','Загрузка…')}</p>
 {:else if tab==='interviews'}
   {#if calendarVacancies.length}<label class="f interview-vacancy">{tr('Vakansiya','Вакансия')}<select bind:value={vacancyFilter}><option value={0}>{tr('Barcha vakansiyalar','Все вакансии')}</option>{#each calendarVacancies as v}<option value={v.id}>{v.title}</option>{/each}</select></label>{/if}
