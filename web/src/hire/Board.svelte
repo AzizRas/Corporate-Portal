@@ -8,7 +8,8 @@
   import AddCandidate from './AddCandidate.svelte';
   import ResumeView from './ResumeView.svelte';
 
-  let { id, immersive = false, onBack }: { id: number; immersive?: boolean; onBack?: () => void } = $props();
+  let { id, immersive = false, onBack, vacancyOptions = [], onSelectVacancy }: { id: number; immersive?: boolean; onBack?: () => void; vacancyOptions?: any[]; onSelectVacancy?: (id: number) => void } = $props();
+  let choosingVacancy = $state(false);
   let d: any = $state(null), failed = $state(false);
   let panel: any = $state(null), panelTo = $state(0), panelNote = $state('');
   let reject: null | { pid: number; from: number; to: number } = $state(null), rejReason = $state(0), rejNote = $state('');
@@ -132,7 +133,14 @@
   <header class="vh">
     <div class="vh-main">
       {#if onBack}<button type="button" class="muted small board-back" onclick={onBack}>← {ht('hBack')}</button>{:else}<a class="muted small" href={immersive ? '#/team/hire?tab=vacancies' : '#/hire'}>← {ht('hBack')}</a>{/if}
-      <h2>{d.vacancy.title}</h2>
+      {#if onSelectVacancy}
+        <div class="vacancy-picker">
+          <button type="button" class="vacancy-title" aria-expanded={choosingVacancy} aria-label={app.lang === 'uz' ? 'Boshqa vakansiyani tanlash' : 'Выбрать другую вакансию'} onclick={() => choosingVacancy = !choosingVacancy}>{d.vacancy.title} <span aria-hidden="true">⌄</span></button>
+          {#if choosingVacancy}<div class="vacancy-menu" role="group" aria-label={app.lang === 'uz' ? 'Vakansiyalar' : 'Вакансии'}>
+            {#each vacancyOptions as option (option.id)}<button type="button" class:current={option.id === id} onclick={() => { choosingVacancy = false; onSelectVacancy?.(option.id); }}>{option.title}</button>{/each}
+          </div>{/if}
+        </div>
+      {:else}<h2>{d.vacancy.title}</h2>{/if}
       <p class="muted small">{posName(d.vacancy.position_code)}{d.vacancy.position_code ? ' · ' : ''}{hg('hState', d.vacancy.state)} · {ht('hQuota')}: {d.vacancy.quota}{d.vacancy.closed_at ? ` · ${fmtD(d.vacancy.closed_at)}` : ''}</p>
     </div>
     <div class="row wrap vh-act">
@@ -289,6 +297,12 @@
 {/if}
 
 <style>
+  .vacancy-picker { position:relative; width:max-content; max-width:100%; }
+  .vacancy-title { display:flex; align-items:center; gap:.65rem; max-width:100%; padding:0; border:0; background:transparent; color:var(--text); font:inherit; font-size:1.7rem; font-weight:700; text-align:left; cursor:pointer; }
+  .vacancy-title span { font-size:1rem; color:var(--muted); }
+  .vacancy-menu { position:absolute; top:100%; left:0; z-index:10; width:min(430px,80vw); max-height:50vh; overflow:auto; padding:.4rem; border:1px solid var(--border); border-radius:10px; background:var(--card); box-shadow:0 12px 32px #0007; }
+  .vacancy-menu button { display:block; width:100%; padding:.65rem .75rem; border:0; border-radius:7px; background:transparent; color:var(--text); font:inherit; text-align:left; cursor:pointer; }
+  .vacancy-menu button:hover,.vacancy-menu button.current { background:var(--card-2); }
   .vh { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 4px 0 12px; }
   .board-back { border:0; padding:0; background:none; cursor:pointer; }
   .resume-files { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
