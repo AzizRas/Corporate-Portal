@@ -42,9 +42,49 @@ function unzip(b: Buffer, want: string): Buffer | null {
   return null;
 }
 
+function pngFromPixels(data: Uint8ClampedArray, width: number, height: number, channels: number): Buffer {
+  const crcTable = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crcTable[n] = c >>> 0; }
+  const chunk = (type: string, payload: Buffer) => {
+    const name = Buffer.from(type), out = Buffer.alloc(12 + payload.length);
+    out.writeUInt32BE(payload.length, 0); name.copy(out, 4); payload.copy(out, 8);
+    let crc = 0xffffffff;
+    for (const byte of out.subarray(4, 8 + payload.length)) crc = crcTable[(crc ^ byte) & 255] ^ (crc >>> 8);
+    out.writeUInt32BE((crc ^ 0xffffffff) >>> 0, 8 + payload.length);
+    return out;
+  };
+  const pixels = Buffer.alloc(height * (width * 4 + 1));
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const src = (y * width + x) * channels, dst = y * (width * 4 + 1) + 1 + x * 4;
+    pixels[dst] = data[src]; pixels[dst + 1] = channels === 1 ? data[src] : data[src + 1];
+    pixels[dst + 2] = channels === 1 ? data[src] : data[src + 2]; pixels[dst + 3] = channels === 4 ? data[src + 3] : 255;
+  }
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header[8] = 8; header[9] = 6;
+  return Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]), chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(pixels)), chunk('IEND', Buffer.alloc(0))]);
+}
+
 /** Pick a portrait-shaped embedded picture; resumes often contain company logos first. */
-export function extractResumePhoto(b: Buffer): { data: Buffer; mime: string } | null {
+export async function extractResumePhoto(b: Buffer): Promise<{ data: Buffer; mime: string } | null> {
   const kind = resumeKind(b);
+  if (kind === 'pdf') {
+    try {
+      const { extractImages, getDocumentProxy } = await import('unpdf');
+      const pdf = await getDocumentProxy(new Uint8Array(b));
+      let best: { data: Uint8ClampedArray; width: number; height: number; channels: number; score: number } | null = null;
+      for (let page = 1; page <= Math.min(pdf.numPages, 2); page++) {
+        for (const image of await extractImages(pdf, page)) {
+          const { width, height, channels, data } = image;
+          const ratio = width / height;
+          if (width < 80 || height < 100 || width * height > 4_000_000 || ratio < 0.55 || ratio > 0.95) continue;
+          if (data.length !== width * height * channels) continue;
+          const score = Math.min(width * height, 2_000_000) - Math.abs(ratio - 0.75) * 100_000 - (page - 1) * 500_000;
+          if (!best || score > best.score) best = { data, width, height, channels, score };
+        }
+      }
+      return best ? { data: pngFromPixels(best.data, best.width, best.height, best.channels), mime: 'image/png' } : null;
+    } catch { return null; }
+  }
   if (kind !== 'docx' && kind !== 'odt') return null;
   let eocd = -1;
   for (let i = b.length - 22; i >= Math.max(0, b.length - 66000); i--) if (b.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }

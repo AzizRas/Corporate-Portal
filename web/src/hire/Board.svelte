@@ -36,7 +36,7 @@
   const PAL = ['#25CFE8', '#FFD95C', '#FF8E7D', '#B8A8FF', '#3CF686'];
   const tint = (n: number) => PAL[n % PAL.length];
   const initials = (c: any) => ((c.first_name ?? '').slice(0, 1) + (c.last_name ?? '').slice(0, 1)).toUpperCase() || '·';
-  const photoUrl = (c: any) => c?.resume_id && ['application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.oasis.opendocument.text'].includes(c.resume_mime)
+  const photoUrl = (c: any) => c?.resume_id && ['application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.oasis.opendocument.text'].includes(c.resume_mime)
     ? `/api/hire/resumes/${c.resume_id}/photo` : '';
 
   async function pick(c: any) { sel = c.id; det = null; await loadDet(); }

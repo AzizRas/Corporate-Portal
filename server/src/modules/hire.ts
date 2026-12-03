@@ -802,7 +802,7 @@ export async function hireRoutes(app: FastifyInstance) {
     if (!f || !(await appVisible(req.user!, f.applicant_id))) return err(reply, 404, 'not_found');
     const body = f.storage_key ? await getFile(f.storage_key).catch(() => null) : f.data;
     if (!body) return err(reply, 404, 'not_found');
-    const photo = extractResumePhoto(body as Buffer);
+    const photo = await extractResumePhoto(body as Buffer);
     if (!photo) return err(reply, 404, 'no_photo');
     await audit(req, 'hire_resume_view', String(f.applicant_id), { embedded_photo: true });
     reply.header('content-type', photo.mime).header('content-disposition', 'inline')
