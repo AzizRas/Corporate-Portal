@@ -125,7 +125,7 @@
           {#if guided}<button type="button" class="link-action" onclick={() => onopenCandidates(r.vacancy_id)}>{app.lang==='uz'?'Nomzod qo‘shish va davom etish':'Добавить кандидата и продолжить'} →</button>
           {:else}<a href={`#/hire/v/${r.vacancy_id}`}>{ht('hVac')} →</a>{/if}
         {/if}
-        {#if app.user?.roles.includes('hr') && r.status === 'new' && (!r.approval_status || r.approval_status==='approved')}<div class="row u-6491f85"><button class="btn sm grad" onclick={() => accept(r.id)}>{ht('hAccept')}</button><button class="btn sm danger" onclick={() => (declining = r.id)}>{ht('hDecline')}</button></div>{/if}
+        {#if app.user?.roles.includes('hr') && r.status === 'new' && (!r.approval_status || r.approval_status==='approved' || r.approval_status==='unassigned')}<div class="row u-6491f85"><button class="btn sm grad" onclick={() => accept(r.id)}>{ht('hAccept')}</button><button class="btn sm danger" onclick={() => (declining = r.id)}>{ht('hDecline')}</button></div>{/if}
       </article>
     {/each}
   </div>
