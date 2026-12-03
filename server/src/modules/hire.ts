@@ -790,8 +790,9 @@ export async function hireRoutes(app: FastifyInstance) {
     await audit(req, 'hire_resume_view', String(f.applicant_id));
     const body = f.storage_key ? await getFile(f.storage_key).catch(() => null) : f.data;
     if (!body) return err(reply, 404, 'not_found');
-    reply.header('content-type', f.mime).header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(f.filename)}`)
-      .header('content-security-policy', "default-src 'none'").header('cache-control', 'private, no-store');
+    const inline = (req.query as any)?.inline === '1' && (f.mime === 'application/pdf' || String(f.mime).startsWith('image/'));
+    reply.header('content-type', f.mime).header('content-disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.filename)}`)
+      .header('content-security-policy', "default-src 'none'; img-src 'self' data:").header('cache-control', 'private, no-store');
     return reply.send(body);
   });
   // профиль резюме: правка исходного текста и повторный разбор; разбор ИИ для нестандартных резюме

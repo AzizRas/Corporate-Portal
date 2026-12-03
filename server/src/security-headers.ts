@@ -8,7 +8,7 @@ export const APP_CSP = [
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: https:",
-  "frame-src https://www.youtube-nocookie.com https://player.vimeo.com",
+  "frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com",
   "connect-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",

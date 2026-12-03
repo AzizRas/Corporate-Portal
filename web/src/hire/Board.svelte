@@ -6,6 +6,7 @@
   import { hs, isRec, toast, errText, ht, hg, fullName, posName, fmtD, fmtDT, extraLabel, extraHref } from './store.svelte';
   import { hn } from './h18n';
   import AddCandidate from './AddCandidate.svelte';
+  import ResumeView from './ResumeView.svelte';
 
   let { id, immersive = false }: { id: number; immersive?: boolean } = $props();
   let d: any = $state(null), failed = $state(false);
@@ -195,6 +196,17 @@
             <a class="btn sm" href={immersive ? `#/team/hire?tab=candidates&applicant=${cur.applicant_id}` : `#/hire/a/${cur.applicant_id}`}>{ht('vProfile')}</a>
             {#each det?.resumes ?? [] as r (r.id)}<a class="btn sm" href={`/api/hire/resumes/${r.id}/file`} download>{ht('vResumeFile')} · {r.filename.slice(0, 24)}</a>{/each}
           </div>
+          {#if det?.profile}<ResumeView profile={det.profile} {rec} applicantId={cur.applicant_id} aiOn={false} onchange={loadDet} />{/if}
+          {#if det?.resumes?.length}
+            <details class="resume-files" open>
+              <summary>{app.lang === 'uz' ? 'Rezyumening asl fayli va rasmi' : 'Оригинал резюме и фотография'}</summary>
+              {#each det.resumes as r (r.id)}
+                {#if r.mime === 'application/pdf'}<iframe class="resume-pdf" src={`/api/hire/resumes/${r.id}/file?inline=1`} title={`${app.lang === 'uz' ? 'Rezyume' : 'Резюме'}: ${r.filename}`}></iframe>
+                {:else if String(r.mime).startsWith('image/')}<img class="resume-image" src={`/api/hire/resumes/${r.id}/file?inline=1`} alt={`${app.lang === 'uz' ? 'Rezyume rasmi' : 'Изображение резюме'}: ${r.filename}`} />
+                {:else}<a class="btn sm" href={`/api/hire/resumes/${r.id}/file`} download>{app.lang === 'uz' ? 'Asl faylni yuklab olish' : 'Скачать оригинал'} · {r.filename}</a>{/if}
+              {/each}
+            </details>
+          {/if}
         {/if}
       </section>
     </div>
@@ -273,6 +285,10 @@
 
 <style>
   .vh { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 4px 0 12px; }
+  .resume-files { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
+  .resume-files summary { cursor: pointer; color: var(--muted); margin-bottom: 10px; }
+  .resume-pdf { display: block; width: 100%; height: min(70vh, 900px); border: 1px solid var(--border); border-radius: 10px; background: white; }
+  .resume-image { display: block; max-width: 100%; max-height: 70vh; object-fit: contain; border-radius: 10px; background: white; }
   .vh h2 { font-size: 26px; margin: 4px 0 2px; }
   .vh-act { gap: 8px; }
   .members { gap: 8px; margin-bottom: 16px; }
