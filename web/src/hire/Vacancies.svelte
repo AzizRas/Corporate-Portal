@@ -211,7 +211,7 @@
 </section>
 
 {#if requestModal}<Requests modalOnly initialOpen initialSource={requestSource} guided={!!app.user?.roles.includes('head')} onclose={() => { requestModal = false; actionsOpen = false; }} />{/if}
-{#if immersive && selectedVacancyId}<div class="hf-vacancy-overlay" role="dialog" aria-modal="true" aria-label={tr('Vakansiya nomzodlari','Кандидаты вакансии')}><Board id={selectedVacancyId} immersive onBack={() => selectedVacancyId = 0} /></div>{/if}
+{#if immersive && selectedVacancyId}<div class="hf-vacancy-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) selectedVacancyId = 0; }}><div class="hf-vacancy-overlay" role="dialog" aria-modal="true" aria-label={tr('Vakansiya nomzodlari','Кандидаты вакансии')}><button type="button" class="hf-overlay-close" aria-label={tr('Yopish','Закрыть')} onclick={() => selectedVacancyId = 0}>×</button><Board id={selectedVacancyId} immersive onBack={() => selectedVacancyId = 0} /></div></div>{/if}
 
 {#if creating}
   <Modal onclose={() => { if(!busy) creating=false; }}>
@@ -299,7 +299,10 @@
   .hf-dashboard.immersive .hf-workspace { height:100%; min-height:0; overflow:hidden; }
   .hf-dashboard.immersive .hf-tools { height:100%; min-height:0; }
   .hf-dashboard.immersive .hf-content { position:sticky; top:0; height:100%; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
-  .hf-vacancy-overlay { position:fixed; inset:0; z-index:1800; overflow:auto; padding:18px 22px 28px; background:var(--bg,#171719); }
+  .hf-vacancy-backdrop { position:fixed; inset:0; z-index:1800; display:grid; place-items:center; padding:20px; background:#000a; }
+  .hf-vacancy-overlay { position:relative; box-sizing:border-box; width:min(1600px,96vw); height:min(94vh,1100px); overflow:auto; padding:22px 28px; border:1px solid var(--border); border-radius:18px; box-shadow:0 24px 80px #0008; background:var(--bg,#171719); }
+  .hf-overlay-close { position:sticky; top:0; float:right; z-index:2; width:36px; height:36px; border:1px solid var(--border); border-radius:50%; background:var(--card); color:var(--text); font-size:24px; cursor:pointer; }
+  @media(max-width:700px) { .hf-vacancy-backdrop { padding:0; } .hf-vacancy-overlay { width:100vw; height:100vh; border-radius:0; padding:12px; } }
   @media(max-width:950px) { .hf-dashboard.immersive { height:auto; min-height:100vh; overflow:visible; } .hf-workspace,.hf-dashboard.immersive .hf-workspace { height:auto; min-height:100vh; overflow:visible; grid-template-columns:1fr; } .hf-tools,.hf-dashboard.immersive .hf-tools { position:relative; top:auto; width:100%; height:auto; min-height:0; flex-direction:row; flex-wrap:wrap; padding:1rem 1rem 4rem; } .hf-vacancy-list { flex:1 0 100%; max-height:260px; } .hf-tools a,.hf-tools>button { width:auto; } .hf-tools .hf-brand { flex:1 0 100%; } .hf-plus-wrap { margin-top:0; } .hf-content,.hf-dashboard.immersive .hf-content { position:relative; top:auto; height:auto; overflow:visible; padding:0 18px 36px; } .hf-pipeline { margin:0 -18px; } }
   @media(max-width:650px) { .hf-filters { flex-wrap:wrap; } .hf-filters select { min-width:0; } .hf-table-head { display:none; } .hf-vacancy,.hf-vacancy.grouped { grid-template-columns:1fr auto; gap:.25rem .75rem; } .hf-v-title { grid-column:1/-1; } .hf-plan-row { grid-template-columns:1fr 1fr; } .hf-content { padding:0 12px 28px; } .hf-pipeline { margin:0 -12px; } }
 </style>
