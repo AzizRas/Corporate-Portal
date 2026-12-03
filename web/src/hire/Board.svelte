@@ -22,6 +22,7 @@
   async function load() {
     try { d = await api.get(`/api/hire/vacancies/${id}`); failed = false; } catch { failed = true; }
     if (d && sel && !d.cards.some((c: any) => c.id === sel)) sel = 0;
+    if (d && !sel && d.cards.length) sel = d.cards[0].id;
     if (d && sel) loadDet();
   }
   load();
