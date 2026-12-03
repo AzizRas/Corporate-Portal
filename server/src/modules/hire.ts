@@ -499,15 +499,17 @@ export async function hireRoutes(app: FastifyInstance) {
     // История заявки доступна HR и только её автору, включая администратора без роли HR.
     const rows = u.roles.includes('hr')
       ? (await q(`SELECT r.*,u.name AS requester,v.state AS vacancy_state,v.quota AS vacancy_quota,v.close_note AS vacancy_close_note,
+          a.status AS approval_status,a.reviewer_id AS approval_reviewer_id,ru.name AS approval_reviewer,a.note AS approval_note,a.decided_at AS approval_decided_at,
           (SELECT count(*)::int FROM hire_pipeline p WHERE p.vacancy_id=v.id AND
             ((v.guided AND p.flow_step IN ('ready','hired')) OR (NOT v.guided AND p.status_id IN (SELECT id FROM hire_statuses WHERE type='hired')))) AS vacancy_hired
-          FROM hire_requests r JOIN users u ON u.id=r.requester_id LEFT JOIN hire_vacancies v ON v.id=r.vacancy_id
+          FROM hire_requests r JOIN users u ON u.id=r.requester_id LEFT JOIN hire_vacancies v ON v.id=r.vacancy_id LEFT JOIN hire_request_approvals a ON a.request_id=r.id LEFT JOIN users ru ON ru.id=a.reviewer_id
           ORDER BY r.created_at DESC LIMIT 200`)).rows
       : (await q(`SELECT r.*,u.name AS requester,v.state AS vacancy_state,v.quota AS vacancy_quota,v.close_note AS vacancy_close_note,
+          a.status AS approval_status,a.reviewer_id AS approval_reviewer_id,ru.name AS approval_reviewer,a.note AS approval_note,a.decided_at AS approval_decided_at,
           (SELECT count(*)::int FROM hire_pipeline p WHERE p.vacancy_id=v.id AND
             ((v.guided AND p.flow_step IN ('ready','hired')) OR (NOT v.guided AND p.status_id IN (SELECT id FROM hire_statuses WHERE type='hired')))) AS vacancy_hired
-          FROM hire_requests r JOIN users u ON u.id=r.requester_id LEFT JOIN hire_vacancies v ON v.id=r.vacancy_id
-          WHERE r.requester_id=$1 ORDER BY r.created_at DESC LIMIT 200`, [u.id])).rows;
+          FROM hire_requests r JOIN users u ON u.id=r.requester_id LEFT JOIN hire_vacancies v ON v.id=r.vacancy_id LEFT JOIN hire_request_approvals a ON a.request_id=r.id LEFT JOIN users ru ON ru.id=a.reviewer_id
+          WHERE r.requester_id=$1 OR a.reviewer_id=$1 ORDER BY r.created_at DESC LIMIT 200`, [u.id])).rows;
     return { requests: rows };
   });
   app.post('/api/hire/requests', R_OR_H, async (req, reply) => {
@@ -526,16 +528,32 @@ export async function hireRoutes(app: FastifyInstance) {
       clean.guided = true;
     }
     const r = await q('INSERT INTO hire_requests(requester_id,data,node_id) VALUES($1,$2,$3) RETURNING *', [req.user!.id, JSON.stringify(clean), node]);
+    const deptId = I(clean.dept_id) || req.user!.dept_id || null;
+    const reviewer = deptId == null ? null : (await q(`SELECT n.head_user_id AS id FROM org_nodes n WHERE n.dept_id=$1 AND n.head_user_id IS NOT NULL AND NOT n.archived ORDER BY (n.kind='dept') DESC,n.id LIMIT 1`, [deptId])).rows[0]?.id ?? null;
+    await q(`INSERT INTO hire_request_approvals(request_id,reviewer_id,status) VALUES($1,$2,$3)`, [r.rows[0].id, reviewer, reviewer ? 'pending' : 'unassigned']);
     const recs = (await q(clean.guided
       ? `SELECT DISTINCT user_id FROM user_roles WHERE role='hr'`
       : `SELECT DISTINCT user_id FROM user_roles WHERE role IN ('hr','admin') OR role='recruiter'`)).rows.map((x) => x.user_id as number);
-    await notify(recs, 'hire', `📋 Заявка на подбор: ${S(clean.title, 80)}`, `От: ${req.user!.name}`, clean.guided ? '#/team/hire' : '#/hire/req');
+    await notify(reviewer ? [reviewer] : recs, 'hire', `📋 Заявка на подбор: ${S(clean.title, 80)}`, `От: ${req.user!.name}`, clean.guided ? '#/team/hire?tab=requests' : '#/hire/req');
     return { request: r.rows[0] };
+  });
+  app.post('/api/hire/requests/:id/approval', R_OR_H, async (req, reply) => {
+    const id = Number((req.params as any).id), b = (req.body ?? {}) as any, u = req.user!;
+    if (!Number.isSafeInteger(id) || !['approved','rejected'].includes(b.status) || (b.status === 'rejected' && !S(b.note,500).trim())) return err(reply,400,'invalid');
+    const result = await q(`UPDATE hire_request_approvals SET status=$3,note=$4,decided_at=now() WHERE request_id=$1 AND reviewer_id=$2 AND status='pending' RETURNING request_id`, [id,u.id,b.status,S(b.note,500)]);
+    if (!result.rowCount) return err(reply,403,'forbidden');
+    const requester = (await q('SELECT requester_id FROM hire_requests WHERE id=$1',[id])).rows[0]?.requester_id;
+    if (requester) await notify([requester],'hire',b.status==='approved'?'✅ Ariza bo‘lim rahbari tomonidan tasdiqlandi':'✖ Ariza bo‘lim rahbari tomonidan rad etildi',S(b.note,200),'#/hire/req');
+    const hrUsers = (await q(`SELECT user_id FROM user_roles WHERE role IN ('hr','recruiter')`)).rows.map((x) => x.user_id as number);
+    await notify(hrUsers,'hire',b.status==='approved'?'✅ Bo‘lim rahbari arizani tasdiqladi':'✖ Bo‘lim rahbari arizani rad etdi',`#${id}${S(b.note,160) ? ` · ${S(b.note,160)}` : ''}`,'#/hire/req');
+    return {ok:true};
   });
   app.post('/api/hire/requests/:id/accept', HR_ONLY, async (req, reply) => {
     const rq = (await q('SELECT * FROM hire_requests WHERE id=$1', [Number((req.params as any).id)])).rows[0];
     if (!rq) return err(reply, 404, 'not_found');
     if (rq.status !== 'new') return err(reply, 409, 'decided');
+    const approval = (await q('SELECT status FROM hire_request_approvals WHERE request_id=$1',[rq.id])).rows[0];
+    if (approval && approval.status !== 'approved') return err(reply,409,'department_approval_required');
     const d = rq.data as Record<string, any>, b = (req.body ?? {}) as any, me = req.user!;
     const pos = S(b.position_code, 10) || null;
     const vid = await tx(async (c) => {
@@ -560,6 +578,8 @@ export async function hireRoutes(app: FastifyInstance) {
   app.post('/api/hire/requests/:id/decline', HR_ONLY, async (req, reply) => {
     if (!S((req.body as any)?.note,500).trim()) return err(reply,400,'reason_required');
     const request = (await q('SELECT data FROM hire_requests WHERE id=$1',[Number((req.params as any).id)])).rows[0];
+    const approval = (await q('SELECT status FROM hire_request_approvals WHERE request_id=$1',[Number((req.params as any).id)])).rows[0];
+    if (approval && approval.status !== 'approved') return err(reply,409,'department_approval_required');
     const r = await q(`UPDATE hire_requests SET status='declined',note=$1,decided_by=$2,decided_at=now() WHERE id=$3 AND status='new' RETURNING requester_id,data`,
       [S((req.body as any)?.note, 500), req.user!.id, Number((req.params as any).id)]);
     if (!r.rows.length) return err(reply, 409, 'decided');

@@ -64,6 +64,11 @@
     e.preventDefault();
     try { await api.post(`/api/hire/requests/${declining}/decline`, { note }); declining = null; note = ''; await load(); } catch (x) { toast(errText(x), true); }
   }
+  async function decideApproval(id: number, status: 'approved'|'rejected') {
+    const note = status === 'rejected' ? prompt(app.lang==='uz'?'Rad etish sababi':'Причина отказа')?.trim() : '';
+    if (status === 'rejected' && !note) return;
+    try { await api.post(`/api/hire/requests/${id}/approval`, { status, note }); await load(); } catch (e) { toast(errText(e), true); }
+  }
   const remaining = (r: any) => Math.max(0, Number(r.vacancy_quota ?? r.data?.quota ?? 1) - Number(r.vacancy_hired ?? 0));
   async function closeVacancy(e: Event) {
     e.preventDefault(); if (busy || !closing) return; busy = true; err = '';
@@ -92,6 +97,15 @@
       <article class="card">
         <div class="row wrap u-33fcd4c"><b class="u-5915f0f">{r.data.title ?? `#${r.id}`}</b><span class="chip sm2 req-status" class:pending={r.status === 'new'} class:accepted={r.status === 'accepted'} class:declined={r.status === 'declined'}>{hg('hReqSt', r.status)}</span></div>
         <p class="muted small">{guided ? (app.lang==='uz'?'Yaratgan':'Создал') : ht('hFrom')}: <b>{r.requester}</b> · {fmtD(r.created_at)}{r.data.quota ? ` · ${ht('hQuota')}: ${r.data.quota}` : ''}</p>
+        {#if r.approval_status}
+          <div class="approval-status" class:approved={r.approval_status==='approved'} class:rejected={r.approval_status==='rejected'}>
+            <span>{app.lang==='uz'?'Bo‘lim rahbari roziligi':'Согласование руководителя отдела'}: <b>{r.approval_status==='approved'?(app.lang==='uz'?'Rozilik berdi':'Согласовано'):r.approval_status==='rejected'?(app.lang==='uz'?'Rad etdi':'Отказано'):r.approval_status==='pending'?(app.lang==='uz'?'Kutilmoqda':'Ожидается'):(app.lang==='uz'?'Rahbar biriktirilmagan':'Руководитель не назначен')}</b>{#if r.approval_reviewer} · {r.approval_reviewer}{/if}</span>
+            {#if r.approval_note}<small>{r.approval_note}</small>{/if}
+          </div>
+          {#if r.approval_status==='pending' && r.approval_reviewer_id===app.user?.id}
+            <div class="row approval-actions"><button class="btn sm grad" onclick={()=>decideApproval(r.id,'approved')}>{app.lang==='uz'?'Rozilik berish':'Согласовать'}</button><button class="btn sm danger" onclick={()=>decideApproval(r.id,'rejected')}>{app.lang==='uz'?'Rad etish':'Отклонить'}</button></div>
+          {/if}
+        {/if}
         {#if r.data.description}<p class="u-6a9144a">{r.data.description}</p>{/if}
         {#if r.status === 'declined' && r.note}<div class="decision-note"><b>{app.lang==='uz'?'Rad etilish sababi':'Причина отказа'}</b><p>{r.note}</p></div>
         {:else if r.note}<p class="muted small">{r.note}</p>{/if}
@@ -108,7 +122,7 @@
           {#if guided}<button type="button" class="link-action" onclick={() => onopenCandidates(r.vacancy_id)}>{app.lang==='uz'?'Nomzod qo‘shish va davom etish':'Добавить кандидата и продолжить'} →</button>
           {:else}<a href={`#/hire/v/${r.vacancy_id}`}>{ht('hVac')} →</a>{/if}
         {/if}
-        {#if app.user?.roles.includes('hr') && r.status === 'new'}<div class="row u-6491f85"><button class="btn sm grad" onclick={() => accept(r.id)}>{ht('hAccept')}</button><button class="btn sm danger" onclick={() => (declining = r.id)}>{ht('hDecline')}</button></div>{/if}
+        {#if app.user?.roles.includes('hr') && r.status === 'new' && (!r.approval_status || r.approval_status==='approved')}<div class="row u-6491f85"><button class="btn sm grad" onclick={() => accept(r.id)}>{ht('hAccept')}</button><button class="btn sm danger" onclick={() => (declining = r.id)}>{ht('hDecline')}</button></div>{/if}
       </article>
     {/each}
   </div>
@@ -196,14 +210,19 @@
   .request-choice>label.disabled-choice { opacity:.55; }
   .request-choice input[type="radio"] { accent-color:var(--accent); }
   .request-actions { justify-content:flex-start; padding-top:.45rem; }
-  .request-form { min-width:min(700px,85vw); }
+  .request-form { min-width:min(900px,88vw); }
+  :global(.modal.wide) { width:min(960px,100%); }
   .request-form-head { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
   .request-form-head h2 { margin:0; }
   .request-close { border:0; background:transparent; color:var(--muted); font-size:1.5rem; line-height:1; cursor:pointer; }
-  .request-form-grid { display:grid; grid-template-columns:minmax(0,1fr) 190px; gap:1rem; align-items:start; }
+  .request-form-grid { display:grid; grid-template-columns:minmax(0,3fr) minmax(220px,1.2fr); gap:1.25rem; align-items:stretch; }
   .request-main-fields,.request-side-fields { display:flex; flex-direction:column; gap:.65rem; }
   .request-approval { display:flex; flex-direction:column; gap:.25rem; padding:.7rem; border-radius:.5rem; background:var(--card-2); font-size:.8rem; }
   .request-approval span { color:var(--muted); }
+  .approval-status { display:flex; flex-direction:column; gap:.25rem; margin:.65rem 0; padding:.65rem .8rem; border-radius:.55rem; background:color-mix(in srgb,var(--warn) 12%,var(--card)); font-size:.85rem; }
+  .approval-status.approved { background:color-mix(in srgb,var(--good) 12%,var(--card)); }
+  .approval-status.rejected { background:color-mix(in srgb,var(--bad) 12%,var(--card)); }
+  .approval-actions { margin:.4rem 0 .7rem; }
   .request-form textarea { min-height:120px; }
   @media(max-width:700px) { .request-form { min-width:0; } .request-form-grid { grid-template-columns:1fr; } .request-side-fields { display:grid; grid-template-columns:1fr 1fr; } .request-side-fields .f:last-child { grid-column:1/-1; } }
 </style>
