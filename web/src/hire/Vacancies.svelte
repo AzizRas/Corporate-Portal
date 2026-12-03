@@ -33,7 +33,7 @@
     return [...people.values()].sort((a: any, b: any) => String(a.name).localeCompare(String(b.name), app.lang === 'uz' ? 'uz' : 'ru'));
   });
   const recruitersOf = (v: any) => (v.members ?? []).filter((m: any) => m.role === 'recruiter').sort((a: any, b: any) => String(a.name).localeCompare(String(b.name), app.lang === 'uz' ? 'uz' : 'ru'));
-  const matchesRecruiter = (v: any, id: string) => String(v.owner_id) === id || recruitersOf(v).some((m: any) => String(m.id) === id);
+  const matchesRecruiter = (v: any, id: unknown) => String(v.owner_id) === String(id) || recruitersOf(v).some((m: any) => String(m.id) === String(id));
   const filtered = $derived(items.filter((v) => (!stateFilter || v.state === stateFilter)
     && (!recruiterFilter || matchesRecruiter(v, recruiterFilter))
     && (!stageFilter || Number(v.status_counts?.[stageFilter] ?? 0) > 0))
@@ -178,7 +178,7 @@
       </div>
       <div class="hf-filters">
         <select aria-label={tr('Tartiblash','Сортировка')} bind:value={groupBy}><option value="recruiter">{tr('Rekruterlar bo‘yicha','По рекрутерам')}</option><option value="vacancy">{tr('Vakansiyalar bo‘yicha','По вакансиям')}</option></select>
-        <select aria-label={tr('Rekruterlar','Рекрутеры')} bind:value={recruiterFilter}><option value="">{tr('Rekruterlar: barchasi','Рекрутеры: Все')}</option>{#each recruiters as r}<option value={r.id}>{r.name}</option>{/each}</select>
+        <select aria-label={tr('Rekruterlar','Рекрутеры')} bind:value={recruiterFilter}><option value="">{tr('Rekruterlar: barchasi','Рекрутеры: Все')}</option>{#each recruiters as r}<option value={String(r.id)}>{r.name}</option>{/each}</select>
       </div>
 
       {#if loading}<p class="muted"><span class="spin"></span></p>
