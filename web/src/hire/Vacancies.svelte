@@ -95,7 +95,7 @@
     e.preventDefault(); if (busy) return; busy = true; err = '';
     try {
       const r = await api.post('/api/hire/vacancies', { ...f, dept_id: f.dept_id || null, node_id: f.node_id || null, position_code: f.position_code || null });
-      location.hash = `#/hire/v/${r.vacancy.id}`;
+    location.hash = immersive ? `#/team/hire?tab=vacancies&vacancy=${r.vacancy.id}` : `#/hire/v/${r.vacancy.id}`;
     } catch (x) { err = errText(x); } finally { busy = false; }
   }
   function quick(action: string) {
@@ -117,7 +117,7 @@
 </script>
 
 {#snippet vacancyRow(v: any, grouped: boolean)}
-  <a class="hf-vacancy" class:grouped href={`#/hire/v/${v.id}`}>
+  <a class="hf-vacancy" class:grouped href={immersive ? `#/team/hire?tab=vacancies&vacancy=${v.id}` : `#/hire/v/${v.id}`}>
     <div class="hf-v-title"><b>⚑ {v.title}</b><span class="hf-state" class:hold={v.state==='hold'} class:closed={v.state==='closed'}>{stateLabel(v.state)} · {v.hired}/{v.quota}</span>
       <small>{deptName(v.dept_id) || v.node_id || posName(v.position_code) || tr('Bo‘lim ko‘rsatilmagan','Подразделение не указано')} · {v.active} {tr('ochiq nomzod','активных кандидатов')}{v.request_count?` · ${v.request_count} ${tr('ariza','заявки')}`:''}</small>
       {#if v.late_count}<em>{tr(`${v.late_count} ta bosqich kechikmoqda`,`Просрочено этапов: ${v.late_count}`)}</em>{/if}
@@ -140,7 +140,7 @@
       <button type="button" class="hf-vacancy-toggle" class:active={stateFilter==='open'} aria-expanded={vacancyTreeOpen} onclick={() => vacancyTreeOpen=!vacancyTreeOpen}>▰ <span>{tr('Mening vakansiyalarim','Мои вакансии')}</span><b>{vacancyTreeOpen?'⌄':'›'}</b></button>
       {#if vacancyTreeOpen}<div class="hf-vacancy-list">
         {#each items.filter((v:any)=>v.state!=='closed') as v (v.id)}
-          <a class="hf-side-vacancy" href={`#/hire/v/${v.id}`}>
+          <a class="hf-side-vacancy" href={immersive ? `#/team/hire?tab=vacancies&vacancy=${v.id}` : `#/hire/v/${v.id}`}>
             <b>{v.title} <span>{v.hired}/{v.quota}</span></b><small>{deptName(v.dept_id) || v.node_id || posName(v.position_code) || tr('Bo‘lim ko‘rsatilmagan','Подразделение не указано')}</small>
             <small>{requestsLabel(Number(v.request_count??0))}</small>
           </a>

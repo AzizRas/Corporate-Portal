@@ -7,7 +7,7 @@
   import { hn } from './h18n';
   import AddCandidate from './AddCandidate.svelte';
 
-  let { id }: { id: number } = $props();
+  let { id, immersive = false }: { id: number; immersive?: boolean } = $props();
   let d: any = $state(null), failed = $state(false);
   let panel: any = $state(null), panelTo = $state(0), panelNote = $state('');
   let reject: null | { pid: number; from: number; to: number } = $state(null), rejReason = $state(0), rejNote = $state('');
@@ -127,7 +127,7 @@
   {#if d.vacancy.guided}<p class="card"><a class="btn" href="#/team/hire?tab=candidates">{app.lang==='uz'?'Nomzodlarning keyingi qadami':'Следующие шаги кандидатов'}</a></p>{/if}
   <header class="vh">
     <div class="vh-main">
-      <a class="muted small" href="#/hire">← {ht('hBack')}</a>
+      <a class="muted small" href={immersive ? '#/team/hire?tab=vacancies' : '#/hire'}>← {ht('hBack')}</a>
       <h2>{d.vacancy.title}</h2>
       <p class="muted small">{posName(d.vacancy.position_code)}{d.vacancy.position_code ? ' · ' : ''}{hg('hState', d.vacancy.state)} · {ht('hQuota')}: {d.vacancy.quota}{d.vacancy.closed_at ? ` · ${fmtD(d.vacancy.closed_at)}` : ''}</p>
     </div>
@@ -192,7 +192,7 @@
             </ul>
           </div>
           <div class="row wrap u-33fcd4c">
-            <a class="btn sm" href={`#/hire/a/${cur.applicant_id}`}>{ht('vProfile')}</a>
+            <a class="btn sm" href={immersive ? `#/team/hire?tab=candidates&applicant=${cur.applicant_id}` : `#/hire/a/${cur.applicant_id}`}>{ht('vProfile')}</a>
             {#each det?.resumes ?? [] as r (r.id)}<a class="btn sm" href={`/api/hire/resumes/${r.id}/file`} download>{ht('vResumeFile')} · {r.filename.slice(0, 24)}</a>{/each}
           </div>
         {/if}
@@ -231,7 +231,7 @@
       {/if}
       <div class="row wrap u-455f8cc">
         <button class="btn" onclick={() => (panel = null)}>{ht('hCancel')}</button>
-        <a class="btn" href={`#/hire/a/${panel.applicant_id}`} onclick={() => (panel = null)}>{ht('hOpen')}</a>
+        <a class="btn" href={immersive ? `#/team/hire?tab=candidates&applicant=${panel.applicant_id}` : `#/hire/a/${panel.applicant_id}`} onclick={() => (panel = null)}>{ht('hOpen')}</a>
         {#if canMove}<button class="btn grad" onclick={applyPanel}>{ht('hMove')}</button>{/if}
       </div>
     </div>
