@@ -176,6 +176,7 @@ export interface ResumeFields {
 }
 const CITIES = ['Ташкент', 'Самарканд', 'Бухара', 'Андижан', 'Наманган', 'Фергана', 'Нукус', 'Карши', 'Навои', 'Ургенч', 'Термез', 'Джизак', 'Гулистан', 'Коканд', 'Москва', 'Санкт-Петербург', 'Алматы', 'Астана', 'Бишкек', 'Тошкент', 'Samarqand', 'Buxoro', 'Toshkent', 'Tashkent', 'Samarkand'];
 const BAD_NAME = /резюме|resume|curriculum|\bcv\b|анкета|контакт|телефон|phone|e-?mail|почта|опыт|образование|навыки|должность|желаем|зарплата|город|адрес|ташкент|узбекистан|о себе|цель|ish tajriba|ma.lumot/i;
+const BAD_POSITION = /^(?:мужчина|женщина|мужской|женский|male|female|man|woman)$/i;
 const MONTHS: Record<string, number> = { января: 1, февраля: 2, марта: 3, апреля: 4, мая: 5, июня: 6, июля: 7, августа: 8, сентября: 9, октября: 10, ноября: 11, декабря: 12 };
 const pad = (n: number) => String(n).padStart(2, '0');
 const validDate = (y: number, m: number, d: number) => (y > 1940 && y < new Date().getFullYear() - 14 && m >= 1 && m <= 12 && d >= 1 && d <= 31 ? `${y}-${pad(m)}-${pad(d)}` : null);
@@ -223,11 +224,11 @@ export function parseBasic(text: string): ResumeFields {
   if (bd) { const mo = /^\d+$/.test(bd[2]) ? Number(bd[2]) : MONTHS[bd[2].toLowerCase()]; if (mo) out.birthday = validDate(Number(bd[3]), mo, Number(bd[1])); }
   // желаемая должность
   const pos = label(text, ['Желаемая должность', 'Должность', 'Позиция', 'Вакансия', 'Position', 'Desired position', 'Objective', 'Lavozim', 'Kasb'], 100);
-  if (pos) out.position = pos;
+  if (pos && !BAD_POSITION.test(pos.trim())) out.position = pos;
   else {
     const i = cand ? lines.findIndex((l) => l.includes(cand.split(' ')[0])) : -1;
     const next = i >= 0 ? lines[i + 1] : '';
-    if (next && next.length <= 80 && !/[@\d]/.test(next) && !BAD_NAME.test(next)) out.position = next;
+    if (next && next.length <= 80 && !/[@\d]/.test(next) && !BAD_NAME.test(next) && !BAD_POSITION.test(next.trim())) out.position = next;
   }
   out.company = label(text, ['Последнее место работы', 'Компания', 'Текущее место работы', 'Company', 'Employer'], 100);
   out.city = label(text, ['Город', 'Проживает', 'Город проживания', 'City', 'Location', 'Shahar'], 60).split(/[,;(]/)[0].trim()

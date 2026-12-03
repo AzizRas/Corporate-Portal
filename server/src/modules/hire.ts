@@ -397,7 +397,9 @@ export async function hireRoutes(app: FastifyInstance) {
     const cal = await calendar();
     const statuses = (await q('SELECT * FROM hire_statuses WHERE active ORDER BY ord,id')).rows;
     const cards = (await q(
-      `SELECT p.id,p.applicant_id,p.status_id,p.status_changed_at,p.comment,a.first_name,a.last_name,a.position,a.user_id,a.phone,a.email,s.name AS source
+      `SELECT p.id,p.applicant_id,p.status_id,p.status_changed_at,p.comment,a.first_name,a.last_name,a.position,a.user_id,a.phone,a.email,s.name AS source,
+        (SELECT id FROM hire_resumes WHERE applicant_id=a.id ORDER BY id DESC LIMIT 1) AS resume_id,
+        (SELECT mime FROM hire_resumes WHERE applicant_id=a.id ORDER BY id DESC LIMIT 1) AS resume_mime
          FROM hire_pipeline p JOIN hire_applicants a ON a.id=p.applicant_id LEFT JOIN hire_sources s ON s.id=a.source_id WHERE p.vacancy_id=$1 AND NOT a.do_not_contact ORDER BY p.status_changed_at DESC`, [v.id])).rows;
     const out = [];
     for (const c of cards) {
@@ -407,7 +409,7 @@ export async function hireRoutes(app: FastifyInstance) {
       const late = st?.max_days && !['hired', 'rejected'].includes(st.type) && days > st.max_days ? Math.floor(days - st.max_days) : 0;
       const o = stripContacts(c, cal.hmContacts, u);
       out.push({ id: c.id, applicant_id: c.applicant_id, status_id: c.status_id, status_changed_at: c.status_changed_at, first_name: c.first_name, last_name: c.last_name,
-        position: c.position, source: c.source, internal: !!c.user_id, late, comment: c.comment, phone: o.phone, email: o.email });
+        position: c.position, source: c.source, resume_id: c.resume_id, resume_mime: c.resume_mime, internal: !!c.user_id, late, comment: c.comment, phone: o.phone, email: o.email });
     }
     return {
       vacancy: v, statuses, cards: out,
