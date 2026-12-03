@@ -14,6 +14,9 @@
   let panel: any = $state(null), panelTo = $state(0), panelNote = $state('');
   let reject: null | { pid: number; from: number; to: number } = $state(null), rejReason = $state(0), rejNote = $state('');
   let adding = $state(false), batchFirst = $state(false), matches: any = $state(null), closing = $state(false), over = $state(0);
+  type ReviewRow = { pipeline_id: number; applicant_id: number; first_name: string; last_name: string; has_resume: boolean; has_text: boolean; result: any; reviewed_at: string | null; stale: boolean };
+  let aiRows = $state<ReviewRow[]>([]), aiOpen = $state(false), aiBusy = $state(false), aiProgress = $state(''), aiError = $state('');
+  let aiDestroyed = false;
   let view = $state<'list' | 'board'>((() => { try { return localStorage.getItem('hire_view') === 'board' ? 'board' : 'list'; } catch { return 'list'; } })());
   let stage = $state(0), sel = $state(0), det: any = $state(null);
   const rec = $derived(isRec());
@@ -28,7 +31,55 @@
   }
   load();
   const timer = setInterval(() => { if (!panel && !reject && !adding && !matches && !closing) load(); }, 30000);
-  onDestroy(() => clearInterval(timer));
+  onDestroy(() => { aiDestroyed = true; clearInterval(timer); });
+  async function loadAiReviews() {
+    const result = await api.get<{ reviews: ReviewRow[] }>(`/api/hire/vacancies/${id}/ai-reviews`);
+    aiRows = result.reviews;
+  }
+  async function openAiReviews() {
+    aiOpen = true; aiError = '';
+    await reviewAll();
+  }
+  const ranked = $derived([...aiRows].sort((a, b) => (b.stale ? -1 : b.result?.score ?? -1) - (a.stale ? -1 : a.result?.score ?? -1)));
+  async function reviewAll() {
+    if (aiBusy) return;
+    aiBusy = true; aiError = '';
+    try {
+      await loadAiReviews();
+      const status = await api.get<{ available: boolean; reason: string | null }>('/api/hire/ai/status');
+      if (!status.available) { aiError = `${ht('aiOff')}: ${ht('aiOff_' + (status.reason ?? 'no_key'))}`; return; }
+      if (!String(d?.vacancy.description ?? '').trim()) { aiError = ht('aiNoRequirements'); return; }
+      const pending = aiRows.filter(row => row.has_text && (!row.result || row.stale));
+      const jobs: { id: string; pipeline: number }[] = [];
+      let failed = 0;
+      for (const row of pending) {
+        try {
+          const result = await api.post<{ job_id: string }>(`/api/hire/pipeline/${row.pipeline_id}/ai-review?background=1`);
+          jobs.push({ id: result.job_id, pipeline: row.pipeline_id });
+        } catch { failed++; }
+      }
+      if (!pending.length) { aiProgress = app.lang === 'uz' ? 'Barcha mavjud tahlillar dolzarb' : 'Все доступные анализы актуальны'; return; }
+      aiProgress = `0/${jobs.length}`;
+      const active = new Map(jobs.map(job => [job.id, job.pipeline]));
+      let completed = 0;
+      const deadline = Date.now() + 15 * 60_000;
+      while (active.size && !aiDestroyed && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 2500));
+        if (aiDestroyed) return;
+        const results = await Promise.allSettled([...active.keys()].map(jobId => api.get<{ status: string }>(`/api/hire/ai-review-jobs/${jobId}`)));
+        let index = 0;
+        for (const jobId of [...active.keys()]) {
+          const result = results[index++];
+          if (result.status === 'rejected' || result.value.status === 'done') { active.delete(jobId); completed++; if (result.status === 'rejected') failed++; }
+        }
+        aiProgress = `${completed}/${jobs.length}`;
+        await loadAiReviews();
+      }
+      if (active.size) aiError = app.lang === 'uz' ? 'Tahlil davom etmoqda. Natijalarni keyinroq yangilang.' : 'Анализ продолжается. Обновите результаты позже.';
+      else if (failed) aiError = app.lang === 'uz' ? `${failed} ta tahlil bajarilmadi. Qayta urinib ko‘ring.` : `${failed} анализов не выполнено. Повторите попытку.`;
+    } catch (e) { aiError = errText(e); }
+    finally { aiBusy = false; }
+  }
 
   const cardsOf = (sid: number) => (d?.cards ?? []).filter((c: any) => c.status_id === sid);
   const shown = $derived(d ? (stage ? cardsOf(stage) : d.cards) : []);
@@ -146,7 +197,7 @@
     <div class="row wrap vh-act">
       <div class="seg" role="group" aria-label={ht('vList')}><button type="button" class:on={view === 'list'} onclick={() => setView('list')}>{ht('vList')}</button><button type="button" class:on={view === 'board'} onclick={() => setView('board')}>{ht('vBoard')}</button></div>
       {#if rec}
-        {#if d.vacancy.state !== 'closed'}<button class="btn grad sm" onclick={() => { batchFirst = false; adding = true; }}>+ {ht('hAddCand')}</button><button class="btn sm" onclick={() => { batchFirst = true; adding = true; }}>{app.lang === 'uz' ? 'Rezyumelarni yuklash' : 'Загрузить резюме'}</button><button class="btn sm" onclick={openMatches}>{ht('hMatches')}</button>{/if}
+        {#if d.vacancy.state !== 'closed'}<button class="btn grad sm" onclick={() => { batchFirst = false; adding = true; }}>+ {ht('hAddCand')}</button><button class="btn sm" onclick={() => { batchFirst = true; adding = true; }}>{app.lang === 'uz' ? 'Rezyumelarni yuklash' : 'Загрузить резюме'}</button><button class="btn sm" onclick={openAiReviews}>{app.lang === 'uz' ? 'Barcha nomzodlarni tahlil qilish' : 'Анализировать всех кандидатов'}</button><button class="btn sm" onclick={openMatches}>{ht('hMatches')}</button>{/if}
         {#if d.vacancy.state === 'open'}<button class="btn sm" onclick={() => stateAct('hold')}>{ht('hPause')}</button>{/if}
         {#if d.vacancy.state === 'hold'}<button class="btn sm" onclick={() => stateAct('resume')}>{ht('hResume')}</button>{/if}
         {#if d.vacancy.state !== 'closed'}<button class="btn sm danger" onclick={() => (closing = true)}>{ht('hClose')}</button>{:else}<button class="btn sm" onclick={() => stateAct('reopen')}>{ht('hReopen')}</button>{/if}
@@ -244,6 +295,29 @@
   {/if}
 {/if}
 
+{#if aiOpen}
+  <Modal wide onclose={() => { aiOpen = false; }}>
+    <section class="stack" aria-label={app.lang === 'uz' ? 'Nomzodlar AI tahlili' : 'ИИ-анализ кандидатов'}>
+      <h2>{app.lang === 'uz' ? 'Nomzodlar mosligi' : 'Соответствие кандидатов'} · {d?.vacancy.title}</h2>
+      <p class="muted small">{app.lang === 'uz' ? 'AI rezyumeni vakansiya talablari bilan solishtiradi. Yakuniy qarorni HR qabul qiladi.' : 'ИИ сравнивает резюме с требованиями вакансии. Окончательное решение принимает HR.'}</p>
+      <div class="row wrap"><button class="btn grad" disabled={aiBusy} onclick={reviewAll}>{aiBusy ? (app.lang === 'uz' ? 'Tahlil qilinmoqda…' : 'Анализ выполняется…') : (app.lang === 'uz' ? 'Qayta tahlil qilish' : 'Повторить анализ')}</button><button class="btn" disabled={aiBusy} onclick={loadAiReviews}>{app.lang === 'uz' ? 'Natijalarni yangilash' : 'Обновить результаты'}</button>{#if aiProgress}<span role="status">{aiProgress}</span>{/if}</div>
+      {#if aiError}<p class="alert" role="alert">{aiError}</p>{/if}
+      <div class="ai-results">
+        {#each ranked as row (row.pipeline_id)}
+          <button type="button" class="ai-result" onclick={() => { aiOpen = false; view = 'list'; stage = 0; void pick(d.cards.find((c: any) => c.id === row.pipeline_id)); }}>
+            <strong>{row.last_name} {row.first_name}</strong>
+            {#if row.result && !row.stale}<span>{row.result.score ?? '—'}/100 · {row.result.summary || row.result.reason || '—'}</span>
+            {:else if row.stale}<span class="muted">{app.lang === 'uz' ? 'Tahlilni yangilash kerak' : 'Анализ нужно обновить'}</span>
+            {:else if !row.has_resume}<span class="muted">{app.lang === 'uz' ? 'Rezyume yo‘q' : 'Нет резюме'}</span>
+            {:else if !row.has_text}<span class="muted">{app.lang === 'uz' ? 'Rezyume matni o‘qilmadi' : 'Текст резюме не прочитан'}</span>
+            {:else}<span class="muted">{app.lang === 'uz' ? 'Tahlil kutilmoqda' : 'Ожидает анализа'}</span>{/if}
+          </button>
+        {:else}<p class="muted">{app.lang === 'uz' ? 'Bu vakansiyada nomzod yo‘q.' : 'В этой вакансии нет кандидатов.'}</p>{/each}
+      </div>
+    </section>
+  </Modal>
+{/if}
+
 {#if panel}
   <Modal onclose={() => (panel = null)}>
     <div class="stack">
@@ -297,6 +371,10 @@
 {/if}
 
 <style>
+  .ai-results { display:grid; gap:8px; max-height:55vh; overflow:auto; }
+  .ai-result { display:grid; gap:5px; width:100%; padding:12px 14px; border:1px solid var(--border); border-radius:10px; background:var(--card); color:var(--text); font:inherit; text-align:left; cursor:pointer; }
+  .ai-result:hover { border-color:var(--accent); }
+  .ai-result span { font-size:13px; line-height:1.4; }
   .vacancy-picker { position:relative; width:max-content; max-width:100%; }
   .vacancy-title { display:flex; align-items:center; gap:.65rem; max-width:100%; padding:0; border:0; background:transparent; color:var(--text); font:inherit; font-size:1.7rem; font-weight:700; text-align:left; cursor:pointer; }
   .vacancy-title span { font-size:1rem; color:var(--muted); }

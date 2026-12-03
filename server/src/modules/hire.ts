@@ -443,6 +443,34 @@ export async function hireRoutes(app: FastifyInstance) {
       reasons: (await q('SELECT * FROM hire_reject_reasons WHERE active ORDER BY id')).rows,
     };
   });
+  app.get('/api/hire/vacancies/:id/ai-reviews', R_ONLY, async (req, reply) => {
+    const id = Number((req.params as any).id);
+    if (!Number.isSafeInteger(id) || id < 1) return err(reply, 404, 'not_found');
+    const vacancy = await vacRow(id);
+    if (!vacancy || !(await vacVisible(req.user!, id))) return err(reply, 404, 'not_found');
+    const rows = (await q(`SELECT p.id AS pipeline_id,p.applicant_id,a.first_name,a.last_name,a.user_id,
+        EXISTS(SELECT 1 FROM hire_resumes f WHERE f.applicant_id=a.id) AS has_resume,
+        (pr.raw_text IS NOT NULL AND length(trim(pr.raw_text))>0) AS has_text,
+        r.result,r.created_at AS reviewed_at,
+        CASE WHEN r.id IS NULL THEN false ELSE
+          COALESCE(pr.updated_at>r.created_at,false) OR
+          EXISTS(SELECT 1 FROM hire_resumes f WHERE f.applicant_id=a.id AND f.created_at>r.created_at) OR
+          v.updated_at>r.created_at END AS stale
+      FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id
+      JOIN hire_applicants a ON a.id=p.applicant_id
+      LEFT JOIN hire_applicant_profile pr ON pr.applicant_id=a.id
+      LEFT JOIN LATERAL (SELECT result,created_at,id FROM hire_ai_reviews
+        WHERE pipeline_id=p.id AND result->>'kind' IS DISTINCT FROM 'screen' ORDER BY id DESC LIMIT 1) r ON true
+      WHERE p.vacancy_id=$1 AND NOT a.anonymized AND NOT a.do_not_contact
+      ORDER BY p.id`, [id])).rows;
+    const reviews = [];
+    for (const row of rows) {
+      if (await hiddenFrom(req.user!, row.user_id)) continue;
+      const { user_id: _userId, ...visible } = row;
+      reviews.push(visible);
+    }
+    return { reviews };
+  });
   app.patch('/api/hire/vacancies/:id', R_ONLY, async (req, reply) => {
     const v = await vacRow(Number((req.params as any).id));
     if (!v) return err(reply, 404, 'not_found');
