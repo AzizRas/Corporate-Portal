@@ -24,12 +24,30 @@
     { id: 0, label: tr('Barcha nomzodlar','Все'), count: matchingCandidates() },
     ...statuses.map((s: any) => ({ id: s.id, label: stageLabel(s), count: matchingCandidates(s.id) }))
   ]);
-  const recruiters = $derived([...new Map(items.flatMap((v) => v.members ?? []).filter((m: any) => m.role === 'recruiter').map((m: any) => [m.id, m])).values()]);
+  const recruiters = $derived([...new Map(items.flatMap((v) => v.members ?? []).filter((m: any) => m.role === 'recruiter').map((m: any) => [m.id, m])).values()]
+    .sort((a: any, b: any) => String(a.name).localeCompare(String(b.name), app.lang === 'uz' ? 'uz' : 'ru')));
+  const recruitersOf = (v: any) => (v.members ?? []).filter((m: any) => m.role === 'recruiter').sort((a: any, b: any) => String(a.name).localeCompare(String(b.name), app.lang === 'uz' ? 'uz' : 'ru'));
   const filtered = $derived(items.filter((v) => (!stateFilter || v.state === stateFilter)
-    && (!recruiterFilter || (v.members ?? []).some((m: any) => String(m.id) === recruiterFilter))
+    && (!recruiterFilter || recruitersOf(v).some((m: any) => String(m.id) === recruiterFilter))
     && (!stageFilter || Number(v.status_counts?.[stageFilter] ?? 0) > 0))
-    .sort((a,b) => groupBy === 'recruiter' ? String(a.owner_name ?? '').localeCompare(String(b.owner_name ?? ''), app.lang === 'uz' ? 'uz' : 'ru') : 0));
-  const plans = $derived(recruiters.map((person: any) => {
+    .sort((a,b) => groupBy === 'recruiter'
+      ? String(recruitersOf(a)[0]?.name ?? '').localeCompare(String(recruitersOf(b)[0]?.name ?? ''), app.lang === 'uz' ? 'uz' : 'ru') || String(a.title).localeCompare(String(b.title), app.lang === 'uz' ? 'uz' : 'ru')
+      : String(a.title).localeCompare(String(b.title), app.lang === 'uz' ? 'uz' : 'ru')));
+  const recruiterGroups = $derived.by(() => {
+    const groups = new Map<string, { id: string; name: string; vacancies: any[] }>();
+    for (const v of filtered) {
+      const assigned = recruitersOf(v).filter((r: any) => !recruiterFilter || String(r.id) === recruiterFilter);
+      const targets = assigned.length ? assigned : [{ id: 'unassigned', name: tr('Tayinlanmagan','Не назначен') }];
+      for (const r of targets) {
+        const key = String(r.id);
+        const group = groups.get(key) ?? { id: key, name: r.name, vacancies: [] };
+        group.vacancies.push(v);
+        groups.set(key, group);
+      }
+    }
+    return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, app.lang === 'uz' ? 'uz' : 'ru'));
+  });
+  const plans = $derived(recruiters.filter((person: any) => !recruiterFilter || String(person.id) === recruiterFilter).map((person: any) => {
     const own = items.filter((v) => (v.members ?? []).some((m: any) => m.id === person.id));
     return { ...person, vacancies: own.filter((v) => v.state === 'open').length,
       active: own.reduce((n, v) => n + Number(v.active ?? 0), 0), hired: own.reduce((n, v) => n + Number(v.hired ?? 0), 0),
@@ -37,7 +55,7 @@
   }));
 
   function matchingCandidates(statusId = 0) {
-    const rows = items.filter((v) => v.state !== 'closed' && (!recruiterFilter || (v.members ?? []).some((m: any) => String(m.id) === recruiterFilter)));
+    const rows = items.filter((v) => v.state !== 'closed' && (!recruiterFilter || recruitersOf(v).some((m: any) => String(m.id) === recruiterFilter)));
     return rows.reduce((n, v) => n + (statusId ? Number(v.status_counts?.[statusId] ?? 0) : Number(v.total ?? 0)), 0);
   }
   function stageLabel(s: any) {
@@ -85,6 +103,16 @@
     return `${count} ${noun}`;
   };
 </script>
+
+{#snippet vacancyRow(v: any, grouped: boolean)}
+  <a class="hf-vacancy" class:grouped href={`#/hire/v/${v.id}`}>
+    <div class="hf-v-title"><b>⚑ {v.title}</b><span class="hf-state" class:hold={v.state==='hold'} class:closed={v.state==='closed'}>{stateLabel(v.state)} · {v.hired}/{v.quota}</span>
+      <small>{deptName(v.dept_id) || v.node_id || posName(v.position_code) || tr('Bo‘lim ko‘rsatilmagan','Подразделение не указано')} · {v.active} {tr('ochiq nomzod','активных кандидатов')}{v.request_count?` · ${v.request_count} ${tr('ariza','заявки')}`:''}</small>
+      {#if v.late_count}<em>{tr(`${v.late_count} ta bosqich kechikmoqda`,`Просрочено этапов: ${v.late_count}`)}</em>{/if}
+    </div>
+    <span>{ageDays(v)}</span><span>{v.total}</span>{#if !grouped}<span>{v.owner_name || '—'}</span>{/if}
+  </a>
+{/snippet}
 
 <section class="hf-dashboard" class:immersive>
   <div class="hf-workspace">
@@ -149,20 +177,14 @@
           {:else}<p class="muted">{tr('Rekruterlar vakansiyaga tayinlanmagan.','Рекрутеры пока не назначены на вакансии.')}</p>{/each}
         </div>
       {:else if !filtered.length}<section class="card"><p class="muted">{stageFilter ? tr('Bu bosqichda nomzodli vakansiyalar yo‘q.','Нет вакансий с кандидатами на этом этапе.') : ht('hEmptyVac')}</p></section>
-      {:else}
-        {#if groupBy !== 'recruiter'}<div class="hf-table-head"><span>{tr('Vakansiya','Вакансия')}</span><span>{tr('Ish vaqti, kun','В работе, дн')}</span><span>{tr('Nomzodlar','Кандидатов')}</span><span>{tr('Mas’ul','Рекрутер')}</span></div>{/if}
-        {#each filtered as v, i (v.id)}
-          {#if groupBy === 'recruiter' && (i === 0 || filtered[i-1].owner_name !== v.owner_name)}
-            <div class="hf-table-head grouped"><span>♙ {v.owner_name || '—'} <small>{filtered.filter((row) => row.owner_name === v.owner_name).length}</small></span><span>{tr('Ish vaqti, kun','В работе, дн')}</span><span>{tr('Nomzodlar','Кандидатов')}</span></div>
-          {/if}
-          <a class="hf-vacancy" class:grouped={groupBy==='recruiter'} href={`#/hire/v/${v.id}`}>
-            <div class="hf-v-title"><b>⚑ {v.title}</b><span class="hf-state" class:hold={v.state==='hold'} class:closed={v.state==='closed'}>{stateLabel(v.state)} · {v.hired}/{v.quota}</span>
-              <small>{deptName(v.dept_id) || v.node_id || posName(v.position_code) || tr('Bo‘lim ko‘rsatilmagan','Подразделение не указано')} · {v.active} {tr('ochiq nomzod','активных кандидатов')}{v.request_count?` · ${v.request_count} ${tr('ariza','заявки')}`:''}</small>
-              {#if v.late_count}<em>{tr(`${v.late_count} ta bosqich kechikmoqda`,`Просрочено этапов: ${v.late_count}`)}</em>{/if}
-            </div>
-            <span>{ageDays(v)}</span><span>{v.total}</span>{#if groupBy !== 'recruiter'}<span>{v.owner_name || '—'}</span>{/if}
-          </a>
+      {:else if groupBy === 'recruiter'}
+        {#each recruiterGroups as group (group.id)}
+          <div class="hf-table-head grouped"><span>♙ {group.name} <small>{group.vacancies.length}</small></span><span>{tr('Ish vaqti, kun','В работе, дн')}</span><span>{tr('Nomzodlar','Кандидатов')}</span></div>
+          {#each group.vacancies as v (`${group.id}:${v.id}`)}{@render vacancyRow(v, true)}{/each}
         {/each}
+      {:else}
+        <div class="hf-table-head"><span>{tr('Vakansiya','Вакансия')}</span><span>{tr('Ish vaqti, kun','В работе, дн')}</span><span>{tr('Nomzodlar','Кандидатов')}</span><span>{tr('Mas’ul','Рекрутер')}</span></div>
+        {#each filtered as v (v.id)}{@render vacancyRow(v, false)}{/each}
       {/if}
       </div>
     </main>
