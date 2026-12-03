@@ -8,7 +8,7 @@
   import AddCandidate from './AddCandidate.svelte';
   import ResumeView from './ResumeView.svelte';
 
-  let { id, immersive = false }: { id: number; immersive?: boolean } = $props();
+  let { id, immersive = false, onBack }: { id: number; immersive?: boolean; onBack?: () => void } = $props();
   let d: any = $state(null), failed = $state(false);
   let panel: any = $state(null), panelTo = $state(0), panelNote = $state('');
   let reject: null | { pid: number; from: number; to: number } = $state(null), rejReason = $state(0), rejNote = $state('');
@@ -133,7 +133,7 @@
   {#if d.vacancy.guided}<p class="card"><a class="btn" href="#/team/hire?tab=candidates">{app.lang==='uz'?'Nomzodlarning keyingi qadami':'Следующие шаги кандидатов'}</a></p>{/if}
   <header class="vh">
     <div class="vh-main">
-      <a class="muted small" href={immersive ? '#/team/hire?tab=vacancies' : '#/hire'}>← {ht('hBack')}</a>
+      {#if onBack}<button type="button" class="muted small board-back" onclick={onBack}>← {ht('hBack')}</button>{:else}<a class="muted small" href={immersive ? '#/team/hire?tab=vacancies' : '#/hire'}>← {ht('hBack')}</a>{/if}
       <h2>{d.vacancy.title}</h2>
       <p class="muted small">{posName(d.vacancy.position_code)}{d.vacancy.position_code ? ' · ' : ''}{hg('hState', d.vacancy.state)} · {ht('hQuota')}: {d.vacancy.quota}{d.vacancy.closed_at ? ` · ${fmtD(d.vacancy.closed_at)}` : ''}</p>
     </div>
@@ -292,6 +292,7 @@
 
 <style>
   .vh { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 4px 0 12px; }
+  .board-back { border:0; padding:0; background:none; cursor:pointer; }
   .resume-files { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
   .resume-files summary { cursor: pointer; color: var(--muted); margin-bottom: 10px; }
   .resume-pdf { display: block; width: 100%; height: min(70vh, 900px); border: 1px solid var(--border); border-radius: 10px; background: white; }

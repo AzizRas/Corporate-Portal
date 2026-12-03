@@ -3,6 +3,7 @@
   import Modal from '../components/Modal.svelte';
   import Icon from '../components/Icon.svelte';
   import Requests from './Requests.svelte';
+  import Board from './Board.svelte';
   import { app, go } from '../lib/state.svelte';
   import { hs, isRec, toast, errText, ht, hg, posName } from './store.svelte';
   import { hn } from './h18n';
@@ -12,6 +13,7 @@
   let stateFilter = $state(''), items: any[] = $state([]), loading = $state(true), failed = $state(false);
   let creating = $state(false), busy = $state(false), err = $state(''), actionsOpen = $state(false);
   let requestModal = $state(false);
+  let selectedVacancyId = $state(0);
   let requestSource = $state<'new'|'previous'>('new');
   let recruiterFilter = $state(''), groupBy = $state('recruiter'), stageFilter = $state(0), view = $state<'vacancies'|'plan'>('vacancies'), vacancyTreeOpen = $state(true), requestsOpen = $state(false);
   let f = $state({ title: '', dept_id: '', node_id: '', position_code: '', quota: 1, description: '', salary_range: '', category: '', opening_reason: '' });
@@ -95,8 +97,13 @@
     e.preventDefault(); if (busy) return; busy = true; err = '';
     try {
       const r = await api.post('/api/hire/vacancies', { ...f, dept_id: f.dept_id || null, node_id: f.node_id || null, position_code: f.position_code || null });
-    location.hash = immersive ? `#/team/hire?tab=vacancies&vacancy=${r.vacancy.id}` : `#/hire/v/${r.vacancy.id}`;
+      if (immersive) { selectedVacancyId = r.vacancy.id; await load(); }
+      else location.hash = `#/hire/v/${r.vacancy.id}`;
     } catch (x) { err = errText(x); } finally { busy = false; }
+  }
+  function openVacancy(e: MouseEvent, id: number) {
+    if (!immersive) return;
+    e.preventDefault(); selectedVacancyId = id;
   }
   function quick(action: string) {
     if (action !== 'request') actionsOpen = false;
@@ -117,7 +124,7 @@
 </script>
 
 {#snippet vacancyRow(v: any, grouped: boolean)}
-  <a class="hf-vacancy" class:grouped href={immersive ? `#/team/hire?tab=vacancies&vacancy=${v.id}` : `#/hire/v/${v.id}`}>
+  <a class="hf-vacancy" class:grouped href={`#/hire/v/${v.id}`} onclick={(e) => openVacancy(e, v.id)}>
     <div class="hf-v-title"><b>⚑ {v.title}</b><span class="hf-state" class:hold={v.state==='hold'} class:closed={v.state==='closed'}>{stateLabel(v.state)} · {v.hired}/{v.quota}</span>
       <small>{deptName(v.dept_id) || v.node_id || posName(v.position_code) || tr('Bo‘lim ko‘rsatilmagan','Подразделение не указано')} · {v.active} {tr('ochiq nomzod','активных кандидатов')}{v.request_count?` · ${v.request_count} ${tr('ariza','заявки')}`:''}</small>
       {#if v.late_count}<em>{tr(`${v.late_count} ta bosqich kechikmoqda`,`Просрочено этапов: ${v.late_count}`)}</em>{/if}
@@ -140,7 +147,7 @@
       <button type="button" class="hf-vacancy-toggle" class:active={stateFilter==='open'} aria-expanded={vacancyTreeOpen} onclick={() => vacancyTreeOpen=!vacancyTreeOpen}>▰ <span>{tr('Mening vakansiyalarim','Мои вакансии')}</span><b>{vacancyTreeOpen?'⌄':'›'}</b></button>
       {#if vacancyTreeOpen}<div class="hf-vacancy-list">
         {#each items.filter((v:any)=>v.state!=='closed') as v (v.id)}
-          <a class="hf-side-vacancy" href={immersive ? `#/team/hire?tab=vacancies&vacancy=${v.id}` : `#/hire/v/${v.id}`}>
+          <a class="hf-side-vacancy" href={`#/hire/v/${v.id}`} onclick={(e) => openVacancy(e, v.id)}>
             <b>{v.title} <span>{v.hired}/{v.quota}</span></b><small>{deptName(v.dept_id) || v.node_id || posName(v.position_code) || tr('Bo‘lim ko‘rsatilmagan','Подразделение не указано')}</small>
             <small>{requestsLabel(Number(v.request_count??0))}</small>
           </a>
@@ -204,6 +211,7 @@
 </section>
 
 {#if requestModal}<Requests modalOnly initialOpen initialSource={requestSource} guided={!!app.user?.roles.includes('head')} onclose={() => { requestModal = false; actionsOpen = false; }} />{/if}
+{#if immersive && selectedVacancyId}<div class="hf-vacancy-overlay" role="dialog" aria-modal="true" aria-label={tr('Vakansiya nomzodlari','Кандидаты вакансии')}><Board id={selectedVacancyId} immersive onBack={() => selectedVacancyId = 0} /></div>{/if}
 
 {#if creating}
   <Modal onclose={() => { if(!busy) creating=false; }}>
@@ -291,6 +299,7 @@
   .hf-dashboard.immersive .hf-workspace { height:100%; min-height:0; overflow:hidden; }
   .hf-dashboard.immersive .hf-tools { height:100%; min-height:0; }
   .hf-dashboard.immersive .hf-content { position:sticky; top:0; height:100%; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+  .hf-vacancy-overlay { position:fixed; inset:0; z-index:1800; overflow:auto; padding:18px 22px 28px; background:var(--bg,#171719); }
   @media(max-width:950px) { .hf-dashboard.immersive { height:auto; min-height:100vh; overflow:visible; } .hf-workspace,.hf-dashboard.immersive .hf-workspace { height:auto; min-height:100vh; overflow:visible; grid-template-columns:1fr; } .hf-tools,.hf-dashboard.immersive .hf-tools { position:relative; top:auto; width:100%; height:auto; min-height:0; flex-direction:row; flex-wrap:wrap; padding:1rem 1rem 4rem; } .hf-vacancy-list { flex:1 0 100%; max-height:260px; } .hf-tools a,.hf-tools>button { width:auto; } .hf-tools .hf-brand { flex:1 0 100%; } .hf-plus-wrap { margin-top:0; } .hf-content,.hf-dashboard.immersive .hf-content { position:relative; top:auto; height:auto; overflow:visible; padding:0 18px 36px; } .hf-pipeline { margin:0 -18px; } }
   @media(max-width:650px) { .hf-filters { flex-wrap:wrap; } .hf-filters select { min-width:0; } .hf-table-head { display:none; } .hf-vacancy,.hf-vacancy.grouped { grid-template-columns:1fr auto; gap:.25rem .75rem; } .hf-v-title { grid-column:1/-1; } .hf-plan-row { grid-template-columns:1fr 1fr; } .hf-content { padding:0 12px 28px; } .hf-pipeline { margin:0 -12px; } }
 </style>
