@@ -41,6 +41,37 @@ function unzip(b: Buffer, want: string): Buffer | null {
   }
   return null;
 }
+
+/** First embedded picture from a Word/OpenDocument resume, for the candidate portrait preview. */
+export function extractResumePhoto(b: Buffer): { data: Buffer; mime: string } | null {
+  const kind = resumeKind(b);
+  if (kind === 'image') return { data: b, mime: b[0] === 0xff ? 'image/jpeg' : 'image/png' };
+  if (kind !== 'docx' && kind !== 'odt') return null;
+  let eocd = -1;
+  for (let i = b.length - 22; i >= Math.max(0, b.length - 66000); i--) if (b.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) return null;
+  const total = b.readUInt16LE(eocd + 10);
+  let p = b.readUInt32LE(eocd + 16);
+  const prefix = kind === 'docx' ? 'word/media/' : 'Pictures/';
+  for (let k = 0; k < total && p + 46 <= b.length; k++) {
+    if (b.readUInt32LE(p) !== 0x02014b50) break;
+    const method = b.readUInt16LE(p + 10), csize = b.readUInt32LE(p + 20), nlen = b.readUInt16LE(p + 28), elen = b.readUInt16LE(p + 30), clen = b.readUInt16LE(p + 32), off = b.readUInt32LE(p + 42);
+    const name = b.subarray(p + 46, p + 46 + nlen).toString('utf8');
+    if (name.startsWith(prefix) && csize <= 10 * 1024 * 1024) {
+      const lh = off + 30 + b.readUInt16LE(off + 26) + b.readUInt16LE(off + 28);
+      const raw = b.subarray(lh, lh + csize);
+      try {
+        const data = method === 0 ? raw : method === 8 ? zlib.inflateRawSync(raw, { maxOutputLength: 10 * 1024 * 1024 }) : null;
+        if (!data) { p += 46 + nlen + elen + clen; continue; }
+        if (data.subarray(0, 8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]))) return { data, mime: 'image/png' };
+        if (data[0] === 0xff && data[1] === 0xd8) return { data, mime: 'image/jpeg' };
+        if (data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') return { data, mime: 'image/webp' };
+      } catch { /* try the next embedded image */ }
+    }
+    p += 46 + nlen + elen + clen;
+  }
+  return null;
+}
 const ENT: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 const unent = (s: string) => s.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e: string) => {
   if (e[0] === '#') { const n = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ''; }

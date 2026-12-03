@@ -203,7 +203,9 @@
               {#each det.resumes as r (r.id)}
                 {#if r.mime === 'application/pdf'}<iframe class="resume-pdf" src={`/api/hire/resumes/${r.id}/file?inline=1`} title={`${app.lang === 'uz' ? 'Rezyume' : 'Резюме'}: ${r.filename}`}></iframe>
                 {:else if String(r.mime).startsWith('image/')}<img class="resume-image" src={`/api/hire/resumes/${r.id}/file?inline=1`} alt={`${app.lang === 'uz' ? 'Rezyume rasmi' : 'Изображение резюме'}: ${r.filename}`} />
+                {:else if ['application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.oasis.opendocument.text'].includes(r.mime)}<img class="resume-image embedded-photo" src={`/api/hire/resumes/${r.id}/photo`} alt={app.lang === 'uz' ? 'Rezyumega joylangan surat' : 'Фотография из резюме'} onerror={(e) => { (e.currentTarget as HTMLImageElement).hidden = true; }} />
                 {:else}<a class="btn sm" href={`/api/hire/resumes/${r.id}/file`} download>{app.lang === 'uz' ? 'Asl faylni yuklab olish' : 'Скачать оригинал'} · {r.filename}</a>{/if}
+                {#if ['application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.oasis.opendocument.text'].includes(r.mime)}<a class="btn sm" href={`/api/hire/resumes/${r.id}/file`} download>{app.lang === 'uz' ? 'Asl faylni yuklab olish' : 'Скачать оригинал'} · {r.filename}</a>{/if}
               {/each}
             </details>
           {/if}
@@ -289,6 +291,7 @@
   .resume-files summary { cursor: pointer; color: var(--muted); margin-bottom: 10px; }
   .resume-pdf { display: block; width: 100%; height: min(70vh, 900px); border: 1px solid var(--border); border-radius: 10px; background: white; }
   .resume-image { display: block; max-width: 100%; max-height: 70vh; object-fit: contain; border-radius: 10px; background: white; }
+  .embedded-photo { max-width: 220px; max-height: 280px; margin-bottom: 12px; }
   .vh h2 { font-size: 26px; margin: 4px 0 2px; }
   .vh-act { gap: 8px; }
   .members { gap: 8px; margin-bottom: 16px; }

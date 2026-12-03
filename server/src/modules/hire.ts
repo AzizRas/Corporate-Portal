@@ -13,7 +13,7 @@ import { notify } from '../notify.js';
 import { getSetting, setSetting } from '../settings.js';
 import { POSITIONS } from '../model.js';
 import { pathFor } from './path.js';
-import { extractText, resumeKind } from './hire-parse.js';
+import { extractResumePhoto, extractText, resumeKind } from './hire-parse.js';
 import { hasProfile, parseResume, profileForAi, type ResumeProfile } from './hire-profile.js';
 import { aiExtractProfile, aiReviewCandidate } from '../hire-ai.js';
 import { AiUnavailable, aiStatus } from '../ai.js';
@@ -794,6 +794,18 @@ export async function hireRoutes(app: FastifyInstance) {
     reply.header('content-type', f.mime).header('content-disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.filename)}`)
       .header('content-security-policy', "default-src 'none'; img-src 'self' data:").header('cache-control', 'private, no-store');
     return reply.send(body);
+  });
+  app.get('/api/hire/resumes/:rid/photo', R_OR_H, async (req, reply) => {
+    const f = (await q('SELECT * FROM hire_resumes WHERE id=$1', [Number((req.params as any).rid)])).rows[0];
+    if (!f || !(await appVisible(req.user!, f.applicant_id))) return err(reply, 404, 'not_found');
+    const body = f.storage_key ? await getFile(f.storage_key).catch(() => null) : f.data;
+    if (!body) return err(reply, 404, 'not_found');
+    const photo = extractResumePhoto(body as Buffer);
+    if (!photo) return err(reply, 404, 'no_photo');
+    await audit(req, 'hire_resume_view', String(f.applicant_id), { embedded_photo: true });
+    reply.header('content-type', photo.mime).header('content-disposition', 'inline')
+      .header('content-security-policy', "default-src 'none'; img-src 'self'").header('cache-control', 'private, no-store');
+    return reply.send(photo.data);
   });
   // профиль резюме: правка исходного текста и повторный разбор; разбор ИИ для нестандартных резюме
   app.put('/api/hire/applicants/:id/profile', R_ONLY, async (req, reply) => {
