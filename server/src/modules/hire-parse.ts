@@ -42,10 +42,9 @@ function unzip(b: Buffer, want: string): Buffer | null {
   return null;
 }
 
-/** First embedded picture from a Word/OpenDocument resume, for the candidate portrait preview. */
+/** Pick a portrait-shaped embedded picture; resumes often contain company logos first. */
 export function extractResumePhoto(b: Buffer): { data: Buffer; mime: string } | null {
   const kind = resumeKind(b);
-  if (kind === 'image') return { data: b, mime: b[0] === 0xff ? 'image/jpeg' : 'image/png' };
   if (kind !== 'docx' && kind !== 'odt') return null;
   let eocd = -1;
   for (let i = b.length - 22; i >= Math.max(0, b.length - 66000); i--) if (b.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
@@ -53,6 +52,7 @@ export function extractResumePhoto(b: Buffer): { data: Buffer; mime: string } | 
   const total = b.readUInt16LE(eocd + 10);
   let p = b.readUInt32LE(eocd + 16);
   const prefix = kind === 'docx' ? 'word/media/' : 'Pictures/';
+  let best: { data: Buffer; mime: string; score: number } | null = null;
   for (let k = 0; k < total && p + 46 <= b.length; k++) {
     if (b.readUInt32LE(p) !== 0x02014b50) break;
     const method = b.readUInt16LE(p + 10), csize = b.readUInt32LE(p + 20), nlen = b.readUInt16LE(p + 28), elen = b.readUInt16LE(p + 30), clen = b.readUInt16LE(p + 32), off = b.readUInt32LE(p + 42);
@@ -63,14 +63,34 @@ export function extractResumePhoto(b: Buffer): { data: Buffer; mime: string } | 
       try {
         const data = method === 0 ? raw : method === 8 ? zlib.inflateRawSync(raw, { maxOutputLength: 10 * 1024 * 1024 }) : null;
         if (!data) { p += 46 + nlen + elen + clen; continue; }
-        if (data.subarray(0, 8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]))) return { data, mime: 'image/png' };
-        if (data[0] === 0xff && data[1] === 0xd8) return { data, mime: 'image/jpeg' };
-        if (data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') return { data, mime: 'image/webp' };
+        let width = 0, height = 0, mime = '';
+        if (data.length >= 24 && data.subarray(0, 8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]))) {
+          mime = 'image/png'; width = data.readUInt32BE(16); height = data.readUInt32BE(20);
+        } else if (data[0] === 0xff && data[1] === 0xd8) {
+          mime = 'image/jpeg';
+          for (let j = 2; j + 9 < data.length;) {
+            if (data[j] !== 0xff) break;
+            const marker = data[j + 1];
+            if (marker === 0xd9 || marker === 0xda) break;
+            if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) { j += 2; continue; }
+            const length = data.readUInt16BE(j + 2);
+            if (length < 2 || j + 2 + length > data.length) break;
+            if ([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf].includes(marker)) {
+              height = data.readUInt16BE(j + 5); width = data.readUInt16BE(j + 7); break;
+            }
+            j += 2 + length;
+          }
+        }
+        const ratio = width / height;
+        if (mime && width >= 80 && height >= 100 && ratio >= 0.55 && ratio <= 0.95 && !/(logo|brand|banner|icon)/i.test(name)) {
+          const score = Math.min(width * height, 2_000_000) - Math.abs(ratio - 0.75) * 100_000;
+          if (!best || score > best.score) best = { data, mime, score };
+        }
       } catch { /* try the next embedded image */ }
     }
     p += 46 + nlen + elen + clen;
   }
-  return null;
+  return best && { data: best.data, mime: best.mime };
 }
 const ENT: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 const unent = (s: string) => s.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e: string) => {

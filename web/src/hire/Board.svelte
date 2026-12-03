@@ -36,10 +36,8 @@
   const PAL = ['#25CFE8', '#FFD95C', '#FF8E7D', '#B8A8FF', '#3CF686'];
   const tint = (n: number) => PAL[n % PAL.length];
   const initials = (c: any) => ((c.first_name ?? '').slice(0, 1) + (c.last_name ?? '').slice(0, 1)).toUpperCase() || '·';
-  const photoUrl = (c: any) => !c?.resume_id ? '' : String(c.resume_mime).startsWith('image/')
-    ? `/api/hire/resumes/${c.resume_id}/file?inline=1`
-    : ['application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.oasis.opendocument.text'].includes(c.resume_mime)
-      ? `/api/hire/resumes/${c.resume_id}/photo` : '';
+  const photoUrl = (c: any) => c?.resume_id && ['application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.oasis.opendocument.text'].includes(c.resume_mime)
+    ? `/api/hire/resumes/${c.resume_id}/photo` : '';
 
   async function pick(c: any) { sel = c.id; det = null; await loadDet(); }
   async function loadDet() {
@@ -163,7 +161,7 @@
         {#each shown as c (c.id)}
           {@const st = stOf(c.status_id)}
           <button type="button" class="prow" class:on={sel === c.id} onclick={() => pick(c)}>
-            {#if photoUrl(c)}<img class="ava photo" src={photoUrl(c)} alt="" onerror={(e) => { (e.currentTarget as HTMLImageElement).hidden = true; }} />{:else}<span class="ava" style:background={tint(c.applicant_id)}>{initials(c)}</span>{/if}
+            <span class="ava" style:background={tint(c.applicant_id)}>{initials(c)}{#if photoUrl(c)}<img class="avatar-photo" src={photoUrl(c)} alt="" onerror={(e) => { (e.currentTarget as HTMLImageElement).remove(); }} />{/if}</span>
             <span class="pt"><b>{fullName(c)}</b><span class="muted small">{c.position || '—'}</span>{#if !stage}<span class="muted xs"><i class="dot" style:background={st?.color}></i>{st ? hn(st) : ''}{c.source ? ` · ${c.source}` : ''}</span>{:else if c.source}<span class="muted xs">{c.source}</span>{/if}</span>
             {#if c.late}<span class="late" title={ht('hLate', { n: c.late })}>{c.late}</span>{/if}
           </button>
@@ -185,7 +183,7 @@
                 <dt>{ht('hSource')}</dt><dd>{cur.source || '—'}</dd>
               </dl>
             </div>
-            {#if photoUrl(cur)}<img class="ava big photo" src={photoUrl(cur)} alt={fullName(cur)} onerror={(e) => { (e.currentTarget as HTMLImageElement).hidden = true; }} />{:else}<span class="ava big" style:background={tint(cur.applicant_id)}>{initials(cur)}</span>{/if}
+            <span class="ava big" style:background={tint(cur.applicant_id)}>{initials(cur)}{#if photoUrl(cur)}<img class="avatar-photo" src={photoUrl(cur)} alt="" onerror={(e) => { (e.currentTarget as HTMLImageElement).remove(); }} />{/if}</span>
           </div>
           {#if det?.extras?.length}<div class="xtra">{#each det.extras.filter((x: any) => ['telegram', 'whatsapp', 'instagram', 'linkedin', 'website', 'phone2', 'email2', 'city'].includes(x.kind)) as x (x.id)}{@const href = extraHref(x.kind, x.value)}<span class="chip">{extraLabel(x.kind)}: {#if href}<a {href} target="_blank" rel="noopener noreferrer">{x.value}</a>{:else}{x.value}{/if}</span>{/each}</div>{/if}
           <div class="stage-card" style:--c={st?.color}>
@@ -225,7 +223,7 @@
           <div class="cards">
           {#each cardsOf(s.id) as c (c.id)}
             <button class="kc" draggable={canMove} ondragstart={(e) => e.dataTransfer?.setData('text/plain', `${c.id}:${c.status_id}`)} onclick={() => openPanel(c)}>
-              <span class="who">{#if photoUrl(c)}<img class="ava sm photo" src={photoUrl(c)} alt="" onerror={(e) => { (e.currentTarget as HTMLImageElement).hidden = true; }} />{:else}<span class="ava sm" style:background={tint(c.applicant_id)}>{initials(c)}</span>{/if}<b>{fullName(c)}</b></span>
+              <span class="who"><span class="ava sm" style:background={tint(c.applicant_id)}>{initials(c)}{#if photoUrl(c)}<img class="avatar-photo" src={photoUrl(c)} alt="" onerror={(e) => { (e.currentTarget as HTMLImageElement).remove(); }} />{/if}</span><b>{fullName(c)}</b></span>
               {#if c.position}<span class="muted small">{c.position}</span>{/if}
               <span class="row wrap u-f0abc1d">{#if c.source}<span class="chip">{c.source}</span>{/if}{#if c.internal}<span class="chip">{ht('hInternal')}</span>{/if}</span>
               {#if c.late}<span class="late2">{ht('hLate', { n: c.late })}</span>{/if}
@@ -323,8 +321,8 @@
   .pt { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.3; }
   .pt b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pt .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ava { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px; color: #1d1d1f; flex: none; }
-  img.ava { object-fit: cover; }
+  .ava { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px; color: #1d1d1f; flex: none; position: relative; overflow: hidden; }
+  .avatar-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .ava.sm { width: 28px; height: 28px; font-size: 11px; }
   .ava.big { width: 96px; height: 96px; border-radius: 20px; font-size: 30px; }
   .late { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); font-size: 12px; font-weight: 700; border-radius: 999px; min-width: 22px; height: 22px; display: grid; place-items: center; padding: 0 6px; }
