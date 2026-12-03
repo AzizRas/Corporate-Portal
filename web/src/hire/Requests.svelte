@@ -7,7 +7,7 @@
 
   let { guided = false, onopenCandidates = () => {}, modalOnly = false, initialOpen = false, initialSource = 'new', onclose = () => {} }: { guided?: boolean; onopenCandidates?: (vacancyId: number) => void; modalOnly?: boolean; initialOpen?: boolean; initialSource?: 'new'|'previous'; onclose?: () => void } = $props();
   let busy = $state(false);
-  let items: any[] = $state([]), loading = $state(true), creating = $state(false), createStep = $state<'choose'|'form'>('choose'), requestSource = $state<'new'|'previous'>('new'), data: Record<string, any> = $state({ quota: 1 }), err = $state(''), declining: null | number = $state(null), closing: any = $state(null), note = $state(''), closeNote = $state('');
+  let items: any[] = $state([]), loading = $state(true), creating = $state(false), createStep = $state<'choose'|'form'>('choose'), requestSource = $state<'new'|'previous'>('new'), data: Record<string, any> = $state({ quota: 1 }), err = $state(''), declining: null | number = $state(null), approvalRejecting: null | number = $state(null), approvalRejectNote = $state(''), closing: any = $state(null), note = $state(''), closeNote = $state('');
   onMount(() => { if (initialOpen) { creating = true; requestSource = initialSource; } });
   let vacancyGroup = $state('all');
   $effect(() => {
@@ -65,9 +65,12 @@
     try { await api.post(`/api/hire/requests/${declining}/decline`, { note }); declining = null; note = ''; await load(); } catch (x) { toast(errText(x), true); }
   }
   async function decideApproval(id: number, status: 'approved'|'rejected') {
-    const note = status === 'rejected' ? prompt(app.lang==='uz'?'Rad etish sababi':'Причина отказа')?.trim() : '';
-    if (status === 'rejected' && !note) return;
-    try { await api.post(`/api/hire/requests/${id}/approval`, { status, note }); await load(); } catch (e) { toast(errText(e), true); }
+    if (status === 'rejected') { approvalRejecting = id; approvalRejectNote = ''; return; }
+    try { await api.post(`/api/hire/requests/${id}/approval`, { status, note: '' }); await load(); } catch (e) { toast(errText(e), true); }
+  }
+  async function rejectApproval(e: Event) {
+    e.preventDefault(); if (!approvalRejecting || !approvalRejectNote.trim()) return;
+    try { await api.post(`/api/hire/requests/${approvalRejecting}/approval`, { status: 'rejected', note: approvalRejectNote.trim() }); approvalRejecting = null; approvalRejectNote = ''; await load(); } catch (e) { toast(errText(e), true); }
   }
   const remaining = (r: any) => Math.max(0, Number(r.vacancy_quota ?? r.data?.quota ?? 1) - Number(r.vacancy_hired ?? 0));
   async function closeVacancy(e: Event) {
@@ -172,6 +175,16 @@
       <h2>{ht('hDecline')}</h2>
       <label class="f">{ht('hComment')}<textarea bind:value={note} maxlength="500" required></textarea></label>
       <div class="row u-455f8cc"><button type="button" class="btn" onclick={() => (declining = null)}>{ht('hCancel')}</button><button class="btn danger">{ht('hDecline')}</button></div>
+    </form>
+  </Modal>
+{/if}
+
+{#if approvalRejecting}
+  <Modal onclose={() => { approvalRejecting = null; approvalRejectNote = ''; }}>
+    <form class="stack" onsubmit={rejectApproval}>
+      <h2>{app.lang==='uz'?'Arizani rad etish':'Отклонить заявку'}</h2>
+      <label class="f">{app.lang==='uz'?'Rad etish sababi *':'Причина отказа *'}<textarea bind:value={approvalRejectNote} maxlength="500" required></textarea></label>
+      <div class="row u-455f8cc"><button type="button" class="btn" onclick={() => { approvalRejecting = null; approvalRejectNote = ''; }}>{ht('hCancel')}</button><button class="btn danger">{app.lang==='uz'?'Rad etish':'Отклонить'}</button></div>
     </form>
   </Modal>
 {/if}

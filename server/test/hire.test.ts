@@ -228,12 +228,14 @@ test('Рабочие дни: выходные и праздники не счи�
 });
 
 test('Заявки руководителей: подача, обязательные поля, принятие создаёт вакансию', async () => {
-  const hr = await login('hr'), hm = await login('rustam'), adm = await admin();
+  const hr = await login('hr'), hm = await login('rustam'), head = await login('head'), adm = await admin();
   assert.equal((await send(hm, 'POST', '/api/hire/requests', { data: { quota: 1 } })).json().field, 'title');
   const rq = (await send(hm, 'POST', '/api/hire/requests', { data: { title: 'Кладовщик', quota: 2, description: 'Склад, смены' } })).json().request;
   assert.equal((await get(hm, '/api/hire/requests')).json().requests.length, 1);
   assert.equal((await send(adm, 'POST', `/api/hire/requests/${rq.id}/accept`, {})).statusCode, 403, 'только HR подтверждает заявку');
   assert.equal((await send(adm, 'POST', `/api/hire/requests/${rq.id}/decline`, { note: 'Не подходит' })).statusCode, 403, 'только HR отклоняет заявку');
+  assert.equal((await send(hr, 'POST', `/api/hire/requests/${rq.id}/accept`, {})).statusCode, 409, 'HR ждёт согласования отдела');
+  assert.equal((await send(head, 'POST', `/api/hire/requests/${rq.id}/approval`, { status: 'approved' })).statusCode, 200, 'руководитель отдела согласует заявку');
   const acc = (await send(hr, 'POST', `/api/hire/requests/${rq.id}/accept`, {})).json();
   assert.equal(acc.vacancy.title, 'Кладовщик'); assert.equal(acc.vacancy.quota, 2);
   assert.equal((await get(hm, `/api/hire/vacancies/${acc.vacancy.id}`)).statusCode, 200, 'автор заявки участник вакансии');
@@ -589,5 +591,5 @@ test('Миграция найма ничего не меняет в сущест
   const cols = (await pool.query(`SELECT column_name FROM information_schema.columns WHERE table_name='users'`)).rows.map((r) => r.column_name);
   assert.ok(!cols.some((c: string) => c.startsWith('hire_')), 'в users нет колонок найма');
   const t = (await pool.query(`SELECT count(*)::int n FROM information_schema.tables WHERE table_schema='public' AND table_name LIKE 'hire_%'`)).rows[0].n;
-  assert.equal(t, 27, '24 таблицы найма и 3 таблицы согласования, истории и напоминаний');
+  assert.equal(t, 28, '24 таблицы найма и 4 таблицы согласования, истории и напоминаний');
 });

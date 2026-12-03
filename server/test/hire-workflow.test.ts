@@ -29,7 +29,7 @@ test('vacancy approval is atomic, rejection reason required, candidates cannot s
  const rid=r.json().request.id;
  const other=await call(otherHead,'POST','/api/hire/requests',{guided:true,data:{title:'Other department',description:'Separate request',quota:1}});assert.equal(other.statusCode,200,other.body);
  const own=(await call(head,'GET','/api/hire/requests')).json().requests;
- assert.deepEqual(own.map((x:any)=>x.id),[rid],'department head only sees requests they submitted');
+ assert.deepEqual(own.map((x:any)=>x.id).sort(),[rid,other.json().request.id].sort(),'department head sees requests routed to their department for approval');
  assert.deepEqual((await call(otherHead,'GET','/api/hire/requests')).json().requests.map((x:any)=>x.id),[other.json().request.id],'another department head sees only their own request');
  const all=(await call(hr,'GET','/api/hire/requests')).json().requests.map((x:any)=>x.id);
  assert.ok(all.includes(rid)&&all.includes(other.json().request.id),'HR sees requests from all departments');
