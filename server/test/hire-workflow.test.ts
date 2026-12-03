@@ -108,3 +108,42 @@ test('anonymization also clears new decision snapshots, phone notes and intervie
  assert.ok((await pool.query('SELECT outcome FROM hire_interviews WHERE pipeline_id=$1',[pid])).rows.every(r=>r.outcome===''));
  assert.ok(!(await call(hr,'GET','/api/hire/workflow')).json().pipelines.some((p:any)=>p.id===pid));
 });
+
+test('HR vacancy requests open once on department approval and join the queue', async () => {
+ const deptId = (await pool.query('SELECT dept_id FROM org_nodes WHERE head_user_id=$1 AND dept_id IS NOT NULL ORDER BY id LIMIT 1', [headid])).rows[0].dept_id;
+ const request = (title: string) => call(hr, 'POST', '/api/hire/requests', { guided: true, data: { title, description: 'Customer support', dept_id: deptId, quota: 2 } });
+ const submitted = await request('Queue vacancy');
+ assert.equal(submitted.statusCode, 200, submitted.body);
+ const rid = submitted.json().request.id;
+ const decide = (cookie: string, id: number, status: string, note = '') => call(cookie, 'POST', `/api/hire/requests/${id}/approval`, { status, note });
+ assert.equal((await decide(otherHead, rid, 'approved')).statusCode, 403);
+ assert.equal((await call(hr, 'POST', `/api/hire/requests/${rid}/accept`, {})).statusCode, 409);
+ const approvals = await Promise.all([decide(head, rid, 'approved'), decide(head, rid, 'approved')]);
+ assert.deepEqual(approvals.map(response => response.statusCode).sort(), [200, 403], approvals.map(response => response.body).join(' '));
+ const requests = () => call(hr, 'GET', '/api/hire/requests').then(response => response.json().requests);
+ const opened = (await requests()).find((r: any) => r.id === rid);
+ assert.equal(opened.vacancy_state, 'open');
+ assert.equal(opened.approval_reviewer_id, headid);
+ assert.ok(opened.vacancy_id);
+ const rejected = (await request('Denied queue vacancy')).json().request.id;
+ assert.equal((await decide(head, rejected, 'rejected', 'No budget')).statusCode, 200);
+ const denied = (await requests()).find((r: any) => r.id === rejected);
+ assert.equal(denied.approval_note, 'No budget');
+ assert.equal(denied.vacancy_id, null);
+
+ const candidate = await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Queue Tester', email: 'test-queue@example.test' });
+ const assigned = await call(hr, 'POST', `/api/hire/vacancies/${opened.vacancy_id}/applicants`, { applicant_id: candidate.json().applicant.id });
+ assert.equal(assigned.statusCode, 200, assigned.body);
+ const pipelineId = assigned.json().pipeline.id;
+ const action = await call(hr, 'POST', `/api/hire/workflow/${pipelineId}/action`, { action: 'call_result', note: 'Available this week' });
+ assert.equal(action.statusCode, 200, action.body);
+ assert.equal((await call(hr, 'PATCH', `/api/hire/workflow/${pipelineId}/snooze`, { snooze: true })).statusCode, 200);
+ assert.equal((await call(hr, 'PATCH', `/api/hire/vacancies/${opened.vacancy_id}/posting-link`, { url: 'https://hh.uz/vacancy/123' })).statusCode, 200);
+ const queueResponse = await call(hr, 'GET', '/api/hire/workflow?scope=queue');
+ assert.equal(queueResponse.statusCode, 200, queueResponse.body);
+ const queue = queueResponse.json(), row = queue.pipelines.find((p: any) => p.id === pipelineId);
+ assert.equal(row.flow_step, 'interview');
+ assert.deepEqual(row.head_ids, [headid]);
+ assert.ok(row.queue_date > queue.today);
+ assert.equal(queue.vacancies.find((v: any) => v.id === opened.vacancy_id).hh_url, 'https://hh.uz/vacancy/123');
+});

@@ -43,7 +43,9 @@ export async function hireApprovalRoutes(app: FastifyInstance) {
     const result = await tx(async (c) => {
       const p = (await c.query(`SELECT p.*,a.first_name,a.last_name,a.user_id AS applicant_user_id,a.anonymized,a.do_not_contact,
         v.title,v.description,v.state,v.guided,s.type,
-        (SELECT rq.requester_id FROM hire_requests rq WHERE rq.vacancy_id=v.id AND rq.status='accepted' ORDER BY rq.id LIMIT 1) AS hiring_head_id
+        (SELECT CASE WHEN rq.data->>'auto_open'='true' THEN ra.reviewer_id ELSE rq.requester_id END
+         FROM hire_requests rq LEFT JOIN hire_request_approvals ra ON ra.request_id=rq.id
+         WHERE rq.vacancy_id=v.id AND rq.status='accepted' ORDER BY rq.id LIMIT 1) AS hiring_head_id
         FROM hire_pipeline p JOIN hire_applicants a ON a.id=p.applicant_id
         JOIN hire_vacancies v ON v.id=p.vacancy_id JOIN hire_statuses s ON s.id=p.status_id WHERE p.id=$1 FOR UPDATE OF p`, [pid])).rows[0];
       if (!p || p.anonymized) return { error: 'not_found', code: 404 };

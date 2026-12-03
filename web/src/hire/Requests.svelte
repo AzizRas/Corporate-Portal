@@ -5,10 +5,11 @@
   import Modal from '../components/Modal.svelte';
   import { hs, toast, errText, ht, hg, fmtD } from './store.svelte';
 
-  let { guided = false, onopenCandidates = () => {}, modalOnly = false, initialOpen = false, initialSource = 'new', onclose = () => {} }: { guided?: boolean; onopenCandidates?: (vacancyId: number) => void; modalOnly?: boolean; initialOpen?: boolean; initialSource?: 'new'|'previous'; onclose?: () => void } = $props();
+  let { guided = false, onopenCandidates = () => {}, modalOnly = false, initialOpen = false, direct = false, initialSource = 'new', onclose = () => {} }: { guided?: boolean; onopenCandidates?: (vacancyId: number) => void; modalOnly?: boolean; initialOpen?: boolean; direct?: boolean; initialSource?: 'new'|'previous'; onclose?: () => void } = $props();
   let busy = $state(false);
   let items: any[] = $state([]), loading = $state(true), creating = $state(false), createStep = $state<'choose'|'form'>('choose'), requestSource = $state<'new'|'previous'>('new'), data: Record<string, any> = $state({ quota: 1 }), err = $state(''), declining: null | number = $state(null), approvalRejecting: null | number = $state(null), approvalRejectNote = $state(''), closing: any = $state(null), note = $state(''), closeNote = $state('');
-  onMount(() => { if (initialOpen) { creating = true; requestSource = initialSource; } });
+  onMount(() => { if (initialOpen) { creating = true; requestSource = initialSource; if (direct) continueCreate(); } });
+  const hrRequest = $derived(guided && !!app.user?.roles.includes('hr'));
   let vacancyGroup = $state('all');
   $effect(() => {
     const routeBase = app.route.split('?')[0], params = new URLSearchParams(app.route.split('?')[1] ?? '');
@@ -58,7 +59,12 @@
   }
   async function create(e: Event) {
     e.preventDefault(); if(busy) return; busy=true; err = '';
-    try { await api.post('/api/hire/requests', { data, guided }); closeCreate(); data = {}; toast(ht('hReqSent')); if (!modalOnly) await load(); } catch (x) { err = errText(x); } finally {busy=false;}
+    try { await api.post('/api/hire/requests', { data, guided }); closeCreate(); data = {}; toast(ht('hReqSent')); if (!modalOnly) await load(); }
+    catch (x) {
+      const code = (x as { code?: string })?.code;
+      err = code === 'department_head_required' ? (app.lang==='uz'?'Tanlangan bo‘limga boshliq biriktirilmagan.':'У выбранного отдела нет назначенного руководителя.')
+        : code === 'department_required' ? (app.lang==='uz'?'Bo‘limni tanlang.':'Выберите отдел.') : errText(x);
+    } finally {busy=false;}
   }
   async function accept(id: number) { try { const r = await api.post(`/api/hire/requests/${id}/accept`, {}); if (guided) { await load(); } else location.hash = `#/hire/v/${r.vacancy.id}`; } catch (e) { toast(errText(e), true); } }
   async function decline(e: Event) {
@@ -85,7 +91,7 @@
 </script>
 
 {#if !modalOnly}
-{#if !guided || app.user?.roles.includes('head')}<div class="row u-251bc14"><button class="btn grad" onclick={startCreate}>{guided ? (app.lang==='uz'?'Vakansiya yaratish':'Создать заявку на вакансию') : ht('hNewReq')}</button></div>{/if}
+{#if !guided || hrRequest || app.user?.roles.includes('head')}<div class="row u-251bc14"><button class="btn grad" onclick={startCreate}>{guided ? (app.lang==='uz'?'Vakansiya yaratish':'Создать заявку на вакансию') : ht('hNewReq')}</button></div>{/if}
 
 {#if err && !creating}<p class="alert" role="alert">{err}</p>{/if}
 {#if loading}<p class="muted"><span class="spin"></span></p>
@@ -150,8 +156,8 @@
         <div class="request-form-grid">
           <div class="request-main-fields">
             {#each mainFields as f (f.id)}
-              <label class="f">{label(f)}{f.required ? ' *' : ''}
-                {#if f.key === 'dept_id'}<select bind:value={data[f.key]} required={f.required}><option value="">{app.lang==='uz'?'Tanlanmagan':'Не выбрано'}</option>{#each hs.meta?.departments ?? [] as d}<option value={String(d.id)}>{app.lang==='uz'?d.name_uz:d.name_ru}</option>{/each}</select>
+              <label class="f">{label(f)}{f.required || (hrRequest && f.key==='dept_id') ? ' *' : ''}
+                {#if f.key === 'dept_id'}<select bind:value={data[f.key]} required={f.required || hrRequest}><option value="">{app.lang==='uz'?'Tanlanmagan':'Не выбрано'}</option>{#each hs.meta?.departments ?? [] as d}<option value={String(d.id)}>{app.lang==='uz'?d.name_uz:d.name_ru}</option>{/each}</select>
                 {:else if f.type === 'textarea'}<textarea bind:value={data[f.key]} maxlength="2000" required={f.required}></textarea>
                 {:else}<input type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'} bind:value={data[f.key]} required={f.required} />{/if}</label>
             {/each}
@@ -160,7 +166,7 @@
             {#each sideFields as f (f.id)}
               <label class="f">{label(f)}{f.required ? ' *' : ''}<input type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'} min={f.type==='number'?'1':undefined} bind:value={data[f.key]} required={f.required} /></label>
             {/each}
-            <div class="request-approval"><b>{app.lang==='uz'?'Bo‘lim rahbari bilan kelishish':'Согласование руководителем отдела'}</b><span>{selectedDepartment ? (app.lang==='uz'?`Ariza «${selectedDepartment.name_uz || selectedDepartment.name_ru}» bo‘limi rahbariga, so‘ng HR’ga yuboriladi.`:`Заявка будет направлена руководителю отдела «${selectedDepartment.name_ru}», затем — в HR.`) : (app.lang==='uz'?'Avval bo‘limni tanlang. Ariza shu bo‘lim rahbariga, so‘ng HR’ga yuboriladi.':'Сначала выберите отдел. Заявка поступит его руководителю, затем — в HR.')}</span></div>
+            <div class="request-approval"><b>{app.lang==='uz'?'Bo‘lim rahbari bilan kelishish':'Согласование руководителем отдела'}</b><span>{hrRequest ? (app.lang==='uz'?'Bo‘lim rahbari tasdiqlagach, vakansiya Qadamda ochiladi.':'После согласования руководителем отдела вакансия откроется в Qadam.') : selectedDepartment ? (app.lang==='uz'?`Ariza «${selectedDepartment.name_uz || selectedDepartment.name_ru}» bo‘limi rahbariga, so‘ng HR’ga yuboriladi.`:`Заявка будет направлена руководителю отдела «${selectedDepartment.name_ru}», затем — в HR.`) : (app.lang==='uz'?'Avval bo‘limni tanlang. Ariza shu bo‘lim rahbariga, so‘ng HR’ga yuboriladi.':'Сначала выберите отдел. Заявка поступит его руководителю, затем — в HR.')}</span></div>
           </aside>
         </div>
         {#if err}<p class="alert">{err}</p>{/if}

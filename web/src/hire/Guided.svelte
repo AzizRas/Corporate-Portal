@@ -4,22 +4,28 @@
   import { app, has } from '../lib/state.svelte';
   import { confirmBox } from '../lib/dialog.svelte';
   import { pushState, enablePush } from '../lib/push';
-  import { fmtDT } from './store.svelte';
+  import { fmtDT, hs } from './store.svelte';
   import Requests from './Requests.svelte';
   import Vacancies from './Vacancies.svelte';
   import Onboard from './Onboard.svelte';
   import Modal from '../components/Modal.svelte';
   import AddCandidate from './AddCandidate.svelte';
   import Applicant from './Applicant.svelte';
+  import Queue from './Queue.svelte';
   const uz = $derived(app.lang==='uz');
   const tr=(a:string,b:string)=>uz?a:b;
   const hr=$derived(app.user?.roles.includes('hr')??false), admin=$derived(has('admin'));
-  let tab=$state(new URLSearchParams(location.hash.split('?')[1]??'').get('tab')||(app.user?.roles.includes('hr')?'vacancies':'requests')), applicantId=$state(Number(new URLSearchParams(location.hash.split('?')[1]??'').get('applicant'))||0);
+  const initialTab = () => app.user?.roles.includes('hr') ? (app.route.split('?')[0] === '/team/hire' ? 'queue' : 'vacancies') : 'requests';
+  let tab=$state(new URLSearchParams(location.hash.split('?')[1]??'').get('tab')||initialTab()), applicantId=$state(Number(new URLSearchParams(location.hash.split('?')[1]??'').get('applicant'))||0);
   let data:any=$state(null), error=$state(''),busy=$state(false), modal:any=$state(null), note=$state(''),date=$state(''),reviewer=$state(0),onboard=$state(0), addVacancy=$state(0), vacancyFilter=$state(0),candidateGroup=$state('all');
   let form=$state({starts_local:'',kind:'office',place:'',link:'',people:[] as number[],duration_min:60});
   let push=$state('loading');
+  let queue: ReturnType<typeof Queue> | undefined = $state();
+  let newRequest = $state(false), toStage = $state(0), reasonId = $state(0);
+  const stages = $derived(hs.meta?.statuses.filter(s => s.active) ?? []);
+  const rejectionStage = $derived(stages.find(s => s.id === toStage)?.type === 'rejected');
   const standalone=$derived(app.route.split('?')[0]==='/team/hire');
-  $effect(()=>{const params=new URLSearchParams(app.route.split('?')[1]??'');const chosen=params.get('tab');if(chosen&&['vacancies','requests','candidates','interviews','ready'].includes(chosen))tab=chosen;applicantId=Number(params.get('applicant'))||0;});
+  $effect(()=>{const params=new URLSearchParams(app.route.split('?')[1]??'');const chosen=params.get('tab');tab=chosen&&(['vacancies','requests','candidates','interviews','ready'].includes(chosen)||(chosen==='queue'&&hr))?chosen:initialTab();applicantId=Number(params.get('applicant'))||0;});
   async function subscribe(){try{push=await enablePush();}catch{error=tr('Bildirishnomani yoqib bo‘lmadi. Sozlamalarni tekshiring.','Не удалось включить уведомления. Проверьте настройки.');}}
   const labels:Record<string,[string,string]>={interview_done:['Suhbat o‘tkazildi','Собеседование проведено'],resume:['Rezyume va AI tahlili','Резюме и анализ ИИ'],phone:['Telefon suhbati','Телефонный разговор'],interview:['Uchrashuv va xulosa','Встреча и заключение'],decision:['Rahbar qarorini kutmoqda','Ожидает решения руководителя'],approved:['Ishga chiqish sanasini belgilang','Назначьте дату выхода'],ready:['Administrator rasmiylashtiradi','Ожидает оформления администратором'],hired:['Xodim rasmiylashtirildi','Сотрудник оформлен'],rejected:['Rad etildi','Отказ']};
   const label=(s:string)=>labels[s]?tr(...labels[s]):s;
@@ -29,7 +35,7 @@
   const pending=(p:any)=>openInterviews.some((i:any)=>i.pipeline_id===p.id);
   const done=(p:any)=>(data?.interviews??[]).some((i:any)=>i.pipeline_id===p.id && i.kind!=='phone' && i.status==='done');
   const finalDone=(p:any)=>(data?.interviews??[]).some((i:any)=>i.pipeline_id===p.id && i.kind==='final' && i.status==='done');
-  const choices=(p:any)=>(data?.heads??[]).filter((h:any)=>p.head_ids.includes(h.id) && h.id!==app.user?.id);
+  const choices=(p:any)=>(data?.heads??[]).filter((h:any)=>p.head_ids?.includes(h.id) && h.id!==app.user?.id);
   const bucketOf=(p:any)=>p.guided_bucket||(p.ai_recommendation==='advance'?'match':p.ai_recommendation==='reserve'?'reserve':'');
   const candidatePipelines=$derived((data?.pipelines??[]).filter((p:any)=>
     (!vacancyFilter||p.vacancy_id===Number(vacancyFilter)) &&
@@ -49,8 +55,13 @@
   }
   async function load(){try{data=await api.get('/api/hire/workflow');error='';}catch(e){error=message(e);}}
   onMount(()=>{load();pushState().then(s=>push=s).catch(()=>push='off');const timer=setInterval(()=>{if(!modal&&!busy)load();},60000);return()=>clearInterval(timer);});
-  function show(kind:string,p:any,interviewKind?:string){modal={kind,p};note='';date='';error='';reviewer=choices(p)[0]?.id??0;form={starts_local:'',kind:interviewKind??(p.flow_step==='phone'?'phone':'office'),place:'',link:'',people:[],duration_min:60};}
-  async function action(p:any,action:string){if(busy)return;busy=true;error='';try{await api.post(`/api/hire/workflow/${p.id}/action`,{action,note,start_date:date});modal=null;await load();}catch(e){error=message(e);}finally{busy=false;}}
+  function show(kind:string,p:any,interviewKind?:string){modal={kind,p};note='';date='';error='';toStage=0;reasonId=0;reviewer=choices(p)[0]?.id??0;form={starts_local:'',kind:interviewKind??(p.flow_step==='phone'?'phone':'office'),place:'',link:'',people:[],duration_min:60};}
+  async function completed(advance: boolean) {
+    modal = null;
+    if (tab === 'queue') await queue?.refresh(advance,true);
+    else await load();
+  }
+  async function action(p:any,action:string,advance=false){if(busy)return;busy=true;error='';try{await api.post(`/api/hire/workflow/${p.id}/action`,{action,note,start_date:date});await completed(advance);}catch(e){error=message(e);}finally{busy=false;}}
   async function setBucket(p:any,bucket:string|null){if(busy)return;busy=true;error='';try{await api.patch(`/api/hire/workflow/${p.id}/bucket`,{bucket});await load();}catch(e){error=message(e);}finally{busy=false;}}
   async function attachReserve(p:any){if(busy||!addVacancy)return;busy=true;error='';try{await api.post(`/api/hire/vacancies/${addVacancy}/applicants`,{applicant_id:p.applicant_id});await load();}catch(e){error=message(e);}finally{busy=false;}}
   async function deleteReserveCandidate(p:any){
@@ -59,8 +70,9 @@
     try{await api.del(`/api/hire/applicants/${p.applicant_id}`);await load();}
     catch(e){error=message(e);}finally{busy=false;}
   }
-  async function submit(e:Event){e.preventDefault();if(busy)return;const {kind,p}=modal;
-    if(['phone','reject','start','screen'].includes(kind))return action(p,kind);
+  async function submit(e:SubmitEvent){e.preventDefault();if(busy)return;const {kind,p}=modal;
+    const advance=(e.submitter as HTMLButtonElement | null)?.value==='next';
+    if(['phone','call_result','reject','start','screen'].includes(kind))return action(p,kind,advance);
     busy=true;error='';try{
       if(kind==='schedule')await api.post(`/api/hire/pipeline/${p.id}/interviews`,form);
       if(kind==='reschedule')await api.patch(`/api/hire/interviews/${p.id}`,{starts_local:form.starts_local,status:'planned'});
@@ -68,13 +80,15 @@
       if(kind==='approval')await api.post(`/api/hire/pipeline/${p.id}/approval`,{reviewer_id:reviewer,summary:note});
       if(kind==='approve'||kind==='decline')await api.post(`/api/hire/approvals/${p.approval_id}/decision`,{status:kind==='approve'?'approved':'rejected',reason:note,start_date:date});
       if(kind==='do_not_contact')await api.post(`/api/hire/workflow/${p.id}/do-not-contact`,{reason:note});
-      modal=null;await load();
+      if(kind==='move')await api.post(`/api/hire/pipeline/${p.id}/move`,{from_status_id:p.status_id,to_status_id:toStage,reason_id:rejectionStage?reasonId:null,comment:note});
+      if(kind==='note')await api.post(`/api/hire/applicants/${p.applicant_id}/notes`,{body:note});
+      await completed(advance);
     }catch(e){error=message(e);}finally{busy=false;}
   }
   const tabs=$derived(hr
-    ? [['vacancies',tr('Vakansiyalar','Вакансии')],['requests',tr('Arizalar','Заявки')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]
+    ? [...(standalone?[['queue',tr('Navbat','Очередь')]]:[]),['vacancies',tr('Vakansiyalar','Вакансии')],['requests',tr('Arizalar','Заявки')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]
     : [['requests',tr('Vakansiyalar','Вакансии')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]);
-  const modalTitle=()=>(({schedule:tr('Suhbat belgilash','Назначить собеседование'),reschedule:tr('Vaqtini o‘zgartirish','Перенести встречу'),done:tr('Suhbat xulosasi','Итоги собеседования'),absent:tr('Nomzod kelmadi','Кандидат не пришёл'),cancel:tr('Suhbatni bekor qilish','Отменить встречу'),approval:tr('Rahbarga qaror uchun yuborish','Отправить руководителю на решение'),approve:tr('Nomzodni tasdiqlash','Одобрить кандидата'),decline:tr('Nomzodni rad etish','Отклонить кандидата'),reject:tr('Nomzodni rad etish','Отклонить кандидата'),phone:tr('Telefon suhbati natijasi','Итог телефонного разговора'),start:tr('Ishga chiqish sanasi','Дата выхода'),do_not_contact:tr('Rezervdan chiqarish','Удалить из резерва')} as Record<string,string>)[modal?.kind as string]??tr('Keyingi qadam','Следующий шаг'));
+  const modalTitle=()=>(({schedule:tr('Suhbat belgilash','Назначить собеседование'),reschedule:tr('Vaqtini o‘zgartirish','Перенести встречу'),done:tr('Suhbat xulosasi','Итоги собеседования'),absent:tr('Nomzod kelmadi','Кандидат не пришёл'),cancel:tr('Suhbatni bekor qilish','Отменить встречу'),approval:tr('Rahbarga qaror uchun yuborish','Отправить руководителю на решение'),approve:tr('Nomzodni tasdiqlash','Одобрить кандидата'),decline:tr('Nomzodni rad etish','Отклонить кандидата'),reject:tr('Nomzodni rad etish','Отклонить кандидата'),phone:tr('Telefon suhbati natijasi','Итог телефонного разговора'),call_result:tr('Telefon suhbati natijasi','Итог телефонного разговора'),move:tr('Bosqich va natija','Этап и результат'),note:tr('Izoh yozish','Добавить заметку'),start:tr('Ishga chiqish sanasi','Дата выхода'),do_not_contact:tr('Rezervdan chiqarish','Удалить из резерва')} as Record<string,string>)[modal?.kind as string]??tr('Keyingi qadam','Следующий шаг'));
 </script>
 
 {#if !standalone}<section class="card guide-intro">
@@ -86,11 +100,13 @@
   <a href="#/profile/settings">{tr('Telefon va brauzer bildirishnomalarini sozlash','Настроить уведомления на устройстве')}</a>
   </details>
 </section>{/if}
-{#if !standalone || tab!=='vacancies'}<nav class="guide-tabs" aria-label={tr('Ishga qabul qilish bo‘limlari','Разделы найма')}>
+{#if !standalone || tab!=='vacancies' || hr}<nav class="guide-tabs" aria-label={tr('Ishga qabul qilish bo‘limlari','Разделы найма')}>
+  {#if standalone}<a class="btn" href="#/team">← {tr('Mening jamoam','Моя команда')}</a>{/if}
   {#each tabs as t}<button class="btn" class:grad={tab===t[0]} aria-current={tab===t[0]?'page':undefined} onclick={()=>goTab(t[0])}>{t[1]}{t[0]==='interviews'?` (${openInterviews.length})`:''}</button>{/each}
 </nav>{/if}
 {#if error&&!modal}<div class="alert" role="alert">{error} <button class="btn" onclick={load}>{tr('Qayta urinish','Повторить')}</button></div>{/if}
-{#if tab==='vacancies'}<Vacancies immersive={standalone} />
+{#if tab==='queue' && hr}<Queue bind:this={queue} onaction={show} onadd={id=>modal={kind:'add',p:{id}}} onrequest={()=>newRequest=true} onrequests={()=>goTab('requests')} />
+{:else if tab==='vacancies'}<Vacancies immersive={standalone} />
 {:else if tab==='requests'}<Requests guided onopenCandidates={addCandidateToVacancy} />
 {:else if !data}<p>{tr('Yuklanmoqda…','Загрузка…')}</p>
 {:else if tab==='interviews'}
@@ -163,20 +179,25 @@
   </div>
 {/if}
 
-{#if modal?.kind==='add'}<AddCandidate vacancyId={modal.p.id} onclose={()=>modal=null} ondone={()=>{const vacancyId=modal.p.id;modal=null;addVacancy=vacancyId;vacancyFilter=vacancyId;candidateGroup='all';void load();}} />
+{#if newRequest}<Requests guided modalOnly initialOpen direct onclose={()=>{newRequest=false;void queue?.refresh();}} />{/if}
+{#if modal?.kind==='add'}<AddCandidate vacancyId={modal.p.id} batchFirst={tab==='queue'} onclose={()=>{modal=null;void queue?.refresh();}} ondone={()=>{const vacancyId=modal.p.id;addVacancy=vacancyId;vacancyFilter=vacancyId;candidateGroup='all';void completed(false);}} />
 {:else if modal}<Modal onclose={()=>{if(!busy){modal=null;error='';}}}>
   <form class="stack" onsubmit={submit}>
-    <h2>{modalTitle()}</h2><p>{name(modal.p)}</p>
+    <h2>{modalTitle()}</h2>{#if modal.p.first_name}<p>{name(modal.p)}</p>{/if}
     {#if modal.kind==='schedule'||modal.kind==='reschedule'}
       <label class="f">{tr('Sana va vaqt (Toshkent)','Дата и время (Ташкент)')}<input type="datetime-local" required bind:value={form.starts_local}/></label>
       {#if modal.kind==='schedule'}
-        <label class="f">{tr('Suhbat turi','Вид встречи')}<select bind:value={form.kind}>{#if modal.p.flow_step==='phone'}<option value="phone">{tr('Telefon orqali','По телефону')}</option>{:else}<option value="office">{tr('Ofisda','В офисе')}</option><option value="online">{tr('Onlayn','Онлайн')}</option><option value="final">{tr('Yakuniy uchrashuv','Заключительная встреча')}</option>{/if}</select></label>
+        <label class="f">{tr('Suhbat turi','Вид встречи')}<select bind:value={form.kind}>{#if modal.p.flow_step==='phone'||modal.p.guided===false}<option value="phone">{tr('Telefon orqali','По телефону')}</option>{/if}{#if modal.p.flow_step!=='phone'||modal.p.guided===false}<option value="office">{tr('Ofisda','В офисе')}</option><option value="online">{tr('Onlayn','Онлайн')}</option><option value="final">{tr('Yakuniy uchrashuv','Заключительная встреча')}</option>{/if}</select></label>
         {#if form.kind!=='phone'}<label class="f">{tr('Joy','Место')}<input bind:value={form.place} maxlength="200" /></label><label class="f">{tr('Onlayn havola','Ссылка на встречу')}<input type="url" bind:value={form.link} required={form.kind==='online'}/></label>{/if}
         <label class="f">{tr('Davomiyligi (daqiqa)','Длительность (минут)')}<input type="number" min="5" max="600" bind:value={form.duration_min} required/></label>
         {#each choices(modal.p) as h}<label><input type="checkbox" bind:group={form.people} value={h.id}/> {h.name} · {tr('Bo‘lim boshlig‘i','Руководитель отдела')}</label>{/each}
       {/if}
       <p class="muted">{tr('Eslatmalar avtomatik: 1 kun va 30 daqiqa oldin. O‘tib ketgan eslatmalar yuborilmaydi.','Напоминания автоматически: за день и за 30 минут. Прошедшие напоминания не отправляются.')}</p>
-    {:else if modal.kind==='start'}<label class="f">{tr('Ishga chiqish sanasi','Дата выхода')}<input type="date" min={data.today} required bind:value={date}/></label><p>{tr('Administratorga rasmiylashtirish uchun xabar yuboriladi.','Администратор получит уведомление для оформления.')}</p>
+    {:else if modal.kind==='start'}<label class="f">{tr('Ishga chiqish sanasi','Дата выхода')}<input type="date" min={data?.today} required bind:value={date}/></label><p>{tr('Administratorga rasmiylashtirish uchun xabar yuboriladi.','Администратор получит уведомление для оформления.')}</p>
+    {:else if modal.kind==='move'}
+      <label class="f">{tr('Keyingi bosqich','Следующий этап')}<select bind:value={toStage} required><option value={0} disabled>{tr('Bosqichni tanlang','Выберите этап')}</option>{#each stages.filter(s=>s.id!==modal.p.status_id) as s}<option value={s.id}>{(uz&&s.name_uz)||s.name}</option>{/each}</select></label>
+      {#if rejectionStage}<label class="f">{tr('Rad etish sababi','Причина отказа')}<select bind:value={reasonId} required><option value={0} disabled>—</option>{#each hs.meta?.reasons.filter(r=>r.active) ?? [] as r}<option value={r.id}>{(uz&&r.name_uz)||r.name}</option>{/each}</select></label>{/if}
+      <label class="f">{tr('Natija yoki izoh','Результат или заметка')}<textarea bind:value={note} maxlength="1000" rows="4"></textarea></label>
     {:else}
         {#if modal.kind==='approval'}<p>{tr('Vakansiyani yaratgan bo‘lim boshlig‘i','Руководитель отдела, создавший вакансию')}: <b>{choices(modal.p)[0]?.name}</b></p>{/if}
         {#if modal.kind==='approve'}<label class="f">{tr('Nomzod ishni qaysi sanadan boshlaydi?','С какой даты кандидат выходит на работу?')}<input type="date" min={data.today} required bind:value={date}/></label><p class="muted">{tr('Tasdiqlangach, nomzod administratorga xodimlar bazasiga qo‘shish uchun yuboriladi.','После подтверждения кандидат будет передан администратору для оформления в базе сотрудников.')}</p>{/if}
@@ -184,7 +205,11 @@
       <label class="f">{tr(modal.kind==='do_not_contact'?'Nega qayta murojaat qilinmasin?':'Xulosa yoki sabab',modal.kind==='do_not_contact'?'Почему больше не связываться?':'Заключение или причина')}<textarea bind:value={note} required={modal.kind!=='approve'} maxlength="2000" rows="5"></textarea></label>
     {/if}
     {#if error}<p class="alert" role="alert">{error}</p>{/if}
-    <div class="guide-actions"><button type="button" class="btn" disabled={busy} onclick={()=>{modal=null;error='';}}>{tr('Yopish','Закрыть')}</button><button class="btn grad" disabled={busy}>{busy?tr('Saqlanmoqda…','Сохранение…'):tr('Saqlash','Сохранить')}</button></div>
+    <div class="guide-actions">
+      {#if tab==='queue'}<button class="btn grad" value="next" disabled={busy || (modal.kind==='move' && (!toStage || (rejectionStage && !reasonId)))}>{tr('Saqlash va keyingisi','Сохранить и открыть следующего')}</button>{/if}
+      <button class="btn" class:grad={tab!=='queue'} disabled={busy || (modal.kind==='move' && (!toStage || (rejectionStage && !reasonId)))}>{busy?tr('Saqlanmoqda…','Сохранение…'):tr('Saqlash','Сохранить')}</button>
+      <button type="button" class="btn" disabled={busy} onclick={()=>{modal=null;error='';}}>{tr('Yopish','Закрыть')}</button>
+    </div>
   </form>
 </Modal>{/if}
 {#if onboard}<Onboard pipelineId={onboard} onclose={()=>onboard=0} ondone={load}/>{/if}

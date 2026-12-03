@@ -349,6 +349,32 @@ export async function hireRoutes(app: FastifyInstance) {
 
   // ===================== вакансии =====================
   const stateLog = (c: any, vid: number, state: string, uid: number) => c.query('INSERT INTO hire_vacancy_states(vacancy_id,state,by_id) VALUES($1,$2,$3)', [vid, state, uid]);
+  async function openRequestVacancy(c: import('pg').PoolClient, rq: any, owner: number, reviewer: number, overrides: any = {}, decidedBy = owner) {
+    const d = rq.data, pos = S(overrides.position_code, 10);
+    const vacancy = (await c.query(`INSERT INTO hire_vacancies(title,dept_id,position_code,description,quota,owner_id,node_id,salary_range,category,opening_reason,guided)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+      [S(overrides.title || d.title, 120) || `Заявка №${rq.id}`, I(overrides.dept_id) || I(d.dept_id) || null, pos && POSITIONS[pos] ? pos : null,
+        S(d.description, 5000), Math.max(1, I(d.quota) || 1), owner, I(overrides.node_id) || rq.node_id || null,
+        S(d.salary_range, 200), S(d.category, 120), S(d.opening_reason, 500), !!d.guided])).rows[0].id as number;
+    await c.query(`INSERT INTO hire_vacancy_members(vacancy_id,user_id,role) VALUES($1,$2,'recruiter')`, [vacancy, owner]);
+    if (reviewer !== owner) await c.query(`INSERT INTO hire_vacancy_members(vacancy_id,user_id,role) VALUES($1,$2,'hm')`, [vacancy, reviewer]);
+    await stateLog(c, vacancy, 'open', decidedBy);
+    await c.query(`UPDATE hire_requests SET status='accepted',vacancy_id=$1,decided_by=$2,decided_at=now() WHERE id=$3`, [vacancy, decidedBy, rq.id]);
+    return vacancy;
+  }
+
+  app.patch('/api/hire/vacancies/:id/posting-link', HR_ONLY, async (req, reply) => {
+    const id = I((req.params as { id: string }).id), raw = S((req.body as { url?: string } | null)?.url, 2000);
+    if (!id || id < 1) return err(reply,400,'invalid');
+    let url: URL | null = null;
+    if (raw) {
+      try { url = new URL(raw); } catch { return err(reply,400,'invalid_posting_link'); }
+      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password ||
+        !(url.hostname === 'hh.uz' || url.hostname.endsWith('.hh.uz'))) return err(reply,400,'invalid_posting_link');
+    }
+    const result = await q('UPDATE hire_vacancies SET hh_url=$2 WHERE id=$1 AND state=\'open\' RETURNING id', [id,url?.href ?? null]);
+    return result.rowCount ? { ok:true } : err(reply,404,'not_found');
+  });
 
   app.get('/api/hire/vacancies', R_OR_H, async (req) => {
     const u = req.user!, st = String((req.query as any).state ?? '');
@@ -524,30 +550,56 @@ export async function hireRoutes(app: FastifyInstance) {
       if (v !== undefined) clean[f.key] = f.type === 'number' ? Number(v) : S(v, 2000);
     }
     // узел, куда нужен человек: указан в заявке или первый узел, которым руководит автор
-    const node = I((req.body as any)?.node_id) || (await q('SELECT id FROM org_nodes WHERE head_user_id=$1 AND NOT archived ORDER BY id LIMIT 1', [req.user!.id])).rows[0]?.id || null;
-    if ((req.body as any)?.guided) {
-      if (!req.user!.roles.includes('head')) return err(reply, 403, 'forbidden');
-      clean.guided = true;
-    }
-    const r = await q('INSERT INTO hire_requests(requester_id,data,node_id) VALUES($1,$2,$3) RETURNING *', [req.user!.id, JSON.stringify(clean), node]);
+    let node = I((req.body as any)?.node_id) || (await q('SELECT id FROM org_nodes WHERE head_user_id=$1 AND NOT archived ORDER BY id LIMIT 1', [req.user!.id])).rows[0]?.id || null;
     const deptId = I(clean.dept_id) || req.user!.dept_id || null;
-    const reviewer = deptId == null ? null : (await q(`SELECT n.head_user_id AS id FROM org_nodes n WHERE n.dept_id=$1 AND n.head_user_id IS NOT NULL AND n.head_user_id<>$2 AND NOT n.archived ORDER BY (n.kind='dept') DESC,n.id LIMIT 1`, [deptId, req.user!.id])).rows[0]?.id ?? null;
-    await q(`INSERT INTO hire_request_approvals(request_id,reviewer_id,status) VALUES($1,$2,$3)`, [r.rows[0].id, reviewer, reviewer ? 'pending' : 'unassigned']);
+    let reviewer: number | null;
+    if ((req.body as any)?.guided) {
+      const autoOpen = req.user!.roles.includes('hr');
+      if (!autoOpen && !req.user!.roles.includes('head')) return err(reply, 403, 'forbidden');
+      clean.guided = true;
+      if (autoOpen) {
+        if (!I(clean.dept_id)) return err(reply,400,'department_required');
+        const lead = (await q(`SELECT n.id,n.head_user_id FROM org_nodes n JOIN users u ON u.id=n.head_user_id
+          WHERE n.dept_id=$1 AND n.head_user_id<>$2 AND NOT n.archived AND u.active AND u.employment<>'dismissed' AND NOT u.is_system
+          AND EXISTS(SELECT 1 FROM user_roles WHERE user_id=u.id AND role='head')
+          ORDER BY (n.kind='dept') DESC,n.id LIMIT 1`, [deptId,req.user!.id])).rows[0];
+        if (!lead) return err(reply,409,'department_head_required');
+        clean.auto_open = true;
+        node = lead.id;
+        reviewer = lead.head_user_id;
+      }
+    }
+    reviewer ??= deptId == null ? null : (await q(`SELECT n.head_user_id AS id FROM org_nodes n WHERE n.dept_id=$1 AND n.head_user_id IS NOT NULL AND n.head_user_id<>$2 AND NOT n.archived ORDER BY (n.kind='dept') DESC,n.id LIMIT 1`, [deptId, req.user!.id])).rows[0]?.id ?? null;
+    const request = await tx(async c => {
+      const row = (await c.query('INSERT INTO hire_requests(requester_id,data,node_id) VALUES($1,$2,$3) RETURNING *', [req.user!.id, JSON.stringify(clean), node])).rows[0];
+      await c.query(`INSERT INTO hire_request_approvals(request_id,reviewer_id,status) VALUES($1,$2,$3)`, [row.id, reviewer, reviewer ? 'pending' : 'unassigned']);
+      return row;
+    });
     const recs = (await q(clean.guided
       ? `SELECT DISTINCT user_id FROM user_roles WHERE role='hr'`
       : `SELECT DISTINCT user_id FROM user_roles WHERE role IN ('hr','admin') OR role='recruiter'`)).rows.map((x) => x.user_id as number);
     await notify(reviewer ? [reviewer] : recs, 'hire', `📋 Заявка на подбор: ${S(clean.title, 80)}`, `От: ${req.user!.name}`, clean.guided ? '#/team/hire?tab=requests' : '#/hire/req');
-    return { request: r.rows[0] };
+    return { request };
   });
   app.post('/api/hire/requests/:id/approval', R_OR_H, async (req, reply) => {
     const id = Number((req.params as any).id), b = (req.body ?? {}) as any, u = req.user!;
     if (!Number.isSafeInteger(id) || !['approved','rejected'].includes(b.status) || (b.status === 'rejected' && !S(b.note,500).trim())) return err(reply,400,'invalid');
-    const result = await q(`UPDATE hire_request_approvals SET status=$3,note=$4,decided_at=now() WHERE request_id=$1 AND reviewer_id=$2 AND status='pending' RETURNING request_id`, [id,u.id,b.status,S(b.note,500)]);
-    if (!result.rowCount) return err(reply,403,'forbidden');
-    const requester = (await q('SELECT requester_id FROM hire_requests WHERE id=$1',[id])).rows[0]?.requester_id;
-    if (requester) await notify([requester],'hire',b.status==='approved'?'✅ Ariza bo‘lim rahbari tomonidan tasdiqlandi':'✖ Ariza bo‘lim rahbari tomonidan rad etildi',S(b.note,200),'#/hire/req');
+    const decision = await tx(async c => {
+      const rq = (await c.query('SELECT * FROM hire_requests WHERE id=$1 FOR UPDATE',[id])).rows[0];
+      if (!rq || rq.status !== 'new') return null;
+      const result = await c.query(`UPDATE hire_request_approvals SET status=$3,note=$4,decided_at=now() WHERE request_id=$1 AND reviewer_id=$2 AND status='pending' RETURNING request_id`, [id,u.id,b.status,S(b.note,500)]);
+      if (!result.rowCount) return null;
+      if (rq.data.auto_open) {
+        if (b.status === 'approved') await openRequestVacancy(c,rq,rq.requester_id,u.id,{},u.id);
+        else await c.query(`UPDATE hire_requests SET status='declined',decided_by=$2,decided_at=now() WHERE id=$1`,[id,u.id]);
+      }
+      return rq;
+    });
+    if (!decision) return err(reply,403,'forbidden');
+    const link = decision.data.guided ? '#/team/hire?tab=requests' : '#/hire/req';
+    await notify([decision.requester_id],'hire',b.status==='approved'?'✅ Ariza bo‘lim rahbari tomonidan tasdiqlandi':'✖ Ariza bo‘lim rahbari tomonidan rad etildi',S(b.note,200),link);
     const hrUsers = (await q(`SELECT user_id FROM user_roles WHERE role IN ('hr','recruiter')`)).rows.map((x) => x.user_id as number);
-    await notify(hrUsers,'hire',b.status==='approved'?'✅ Bo‘lim rahbari arizani tasdiqladi':'✖ Bo‘lim rahbari arizani rad etdi',`#${id}${S(b.note,160) ? ` · ${S(b.note,160)}` : ''}`,'#/hire/req');
+    await notify(hrUsers.filter(x=>x!==decision.requester_id),'hire',b.status==='approved'?'✅ Bo‘lim rahbari arizani tasdiqladi':'✖ Bo‘lim rahbari arizani rad etdi',`#${id}${S(b.note,160) ? ` · ${S(b.note,160)}` : ''}`,link);
     return {ok:true};
   });
   app.post('/api/hire/requests/:id/accept', HR_ONLY, async (req, reply) => {
@@ -557,21 +609,10 @@ export async function hireRoutes(app: FastifyInstance) {
     const approval = (await q('SELECT status FROM hire_request_approvals WHERE request_id=$1',[rq.id])).rows[0];
     if (approval && ['pending','rejected'].includes(approval.status)) return err(reply,409,'department_approval_required');
     const d = rq.data as Record<string, any>, b = (req.body ?? {}) as any, me = req.user!;
-    const pos = S(b.position_code, 10) || null;
     const vid = await tx(async (c) => {
       const locked = (await c.query('SELECT status FROM hire_requests WHERE id=$1 FOR UPDATE', [rq.id])).rows[0];
-      if (locked.status !== 'new') return null;
-      const v = await c.query(`INSERT INTO hire_vacancies(title,dept_id,position_code,description,quota,owner_id,node_id,salary_range,category,opening_reason)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-        [S(b.title || d.title, 120) || `Заявка №${rq.id}`, I(b.dept_id) || I(d.dept_id) || null, pos && POSITIONS[pos] ? pos : null,
-          S(d.description, 5000), Math.max(1, I(d.quota) || 1), me.id, I(b.node_id) || rq.node_id || null,
-          S(d.salary_range, 200), S(d.category, 120), S(d.opening_reason, 500)]);
-      await c.query(`INSERT INTO hire_vacancy_members(vacancy_id,user_id,role) VALUES($1,$2,'recruiter')`, [v.rows[0].id, me.id]);
-      if (rq.requester_id !== me.id) await c.query(`INSERT INTO hire_vacancy_members(vacancy_id,user_id,role) VALUES($1,$2,'hm')`, [v.rows[0].id, rq.requester_id]);
-      await c.query('UPDATE hire_vacancies SET guided=$2 WHERE id=$1', [v.rows[0].id, !!d.guided]);
-      await stateLog(c, v.rows[0].id, 'open', me.id);
-      await c.query(`UPDATE hire_requests SET status='accepted',vacancy_id=$1,decided_by=$2,decided_at=now() WHERE id=$3`, [v.rows[0].id, me.id, rq.id]);
-      return v.rows[0].id as number;
+      if (locked?.status !== 'new') return null;
+      return openRequestVacancy(c,rq,me.id,rq.requester_id,b);
     });
     if (!vid) return err(reply, 409, 'decided');
     await notify([rq.requester_id], 'hire', '✅ Заявка принята', S(d.title, 100), d.guided ? '#/team/hire' : `#/hire/v/${vid}`);

@@ -3,14 +3,16 @@
   import { confirmBox } from '../lib/dialog.svelte';
   import { app } from '../lib/state.svelte';
   import Modal from '../components/Modal.svelte';
+  import BatchResumes from './BatchResumes.svelte';
   import { hs, toast, errText, ht, fullName, EXTRA_KINDS, extraLabel } from './store.svelte';
 
   // vacancyId = 0: кандидат создаётся в общей базе, без вакансии
-  let { vacancyId = 0, onclose, ondone }: { vacancyId?: number; onclose: () => void; ondone: (applicantId?: number) => void } = $props();
-  let tab = $state<'file' | 'batch' | 'new' | 'base'>('file'), q = $state(''), found: any[] = $state([]), dupes: any[] = $state([]), err = $state(''), busy = $state(false), force = $state(false);
+  let { vacancyId = 0, batchFirst = false, onclose, ondone }: { vacancyId?: number; batchFirst?: boolean; onclose: () => void; ondone: (applicantId?: number) => void } = $props();
+  const initialTab = () => batchFirst ? 'batch' : 'file';
+  let tab = $state<'file' | 'batch' | 'new' | 'base'>(initialTab()), q = $state(''), found: any[] = $state([]), dupes: any[] = $state([]), err = $state(''), busy = $state(false), force = $state(false);
   let f = $state({ first_name: '', last_name: '', middle_name: '', phone: '', email: '', position: '', company: '', birthday: '', salary_expect: '' as string | number, source_id: '' });
   let file: File | null = $state(null), reading = $state(false), imp: any = $state(null), drag = $state(false), attach = $state(true), pendingApplicantId = $state(0);
-  let batchFiles: File[] = $state([]), batchBusy = $state(false), batchDone = $state(false), batchSource = $state(''), batchResults: { name: string; ok: boolean; message: string }[] = $state([]);
+  let batchBusy = $state(false), batchAdded = $state(false), batchStarted = $state(false);
   let tm: ReturnType<typeof setTimeout>;
   // куски текста из файла: что узнали сами и что осталось; рекрутер выбирает, куда каждый положить
   let chunks: { text: string; target: string; auto: boolean }[] = $state([]);
@@ -77,59 +79,21 @@
     finally { busy = false; }
   }
 
-  function selectBatch(e: Event) {
-    const input = e.currentTarget as HTMLInputElement;
-    const selected = Array.from(input.files ?? []);
-    batchFiles = selected.slice(0, 20);
-    batchResults = []; batchDone = false; err = '';
-    if (selected.length > 20) err = app.lang === 'uz' ? 'Bir martada ko‘pi bilan 20 ta fayl tanlang.' : 'За один раз можно выбрать не больше 20 файлов.';
-  }
-
-  async function uploadBatch() {
-    if (!vacancyId || !batchFiles.length) return;
-    batchBusy = true; batchResults = []; batchDone = false;
-    for (const fl of batchFiles) {
-      try {
-        if (fl.size > 5 * 1024 * 1024) throw new Error(app.lang === 'uz' ? 'Fayl 5 MB dan katta.' : 'Файл больше 5 МБ.');
-        const form = new FormData(); form.append('file', fl);
-        const imported = await api.upload('/api/hire/import', form);
-        const x = imported.fields ?? {};
-        const fallback = fl.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 80) || fl.name.slice(0, 80);
-        const created = await api.post('/api/hire/applicants', {
-          first_name: x.first_name || fallback, last_name: x.last_name || '', middle_name: x.middle_name || '',
-          phone: x.phone || '', email: x.email || '', position: x.position || '', company: x.company || '',
-          birthday: x.birthday || null, salary_expect: x.salary_expect ?? null, source_id: batchSource || null,
-          resume_text: imported.text || ''
-        });
-        const aid = created.applicant.id;
-        const resume = new FormData(); resume.append('file', fl);
-        await api.upload(`/api/hire/applicants/${aid}/resume`, resume);
-        await api.post(`/api/hire/vacancies/${vacancyId}/applicants`, { applicant_id: aid });
-        batchResults = [...batchResults, { name: fl.name, ok: true, message: app.lang === 'uz' ? 'Vakansiya nomzodlariga qo‘shildi' : 'Добавлен в кандидаты вакансии' }];
-      } catch (e: any) {
-        const message = e instanceof ApiError && e.code === 'duplicates'
-          ? (app.lang === 'uz' ? 'Bazadagi nomzod bilan takrorlanishi mumkin; qo‘shilmadi.' : 'Возможный дубль; не добавлен.')
-          : e instanceof ApiError && e.code === 'bad_type'
-            ? (app.lang === 'uz' ? 'Fayl turi qo‘llab-quvvatlanmaydi.' : 'Тип файла не поддерживается.')
-            : e instanceof ApiError && e.code === 'do_not_contact'
-              ? (app.lang === 'uz' ? 'Qayta murojaat qilinmasin deb belgilangan.' : 'Для кандидата установлен запрет на связь.')
-              : (e?.message || errText(e));
-        batchResults = [...batchResults, { name: fl.name, ok: false, message }];
-      }
-    }
-    batchBusy = false; batchDone = true;
-    if (batchResults.some((x) => x.ok)) ondone();
+  function close() {
+    if (busy || batchBusy) return;
+    if (batchAdded) ondone();
+    else onclose();
   }
 </script>
 
-<Modal {onclose} wide>
+<Modal onclose={close} wide>
   <div class="stack">
     <h2>{ht('hAddCand')}</h2>
     <div class="tabs u-ef0b7a1">
-      <button type="button" class:on={tab === 'file'} onclick={() => (tab = 'file')}>{ht('iTab')}</button>
-      {#if vacancyId}<button type="button" class:on={tab === 'batch'} onclick={() => (tab = 'batch')}>{app.lang === 'uz' ? 'Bir nechta rezyume' : 'Несколько резюме'}</button>{/if}
-      <button type="button" class:on={tab === 'new'} onclick={() => (tab = 'new')}>{ht('hNew')}</button>
-      {#if vacancyId}<button type="button" class:on={tab === 'base'} onclick={() => (tab = 'base')}>{ht('hFromBase')}</button>{/if}
+      <button type="button" disabled={batchStarted || busy} class:on={tab === 'file'} onclick={() => (tab = 'file')}>{ht('iTab')}</button>
+      {#if vacancyId}<button type="button" disabled={batchStarted || busy} class:on={tab === 'batch'} onclick={() => (tab = 'batch')}>{app.lang === 'uz' ? 'Bir nechta rezyume' : 'Несколько резюме'}</button>{/if}
+      <button type="button" disabled={batchStarted || busy} class:on={tab === 'new'} onclick={() => (tab = 'new')}>{ht('hNew')}</button>
+      {#if vacancyId}<button type="button" disabled={batchStarted || busy} class:on={tab === 'base'} onclick={() => (tab = 'base')}>{ht('hFromBase')}</button>{/if}
     </div>
 
     {#if tab === 'base'}
@@ -141,21 +105,7 @@
       </div>
       {#if err}<p class="alert" role="alert">{err}</p>{/if}
     {:else if tab === 'batch'}
-      <div class="stack">
-        <p class="muted">{app.lang === 'uz' ? 'Fayllar tanlangan vakansiyaga alohida nomzodlar sifatida qo‘shiladi. PDF, DOC yoki DOCX; har biri 5 MB gacha, bir martada 20 tagacha.' : 'Каждый файл будет добавлен отдельным кандидатом в выбранную вакансию. PDF, DOC или DOCX; до 5 МБ на файл, до 20 файлов за раз.'}</p>
-        <label class="f">{ht('hSource')}<select bind:value={batchSource}><option value="">{ht('hNone')}</option>{#each hs.meta!.sources.filter((s) => s.active) as s}<option value={s.id}>{s.name}</option>{/each}</select></label>
-        <label class="drop">
-          <input type="file" multiple accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.png,.jpg,.jpeg" class="sr" onchange={selectBatch} />
-          <b>{app.lang === 'uz' ? 'Rezyumelarni tanlang' : 'Выберите резюме'}</b>
-          <span class="muted small">{batchFiles.length ? (app.lang === 'uz' ? `${batchFiles.length} ta fayl tanlandi` : `Выбрано файлов: ${batchFiles.length}`) : (app.lang === 'uz' ? 'Bir nechta faylni birdan tanlashingiz mumkin' : 'Можно выбрать несколько файлов сразу')}</span>
-          <span class="btn sm">{app.lang === 'uz' ? 'Fayllarni tanlash' : 'Выбрать файлы'}</span>
-        </label>
-        {#if err}<p class="alert">{err}</p>{/if}
-        {#if batchFiles.length}<div class="batch-list">{#each batchFiles as fl, i (`${fl.name}-${fl.size}-${i}`)}<div class="row"><span>{fl.name}</span><span class="muted small">{(fl.size / 1024 / 1024).toFixed(2)} MB</span></div>{/each}</div>{/if}
-        {#if batchResults.length}<div class="batch-list" aria-live="polite">{#each batchResults as result, i (`${result.name}-${i}`)}<div class="row"><span>{result.name}<small class:alert={!result.ok} class="muted small">{result.message}</small></span><b>{result.ok ? '✓' : '!'}</b></div>{/each}</div>{/if}
-        {#if batchDone}<p class="muted">{app.lang === 'uz' ? `Tayyor: ${batchResults.filter((x) => x.ok).length} ta qo‘shildi, ${batchResults.filter((x) => !x.ok).length} ta qo‘shilmadi.` : `Готово: добавлено ${batchResults.filter((x) => x.ok).length}, не добавлено ${batchResults.filter((x) => !x.ok).length}.`}</p>{/if}
-        <div class="row"><button class="btn grad" disabled={batchBusy || !batchFiles.length || batchDone} onclick={uploadBatch}>{batchBusy ? (app.lang === 'uz' ? 'Yuklanmoqda…' : 'Загрузка…') : (app.lang === 'uz' ? 'Vakansiyaga yuklash' : 'Загрузить в вакансию')}</button><button class="btn" onclick={onclose}>{ht('hCancel')}</button></div>
-      </div>
+      <BatchResumes {vacancyId} onbusy={value=>{batchBusy=value;batchStarted=true;}} onadded={()=>batchAdded=true} onfinish={close} />
     {:else}
       {#if tab === 'file' && !imp}
         <label class="drop" class:drag ondragover={(e) => { e.preventDefault(); drag = true; }} ondragleave={() => (drag = false)} ondrop={onDrop}>
@@ -209,7 +159,7 @@
         </form>
       {/if}
     {/if}
-    <div class="row u-455f8cc"><button class="btn" onclick={onclose}>{ht('hCancel')}</button></div>
+    <div class="row u-455f8cc"><button class="btn" disabled={busy || batchBusy} onclick={close}>{ht('hCancel')}</button></div>
   </div>
 </Modal>
 
@@ -221,9 +171,6 @@
   .restbox { max-height: 280px; overflow-y: auto; padding-right: 4px; }
   .cr { display: grid; grid-template-columns: 1fr 200px; gap: 8px; margin-bottom: 6px; }
   .cr input, .cr select { padding: 8px 10px; font-size: 14px; }
-  .batch-list { display: grid; gap: 6px; max-height: 220px; overflow: auto; }
-  .batch-list .row { justify-content: space-between; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; gap: 12px; }
-  .batch-list small { display: block; }
   @media (max-width: 880px) { .cr { grid-template-columns: 1fr; } }
   .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
   @media (max-width: 880px) { .g2 { grid-template-columns: 1fr; } }

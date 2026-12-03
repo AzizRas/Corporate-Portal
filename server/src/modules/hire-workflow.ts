@@ -10,9 +10,14 @@ const visible = `( $1::boolean OR ($4::boolean AND p.flow_step='ready') OR EXIST
 export async function hireWorkflowRoutes(app: FastifyInstance) {
   app.get('/api/hire/workflow', access, async (req) => {
     const u = req.user!, all = u.roles.includes('hr'), onboardingAdmin = u.roles.includes('admin');
-    const rows = (await q(`SELECT p.*,a.first_name,a.last_name,a.phone,v.title,v.state AS vacancy_state,
-      ARRAY(SELECT r.requester_id FROM hire_requests r WHERE r.vacancy_id=p.vacancy_id AND r.status='accepted' ORDER BY r.id LIMIT 1) AS head_ids,
-      h.id AS approval_id,h.status AS approval_status,h.reviewer_id,h.summary AS approval_summary,h.snapshot,h.reason AS decision_reason,
+    const queue = all && (req.query as { scope?: string })?.scope === 'queue';
+    const rows = (await q(`SELECT p.*,a.first_name,a.last_name,a.phone,CASE WHEN $5 THEN a.email ELSE '' END AS email,v.title,v.state AS vacancy_state,v.guided,
+      s.type AS stage_type,s.max_days,p.queue_snoozed_until::text AS queue_date,
+      ARRAY(SELECT CASE WHEN r.data->>'auto_open'='true' THEN ra.reviewer_id ELSE r.requester_id END
+        FROM hire_requests r LEFT JOIN hire_request_approvals ra ON ra.request_id=r.id
+        WHERE r.vacancy_id=p.vacancy_id AND r.status='accepted' ORDER BY r.id LIMIT 1) AS head_ids,
+      h.id AS approval_id,h.status AS approval_status,h.reviewer_id,h.summary AS approval_summary,
+      CASE WHEN $5 THEN NULL ELSE h.snapshot END AS snapshot,h.reason AS decision_reason,
       EXISTS(SELECT 1 FROM hire_resumes r WHERE r.applicant_id=p.applicant_id) AS has_resume,
       (SELECT ar.result->>'recommendation' FROM hire_ai_reviews ar WHERE ar.pipeline_id=p.id AND ar.result->>'kind' IS DISTINCT FROM 'screen'
         ORDER BY ar.id DESC LIMIT 1) AS ai_recommendation,
@@ -20,21 +25,35 @@ export async function hireWorkflowRoutes(app: FastifyInstance) {
         AND NOT EXISTS(SELECT 1 FROM hire_resumes r WHERE r.applicant_id=p.applicant_id AND r.created_at>ar.created_at)
         AND NOT EXISTS(SELECT 1 FROM hire_applicant_profile pr WHERE pr.applicant_id=p.applicant_id AND pr.updated_at>ar.created_at)) AS has_ai
       FROM hire_pipeline p JOIN hire_applicants a ON a.id=p.applicant_id JOIN hire_vacancies v ON v.id=p.vacancy_id
+      JOIN hire_statuses s ON s.id=p.status_id
       LEFT JOIN LATERAL(SELECT * FROM hire_approvals WHERE pipeline_id=p.id ORDER BY id DESC LIMIT 1) h ON true
-      WHERE v.guided AND NOT a.anonymized AND NOT a.do_not_contact AND a.user_id IS DISTINCT FROM $2 AND ${visible}
+      WHERE (($5 AND v.state='open' AND (v.guided OR s.type NOT IN ('hired','rejected'))) OR (NOT $5 AND v.guided))
+      AND NOT a.anonymized AND NOT a.do_not_contact AND a.user_id IS DISTINCT FROM $2 AND ${visible}
       AND ($1::boolean OR $4::boolean OR p.user_id IS NOT NULL OR NOT EXISTS(SELECT 1 FROM users cu WHERE cu.id=a.user_id AND (cu.manager_id=$2 OR cu.node_id=ANY($3::int[]))))
-      ORDER BY p.created_at DESC`,[all,u.id,u.branch_nodes,onboardingAdmin])).rows;
+      ORDER BY p.created_at DESC`,[all,u.id,u.branch_nodes,onboardingAdmin,queue])).rows;
     const ids = rows.map(r=>r.id);
     const interviews = ids.length ? (await q(`SELECT i.*,a.first_name,a.last_name,v.title AS vacancy_title FROM hire_interviews i
       JOIN hire_pipeline p ON p.id=i.pipeline_id JOIN hire_applicants a ON a.id=p.applicant_id
       JOIN hire_vacancies v ON v.id=p.vacancy_id WHERE i.pipeline_id=ANY($1::int[]) ORDER BY i.starts_at`,[ids])).rows : [];
-    const history = ids.length ? (await q(`SELECT l.*,u.name AS author FROM hire_flow_log l JOIN users u ON u.id=l.by_id
+    const history = !queue && ids.length ? (await q(`SELECT l.*,u.name AS author FROM hire_flow_log l JOIN users u ON u.id=l.by_id
       WHERE pipeline_id=ANY($1::int[]) ORDER BY l.id DESC`,[ids])).rows : [];
     const heads = (await q(`SELECT DISTINCT u.id,u.name FROM users u JOIN user_roles r ON r.user_id=u.id AND r.role='head'
       WHERE u.active AND u.employment<>'dismissed' AND NOT u.is_system ORDER BY u.name`)).rows;
-    const vacancies = all ? (await q(`SELECT id,title,node_id,state FROM hire_vacancies
-      WHERE guided ORDER BY created_at DESC`)).rows : [];
+    const vacancies = all ? (await q(`SELECT id,title,node_id,state,hh_url FROM hire_vacancies
+      WHERE ($1 AND state='open') OR (NOT $1 AND guided) ORDER BY created_at DESC`, [queue])).rows : [];
     return { pipelines:rows, interviews, history, heads, vacancies, today:tzDate() };
+  });
+
+  app.patch('/api/hire/workflow/:id/snooze', hr, async (req, reply) => {
+    if (!req.user!.roles.includes('hr')) return reply.code(403).send({error:'forbidden'});
+    const id = Number((req.params as { id: string }).id);
+    const snooze = (req.body as { snooze?: boolean } | null)?.snooze;
+    if (!Number.isSafeInteger(id) || id < 1 || typeof snooze !== 'boolean') return reply.code(400).send({error:'invalid'});
+    const result = await q(`UPDATE hire_pipeline p SET queue_snoozed_until=CASE WHEN $2 THEN $3::date+1 ELSE NULL END
+      FROM hire_vacancies v, hire_applicants a
+      WHERE p.id=$1 AND p.vacancy_id=v.id AND p.applicant_id=a.id AND v.state='open'
+      AND NOT a.anonymized AND NOT a.do_not_contact AND p.user_id IS NULL RETURNING p.id`, [id,snooze,tzDate()]);
+    return result.rowCount ? {ok:true} : reply.code(404).send({error:'not_found'});
   });
 
   app.patch('/api/hire/workflow/:id/bucket',hr,async(req,reply)=>{
@@ -96,7 +115,7 @@ export async function hireWorkflowRoutes(app: FastifyInstance) {
         step='phone';
       } else if(b.action==='call' && p.flow_step==='resume') {
         step='phone';
-      } else if(b.action==='phone' && p.flow_step==='phone') {
+      } else if((b.action==='phone' && p.flow_step==='phone') || (b.action==='call_result' && p.flow_step==='resume')) {
         if(!note) return 'reason_required';
         if ((await c.query("SELECT 1 FROM hire_interviews WHERE pipeline_id=$1 AND status='planned'",[id])).rows.length) return 'interview_pending';
         await c.query('UPDATE hire_pipeline SET phone_summary=$2 WHERE id=$1',[id,note]);
