@@ -42,7 +42,7 @@
   };
   const askTitle = (k: string) => (ASKS[k] ?? ASKS.note)[uz() ? 0 : 1];
   const asked = (k: string) => openAsks.some((a: any) => a.kind === k);
-  // HR deletes the vacancy (its requests and the candidates' way through it go; candidates stay in the base)
+  // HR deletes any vacancy, guided or not (its requests and the candidates' way through it go; candidates stay in the base)
   async function removeVacancy() {
     if (!await confirmBox(uz() ? `«${d.vacancy.title}» o‘chirilsinmi? Vakansiya, uning arizasi va nomzodlarning shu vakansiyadagi yo‘li o‘chadi; nomzodlar bazada qoladi. Qaytarib bo‘lmaydi.`
       : `Удалить «${d.vacancy.title}»? Удалятся вакансия, её заявка и путь кандидатов по ней; сами кандидаты останутся в базе. Отменить нельзя.`)) return;
@@ -353,7 +353,7 @@
         {#if d.vacancy.state === 'open'}<button class="btn sm" onclick={() => stateAct('hold')}>{ht('hPause')}</button>{/if}
         {#if d.vacancy.state === 'hold'}<button class="btn sm" onclick={() => stateAct('resume')}>{ht('hResume')}</button>{/if}
         {#if d.vacancy.state !== 'closed'}<button class="btn sm danger" onclick={() => (closing = true)}>{ht('hClose')}</button>{:else}<button class="btn sm" onclick={() => stateAct('reopen')}>{ht('hReopen')}</button>{/if}
-        {#if d.vacancy.guided}<button class="btn sm danger" onclick={removeVacancy}>{uz() ? 'O‘chirish' : 'Удалить'}</button>{/if}
+        {#if app.user?.roles.includes('hr')}<button class="btn sm danger" onclick={removeVacancy}>{uz() ? 'O‘chirish' : 'Удалить'}</button>{/if}
       {/if}
     </div>
   </header>
