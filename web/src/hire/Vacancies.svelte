@@ -12,8 +12,9 @@
 
   let stateFilter = $state(''), items: any[] = $state([]), loading = $state(true), failed = $state(false);
   let creating = $state(false), busy = $state(false), err = $state('');
-  // «Открыть вакансию» from «Мои заявки» comes with ?vacancy=ID: open it right away
-  let selectedVacancyId = $state(immersive && new URLSearchParams(location.hash.split('?')[1] ?? '').get('vacancy') ? vacancyId : 0);
+  // «Открыть вакансию» links come with ?open=ID and open it right away. ?vacancy=ID is only the filter carried between tabs:
+  // it must not pop the vacancy up when someone just clicks «Вакансии»
+  let selectedVacancyId = $state(immersive ? Number(new URLSearchParams(location.hash.split('?')[1] ?? '').get('open')) || 0 : 0);
   let vacancyOverlay = $state<HTMLDivElement>();
   let recruiterFilter = $state(''), stageFilter = $state(0), search = $state('');
   let f = $state({ title: '', dept_id: '', node_id: '', position_code: '', quota: 1, description: '', salary_range: '', category: '', opening_reason: '' });
@@ -85,6 +86,7 @@
     catch (x) { err = x instanceof ApiError && x.code === 'ai_unavailable' ? tr('AI hozir mavjud emas — matnni qo‘lda yozing.', 'ИИ сейчас недоступен — заполните текст вручную.') : errText(x); }
     finally { drafting = false; }
   }
+  const isHr = $derived(!!app.user?.roles.some((r) => r === 'hr' || r === 'recruiter'));
   // «Когда нужен сотрудник» from the head's request: days left until that date (local calendar days)
   const fmtDay = (d: string) => d.slice(8, 10) + '.' + d.slice(5, 7);
   function daysLeft(d: string) { const [y, m, day] = d.split('-').map(Number), t = new Date(); return Math.round((Date.UTC(y, m - 1, day) - Date.UTC(t.getFullYear(), t.getMonth(), t.getDate())) / 864e5); }
@@ -121,6 +123,8 @@
     <div class="hf-v-title"><b>⚑ {v.title}</b><span class="hf-state" class:hold={v.state==='hold'} class:closed={v.state==='closed'}>{stateLabel(v.state)} · {v.hired}/{v.quota}</span>
       <small>{deptName(v.dept_id) || v.node_id || posName(v.position_code) || tr('Bo‘lim ko‘rsatilmagan','Подразделение не указано')} · {v.active} {tr('ochiq nomzod','активных кандидатов')}{v.request_count?` · ${v.request_count} ${tr('ariza','заявки')}`:''}</small>
       {#if v.needed_by && v.state !== 'closed'}{@const d = daysLeft(v.needed_by)}<em class="hf-due" class:soon={d >= 0 && d <= 7} class:over={d < 0}>{d < 0 ? tr(`Muddat ${-d} kun oldin o‘tgan (${fmtDay(v.needed_by)})`, `Срок прошёл ${-d} дн. назад (${fmtDay(v.needed_by)})`) : tr(`${fmtDay(v.needed_by)} gacha kerak · ${d} kun qoldi`, `Нужен к ${fmtDay(v.needed_by)} · осталось ${d} дн.`)}</em>{/if}
+      {#if v.awaiting_me}<em class="hf-mine">{tr(`Qaroringiz kerak: ${v.awaiting_me}`, `Ваше решение: ${v.awaiting_me}`)}</em>{/if}
+      {#if v.open_asks && isHr}<em class="hf-ask">{tr(`Rahbar so‘rovlari: ${v.open_asks}`, `Просьбы руководителя: ${v.open_asks}`)}</em>{/if}
       {#if v.late_count}<em>{tr(`${v.late_count} ta bosqich kechikmoqda`,`Просрочено этапов: ${v.late_count}`)}</em>{/if}
     </div>
     <span>{ageDays(v)}</span><span>{v.total}</span><span>{v.owner_name || '—'}</span>
@@ -155,7 +159,7 @@
       {#if search || recruiterFilter || stageFilter || stateFilter}<button class="btn sm" onclick={() => { search=''; recruiterFilter=''; stageFilter=0; stateFilter=''; }}>{tr('Filtrlarni tozalash','Сбросить фильтры')}</button>{/if}
     </section>
   {:else}
-    <div class="hf-table-head"><span>{tr('Vakansiya','Вакансия')}</span><span>{tr('Ish vaqti, kun','В работе, дн')}</span><span>{tr('Nomzodlar','Кандидатов')}</span><span>{tr('Mas’ul','Рекрутер')}</span></div>
+    <div class="hf-table-head"><span>{tr('Vakansiya','Вакансия')}</span><span>{tr('Ish vaqti, kun','В работе, дн')}</span><span>{tr('Nomzodlar','Кандидатов')}</span><span>{immersive ? 'HR' : tr('Mas’ul','Рекрутер')}</span></div>
     {#each filtered as v (v.id)}{@render vacancyRow(v)}{/each}
   {/if}
 </section>
@@ -213,6 +217,8 @@
   .hf-v-title small { color:var(--muted); }
   .hf-v-title em { color:var(--bad); font-size:.78rem; font-style:normal; }
   .hf-v-title em.hf-due { color:var(--muted); }
+  .hf-v-title em.hf-mine { color:var(--accent); font-weight:600; }
+  .hf-v-title em.hf-ask { color:var(--warn, #d97706); }
   .hf-v-title em.hf-due.soon { color:var(--warn, #d97706); }
   .hf-v-title em.hf-due.over { color:var(--bad); }
   .hf-state { width:max-content; padding:.13rem .45rem; border-radius:99px; color:var(--good); background:color-mix(in srgb,var(--good) 12%,transparent); font-size:.72rem; }

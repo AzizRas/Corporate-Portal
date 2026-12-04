@@ -475,3 +475,49 @@ test('a head\'s request: own unit and department, reason with who is replaced, r
  assert.equal(fresh.statusCode, 200, fresh.body); assert.equal(fresh.json().request.data.reason_note, 'Calls grew by a third');
  assert.equal((await call(op, 'GET', '/api/hire/requests/form')).statusCode, 403);
 });
+
+test('closing a guided vacancy with places left needs a reason, and the head is told', async () => {
+ const v = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Close me', guided: true, hiring_manager_id: headid, quota: 3, description: 'Warehouse work, forklift' })).json().vacancy.id;
+ const no = await call(hr, 'POST', `/api/hire/vacancies/${v}/state`, { action: 'close', reason: 'cancelled' });
+ assert.equal(no.statusCode, 400); assert.equal(no.json().error, 'close_note_required'); assert.equal(no.json().remaining, 3);
+ assert.equal((await call(head, 'POST', `/api/hire/vacancies/${v}/state`, { action: 'close', note: 'x' })).statusCode, 403, 'only HR closes');
+ const ok = await call(hr, 'POST', `/api/hire/vacancies/${v}/state`, { action: 'close', reason: 'cancelled', note: 'Budget cut' });
+ assert.equal(ok.statusCode, 200, ok.body); assert.equal(ok.json().vacancy.state, 'closed');
+ const told = (await pool.query(`SELECT body,link FROM notifications WHERE user_id=$1 AND title='Вакансия закрыта: Close me'`, [headid])).rows[0];
+ assert.ok(told, 'the head is told'); assert.match(told.body, /Budget cut/); assert.equal(told.link, '#/team/hire?tab=myrequests');
+});
+
+test('the head writes to HR or asks to pause / close; HR sees it and closing answers it', async () => {
+ const v = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Ask HR', guided: true, hiring_manager_id: headid, quota: 1, description: 'Calls and CRM' })).json().vacancy.id;
+ assert.equal((await call(otherHead, 'POST', `/api/hire/vacancies/${v}/ask`, { kind: 'close', text: 'Not mine' })).statusCode, 403, 'only the deciding head');
+ assert.equal((await call(head, 'POST', `/api/hire/vacancies/${v}/ask`, { kind: 'close', text: '' })).statusCode, 400, 'a reason is needed');
+ assert.equal((await call(head, 'POST', `/api/hire/vacancies/${v}/ask`, { kind: 'delete', text: 'xxx' })).statusCode, 400);
+ const note = await call(head, 'POST', `/api/hire/vacancies/${v}/ask`, { kind: 'note', text: 'Russian is not required' });
+ assert.equal(note.statusCode, 200, note.body);
+ const close = await call(head, 'POST', `/api/hire/vacancies/${v}/ask`, { kind: 'close', text: 'Found someone inside' });
+ assert.equal(close.statusCode, 200, close.body);
+ const told = (await pool.query(`SELECT link FROM notifications WHERE user_id=$1 AND title='Руководитель просит закрыть вакансию: Ask HR'`, [hrid])).rows[0];
+ assert.equal(told?.link, `#/team/hire?tab=vacancies&open=${v}`, 'HR is told and the link opens the vacancy');
+
+ const listed = (await call(hr, 'GET', '/api/hire/vacancies')).json().vacancies.find((x: any) => x.id === v);
+ assert.equal(listed.open_asks, 2);
+ const board = (await call(hr, 'GET', `/api/hire/vacancies/${v}`)).json();
+ assert.deepEqual(board.asks.map((a: any) => a.kind).sort(), ['close', 'note']);
+ assert.equal((await call(head, 'POST', `/api/hire/vacancies/${v}/asks/${note.json().ask.id}/done`, {})).statusCode, 403, 'HR marks done');
+ assert.equal((await call(hr, 'POST', `/api/hire/vacancies/${v}/asks/${note.json().ask.id}/done`, {})).statusCode, 200);
+ // HR closes it: the «close» ask is answered by itself
+ assert.equal((await call(hr, 'POST', `/api/hire/vacancies/${v}/state`, { action: 'close', reason: 'cancelled', note: 'Found inside' })).statusCode, 200);
+ const after = (await call(head, 'GET', `/api/hire/vacancies/${v}`)).json().asks;
+ assert.ok(after.every((a: any) => a.done_at), 'both answered');
+ assert.equal((await call(head, 'POST', `/api/hire/vacancies/${v}/ask`, { kind: 'note', text: 'Too late' })).statusCode, 409, 'nothing to ask on a closed vacancy');
+});
+
+test('the head\'s vacancy list shows decisions waiting for them', async () => {
+ const v = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Awaiting me', guided: true, hiring_manager_id: headid, quota: 1, description: 'Calls and CRM' })).json().vacancy.id;
+ const a = (await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Await Me', email: 'await-me@example.test' })).json().applicant.id;
+ const pid = (await call(hr, 'POST', `/api/hire/vacancies/${v}/applicants`, { applicant_id: a })).json().pipeline.id;
+ await pool.query(`UPDATE hire_pipeline SET flow_step='review',waiting_on='head' WHERE id=$1`, [pid]);
+ const mine = (await call(head, 'GET', '/api/hire/vacancies')).json().vacancies.find((x: any) => x.id === v);
+ assert.equal(mine.awaiting_me, 1);
+ assert.equal((await call(hr, 'GET', '/api/hire/vacancies')).json().vacancies.find((x: any) => x.id === v).awaiting_me, 0, 'counted for the deciding head only');
+});

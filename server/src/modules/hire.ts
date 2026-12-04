@@ -415,6 +415,10 @@ export async function hireRoutes(app: FastifyInstance) {
       AND p.status_changed_at < now() - (s.max_days * interval '1 day') GROUP BY p.vacancy_id`)).rows;
     const owners = (await q(`SELECT v.id,u.name FROM hire_vacancies v JOIN users u ON u.id=v.owner_id`)).rows;
     const requestCounts = (await q(`SELECT vacancy_id,count(*)::int AS n FROM hire_requests WHERE vacancy_id IS NOT NULL GROUP BY vacancy_id`)).rows;
+    // the head: candidates waiting for their decision; HR: what heads asked about the vacancy and nobody handled yet
+    const awaiting = (await q(`SELECT p.vacancy_id,count(*)::int AS n FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id
+      WHERE v.guided AND v.hiring_manager_id=$1 AND p.flow_step IN ('review','decision') AND p.user_id IS NULL GROUP BY p.vacancy_id`, [u.id])).rows;
+    const asks = (await q(`SELECT vacancy_id,count(*)::int AS n FROM hire_vacancy_asks WHERE done_at IS NULL GROUP BY vacancy_id`)).rows;
     return {
       vacancies: rows.map((v) => {
         const c = cnt.filter((x) => x.vacancy_id === v.id);
@@ -424,6 +428,8 @@ export async function hireRoutes(app: FastifyInstance) {
           late_count: Number(late.find((x) => x.vacancy_id === v.id)?.n ?? 0),
           owner_name: owners.find((x) => x.id === v.id)?.name ?? '',
           request_count: Number(requestCounts.find((x) => x.vacancy_id === v.id)?.n ?? 0),
+          awaiting_me: Number(awaiting.find((x) => x.vacancy_id === v.id)?.n ?? 0),
+          open_asks: Number(asks.find((x) => x.vacancy_id === v.id)?.n ?? 0),
           members: mem.filter((m) => m.vacancy_id === v.id) };
       }),
     };
@@ -531,6 +537,8 @@ export async function hireRoutes(app: FastifyInstance) {
       // who decides on this vacancy's candidates: a drop on «Решение руководителя» sends the candidate to this head
       head: v.guided && v.hiring_manager_id ? (await q('SELECT id,name FROM users WHERE id=$1 AND active', [v.hiring_manager_id])).rows[0] ?? null : null,
       members: (await q('SELECT m.role,u.id,u.name FROM hire_vacancy_members m JOIN users u ON u.id=m.user_id WHERE m.vacancy_id=$1', [v.id])).rows,
+      asks: v.guided ? (await q(`SELECT a.id,a.kind,a.text,a.created_at,a.done_at,u.name AS author,d.name AS done_by_name FROM hire_vacancy_asks a
+        JOIN users u ON u.id=a.by_id LEFT JOIN users d ON d.id=a.done_by WHERE a.vacancy_id=$1 ORDER BY a.id DESC LIMIT 20`, [v.id])).rows : [],
       reasons: (await q('SELECT * FROM hire_reject_reasons WHERE active ORDER BY id')).rows,
     };
   });
@@ -602,13 +610,40 @@ export async function hireRoutes(app: FastifyInstance) {
       await c.query('UPDATE hire_vacancies SET state=$1,close_reason=$2,close_note=$3,closed_at=$4,updated_at=now() WHERE id=$5',
         [next, reason, closeNote, closedAt, v.id]);
       await stateLog(c, v.id, next, req.user!.id);
-      return { id: v.id };
+      if (next === 'closed' || next === 'hold') await c.query(`UPDATE hire_vacancy_asks SET done_at=now(),done_by=$2 WHERE vacancy_id=$1 AND done_at IS NULL AND kind=$3`, [v.id, req.user!.id, next === 'closed' ? 'close' : 'hold']);
+      return { id: v.id, told: v.guided && next === 'closed' && v.hiring_manager_id && v.hiring_manager_id !== req.user!.id ? { head: v.hiring_manager_id as number, title: v.title as string, reason, note: closeNote } : null };
     });
     if ('error' in result && result.error) {
       const code = result.error === 'not_found' ? 404 : result.error === 'forbidden' ? 403 : result.error === 'close_note_required' ? 400 : 409;
       return err(reply, code, result.error, 'remaining' in result ? { remaining: result.remaining } : {});
     }
+    // the head the vacancy was opened for learns that it is closed, and why
+    if (result.told) await notify([result.told.head], 'hire', `Вакансия закрыта: ${S(result.told.title, 80)}`,
+      result.told.reason === 'filled' ? 'Все места заняты.' : `Причина: ${S(result.told.note, 300)}`, '#/team/hire?tab=myrequests');
     return { vacancy: await vacRow(result.id) };
+  });
+  // the deciding head: «Написать HR» / «Попросить закрыть» / «Попросить приостановить»; HR closes or pauses the vacancy itself
+  app.post('/api/hire/vacancies/:id/ask', R_OR_H, async (req, reply) => {
+    const id = Number((req.params as any).id), b = (req.body ?? {}) as any, me = req.user!;
+    const kind = ['note', 'close', 'hold'].includes(b.kind) ? b.kind as 'note' | 'close' | 'hold' : null, text = S(b.text, 1000);
+    if (!kind || text.length < 3) return err(reply, 400, 'invalid');
+    const v = (await q('SELECT id,title,state,guided,hiring_manager_id FROM hire_vacancies WHERE id=$1', [id])).rows[0];
+    if (!v || !v.guided) return err(reply, 404, 'not_found');
+    if (v.hiring_manager_id !== me.id) return err(reply, 403, 'forbidden');
+    if (v.state === 'closed' || (kind === 'hold' && v.state === 'hold')) return err(reply, 409, 'state');
+    const row = (await q('INSERT INTO hire_vacancy_asks(vacancy_id,by_id,kind,text) VALUES($1,$2,$3,$4) RETURNING *', [id, me.id, kind, text])).rows[0];
+    // the vacancy's HR people, or every HR when it has none
+    let to = (await q(`SELECT DISTINCT m.user_id FROM hire_vacancy_members m JOIN user_roles r ON r.user_id=m.user_id AND r.role IN ('hr','recruiter')
+      JOIN users u ON u.id=m.user_id WHERE m.vacancy_id=$1 AND u.active AND m.user_id<>$2`, [id, me.id])).rows.map((x) => x.user_id as number);
+    if (!to.length) to = (await q(`SELECT DISTINCT user_id FROM user_roles WHERE role='hr' AND user_id<>$1`, [me.id])).rows.map((x) => x.user_id as number);
+    const title = kind === 'close' ? 'Руководитель просит закрыть вакансию' : kind === 'hold' ? 'Руководитель просит приостановить вакансию' : 'Сообщение руководителя по вакансии';
+    await notify(to, 'hire', `${title}: ${S(v.title, 80)}`, `${me.name}: ${S(text, 300)}`, `#/team/hire?tab=vacancies&open=${id}`);
+    return { ask: row };
+  });
+  app.post('/api/hire/vacancies/:id/asks/:askId/done', HR_ONLY, async (req, reply) => {
+    const p = req.params as any;
+    const r = await q('UPDATE hire_vacancy_asks SET done_at=now(),done_by=$3 WHERE id=$1 AND vacancy_id=$2 AND done_at IS NULL RETURNING id', [Number(p.askId), Number(p.id), req.user!.id]);
+    return r.rowCount ? { ok: true } : err(reply, 404, 'not_found');
   });
   app.put('/api/hire/vacancies/:id/members/:uid', R_ONLY, async (req, reply) => {
     const p = req.params as any, rl = (req.body as any)?.role === 'hm' ? 'hm' : 'recruiter';
