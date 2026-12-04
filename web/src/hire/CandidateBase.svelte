@@ -16,14 +16,14 @@
 
   type Cand = { id: number; first_name: string; last_name: string; middle_name: string; position: string; company: string; phone: string; email: string;
     created_at: string; archived_at: string | null; deleted_at: string | null; do_not_contact: boolean; source: string | null; status: string; in_process: boolean;
-    starred: boolean; resumes: { id: number; filename: string }[] | null; vacancies: { id: number; title: string; state: string; step: string | null; stage: string; bucket: string | null }[] | null;
+    starred: boolean; resumes: { id: number; filename: string }[] | null; vacancies: { id: number; pid: number; title: string; state: string; step: string | null; stage: string; bucket: string | null }[] | null;
     gone: { title: string }[] | null; units: { id: number; name: string }[]; manage: boolean; open_asks: number };
   type Ask = { id: number; applicant_id: number; kind: 'archive' | 'delete' | 'propose'; text: string; created_at: string; done_at: string | null; outcome: string | null; answer: string | null;
     first_name: string; last_name: string; author: string; vacancy_id: number | null; vacancy_title: string | null; mine: boolean };
 
   let view = $state<'active' | 'archive' | 'trash'>('active'), q = $state(''), unit = $state(0), vacancy = $state(0), status = $state(''), starred = $state(false);
   let items: Cand[] = $state([]), total = $state(0), page = $state(1), loading = $state(true), failed = $state(false), asks: Ask[] = $state([]);
-  let adding = $state(false), dialog = $state<null | { kind: 'propose' | 'attach' | 'archive' | 'delete'; c: Cand }>(null), dText = $state(''), dVac = $state(0), busy = $state(false);
+  let adding = $state(false), dialog = $state<null | { kind: 'propose' | 'attach' | 'archive' | 'delete' | 'dnc'; c: Cand }>(null), dText = $state(''), dVac = $state(0), busy = $state(false);
   let answering = $state(0), answerText = $state('');
 
   const qs = (p: number) => new URLSearchParams({ view, page: String(p), ...(q.trim() ? { q: q.trim() } : {}), ...(unit ? { node: String(unit) } : {}),
@@ -74,11 +74,13 @@
     } catch (x) { toast(x instanceof ApiError && x.code === 'in_process' ? tr('Nomzod jarayonda (suhbat, qaror yoki ishga qabul) — avval jarayonni yakunlang.', 'Кандидат в процессе (собеседование, решение или выход) — сначала завершите процесс.') : errText(x), true); }
     await load(false, true);
   }
-  function open(kind: 'propose' | 'attach' | 'archive' | 'delete', c: Cand) { dialog = { kind, c }; dText = ''; dVac = kind === 'attach' || kind === 'propose' ? (openVacs[0]?.id ?? 0) : 0; }
+  function open(kind: 'propose' | 'attach' | 'archive' | 'delete' | 'dnc', c: Cand) { dialog = { kind, c }; dText = ''; dVac = kind === 'attach' || kind === 'propose' ? (openVacs[0]?.id ?? 0) : 0; }
   async function submit(e: Event) {
     e.preventDefault(); const d = dialog; if (!d || busy) return; busy = true;
     try {
       if (d.kind === 'attach') { await api.post(`/api/hire/vacancies/${dVac}/applicants`, { applicant_id: d.c.id }); toast(tr('Vakansiyaga qo‘shildi.', 'Добавлен в вакансию.')); }
+      // HR: a reserve candidate who must not be contacted again (the reason stays in the base)
+      else if (d.kind === 'dnc') { const p = d.c.vacancies?.find((v) => v.bucket === 'reserve'); if (p) await api.post(`/api/hire/workflow/${p.pid}/do-not-contact`, { reason: dText.trim() }); toast(tr('Belgilandi: bog‘lanilmasin.', 'Отмечено: больше не связываться.')); }
       else { await api.post(`/api/hire/base/${d.c.id}/ask`, { kind: d.kind, text: dText.trim(), vacancy_id: d.kind === 'propose' && dVac ? dVac : undefined }); toast(tr('So‘rov yuborildi.', 'Просьба отправлена.')); }
       dialog = null;
     } catch (x) {
@@ -182,6 +184,7 @@
               {#if c.manage || hr}<button class="btn sm" onclick={() => act(c, 'restore')}>{tr('Tiklash', 'Восстановить')}</button>{/if}
             {:else}
               {#if hr && view === 'active' && !c.do_not_contact && openVacs.length}<button class="btn sm" onclick={() => open('attach', c)}>{tr('Vakansiyaga', 'В вакансию')}</button>{/if}
+              {#if hr && view === 'active' && c.status === 'reserve' && !c.do_not_contact && c.vacancies?.some((v) => v.bucket === 'reserve')}<button class="btn sm danger-ghost" onclick={() => open('dnc', c)}>{tr('Bog‘lanilmasin', 'Не связываться')}</button>{/if}
               {#if !hr && view === 'active'}<button class="btn sm" onclick={() => open('propose', c)}>{tr('Taklif qilish', 'Предложить')}</button>{/if}
               {#if c.manage}
                 {#if view === 'archive'}<button class="btn sm" onclick={() => act(c, 'unarchive')}>{tr('Qaytarish', 'Вернуть')}</button>
@@ -205,17 +208,17 @@
   <Modal onclose={() => (dialog = null)}>
     <form class="stack" onsubmit={submit}>
       <h2>{dialog.kind === 'attach' ? tr('Vakansiyaga qo‘shish', 'Добавить в вакансию') : dialog.kind === 'propose' ? tr('Vakansiyaga taklif qilish', 'Предложить в вакансию')
-        : dialog.kind === 'delete' ? tr('O‘chirishni so‘rash', 'Попросить удалить') : tr('Arxivlashni so‘rash', 'Попросить архивировать')}: {name(dialog.c)}</h2>
+        : dialog.kind === 'delete' ? tr('O‘chirishni so‘rash', 'Попросить удалить') : dialog.kind === 'dnc' ? tr('Boshqa bog‘lanilmasin', 'Больше не связываться') : tr('Arxivlashni so‘rash', 'Попросить архивировать')}: {name(dialog.c)}</h2>
       {#if dialog.kind === 'attach' || dialog.kind === 'propose'}
         <label class="f">{tr('Vakansiya', 'Вакансия')}<select bind:value={dVac} required={dialog.kind === 'attach'}>
           {#if dialog.kind === 'propose'}<option value={0}>{tr('Aniq vakansiyasiz — HR o‘zi tanlaydi', 'Без конкретной вакансии — выберет HR')}</option>{/if}
           {#each openVacs as v (v.id)}<option value={v.id}>{v.title}</option>{/each}</select></label>
       {/if}
       {#if dialog.kind !== 'attach'}
-        <p class="muted">{dialog.kind === 'propose' ? tr('So‘rov HR’ga boradi: HR nomzodni vakansiyaga qo‘shadi yoki javob yozadi.', 'Просьба уйдёт HR: HR добавит кандидата в вакансию или ответит.')
+        <p class="muted">{dialog.kind === 'dnc' ? tr('Nomzod rezervdan chiqadi va boshqa vakansiyaga qo‘shilmaydi. Sabab bazada saqlanadi.', 'Кандидат уйдёт из резерва, его нельзя будет добавить в другие вакансии. Причина сохранится в базе.') : dialog.kind === 'propose' ? tr('So‘rov HR’ga boradi: HR nomzodni vakansiyaga qo‘shadi yoki javob yozadi.', 'Просьба уйдёт HR: HR добавит кандидата в вакансию или ответит.')
           : tr('So‘rov nomzod bo‘limining rahbariga boradi — u arxivlaydi yoki o‘chiradi (savatda 30 kun turadi).', 'Просьба уйдёт руководителю подразделения кандидата — он архивирует или удалит (30 дней в корзине).')}</p>
         <textarea bind:value={dText} rows="3" maxlength="1000" required={dialog.kind !== 'propose'} minlength={dialog.kind !== 'propose' ? 3 : undefined} aria-label={tr('Izoh', 'Комментарий')}
-          placeholder={dialog.kind === 'propose' ? tr('Nega mos keladi (ixtiyoriy)', 'Почему подходит (необязательно)') : tr('Sabab: masalan, dublikat yoki eskirgan', 'Причина: например, дубль или устарело')}></textarea>
+          placeholder={dialog.kind === 'dnc' ? tr('Nega bog‘lanilmasin', 'Почему больше не связываться') : dialog.kind === 'propose' ? tr('Nega mos keladi (ixtiyoriy)', 'Почему подходит (необязательно)') : tr('Sabab: masalan, dublikat yoki eskirgan', 'Причина: например, дубль или устарело')}></textarea>
       {/if}
       <div class="row"><button class="btn grad" disabled={busy || (dialog.kind === 'attach' && !dVac)}>{dialog.kind === 'attach' ? tr('Qo‘shish', 'Добавить') : tr('Yuborish', 'Отправить')}</button>
         <button type="button" class="btn" onclick={() => (dialog = null)}>{tr('Bekor qilish', 'Отмена')}</button></div>

@@ -1122,7 +1122,7 @@ export async function hireRoutes(app: FastifyInstance) {
         s.name AS source, count(*) OVER() AS total, (${BASE_STATUS}) AS status, ${IN_PROCESS} AS in_process,
         EXISTS(SELECT 1 FROM hire_applicant_stars st WHERE st.applicant_id=a.id AND st.user_id=$1) AS starred,
         (SELECT json_agg(json_build_object('id',r.id,'filename',r.filename) ORDER BY r.id DESC) FROM hire_resumes r WHERE r.applicant_id=a.id) AS resumes,
-        (SELECT json_agg(json_build_object('id',v.id,'title',v.title,'state',v.state,'step',p.flow_step,'stage',st2.type,'bucket',p.guided_bucket) ORDER BY p.created_at DESC)
+        (SELECT json_agg(json_build_object('id',v.id,'pid',p.id,'title',v.title,'state',v.state,'step',p.flow_step,'stage',st2.type,'bucket',p.guided_bucket) ORDER BY p.created_at DESC)
            FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id JOIN hire_statuses st2 ON st2.id=p.status_id WHERE p.applicant_id=a.id) AS vacancies,
         (SELECT json_agg(json_build_object('title',x.vacancy_title,'node_id',x.node_id)) FROM hire_applicant_units x WHERE x.applicant_id=a.id AND x.vacancy_id IS NULL AND x.vacancy_title<>'') AS gone,
         (SELECT array_agg(DISTINCT x.node_id) FROM hire_applicant_units x WHERE x.applicant_id=a.id) AS node_ids,
