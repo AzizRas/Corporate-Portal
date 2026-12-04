@@ -16,7 +16,7 @@
   import Interviews from './Interviews.svelte';
   import NotifyBell from '../components/NotifyBell.svelte';
   import RequestsInbox from './RequestsInbox.svelte';
-  import { notif } from '../lib/notify.svelte';
+  import { notif, markRead } from '../lib/notify.svelte';
   const uz = $derived(app.lang==='uz');
   const tr=(a:string,b:string)=>uz?a:b;
   const hr=$derived(app.user?.roles.includes('hr')??false), admin=$derived(has('admin'));
@@ -27,6 +27,8 @@
   let form=$state({starts_local:'',kind:'office',place:'',link:'',people:[] as number[],duration_min:60});
   let push=$state('loading');
   let queue: ReturnType<typeof Queue> | undefined = $state();
+  // «Новая заявка», or «Изменить» / «Подать снова» / «Повторить заявку» from «Мои заявки» (the form starts from that request)
+  let reqPrefill: Record<string, any> | null = $state(null), reqEditId = $state(0);
   let newRequest = $state(false), toStage = $state(0), reasonId = $state(0);
   const stages = $derived(hs.meta?.statuses.filter(s => s.active) ?? []);
   const rejectionStage = $derived(stages.find(s => s.id === toStage)?.type === 'rejected');
@@ -107,8 +109,14 @@
   let inbox:RequestsInbox|undefined=$state();
   // HR: requests from department heads that wait for HR (shown on the «Вакансии» tab); refreshed when a notification arrives and every minute
   let reqCount=$state(0);
+  // the head: HR approved / declined a request or opened a vacancy for them — unread notifications leading to «Мои заявки».
+  // They show as a badge on the tab; opening the tab reads them and marks those requests «Новое»
+  const myReqNotes=$derived(asker?notif.items.filter((n:any)=>!n.read&&String(n.link??'').includes('tab=myrequests')):[]);
+  let freshSince=$state('');
+  $effect(()=>{if(tab!=='myrequests'||!myReqNotes.length)return;const oldest=Math.min(...myReqNotes.map((n:any)=>Date.parse(n.created_at)));
+    freshSince=new Date(oldest-60_000).toISOString();void markRead(myReqNotes.map((n:any)=>n.id));});
   const hrWaits=(r:any)=>r.data?.guided&&r.status==='new'&&(!r.approval_status||r.approval_status==='approved'||r.approval_status==='unassigned');
-  async function countRequests(){if(!hr)return;try{reqCount=(await api.get('/api/hire/requests')).requests.filter(hrWaits).length;}catch{/* keep the last count */}}
+  async function countRequests(){if(!hr)return;try{const [r,a]=await Promise.all([api.get('/api/hire/requests'),api.get('/api/hire/asks')]);reqCount=r.requests.filter(hrWaits).length+a.asks.filter((x:any)=>!x.done_at).length;}catch{/* keep the last count */}}
   $effect(()=>{void notif.unread;void tab;countRequests();});
   // a new notification (a head's request, a decision): the open queue shows it without a reload
   let seenUnread=-1;
@@ -131,7 +139,7 @@
 </section>{/if}
 <nav class="guide-tabs" aria-label={tr('Ishga qabul qilish bo‘limlari','Разделы найма')}>
   {#if standalone}<a class="btn" href="#/team">← {tr('Mening jamoam','Моя команда')}</a>{/if}
-  {#each tabs as t}<button class="btn" class:grad={tab===t[0]} aria-current={tab===t[0]?'page':undefined} onclick={()=>goTab(t[0])}>{t[1]}{t[0]==='interviews'&&data?` (${openInterviews.length})`:''}{t[0]==='decisions'&&decisionsCount?` (${decisionsCount})`:''}{#if t[0]==='requests'&&hr&&reqCount}<span class="req-badge" title={tr('HR tasdig‘ini kutayotgan arizalar','Заявки, ожидающие HR')}>{reqCount}</span>{/if}</button>{/each}
+  {#each tabs as t}<button class="btn" class:grad={tab===t[0]} aria-current={tab===t[0]?'page':undefined} onclick={()=>goTab(t[0])}>{t[1]}{t[0]==='interviews'&&data?` (${openInterviews.length})`:''}{t[0]==='decisions'&&decisionsCount?` (${decisionsCount})`:''}{#if t[0]==='myrequests'&&myReqNotes.length}<span class="req-badge" title={tr('HR javob berdi','Есть ответ HR')}>{myReqNotes.length}</span>{/if}{#if t[0]==='requests'&&hr&&reqCount}<span class="req-badge" title={tr('HR tasdig‘ini kutayotgan arizalar','Заявки, ожидающие HR')}>{reqCount}</span>{/if}</button>{/each}
   {#if standalone}<span class="team-bell"><NotifyBell /></span>{/if}
 </nav>
 {#if error&&!modal}<div class="alert" role="alert">{error} <button class="btn" onclick={load}>{tr('Qayta urinish','Повторить')}</button></div>{/if}
@@ -139,7 +147,7 @@
 {:else if tab==='decisions'}<Decisions oncount={n=>decisionsCount=n} />
 {:else if tab==='vacancies'}<Vacancies immersive={standalone} bind:vacancyId={vacancyFilter} />
 {:else if tab==='requests'&&hr}<RequestsInbox bind:this={inbox} mode="hr" onnew={()=>newRequest=true} oncount={n=>reqCount=n} />
-{:else if tab==='myrequests'||tab==='requests'}<RequestsInbox bind:this={inbox} mode="head" onnew={()=>newRequest=true} />
+{:else if tab==='myrequests'||tab==='requests'}<RequestsInbox bind:this={inbox} mode="head" {freshSince} onnew={()=>{reqPrefill=null;reqEditId=0;newRequest=true;}} onedit={(id,d)=>{reqPrefill=d;reqEditId=id;newRequest=true;}} onrepeat={(d)=>{reqPrefill=d;reqEditId=0;newRequest=true;}} />
 {:else if !data}<p>{tr('Yuklanmoqda…','Загрузка…')}</p>
 {:else if tab==='interviews'}
   {#if calendarVacancies.length}<label class="f interview-vacancy">{tr('Vakansiya','Вакансия')}<select bind:value={vacancyFilter}><option value={0}>{tr('Barcha vakansiyalar','Все вакансии')}</option>{#each calendarVacancies as v}<option value={v.id}>{v.title}</option>{/each}</select></label>{/if}
@@ -201,7 +209,7 @@
   </div>
 {/if}
 
-{#if newRequest}<Requests guided modalOnly initialOpen direct onclose={()=>{newRequest=false;void inbox?.load();void queue?.refresh();}} />{/if}
+{#if newRequest}<Requests guided modalOnly initialOpen direct prefill={reqPrefill} editId={reqEditId} onclose={()=>{newRequest=false;reqPrefill=null;reqEditId=0;void inbox?.load();void queue?.refresh();}} />{/if}
 {#if modal?.kind==='add'}<AddCandidate vacancyId={modal.p.id} batchFirst={tab==='queue'} onclose={()=>{modal=null;void queue?.refresh();}} ondone={()=>{const vacancyId=modal.p.id;addVacancy=vacancyId;vacancyFilter=vacancyId;candidateGroup='all';void completed(false);}} />
 {:else if modal}<Modal onclose={()=>{if(!busy){modal=null;error='';}}}>
   <form class="stack" onsubmit={submit}>

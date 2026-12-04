@@ -7,7 +7,7 @@
   import Modal from '../components/Modal.svelte';
   import { hs, toast, errText, ht, hg, fmtD, OPENING_REASONS } from './store.svelte';
 
-  let { guided = false, onopenCandidates = () => {}, onchanged = () => {}, modalOnly = false, initialOpen = false, direct = false, initialSource = 'new', onclose = () => {} }: { guided?: boolean; onopenCandidates?: (vacancyId: number) => void; onchanged?: () => void; modalOnly?: boolean; initialOpen?: boolean; direct?: boolean; initialSource?: 'new'|'previous'; onclose?: () => void } = $props();
+  let { guided = false, onopenCandidates = () => {}, onchanged = () => {}, modalOnly = false, initialOpen = false, direct = false, initialSource = 'new', onclose = () => {}, prefill = null, editId = 0 }: { guided?: boolean; onopenCandidates?: (vacancyId: number) => void; onchanged?: () => void; modalOnly?: boolean; initialOpen?: boolean; direct?: boolean; initialSource?: 'new'|'previous'; onclose?: () => void; prefill?: Record<string, any> | null; editId?: number } = $props();
   let busy = $state(false);
   let items: any[] = $state([]), loading = $state(true), creating = $state(false), createStep = $state<'choose'|'form'>('choose'), requestSource = $state<'new'|'previous'>('new'), data: Record<string, any> = $state({ quota: 1 }), err = $state(''), declining: null | number = $state(null), approvalRejecting: null | number = $state(null), approvalRejectNote = $state(''), closing: any = $state(null), note = $state(''), closeNote = $state('');
   onMount(() => { if (initialOpen) { creating = true; requestSource = initialSource; if (direct) continueCreate(); } });
@@ -69,6 +69,9 @@
       const previous = structuredClone(previousRequests[0].data ?? {});
       delete previous.guided;
       data = previous;
+    } else if (prefill) {
+      // «Изменить» / «Подать снова» / «Повторить заявку» from «Мои заявки»: the form starts from that request
+      data = structuredClone($state.snapshot(prefill)); delete data.guided;
     } else data = { quota: 1 };
     if (headMode) { delete data.dept_id; delete data.category; api.get<typeof form>('/api/hire/requests/form').then((r) => { form = r; nodeId = r.nodes[0]?.id ?? 0; }).catch(() => {}); }
     createStep = 'form';
@@ -79,6 +82,10 @@
     try {
       if (headMode && reasonKey !== 'replace') delete data.replaces_id;
       if (headMode && reasonKey !== 'new') delete data.reason_note;
+      if (editId) {
+        await api.patch(`/api/hire/requests/${editId}`, { data, ...(nodeId ? { node_id: nodeId } : {}) }); closeCreate(); data = {};
+        toast(tr('Ariza yangilandi, HR’ga xabar berildi.', 'Заявка изменена, HR уведомлён.')); onchanged(); return;
+      }
       const r = await api.post('/api/hire/requests', { data, guided, ...(headMode && nodeId ? { node_id: nodeId } : {}) }); closeCreate(); data = {};
       toast(r.vacancy ? (app.lang==='uz'?'Vakansiya ochildi, bo‘lim rahbariga xabar yuborildi.':'Вакансия открыта, руководитель отдела уведомлён.')
         : guided ? (app.lang==='uz'?'Ariza HR’ga yuborildi. Tasdiqlangach vakansiya ochiladi.':'Заявка отправлена в HR. После одобрения откроется вакансия.') : ht('hReqSent'));
@@ -168,7 +175,7 @@
   <Modal wide={createStep === 'form'} onclose={closeCreate}>
     {#if createStep === 'choose'}
       <section class="stack request-choice">
-        <header class="request-form-head"><h2>{ht('hNewReq')}</h2><button type="button" class="request-close" aria-label={app.lang==='uz'?'Yopish':'Закрыть'} onclick={closeCreate}>×</button></header>
+        <header class="request-form-head"><h2>{editId ? tr('Arizani o‘zgartirish', 'Изменить заявку') : ht('hNewReq')}</h2><button type="button" class="request-close" aria-label={app.lang==='uz'?'Yopish':'Закрыть'} onclick={closeCreate}>×</button></header>
         <label><input type="radio" name="request-source" value="new" bind:group={requestSource} /> {app.lang==='uz'?'Yangi ariza':'Новая заявка'}</label>
         <label class:disabled-choice={!previousRequests.length}><input type="radio" name="request-source" value="previous" bind:group={requestSource} disabled={!previousRequests.length} /> {app.lang==='uz'?'Oldingi arizadagi matnni qo‘llash':'Подставить текст из прошлой заявки'}</label>
         {#if requestSource==='previous' && previousRequests.length}<p class="muted small">{app.lang==='uz'?'Oxirgi yuborilgan ariza ma’lumotlari olinadi.':'Будут подставлены данные последней отправленной заявки.'}</p>{/if}
@@ -176,7 +183,7 @@
       </section>
     {:else}
       <form class="stack request-form" onsubmit={create}>
-        <header class="request-form-head"><h2>{ht('hNewReq')}</h2><button type="button" class="request-close" aria-label={app.lang==='uz'?'Yopish':'Закрыть'} onclick={closeCreate}>×</button></header>
+        <header class="request-form-head"><h2>{editId ? tr('Arizani o‘zgartirish', 'Изменить заявку') : ht('hNewReq')}</h2><button type="button" class="request-close" aria-label={app.lang==='uz'?'Yopish':'Закрыть'} onclick={closeCreate}>×</button></header>
         <div class="request-form-grid">
           <div class="request-main-fields">
             {#if headMode && form.nodes.length > 1}<label class="f">{tr('Bo‘linma','Подразделение')} *<select bind:value={nodeId} required>{#each form.nodes as n (n.id)}<option value={n.id}>{n.name}</option>{/each}</select></label>{/if}
@@ -207,7 +214,7 @@
           </aside>
         </div>
         {#if err}<p class="alert">{err}</p>{/if}
-        <div class="row request-actions"><button class="btn grad" disabled={busy || drafting}>{headMode ? tr('HR’ga yuborish','Отправить в HR') : app.lang==='uz'?'Saqlash':'Сохранить'}</button><button type="button" class="btn" disabled={busy} onclick={closeCreate}>{ht('hCancel')}</button></div>
+        <div class="row request-actions"><button class="btn grad" disabled={busy || drafting}>{editId ? tr('Saqlash','Сохранить изменения') : headMode ? tr('HR’ga yuborish','Отправить в HR') : app.lang==='uz'?'Saqlash':'Сохранить'}</button><button type="button" class="btn" disabled={busy} onclick={closeCreate}>{ht('hCancel')}</button></div>
       </form>
     {/if}
   </Modal>

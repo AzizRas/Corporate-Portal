@@ -537,7 +537,7 @@ export async function hireRoutes(app: FastifyInstance) {
       // who decides on this vacancy's candidates: a drop on «Решение руководителя» sends the candidate to this head
       head: v.guided && v.hiring_manager_id ? (await q('SELECT id,name FROM users WHERE id=$1 AND active', [v.hiring_manager_id])).rows[0] ?? null : null,
       members: (await q('SELECT m.role,u.id,u.name FROM hire_vacancy_members m JOIN users u ON u.id=m.user_id WHERE m.vacancy_id=$1', [v.id])).rows,
-      asks: v.guided ? (await q(`SELECT a.id,a.kind,a.text,a.created_at,a.done_at,u.name AS author,d.name AS done_by_name FROM hire_vacancy_asks a
+      asks: v.guided ? (await q(`SELECT a.id,a.kind,a.text,a.created_at,a.done_at,a.outcome,a.answer,u.name AS author,d.name AS done_by_name FROM hire_vacancy_asks a
         JOIN users u ON u.id=a.by_id LEFT JOIN users d ON d.id=a.done_by WHERE a.vacancy_id=$1 ORDER BY a.id DESC LIMIT 20`, [v.id])).rows : [],
       reasons: (await q('SELECT * FROM hire_reject_reasons WHERE active ORDER BY id')).rows,
     };
@@ -610,40 +610,152 @@ export async function hireRoutes(app: FastifyInstance) {
       await c.query('UPDATE hire_vacancies SET state=$1,close_reason=$2,close_note=$3,closed_at=$4,updated_at=now() WHERE id=$5',
         [next, reason, closeNote, closedAt, v.id]);
       await stateLog(c, v.id, next, req.user!.id);
-      if (next === 'closed' || next === 'hold') await c.query(`UPDATE hire_vacancy_asks SET done_at=now(),done_by=$2 WHERE vacancy_id=$1 AND done_at IS NULL AND kind=$3`, [v.id, req.user!.id, next === 'closed' ? 'close' : 'hold']);
-      return { id: v.id, told: v.guided && next === 'closed' && v.hiring_manager_id && v.hiring_manager_id !== req.user!.id ? { head: v.hiring_manager_id as number, title: v.title as string, reason, note: closeNote } : null };
+      const answered = next === 'closed' ? ['close'] : next === 'hold' ? ['hold'] : v.state === 'closed' ? ['reopen'] : ['resume'];
+      await c.query(`UPDATE hire_vacancy_asks SET done_at=now(),done_by=$2,outcome='done' WHERE vacancy_id=$1 AND done_at IS NULL AND kind=ANY($3::text[])`, [v.id, req.user!.id, answered]);
+      const reopened = v.guided && next === 'open' && v.hiring_manager_id && v.hiring_manager_id !== req.user!.id ? { head: v.hiring_manager_id as number, title: v.title as string, again: v.state === 'closed' } : null;
+      return { id: v.id, reopened, told: v.guided && next === 'closed' && v.hiring_manager_id && v.hiring_manager_id !== req.user!.id ? { head: v.hiring_manager_id as number, title: v.title as string, reason, note: closeNote } : null };
     });
     if ('error' in result && result.error) {
       const code = result.error === 'not_found' ? 404 : result.error === 'forbidden' ? 403 : result.error === 'close_note_required' ? 400 : 409;
       return err(reply, code, result.error, 'remaining' in result ? { remaining: result.remaining } : {});
     }
     // the head the vacancy was opened for learns that it is closed, and why
+    if ('reopened' in result && result.reopened) await notify([result.reopened.head], 'hire', `${result.reopened.again ? 'Вакансия снова открыта' : 'Вакансия возобновлена'}: ${S(result.reopened.title, 80)}`, `HR: ${req.user!.name}`, '#/team/hire?tab=myrequests');
     if (result.told) await notify([result.told.head], 'hire', `Вакансия закрыта: ${S(result.told.title, 80)}`,
       result.told.reason === 'filled' ? 'Все места заняты.' : `Причина: ${S(result.told.note, 300)}`, '#/team/hire?tab=myrequests');
     return { vacancy: await vacRow(result.id) };
   });
-  // the deciding head: «Написать HR» / «Попросить закрыть» / «Попросить приостановить»; HR closes or pauses the vacancy itself
+  // ---------- what a head asks HR about a vacancy or a request («Мои заявки», the vacancy window) ----------
+  // HR closes, pauses, reopens and deletes; the head asks, with a reason. HR answers: done (or the state change does it) / declined.
+  type AskKind = 'note' | 'close' | 'hold' | 'reopen' | 'resume' | 'delete';
+  const ASK_TITLE: Record<AskKind, string> = {
+    note: 'Сообщение руководителя по вакансии', close: 'Руководитель просит закрыть вакансию', hold: 'Руководитель просит приостановить вакансию',
+    reopen: 'Руководитель просит открыть вакансию снова', resume: 'Руководитель просит возобновить вакансию', delete: 'Руководитель просит удалить',
+  };
+  // which asks make sense for a vacancy in this state
+  const askFits = (kind: AskKind, state: string) => kind === 'delete' || (kind === 'reopen' ? state === 'closed' : kind === 'resume' ? state === 'hold'
+    : kind === 'hold' ? state === 'open' : state !== 'closed');
+  async function hrPeople(vacancyId: number | null, except: number) {
+    let to = vacancyId ? (await q(`SELECT DISTINCT m.user_id FROM hire_vacancy_members m JOIN user_roles r ON r.user_id=m.user_id AND r.role IN ('hr','recruiter')
+      JOIN users u ON u.id=m.user_id WHERE m.vacancy_id=$1 AND u.active AND m.user_id<>$2`, [vacancyId, except])).rows.map((x) => x.user_id as number) : [];
+    if (!to.length) to = (await q(`SELECT DISTINCT user_id FROM user_roles WHERE role='hr' AND user_id<>$1`, [except])).rows.map((x) => x.user_id as number);
+    return to;
+  }
+  async function createAsk(reply: import('fastify').FastifyReply, me: AuthUser, target: { vacancyId: number | null; requestId: number | null; title: string }, kind: AskKind, text: string) {
+    const dup = (await q(`SELECT 1 FROM hire_vacancy_asks WHERE done_at IS NULL AND kind=$1 AND by_id=$2 AND (vacancy_id=$3 OR request_id=$4)`, [kind, me.id, target.vacancyId, target.requestId])).rows.length;
+    if (dup && kind !== 'note') return err(reply, 409, 'already_asked');
+    const row = (await q('INSERT INTO hire_vacancy_asks(vacancy_id,request_id,by_id,kind,text) VALUES($1,$2,$3,$4,$5) RETURNING *', [target.vacancyId, target.requestId, me.id, kind, text])).rows[0];
+    await notify(await hrPeople(target.vacancyId, me.id), 'hire', `${ASK_TITLE[kind]}: ${S(target.title, 80)}`, `${me.name}: ${S(text, 300)}`,
+      target.vacancyId && kind !== 'delete' ? `#/team/hire?tab=vacancies&open=${target.vacancyId}` : '#/team/hire?tab=requests');
+    return { ask: row };
+  }
   app.post('/api/hire/vacancies/:id/ask', R_OR_H, async (req, reply) => {
     const id = Number((req.params as any).id), b = (req.body ?? {}) as any, me = req.user!;
-    const kind = ['note', 'close', 'hold'].includes(b.kind) ? b.kind as 'note' | 'close' | 'hold' : null, text = S(b.text, 1000);
+    const kind = (Object.keys(ASK_TITLE) as AskKind[]).find((k) => k === b.kind) ?? null, text = S(b.text, 1000);
     if (!kind || text.length < 3) return err(reply, 400, 'invalid');
     const v = (await q('SELECT id,title,state,guided,hiring_manager_id FROM hire_vacancies WHERE id=$1', [id])).rows[0];
     if (!v || !v.guided) return err(reply, 404, 'not_found');
     if (v.hiring_manager_id !== me.id) return err(reply, 403, 'forbidden');
-    if (v.state === 'closed' || (kind === 'hold' && v.state === 'hold')) return err(reply, 409, 'state');
-    const row = (await q('INSERT INTO hire_vacancy_asks(vacancy_id,by_id,kind,text) VALUES($1,$2,$3,$4) RETURNING *', [id, me.id, kind, text])).rows[0];
-    // the vacancy's HR people, or every HR when it has none
-    let to = (await q(`SELECT DISTINCT m.user_id FROM hire_vacancy_members m JOIN user_roles r ON r.user_id=m.user_id AND r.role IN ('hr','recruiter')
-      JOIN users u ON u.id=m.user_id WHERE m.vacancy_id=$1 AND u.active AND m.user_id<>$2`, [id, me.id])).rows.map((x) => x.user_id as number);
-    if (!to.length) to = (await q(`SELECT DISTINCT user_id FROM user_roles WHERE role='hr' AND user_id<>$1`, [me.id])).rows.map((x) => x.user_id as number);
-    const title = kind === 'close' ? 'Руководитель просит закрыть вакансию' : kind === 'hold' ? 'Руководитель просит приостановить вакансию' : 'Сообщение руководителя по вакансии';
-    await notify(to, 'hire', `${title}: ${S(v.title, 80)}`, `${me.name}: ${S(text, 300)}`, `#/team/hire?tab=vacancies&open=${id}`);
-    return { ask: row };
+    if (!askFits(kind, v.state)) return err(reply, 409, 'state');
+    return createAsk(reply, me, { vacancyId: id, requestId: null, title: v.title }, kind, text);
+  });
+  // a request without a vacancy (waiting, declined, withdrawn): its author may only ask HR to delete it
+  app.post('/api/hire/requests/:id/ask', R_OR_H, async (req, reply) => {
+    const id = Number((req.params as any).id), b = (req.body ?? {}) as any, me = req.user!, text = S(b.text, 1000);
+    if (b.kind !== 'delete' || text.length < 3) return err(reply, 400, 'invalid');
+    const r = (await q('SELECT id,requester_id,vacancy_id,data FROM hire_requests WHERE id=$1', [id])).rows[0];
+    if (!r) return err(reply, 404, 'not_found');
+    if (r.requester_id !== me.id) return err(reply, 403, 'forbidden');
+    if (r.vacancy_id) return err(reply, 409, 'has_vacancy');
+    return createAsk(reply, me, { vacancyId: null, requestId: id, title: r.data?.title ?? `№${id}` }, 'delete', text);
+  });
+  // HR: every ask (open first); a head: their own
+  app.get('/api/hire/asks', R_OR_H, async (req) => {
+    const me = req.user!, hr = me.roles.includes('hr') || me.roles.includes('recruiter');
+    return { asks: (await q(`SELECT a.id,a.kind,a.text,a.created_at,a.done_at,a.outcome,a.answer,a.vacancy_id,a.request_id,a.by_id,u.name AS author,d.name AS done_by_name,
+        COALESCE(v.title, r.data->>'title') AS title, v.state AS vacancy_state
+      FROM hire_vacancy_asks a JOIN users u ON u.id=a.by_id LEFT JOIN users d ON d.id=a.done_by
+      LEFT JOIN hire_vacancies v ON v.id=a.vacancy_id LEFT JOIN hire_requests r ON r.id=a.request_id
+      WHERE ${hr ? 'true' : 'a.by_id=$1'} ORDER BY (a.done_at IS NULL) DESC, a.id DESC LIMIT 200`, hr ? [] : [me.id])).rows };
+  });
+  // HR answers an ask by hand: done, or declined with an answer the head sees
+  async function answerAsk(reply: import('fastify').FastifyReply, me: AuthUser, askId: number, vacancyId: number | null, outcome: 'done' | 'declined', answer: string) {
+    if (outcome === 'declined' && answer.length < 3) return err(reply, 400, 'invalid');
+    const r = (await q(`UPDATE hire_vacancy_asks a SET done_at=now(),done_by=$2,outcome=$3,answer=NULLIF($4,'')
+      WHERE a.id=$1 AND a.done_at IS NULL AND ($5::int IS NULL OR a.vacancy_id=$5)
+      RETURNING a.by_id,a.kind,COALESCE((SELECT title FROM hire_vacancies WHERE id=a.vacancy_id),(SELECT data->>'title' FROM hire_requests WHERE id=a.request_id)) AS title`,
+      [askId, me.id, outcome, answer, vacancyId])).rows[0];
+    if (!r) return err(reply, 404, 'not_found');
+    if (outcome === 'declined') await notify([r.by_id], 'hire', `HR отклонил просьбу: ${S(r.title, 80)}`, S(answer, 300), '#/team/hire?tab=myrequests');
+    return { ok: true };
+  }
+  app.post('/api/hire/asks/:id/answer', HR_ONLY, async (req, reply) => {
+    const b = (req.body ?? {}) as any;
+    return answerAsk(reply, req.user!, Number((req.params as any).id), null, b.outcome === 'declined' ? 'declined' : 'done', S(b.answer, 1000));
   });
   app.post('/api/hire/vacancies/:id/asks/:askId/done', HR_ONLY, async (req, reply) => {
     const p = req.params as any;
-    const r = await q('UPDATE hire_vacancy_asks SET done_at=now(),done_by=$3 WHERE id=$1 AND vacancy_id=$2 AND done_at IS NULL RETURNING id', [Number(p.askId), Number(p.id), req.user!.id]);
-    return r.rowCount ? { ok: true } : err(reply, 404, 'not_found');
+    return answerAsk(reply, req.user!, Number(p.askId), Number(p.id), 'done', '');
+  });
+
+  // ---------- «Мои заявки»: the head edits or withdraws a request HR has not decided yet ----------
+  async function ownWaiting(reply: import('fastify').FastifyReply, me: AuthUser, id: number) {
+    const r = (await q('SELECT * FROM hire_requests WHERE id=$1', [id])).rows[0];
+    if (!r) return err(reply, 404, 'not_found');
+    if (r.requester_id !== me.id) return err(reply, 403, 'forbidden');
+    if (r.status !== 'new' || !r.data?.guided) return err(reply, 409, 'decided');
+    return r;
+  }
+  app.patch('/api/hire/requests/:id', R_OR_H, async (req, reply) => {
+    const me = req.user!, id = Number((req.params as any).id);
+    const r = await ownWaiting(reply, me, id); if (reply.sent) return r;
+    const data = ((req.body as any)?.data ?? {}) as Record<string, unknown>;
+    const cf = await cleanRequestFields(data);
+    if ('field' in cf) return err(reply, 400, 'invalid', { field: cf.field });
+    const hd = await headRequestData(me.id, data, cf.clean, I((req.body as any)?.node_id) || 0);
+    if ('field' in hd) return err(reply, 400, 'invalid', { field: hd.field });
+    const row = (await q(`UPDATE hire_requests SET data=$2,node_id=COALESCE($3,node_id) WHERE id=$1 AND status='new' RETURNING *`, [id, JSON.stringify(cf.clean), hd.node])).rows[0];
+    if (!row) return err(reply, 409, 'decided');
+    await notify(await hrPeople(null, me.id), 'hire', `Заявка изменена: ${S(cf.clean.title, 80)}`, `${me.name} изменил(а) заявку — она ждёт решения`, '#/team/hire?tab=requests');
+    return { request: row };
+  });
+  app.post('/api/hire/requests/:id/withdraw', R_OR_H, async (req, reply) => {
+    const me = req.user!, id = Number((req.params as any).id);
+    const r = await ownWaiting(reply, me, id); if (reply.sent) return r;
+    const row = (await q(`UPDATE hire_requests SET status='withdrawn',decided_by=$2,decided_at=now(),note=$3 WHERE id=$1 AND status='new' RETURNING *`,
+      [id, me.id, S((req.body as any)?.note, 500)])).rows[0];
+    if (!row) return err(reply, 409, 'decided');
+    await notify(await hrPeople(null, me.id), 'hire', `Заявка отозвана: ${S(r.data?.title, 80)}`, `${me.name} отозвал(а) заявку`, '#/team/hire?tab=requests');
+    return { request: row };
+  });
+
+  // ---------- HR deletes a request or a vacancy, at any time ----------
+  // A request and the vacancy opened from it go together. Candidates stay in the base; their way through this vacancy goes.
+  async function deleteHiring(me: AuthUser, vacancyIds: number[], requestIds: number[]) {
+    const told = await tx(async (c) => {
+      const vs = vacancyIds.length ? (await c.query('SELECT id,title,hiring_manager_id FROM hire_vacancies WHERE id=ANY($1::int[]) FOR UPDATE', [vacancyIds])).rows : [];
+      const rs = (await c.query('SELECT id,requester_id,vacancy_id,data FROM hire_requests WHERE id=ANY($1::int[]) OR vacancy_id=ANY($2::int[])', [requestIds, vacancyIds])).rows;
+      const people = new Map<number, string>();
+      for (const v of vs) if (v.hiring_manager_id) people.set(v.hiring_manager_id, v.title);
+      for (const r of rs) people.set(r.requester_id, r.data?.title ?? `№${r.id}`);
+      const vids = [...new Set([...vs.map((v) => v.id as number), ...rs.map((r) => r.vacancy_id as number).filter(Boolean)])];
+      await c.query('DELETE FROM hire_requests WHERE id=ANY($1::int[])', [rs.map((r) => r.id)]);
+      if (vids.length) await c.query('DELETE FROM hire_vacancies WHERE id=ANY($1::int[])', [vids]);
+      return [...people].filter(([uid]) => uid !== me.id);
+    });
+    for (const [uid, title] of told) await notify([uid], 'hire', `HR удалил: ${S(title, 80)}`, `Удалил(а): ${me.name}`, '#/team/hire?tab=myrequests');
+  }
+  app.delete('/api/hire/requests/:id', HR_ONLY, async (req, reply) => {
+    const id = Number((req.params as any).id);
+    if (!(await q('SELECT 1 FROM hire_requests WHERE id=$1', [id])).rows.length) return err(reply, 404, 'not_found');
+    await deleteHiring(req.user!, [], [id]);
+    return { ok: true };
+  });
+  app.delete('/api/hire/vacancies/:id', HR_ONLY, async (req, reply) => {
+    const id = Number((req.params as any).id);
+    if (!(await q('SELECT 1 FROM hire_vacancies WHERE id=$1', [id])).rows.length) return err(reply, 404, 'not_found');
+    await deleteHiring(req.user!, [id], []);
+    return { ok: true };
   });
   app.put('/api/hire/vacancies/:id/members/:uid', R_ONLY, async (req, reply) => {
     const p = req.params as any, rl = (req.body as any)?.role === 'hm' ? 'hm' : 'recruiter';
@@ -680,13 +792,13 @@ export async function hireRoutes(app: FastifyInstance) {
     const u = req.user!;
     // История заявки доступна HR и только её автору, включая администратора без роли HR.
     const rows = u.roles.includes('hr')
-      ? (await q(`SELECT r.*,u.name AS requester,db.name AS decided_by_name,(SELECT name FROM users WHERE id=(r.data->>'replaces_id')::int) AS replaces_name,v.title AS vacancy_title,v.state AS vacancy_state,v.quota AS vacancy_quota,v.close_note AS vacancy_close_note,
+      ? (await q(`SELECT r.*,u.name AS requester,db.name AS decided_by_name,(SELECT name FROM users WHERE id=(r.data->>'replaces_id')::int) AS replaces_name,v.title AS vacancy_title,v.state AS vacancy_state,v.quota AS vacancy_quota,v.close_note AS vacancy_close_note,v.close_reason AS vacancy_close_reason,v.closed_at AS vacancy_closed_at,
           a.status AS approval_status,a.reviewer_id AS approval_reviewer_id,ru.name AS approval_reviewer,a.note AS approval_note,a.decided_at AS approval_decided_at,
           (SELECT count(*)::int FROM hire_pipeline p WHERE p.vacancy_id=v.id AND
             ((v.guided AND p.flow_step IN ('ready','hired')) OR (NOT v.guided AND p.status_id IN (SELECT id FROM hire_statuses WHERE type='hired')))) AS vacancy_hired
           FROM hire_requests r JOIN users u ON u.id=r.requester_id LEFT JOIN users db ON db.id=r.decided_by LEFT JOIN hire_vacancies v ON v.id=r.vacancy_id LEFT JOIN hire_request_approvals a ON a.request_id=r.id LEFT JOIN users ru ON ru.id=a.reviewer_id
           ORDER BY r.created_at DESC LIMIT 200`)).rows
-      : (await q(`SELECT r.*,u.name AS requester,db.name AS decided_by_name,(SELECT name FROM users WHERE id=(r.data->>'replaces_id')::int) AS replaces_name,v.title AS vacancy_title,v.state AS vacancy_state,v.quota AS vacancy_quota,v.close_note AS vacancy_close_note,
+      : (await q(`SELECT r.*,u.name AS requester,db.name AS decided_by_name,(SELECT name FROM users WHERE id=(r.data->>'replaces_id')::int) AS replaces_name,v.title AS vacancy_title,v.state AS vacancy_state,v.quota AS vacancy_quota,v.close_note AS vacancy_close_note,v.close_reason AS vacancy_close_reason,v.closed_at AS vacancy_closed_at,
           a.status AS approval_status,a.reviewer_id AS approval_reviewer_id,ru.name AS approval_reviewer,a.note AS approval_note,a.decided_at AS approval_decided_at,
           (SELECT count(*)::int FROM hire_pipeline p WHERE p.vacancy_id=v.id AND
             ((v.guided AND p.flow_step IN ('ready','hired')) OR (NOT v.guided AND p.status_id IN (SELECT id FROM hire_statuses WHERE type='hired')))) AS vacancy_hired
@@ -711,15 +823,38 @@ export async function hireRoutes(app: FastifyInstance) {
       WHERE v.guided AND v.state<>'closed' AND v.hiring_manager_id=$1 AND v.owner_id<>$1
         AND NOT EXISTS (SELECT 1 FROM hire_requests r WHERE r.vacancy_id=v.id AND r.requester_id=$1)
       ORDER BY v.created_at DESC LIMIT 100`, [req.user!.id])).rows }));
-  app.post('/api/hire/requests', R_OR_H, async (req, reply) => {
-    const data = ((req.body as any)?.data ?? {}) as Record<string, unknown>;
+  // the request form fields (configured by the admin): required ones filled, values trimmed
+  async function cleanRequestFields(data: Record<string, unknown>): Promise<{ clean: Record<string, unknown> } | { field: string }> {
     const fields = (await q(`SELECT * FROM hire_form_fields WHERE form='request' AND active`)).rows;
     const clean: Record<string, unknown> = {};
     for (const f of fields) {
       const v = data[f.key];
-      if (f.required && (v === undefined || v === null || String(v).trim() === '')) return err(reply, 400, 'invalid', { field: f.key });
+      if (f.required && (v === undefined || v === null || String(v).trim() === '')) return { field: f.key };
       if (v !== undefined) clean[f.key] = f.type === 'number' ? Number(v) : S(v, 2000);
     }
+    return { clean };
+  }
+  // a head's guided request: their own unit (and its department), requirements, who is replaced / why a new place
+  async function headRequestData(userId: number, data: Record<string, unknown>, clean: Record<string, unknown>, askedNode: number): Promise<{ node: number | null } | { field: string }> {
+    const form = await headRequestForm(userId);
+    if (askedNode && !form.nodes.some((n) => n.id === askedNode)) return { field: 'node_id' };
+    const node = askedNode || form.nodes[0]?.id || null;
+    const nd = node ? (await orgNodes()).find((n) => n.id === node) : null;
+    if (nd?.dept_id) clean.dept_id = nd.dept_id;
+    delete clean.category;
+    if (String(clean.description ?? '').trim().length < 20) return { field: 'description' };
+    const rid = I(data.replaces_id);
+    if (rid) { if (!form.team.some((t) => t.id === rid)) return { field: 'replaces_id' }; clean.replaces_id = rid; }
+    const why = S(data.reason_note, 500);
+    if (why) clean.reason_note = why;
+    clean.guided = true;
+    return { node };
+  }
+  app.post('/api/hire/requests', R_OR_H, async (req, reply) => {
+    const data = ((req.body as any)?.data ?? {}) as Record<string, unknown>;
+    const cf = await cleanRequestFields(data);
+    if ('field' in cf) return err(reply, 400, 'invalid', { field: cf.field });
+    const clean = cf.clean;
     // узел, куда нужен человек: указан в заявке или первый узел, которым руководит автор
     let node = I((req.body as any)?.node_id) || (await q('SELECT id FROM org_nodes WHERE head_user_id=$1 AND NOT archived ORDER BY id LIMIT 1', [req.user!.id])).rows[0]?.id || null;
     const deptId = I(clean.dept_id) || req.user!.dept_id || null;
@@ -742,19 +877,9 @@ export async function hireRoutes(app: FastifyInstance) {
       } else {
         reviewer = null; guidedBy = 'head';
         // the unit is one the head runs (asked in the form only when there are several); the department comes from it
-        const form = await headRequestForm(req.user!.id);
-        const asked = I((req.body as any)?.node_id);
-        if (asked && !form.nodes.some((n) => n.id === asked)) return err(reply, 400, 'invalid', { field: 'node_id' });
-        node = asked || form.nodes[0]?.id || node;
-        const nd = node ? (await orgNodes()).find((n) => n.id === node) : null;
-        if (nd?.dept_id) clean.dept_id = nd.dept_id;
-        delete clean.category;
-        if (String(clean.description ?? '').trim().length < 20) return err(reply, 400, 'invalid', { field: 'description' });
-        // «Замена ушедшего сотрудника»: who left (someone from the head's team); «Новое место»: why it is needed
-        const rid = I(data.replaces_id);
-        if (rid) { if (!form.team.some((t) => t.id === rid)) return err(reply, 400, 'invalid', { field: 'replaces_id' }); clean.replaces_id = rid; }
-        const why = S(data.reason_note, 500);
-        if (why) clean.reason_note = why;
+        const hd = await headRequestData(req.user!.id, data, clean, I((req.body as any)?.node_id) || 0);
+        if ('field' in hd) return err(reply, 400, 'invalid', { field: hd.field });
+        node = hd.node ?? node;
       }
     }
     if (guidedBy === 'hr') {

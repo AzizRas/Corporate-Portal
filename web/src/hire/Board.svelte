@@ -3,6 +3,7 @@
   import { api as api, ApiError } from '../lib/api';
   import { onDestroy } from 'svelte';
   import Modal from '../components/Modal.svelte';
+  import { confirmBox } from '../lib/dialog.svelte';
   import { hs, isRec, toast, errText, ht, hg, fullName, posName, fmtD, fmtDT, extraLabel, extraHref } from './store.svelte';
   import { hn } from './h18n';
   import AddCandidate from './AddCandidate.svelte';
@@ -30,10 +31,26 @@
   const awaitsMe = (c: any) => headView && (c.flow_step === 'review' || c.flow_step === 'decision');
   const awaitingN = $derived(headView ? (d?.cards ?? []).filter(awaitsMe).length : 0);
   const openAsks = $derived((d?.asks ?? []).filter((a: any) => !a.done_at));
-  let ask = $state<null | 'note' | 'close' | 'hold'>(null), askText = $state('');
-  const askTitle = (k: string) => k === 'close' ? (uz() ? 'Yopishni so‘rash' : 'Попросить закрыть') : k === 'hold' ? (uz() ? 'To‘xtatishni so‘rash' : 'Попросить приостановить') : (uz() ? 'HR’ga yozish' : 'Написать HR');
+  let ask = $state<null | 'note' | 'close' | 'hold' | 'reopen' | 'resume' | 'delete'>(null), askText = $state('');
+  const ASKS: Record<string, [string, string, string, string]> = {         // the button (uz, ru) and how a sent ask reads (uz, ru)
+    note: ['HR’ga yozish', 'Написать HR', 'Rahbar xabari', 'Сообщение руководителя'],
+    close: ['Yopishni so‘rash', 'Попросить закрыть', 'Yopishni so‘ramoqda', 'Просит закрыть'],
+    hold: ['To‘xtatishni so‘rash', 'Попросить приостановить', 'To‘xtatishni so‘ramoqda', 'Просит приостановить'],
+    reopen: ['Qayta ochishni so‘rash', 'Попросить открыть снова', 'Qayta ochishni so‘ramoqda', 'Просит открыть снова'],
+    resume: ['Davom ettirishni so‘rash', 'Попросить возобновить', 'Davom ettirishni so‘ramoqda', 'Просит возобновить'],
+    delete: ['O‘chirishni so‘rash', 'Попросить удалить', 'O‘chirishni so‘ramoqda', 'Просит удалить'],
+  };
+  const askTitle = (k: string) => (ASKS[k] ?? ASKS.note)[uz() ? 0 : 1];
+  const asked = (k: string) => openAsks.some((a: any) => a.kind === k);
+  // HR deletes the vacancy (its requests and the candidates' way through it go; candidates stay in the base)
+  async function removeVacancy() {
+    if (!await confirmBox(uz() ? `«${d.vacancy.title}» o‘chirilsinmi? Vakansiya, uning arizasi va nomzodlarning shu vakansiyadagi yo‘li o‘chadi; nomzodlar bazada qoladi. Qaytarib bo‘lmaydi.`
+      : `Удалить «${d.vacancy.title}»? Удалятся вакансия, её заявка и путь кандидатов по ней; сами кандидаты останутся в базе. Отменить нельзя.`)) return;
+    try { await api.del(`/api/hire/vacancies/${id}`); toast(uz() ? 'Vakansiya o‘chirildi.' : 'Вакансия удалена.'); if (onBack) onBack(); else location.hash = immersive ? '#/team/hire?tab=vacancies' : '#/hire'; }
+    catch (x) { toast(errText(x), true); }
+  }
   // how a sent ask reads in the vacancy (HR and the head see the same line)
-  const askLabel = (k: string) => k === 'close' ? (uz() ? 'Yopishni so‘ramoqda' : 'Просит закрыть') : k === 'hold' ? (uz() ? 'To‘xtatishni so‘ramoqda' : 'Просит приостановить') : (uz() ? 'Rahbar xabari' : 'Сообщение руководителя');
+  const askLabel = (k: string) => (ASKS[k] ?? ASKS.note)[uz() ? 2 : 3];
   async function sendAsk(e: Event) {
     e.preventDefault(); if (!ask) return;
     try { await api.post(`/api/hire/vacancies/${id}/ask`, { kind: ask, text: askText.trim() }); ask = null; askText = ''; toast(uz() ? 'HR’ga yuborildi.' : 'Отправлено в HR.'); await load(); }
@@ -323,16 +340,20 @@
     </div>
     <div class="row wrap vh-act">
       <div class="seg" role="group" aria-label={ht('vList')}><button type="button" class:on={view === 'list'} onclick={() => setView('list')}>{ht('vList')}</button><button type="button" class:on={view === 'board'} onclick={() => setView('board')}>{ht('vBoard')}</button></div>
-      {#if headView && d.vacancy.state !== 'closed'}
-        <button class="btn sm" onclick={() => { ask = 'note'; askText = ''; }}>{askTitle('note')}</button>
-        {#if d.vacancy.state === 'open'}<button class="btn sm" onclick={() => { ask = 'hold'; askText = ''; }}>{askTitle('hold')}</button>{/if}
-        <button class="btn sm" onclick={() => { ask = 'close'; askText = ''; }}>{askTitle('close')}</button>
+      {#if headView}
+        {#if d.vacancy.state !== 'closed'}<button class="btn sm" onclick={() => { ask = 'note'; askText = ''; }}>{askTitle('note')}</button>{/if}
+        {#if d.vacancy.state === 'open' && !asked('hold')}<button class="btn sm" onclick={() => { ask = 'hold'; askText = ''; }}>{askTitle('hold')}</button>{/if}
+        {#if d.vacancy.state === 'hold' && !asked('resume')}<button class="btn sm" onclick={() => { ask = 'resume'; askText = ''; }}>{askTitle('resume')}</button>{/if}
+        {#if d.vacancy.state !== 'closed' && !asked('close')}<button class="btn sm" onclick={() => { ask = 'close'; askText = ''; }}>{askTitle('close')}</button>{/if}
+        {#if d.vacancy.state === 'closed' && !asked('reopen')}<button class="btn sm" onclick={() => { ask = 'reopen'; askText = ''; }}>{askTitle('reopen')}</button>{/if}
+        {#if !asked('delete')}<button class="btn sm danger" onclick={() => { ask = 'delete'; askText = ''; }}>{askTitle('delete')}</button>{/if}
       {/if}
       {#if manage}
         {#if d.vacancy.state !== 'closed'}<button class="btn grad sm" onclick={() => { batchFirst = false; adding = true; }}>+ {ht('hAddCand')}</button><button class="btn sm" onclick={() => { batchFirst = true; adding = true; }}>{app.lang === 'uz' ? 'Rezyumelarni yuklash' : 'Загрузить резюме'}</button><button class="btn sm" onclick={openAiReviews}>{app.lang === 'uz' ? 'Barcha nomzodlarni tahlil qilish' : 'Анализировать всех кандидатов'}</button><button class="btn sm" onclick={openMatches}>{ht('hMatches')}</button>{/if}
         {#if d.vacancy.state === 'open'}<button class="btn sm" onclick={() => stateAct('hold')}>{ht('hPause')}</button>{/if}
         {#if d.vacancy.state === 'hold'}<button class="btn sm" onclick={() => stateAct('resume')}>{ht('hResume')}</button>{/if}
         {#if d.vacancy.state !== 'closed'}<button class="btn sm danger" onclick={() => (closing = true)}>{ht('hClose')}</button>{:else}<button class="btn sm" onclick={() => stateAct('reopen')}>{ht('hReopen')}</button>{/if}
+        {#if d.vacancy.guided}<button class="btn sm danger" onclick={removeVacancy}>{uz() ? 'O‘chirish' : 'Удалить'}</button>{/if}
       {/if}
     </div>
   </header>
@@ -356,7 +377,8 @@
         <div class="ask-row card" class:open={!a.done_at}>
           <span><b>{askLabel(a.kind)}</b> · {a.author} · {fmtDT(a.created_at)}</span>
           <span class="ask-text">{a.text}</span>
-          {#if a.done_at}<small class="muted">{uz() ? 'Bajarildi' : 'Выполнено'}{a.done_by_name ? ` · ${a.done_by_name}` : ''}</small>
+          {#if a.done_at && a.outcome === 'declined'}<small class="bad-text">{uz() ? 'HR rad etdi' : 'HR отказал'}{a.answer ? ` — ${a.answer}` : ''}</small>
+          {:else if a.done_at}<small class="muted">{uz() ? 'Bajarildi' : 'Выполнено'}{a.done_by_name ? ` · ${a.done_by_name}` : ''}</small>
           {:else if headView}<small class="muted">{uz() ? 'HR javobini kutmoqda' : 'Ждёт HR'}</small>
           {:else}<button class="btn sm" onclick={() => askDone(a)}>{uz() ? 'Bajarildi' : 'Готово'}</button>{/if}
         </div>
@@ -541,7 +563,7 @@
 {#if ask}
   <Modal onclose={() => (ask = null)}>
     <form class="stack" onsubmit={sendAsk}><h2>{askTitle(ask)}</h2>
-      <p class="muted">{ask === 'note' ? (uz() ? 'Xabar vakansiya bo‘yicha HR’ga boradi va shu yerda qoladi.' : 'Сообщение уйдёт HR по этой вакансии и останется здесь.') : (uz() ? 'Vakansiyani HR yopadi yoki to‘xtatadi — sababini yozing.' : 'Закрывает или приостанавливает HR — напишите причину.')}</p>
+      <p class="muted">{ask === 'note' ? (uz() ? 'Xabar vakansiya bo‘yicha HR’ga boradi va shu yerda qoladi.' : 'Сообщение уйдёт HR по этой вакансии и останется здесь.') : (uz() ? 'Buni HR bajaradi — sababini yozing; javobi shu yerda ko‘rinadi.' : 'Это делает HR — напишите причину; ответ появится здесь.')}</p>
       <textarea bind:value={askText} required minlength="3" maxlength="1000" rows="4" aria-label={askTitle(ask)} placeholder={ask === 'note' ? (uz() ? 'Masalan: rus tili talab qilinmaydi' : 'Например: русский язык не обязателен') : (uz() ? 'Masalan: ichkaridan odam topdik' : 'Например: нашли человека внутри компании')}></textarea>
       <div class="row"><button class="btn grad">{uz() ? 'Yuborish' : 'Отправить'}</button><button type="button" class="btn" onclick={() => (ask = null)}>{ht('hCancel')}</button></div>
     </form>
@@ -671,6 +693,7 @@
   .ask-row { display: flex; flex-wrap: wrap; gap: .3rem 1rem; align-items: center; padding: .6rem .9rem; }
   .ask-row.open { border-color: var(--warn, #d97706); }
   .ask-text { flex: 1; min-width: 200px; white-space: pre-wrap; }
+  .bad-text { color: var(--bad); }
   .who { display: flex; align-items: center; gap: 8px; }
 
   @media (max-width: 880px) {
