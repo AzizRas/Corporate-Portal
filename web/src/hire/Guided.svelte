@@ -12,11 +12,13 @@
   import AddCandidate from './AddCandidate.svelte';
   import Applicant from './Applicant.svelte';
   import Queue from './Queue.svelte';
+  import Decisions from './Decisions.svelte';
   import Interviews from './Interviews.svelte';
   const uz = $derived(app.lang==='uz');
   const tr=(a:string,b:string)=>uz?a:b;
   const hr=$derived(app.user?.roles.includes('hr')??false), admin=$derived(has('admin'));
-  const initialTab = () => app.user?.roles.includes('hr') ? (app.route.split('?')[0] === '/team/hire' ? 'queue' : 'vacancies') : 'requests';
+  // a head opens on «Mening qarorlarim» (requests and candidates waiting for them); HR on the queue
+  const initialTab = () => app.user?.roles.includes('hr') ? (app.route.split('?')[0] === '/team/hire' ? 'queue' : 'vacancies') : 'decisions';
   let tab=$state(new URLSearchParams(location.hash.split('?')[1]??'').get('tab')||initialTab()), applicantId=$state(Number(new URLSearchParams(location.hash.split('?')[1]??'').get('applicant'))||0);
   let data:any=$state(null), error=$state(''),busy=$state(false), modal:any=$state(null), note=$state(''),date=$state(''),reviewer=$state(0),onboard=$state(0), addVacancy=$state(0), vacancyFilter=$state(Number(new URLSearchParams(location.hash.split('?')[1]??'').get('vacancy'))||0),candidateGroup=$state('all');
   let form=$state({starts_local:'',kind:'office',place:'',link:'',people:[] as number[],duration_min:60});
@@ -26,7 +28,7 @@
   const stages = $derived(hs.meta?.statuses.filter(s => s.active) ?? []);
   const rejectionStage = $derived(stages.find(s => s.id === toStage)?.type === 'rejected');
   const standalone=$derived(app.route.split('?')[0]==='/team/hire');
-  $effect(()=>{const params=new URLSearchParams(app.route.split('?')[1]??'');const chosen=params.get('tab');tab=chosen&&(['vacancies','requests','candidates','interviews','ready'].includes(chosen)||(chosen==='queue'&&hr))?chosen:initialTab();applicantId=Number(params.get('applicant'))||0;vacancyFilter=Number(params.get('vacancy'))||0;});
+  $effect(()=>{const params=new URLSearchParams(app.route.split('?')[1]??'');const chosen=params.get('tab');tab=chosen&&(['vacancies','requests','candidates','interviews','ready','decisions'].includes(chosen)||(chosen==='queue'&&hr))?chosen:initialTab();applicantId=Number(params.get('applicant'))||0;vacancyFilter=Number(params.get('vacancy'))||0;});
   async function subscribe(){try{push=await enablePush();}catch{error=tr('Bildirishnomani yoqib bo‘lmadi. Sozlamalarni tekshiring.','Не удалось включить уведомления. Проверьте настройки.');}}
   const labels:Record<string,[string,string]>={interview_done:['Suhbat o‘tkazildi','Собеседование проведено'],resume:['Rezyume va AI tahlili','Резюме и анализ ИИ'],phone:['Telefon suhbati','Телефонный разговор'],interview:['Uchrashuv va xulosa','Встреча и заключение'],decision:['Rahbar qarorini kutmoqda','Ожидает решения руководителя'],approved:['Ishga chiqish sanasini belgilang','Назначьте дату выхода'],ready:['Administrator rasmiylashtiradi','Ожидает оформления администратором'],hired:['Xodim rasmiylashtirildi','Сотрудник оформлен'],rejected:['Rad etildi','Отказ']};
   const label=(s:string)=>labels[s]?tr(...labels[s]):s;
@@ -41,7 +43,7 @@
   const pending=(p:any)=>openInterviews.some((i:any)=>i.pipeline_id===p.id);
   const done=(p:any)=>(data?.interviews??[]).some((i:any)=>i.pipeline_id===p.id && i.kind!=='phone' && i.status==='done');
   const finalDone=(p:any)=>(data?.interviews??[]).some((i:any)=>i.pipeline_id===p.id && i.kind==='final' && i.status==='done');
-  const choices=(p:any)=>(data?.heads??[]).filter((h:any)=>p.head_ids?.includes(h.id) && h.id!==app.user?.id);
+  const choices=(p:any)=>(p.heads??data?.heads??[]).filter((h:any)=>p.head_ids?.includes(h.id) && h.id!==app.user?.id);
   const bucketOf=(p:any)=>p.guided_bucket||(p.ai_recommendation==='advance'?'match':p.ai_recommendation==='reserve'?'reserve':'');
   const candidatePipelines=$derived((data?.pipelines??[]).filter((p:any)=>
     (!vacancyFilter||p.vacancy_id===Number(vacancyFilter)) &&
@@ -59,7 +61,10 @@
     return messages[code]?tr(...messages[code]):tr('Amal bajarilmadi. Qayta urinib ko‘ring.','Не удалось выполнить действие. Попробуйте ещё раз.');
   }
   async function load(){try{data=await api.get('/api/hire/workflow');error='';}catch(e){error=message(e);}}
-  onMount(()=>{load();pushState().then(s=>push=s).catch(()=>push='off');const timer=setInterval(()=>{if(!modal&&!busy)load();},60000);return()=>clearInterval(timer);});
+  // the queue tab loads its own paged list (GET /api/hire/queue); the full workflow is loaded only for the other tabs
+  const ownList=(t:string)=>t==='queue'||t==='decisions';      // these tabs load their own data
+  onMount(()=>{pushState().then(s=>push=s).catch(()=>push='off');const timer=setInterval(()=>{if(!modal&&!busy&&!ownList(tab))load();},60000);return()=>clearInterval(timer);});
+  $effect(()=>{if(!ownList(tab))void load();});     // on every switch to another tab: queue actions may have changed it
   function show(kind:string,p:any,interviewKind?:string){modal={kind,p};note='';date='';error='';toStage=0;reasonId=0;reviewer=choices(p)[0]?.id??0;form={starts_local:'',kind:interviewKind??(p.flow_step==='phone'?'phone':'office'),place:'',link:'',people:[],duration_min:60};}
   async function completed(advance: boolean) {
     modal = null;
@@ -90,9 +95,12 @@
       await completed(advance);
     }catch(e){error=message(e);}finally{busy=false;}
   }
+  let decisionsCount=$state<number|null>(null);
+  const decider=$derived(!hr||has('head'));
+  const decisionsTab=$derived(decider?[['decisions',tr('Mening qarorlarim','Мои решения')]]:[]);
   const tabs=$derived(hr
-    ? [...(standalone?[['queue',tr('Navbat','Очередь')]]:[]),['vacancies',tr('Vakansiyalar','Вакансии')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]
-    : [['vacancies',tr('Vakansiyalar','Вакансии')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]);
+    ? [...(standalone?[['queue',tr('Navbat','Очередь')]]:[]),...decisionsTab,['vacancies',tr('Vakansiyalar','Вакансии')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]
+    : [...decisionsTab,['vacancies',tr('Vakansiyalar','Вакансии')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]);
   const modalTitle=()=>(({schedule:tr('Suhbat belgilash','Назначить собеседование'),reschedule:tr('Vaqtini o‘zgartirish','Перенести встречу'),done:tr('Suhbat xulosasi','Итоги собеседования'),absent:tr('Nomzod kelmadi','Кандидат не пришёл'),cancel:tr('Suhbatni bekor qilish','Отменить встречу'),approval:tr('Rahbarga qaror uchun yuborish','Отправить руководителю на решение'),approve:tr('Nomzodni tasdiqlash','Одобрить кандидата'),decline:tr('Nomzodni rad etish','Отклонить кандидата'),reject:tr('Nomzodni rad etish','Отклонить кандидата'),phone:tr('Telefon suhbati natijasi','Итог телефонного разговора'),call_result:tr('Telefon suhbati natijasi','Итог телефонного разговора'),move:tr('Bosqich va natija','Этап и результат'),note:tr('Izoh yozish','Добавить заметку'),start:tr('Ishga chiqish sanasi','Дата выхода'),do_not_contact:tr('Rezervdan chiqarish','Удалить из резерва')} as Record<string,string>)[modal?.kind as string]??tr('Keyingi qadam','Следующий шаг'));
 </script>
 
@@ -107,10 +115,11 @@
 </section>{/if}
 {#if !standalone || tab!=='vacancies' || hr}<nav class="guide-tabs" aria-label={tr('Ishga qabul qilish bo‘limlari','Разделы найма')}>
   {#if standalone}<a class="btn" href="#/team">← {tr('Mening jamoam','Моя команда')}</a>{/if}
-  {#each tabs as t}<button class="btn" class:grad={tab===t[0]} aria-current={tab===t[0]?'page':undefined} onclick={()=>goTab(t[0])}>{t[1]}{t[0]==='interviews'?` (${openInterviews.length})`:''}</button>{/each}
+  {#each tabs as t}<button class="btn" class:grad={tab===t[0]} aria-current={tab===t[0]?'page':undefined} onclick={()=>goTab(t[0])}>{t[1]}{t[0]==='interviews'&&data?` (${openInterviews.length})`:''}{t[0]==='decisions'&&decisionsCount?` (${decisionsCount})`:''}</button>{/each}
 </nav>{/if}
 {#if error&&!modal}<div class="alert" role="alert">{error} <button class="btn" onclick={load}>{tr('Qayta urinish','Повторить')}</button></div>{/if}
 {#if tab==='queue' && hr}<Queue bind:this={queue} bind:vacancyId={vacancyFilter} onaction={show} onadd={id=>modal={kind:'add',p:{id}}} onrequest={()=>newRequest=true} onrequests={()=>goTab('requests')} />
+{:else if tab==='decisions'}<Decisions oncount={n=>decisionsCount=n} />
 {:else if tab==='vacancies'}<Vacancies immersive={standalone} bind:vacancyId={vacancyFilter} />
 {:else if tab==='requests'}<Vacancies immersive={standalone} bind:vacancyId={vacancyFilter} />
 {:else if !data}<p>{tr('Yuklanmoqda…','Загрузка…')}</p>
@@ -195,7 +204,7 @@
       <label class="f">{tr('Natija yoki izoh','Результат или заметка')}<textarea bind:value={note} maxlength="1000" rows="4"></textarea></label>
     {:else}
         {#if modal.kind==='approval'}<p>{tr('Vakansiyani yaratgan bo‘lim boshlig‘i','Руководитель отдела, создавший вакансию')}: <b>{choices(modal.p)[0]?.name}</b></p>{/if}
-        {#if modal.kind==='approve'}<label class="f">{tr('Nomzod ishni qaysi sanadan boshlaydi?','С какой даты кандидат выходит на работу?')}<input type="date" min={data.today} required bind:value={date}/></label><p class="muted">{tr('Tasdiqlangach, nomzod administratorga xodimlar bazasiga qo‘shish uchun yuboriladi.','После подтверждения кандидат будет передан администратору для оформления в базе сотрудников.')}</p>{/if}
+        {#if modal.kind==='approve'}<label class="f">{tr('Nomzod ishni qaysi sanadan boshlaydi?','С какой даты кандидат выходит на работу?')}<input type="date" min={data?.today} required bind:value={date}/></label><p class="muted">{tr('Tasdiqlangach, nomzod administratorga xodimlar bazasiga qo‘shish uchun yuboriladi.','После подтверждения кандидат будет передан администратору для оформления в базе сотрудников.')}</p>{/if}
       {#if modal.kind==='do_not_contact'}<p>{tr('Nomzod rezervdan olib tashlanadi va HR bu nomzodni boshqa vakansiyaga qo‘sha olmaydi. Sabab bazada saqlanadi.','Кандидат будет удалён из резерва. HR не сможет добавить его в другие вакансии. Причина сохранится в базе.')}</p>{/if}
       <label class="f">{tr(modal.kind==='do_not_contact'?'Nega qayta murojaat qilinmasin?':'Xulosa yoki sabab',modal.kind==='do_not_contact'?'Почему больше не связываться?':'Заключение или причина')}<textarea bind:value={note} required={modal.kind!=='approve'} maxlength="2000" rows="5"></textarea></label>
     {/if}

@@ -90,6 +90,12 @@ test('interview reminders survive repeats, rescheduling and cancellation; conclu
 test('department head makes decision and sends approved candidate to admin for onboarding',async()=>{
  const r=await call(hr,'POST',`/api/hire/pipeline/${pid}/approval`,{reviewer_id:headid,summary:'Recommend hiring'});assert.equal(r.statusCode,200,r.body);
  const approval=r.json().approval.id;
+ const mine=(await call(head,'GET','/api/hire/decisions')).json();
+ const item=mine.candidates.find((c:any)=>c.approval_id===approval);
+ assert.ok(item,'the head sees the candidate in «Mening qarorlarim»');
+ assert.equal(item.summary,'Recommend hiring');assert.ok(item.snapshot.interviews.length,'with the interview conclusions');
+ assert.ok(!(await call(otherHead,'GET','/api/hire/decisions')).json().candidates.some((c:any)=>c.approval_id===approval),'another head does not');
+ assert.equal((await call(op,'GET','/api/hire/decisions')).statusCode,403,'an operator has no decisions');
  for(const action of ['approve','decline','onboard','submit']){
   const bypass=await call(hr,'POST',`/api/hire/workflow/${pid}/action`,{action,start_date:'2031-05-20',note:'skip head'});
   assert.equal(bypass.statusCode,409,bypass.body);assert.equal(bypass.json().error,'stale',`HR cannot ${action} through the action endpoint`);
@@ -100,6 +106,7 @@ test('department head makes decision and sends approved candidate to admin for o
  assert.equal((await call(head,'POST',`/api/hire/approvals/${approval}/decision`,{status:'rejected',reason:''})).statusCode,400);
  assert.equal((await call(head,'POST',`/api/hire/approvals/${approval}/decision`,{status:'approved'})).statusCode,400,'approval requires a valid start date');
  assert.equal((await call(head,'POST',`/api/hire/approvals/${approval}/decision`,{status:'approved',start_date:'2031-05-20'})).statusCode,200);
+ assert.ok(!(await call(head,'GET','/api/hire/decisions')).json().candidates.some((c:any)=>c.approval_id===approval),'decided — gone from the list');
  assert.equal((await pool.query('SELECT flow_step,start_date FROM hire_pipeline WHERE id=$1',[pid])).rows[0].flow_step,'ready');
  assert.equal((await state(pid)).waiting_on,'admin');
  assert.equal((await pool.query('SELECT start_date::text FROM hire_pipeline WHERE id=$1',[pid])).rows[0].start_date,'2031-05-20');
@@ -137,6 +144,12 @@ test('HR vacancy requests open once on department approval and join the queue', 
  const submitted = await request('Queue vacancy');
  assert.equal(submitted.statusCode, 200, submitted.body);
  const rid = submitted.json().request.id;
+ const waiting = (await call(head, 'GET', '/api/hire/decisions')).json().requests.find((r: any) => r.id === rid);
+ assert.ok(waiting, 'the department head sees the vacancy request in «Mening qarorlarim»');
+ assert.equal(waiting.data.title, 'Queue vacancy'); assert.ok(waiting.dept_ru);
+ assert.ok(!(await call(otherHead, 'GET', '/api/hire/decisions')).json().requests.some((r: any) => r.id === rid));
+ const link = (await pool.query(`SELECT link FROM notifications WHERE user_id=$1 AND title LIKE '%Queue vacancy%' ORDER BY id DESC LIMIT 1`, [headid])).rows[0]?.link;
+ assert.equal(link, '#/team/hire?tab=decisions', 'the notification opens the decisions list');
  const decide = (cookie: string, id: number, status: string, note = '') => call(cookie, 'POST', `/api/hire/requests/${id}/approval`, { status, note });
  assert.equal((await decide(otherHead, rid, 'approved')).statusCode, 403);
  assert.equal((await call(hr, 'POST', `/api/hire/requests/${rid}/accept`, {})).statusCode, 409);
@@ -144,6 +157,7 @@ test('HR vacancy requests open once on department approval and join the queue', 
  assert.deepEqual(approvals.map(response => response.statusCode).sort(), [200, 403], approvals.map(response => response.body).join(' '));
  const requests = () => call(hr, 'GET', '/api/hire/requests').then(response => response.json().requests);
  const opened = (await requests()).find((r: any) => r.id === rid);
+ assert.ok(!(await call(head, 'GET', '/api/hire/decisions')).json().requests.some((r: any) => r.id === rid), 'approved — gone from the list');
  assert.equal(opened.vacancy_state, 'open');
  assert.equal(opened.approval_reviewer_id, headid);
  assert.ok(opened.vacancy_id);
@@ -169,4 +183,59 @@ test('HR vacancy requests open once on department approval and join the queue', 
  assert.deepEqual(row.head_ids, [headid]);
  assert.ok(row.queue_date > queue.today);
  assert.equal(queue.vacancies.find((v: any) => v.id === opened.vacancy_id).hh_url, 'https://hh.uz/vacancy/123');
+});
+
+test('HR queue: server buckets, deadlines, paging and morning reminders', async () => {
+ const deptId = (await pool.query('SELECT dept_id FROM org_nodes WHERE head_user_id=$1 AND dept_id IS NOT NULL ORDER BY id LIMIT 1', [headid])).rows[0].dept_id;
+ const req = await call(hr, 'POST', '/api/hire/requests', { guided: true, data: { title: 'Queue paging', description: 'Calls', dept_id: deptId, quota: 3 } });
+ assert.equal((await call(head, 'POST', `/api/hire/requests/${req.json().request.id}/approval`, { status: 'approved' })).statusCode, 200);
+ const vac = (await call(hr, 'GET', '/api/hire/requests')).json().requests.find((r: any) => r.id === req.json().request.id).vacancy_id;
+ const ids: number[] = [];
+ for (let i = 0; i < 5; i++) {
+  const a = await call(hr, 'POST', '/api/hire/applicants', { first_name: `Paged${i}`, phone: `+99890555000${i}` });
+  const p = await call(hr, 'POST', `/api/hire/vacancies/${vac}/applicants`, { applicant_id: a.json().applicant.id });
+  ids.push(p.json().pipeline.id);
+ }
+ // two late, one waiting for the head
+ await pool.query(`UPDATE hire_pipeline SET due_at=now()-interval '3 days' WHERE id=ANY($1::int[])`, [ids.slice(0, 2)]);
+ await pool.query(`UPDATE hire_pipeline SET flow_step='decision',waiting_on='head' WHERE id=$1`, [ids[2]]);
+ await pool.query(`INSERT INTO hire_resumes(applicant_id,filename,mime,size,data,created_by) SELECT applicant_id,'cv.txt','text/plain',2,'\\x4356',$2 FROM hire_pipeline WHERE id=ANY($1::int[])`, [ids, hrid]);
+
+ assert.equal((await call(head, 'GET', '/api/hire/queue')).statusCode, 403, 'the queue is HR work');
+ const all = (await call(hr, 'GET', `/api/hire/queue?vacancy=${vac}`)).json();
+ assert.equal(all.total, 5);
+ assert.deepEqual([all.counts.overdue, all.counts.waiting, all.counts.new], [2, 1, 2]);
+ assert.deepEqual(all.pipelines.slice(0, 2).map((p: any) => p.bucket), ['overdue', 'overdue'], 'late candidates first');
+ assert.equal(all.pipelines.at(-1).bucket, 'waiting');
+ assert.ok(all.pipelines.every((p: any) => Array.isArray(p.outcomes) && 'meeting' in p && 'heads' in p));
+ assert.deepEqual(all.pipelines.find((p: any) => p.id === ids[2]).heads.map((h: any) => h.id), [headid]);
+ const late = (await call(hr, 'GET', `/api/hire/queue?vacancy=${vac}&bucket=overdue`)).json();
+ assert.deepEqual(late.pipelines.map((p: any) => p.id).sort(), ids.slice(0, 2).sort());
+ assert.equal(late.total, 5, 'counts stay for the whole vacancy');
+ const page1 = (await call(hr, 'GET', `/api/hire/queue?vacancy=${vac}&limit=2`)).json();
+ assert.equal(page1.pipelines.length, 2); assert.equal(page1.next_offset, 2);
+ const page3 = (await call(hr, 'GET', `/api/hire/queue?vacancy=${vac}&limit=2&offset=4`)).json();
+ assert.equal(page3.pipelines.length, 1); assert.equal(page3.next_offset, null);
+ assert.equal((await call(hr, 'GET', `/api/hire/queue?vacancy=${vac}&bucket=nope`)).json().pipelines.length, 5, 'unknown bucket means all');
+
+ // morning reminder: not before 9:00, once a day; HR owner — late work, head — decisions waiting
+ const { hireSlaDigest } = await import('../src/modules/hire-workflow.js');
+ await pool.query("DELETE FROM notifications WHERE kind='hire'");
+ await pool.query("DELETE FROM settings WHERE key='hire_sla_digest_day'");
+ assert.equal(await hireSlaDigest(new Date('2031-06-02T07:00:00+05:00')), 0, 'too early');
+ assert.ok(await hireSlaDigest(new Date('2031-06-02T09:30:00+05:00')) >= 2);
+ assert.equal(await hireSlaDigest(new Date('2031-06-02T15:00:00+05:00')), 0, 'once a day');
+ const got = (await pool.query("SELECT user_id,title FROM notifications WHERE kind='hire'")).rows;
+ assert.ok(got.some((n) => n.user_id === hrid && /Очередь подбора/.test(n.title)));
+ assert.ok(got.some((n) => n.user_id === headid && /решение ждут/.test(n.title)));
+
+ // step deadlines are a setting; saving recomputes open candidates
+ assert.equal((await call(admin, 'PATCH', '/api/hire/settings', { sla: { resume: 99 } })).statusCode, 400);
+ assert.equal((await call(hr, 'PATCH', '/api/hire/settings', { sla: { resume: 3 } })).statusCode, 403);
+ const before = (await pool.query('SELECT due_at FROM hire_pipeline WHERE id=$1', [ids[3]])).rows[0].due_at;
+ assert.equal((await call(admin, 'PATCH', '/api/hire/settings', { sla: { resume: 10, hired: 5 } })).statusCode, 200);
+ const after = (await pool.query('SELECT due_at FROM hire_pipeline WHERE id=$1', [ids[3]])).rows[0].due_at;
+ assert.ok(after > before, 'a longer SLA moves the deadline');
+ assert.equal((await call(admin, 'GET', '/api/hire/meta')).json().settings.sla.resume, 10);
+ assert.equal((await call(admin, 'GET', '/api/hire/meta')).json().settings.sla.hired, null, 'final steps have no deadline');
 });

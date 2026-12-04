@@ -7,7 +7,7 @@ export interface Meta {
   role: 'admin' | 'recruiter' | 'hm' | 'none';
   statuses: any[]; reasons: any[]; sources: any[]; tags: any[]; fields: any[]; templates: any[]; holidays: any[]; team: any[];
   positions: { code: string; ru: string; uz: string }[]; departments: any[]; nodes?: { id: number; name: string }[];
-  settings: { tz: string; workdays: number[]; hm_contacts: boolean };
+  settings: { tz: string; workdays: number[]; hm_contacts: boolean; sla?: Record<string, number | null> };
 }
 
 export const hs = $state({ meta: null as Meta | null, toasts: [] as { id: number; text: string; bad: boolean }[] });
