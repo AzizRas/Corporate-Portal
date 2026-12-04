@@ -218,6 +218,27 @@ test('HR queue: server buckets, deadlines, paging and morning reminders', async 
  assert.equal(page3.pipelines.length, 1); assert.equal(page3.next_offset, null);
  assert.equal((await call(hr, 'GET', `/api/hire/queue?vacancy=${vac}&bucket=nope`)).json().pipelines.length, 5, 'unknown bucket means all');
 
+ // board of a guided vacancy: columns are the workflow steps, cards sit in their step, late = past due_at
+ const board = (await call(hr, 'GET', `/api/hire/vacancies/${vac}`)).json();
+ assert.deepEqual(board.columns.map((c: any) => c.id), ['resume', 'phone', 'interview', 'decision', 'ready', 'hired', 'rejected'], 'approved only when someone is there');
+ assert.ok(board.columns.every((c: any) => c.name && c.name_uz && c.color));
+ assert.equal(board.cards.find((c: any) => c.id === ids[2]).col, 'decision');
+ assert.ok(board.cards.find((c: any) => c.id === ids[0]).late >= 1, 'two days past the deadline');
+ assert.deepEqual(board.moves.find((m: any) => m.from === 'resume' && m.to === 'phone').action, 'call');
+ assert.ok(!board.moves.some((m: any) => m.to === 'decision' || m.to === 'hired'), 'the head and onboarding are not a drag');
+ // reject from the board: reason from the list is kept for reports
+ const reason = (await pool.query('SELECT id FROM hire_reject_reasons WHERE active ORDER BY id LIMIT 1')).rows[0].id;
+ assert.equal((await call(hr, 'POST', `/api/hire/workflow/${ids[4]}/action`, { action: 'reject', note: 'Не вышел на связь', reason_id: reason })).statusCode, 200);
+ const rej = (await pool.query('SELECT flow_step,reason_id,comment FROM hire_pipeline WHERE id=$1', [ids[4]])).rows[0];
+ assert.deepEqual([rej.flow_step, rej.reason_id, rej.comment], ['rejected', reason, 'Не вышел на связь']);
+ const lv = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Board vacancy' })).json().vacancy.id;
+ const la = (await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Board', phone: '+998905550099' })).json().applicant.id;
+ assert.equal((await call(hr, 'POST', `/api/hire/vacancies/${lv}/applicants`, { applicant_id: la })).statusCode, 200);
+ const legacy = (await call(hr, 'GET', `/api/hire/vacancies/${lv}`)).json();
+ assert.equal(legacy.cards.length, 1);
+ assert.equal(legacy.moves, null); assert.deepEqual(legacy.columns.map((c: any) => c.id), legacy.statuses.map((s: any) => s.id), 'board vacancies keep their stages');
+ assert.ok(legacy.cards.every((c: any) => c.col === c.status_id));
+
  // morning reminder: not before 9:00, once a day; HR owner — late work, head — decisions waiting
  const { hireSlaDigest } = await import('../src/modules/hire-workflow.js');
  await pool.query("DELETE FROM notifications WHERE kind='hire'");

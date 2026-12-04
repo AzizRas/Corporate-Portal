@@ -1,4 +1,4 @@
-import { DEFAULT_SLA_DAYS, STEPS, recomputeHireDue, refreshDue, slaCalendar, transition } from '../hire-flow.js';
+import { DEFAULT_SLA_DAYS, STEPS, STEP_LABELS, STEP_STAGE, boardMoves, recomputeHireDue, refreshDue, slaCalendar, transition } from '../hire-flow.js';
 import { orgNodes, pathName } from '../org-core.js';
 import crypto from 'node:crypto';
 // Найм: вакансии, воронка по этапам, кандидаты, заявки руководителей, встречи, офферы, отчёты.
@@ -444,22 +444,31 @@ export async function hireRoutes(app: FastifyInstance) {
     const cal = await calendar();
     const statuses = (await q('SELECT * FROM hire_statuses WHERE active ORDER BY ord,id')).rows;
     const cards = (await q(
-      `SELECT p.id,p.applicant_id,p.status_id,p.status_changed_at,p.comment,a.first_name,a.last_name,a.position,a.user_id,a.phone,a.email,s.name AS source,
+      `SELECT p.id,p.applicant_id,p.status_id,p.status_changed_at,p.comment,p.flow_step,p.due_at,a.first_name,a.last_name,a.position,a.user_id,a.phone,a.email,s.name AS source,
         (SELECT id FROM hire_resumes WHERE applicant_id=a.id ORDER BY id DESC LIMIT 1) AS resume_id,
         (SELECT mime FROM hire_resumes WHERE applicant_id=a.id ORDER BY id DESC LIMIT 1) AS resume_mime
          FROM hire_pipeline p JOIN hire_applicants a ON a.id=p.applicant_id LEFT JOIN hire_sources s ON s.id=a.source_id WHERE p.vacancy_id=$1 AND NOT a.do_not_contact ORDER BY p.status_changed_at DESC`, [v.id])).rows;
-    const out = [];
+    const out: any[] = [];
     for (const c of cards) {
       if (await hiddenFrom(u, c.user_id)) continue;
       const st = statuses.find((s) => s.id === c.status_id);
       const days = (Date.now() - new Date(c.status_changed_at).getTime()) / 864e5;
-      const late = st?.max_days && !['hired', 'rejected'].includes(st.type) && days > st.max_days ? Math.floor(days - st.max_days) : 0;
+      // guided: days past the step deadline (due_at); board vacancies: past the stage's max_days
+      const late = v.guided ? (c.due_at && Date.now() > new Date(c.due_at).getTime() ? Math.max(1, Math.floor((Date.now() - new Date(c.due_at).getTime()) / 864e5)) : 0)
+        : st?.max_days && !['hired', 'rejected'].includes(st.type) && days > st.max_days ? Math.floor(days - st.max_days) : 0;
       const o = stripContacts(c, cal.hmContacts, u);
       out.push({ id: c.id, applicant_id: c.applicant_id, status_id: c.status_id, status_changed_at: c.status_changed_at, first_name: c.first_name, last_name: c.last_name,
-        position: c.position, source: c.source, resume_id: c.resume_id, resume_mime: c.resume_mime, internal: !!c.user_id, late, comment: c.comment, phone: o.phone, email: o.email });
+        position: c.position, source: c.source, resume_id: c.resume_id, resume_mime: c.resume_mime, internal: !!c.user_id, late, comment: c.comment, phone: o.phone, email: o.email,
+        flow_step: c.flow_step, col: v.guided ? c.flow_step : c.status_id });
     }
+    // board columns: guided vacancies — the workflow steps (colored like the matching stage type), others — the configured stages
+    const color = (type: string) => statuses.find((s) => s.type === type)?.color ?? '#8b5cf6';
+    const columns = v.guided
+      ? STEPS.filter((step) => step !== 'approved' || out.some((c) => c.col === 'approved'))
+        .map((step) => ({ id: step, name: STEP_LABELS[step][0], name_uz: STEP_LABELS[step][1], type: STEP_STAGE[step], color: color(STEP_STAGE[step]) }))
+      : statuses;
     return {
-      vacancy: v, statuses, cards: out,
+      vacancy: v, statuses, cards: out, columns, moves: v.guided ? boardMoves() : null,
       members: (await q('SELECT m.role,u.id,u.name FROM hire_vacancy_members m JOIN users u ON u.id=m.user_id WHERE m.vacancy_id=$1', [v.id])).rows,
       reasons: (await q('SELECT * FROM hire_reject_reasons WHERE active ORDER BY id')).rows,
     };
