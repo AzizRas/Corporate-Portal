@@ -1,5 +1,5 @@
 import { DEFAULT_SLA_DAYS, STEPS, STEP_LABELS, STEP_STAGE, STEP_WAITING, boardMoves, recomputeHireDue, refreshDue, slaCalendar, transition } from '../hire-flow.js';
-import { orgNodes, pathName, subtreeIds } from '../org-core.js';
+import { orgNodes, pathName, subtreeIds, deptIdOfNode } from '../org-core.js';
 import crypto from 'node:crypto';
 // Найм: вакансии, воронка по этапам, кандидаты, заявки руководителей, встречи, офферы, отчёты.
 // Права: рекрутер = роль recruiter или hr (и admin), заказчик = manager или head.
@@ -263,7 +263,11 @@ export function registerHireReviewJob() {
 
 export async function hireRoutes(app: FastifyInstance) {
   const err = (reply: any, code: number, error: string, extra: Record<string, unknown> = {}) => reply.code(code).send({ error, ...extra });
-  const vacRow = async (id: number) => (await q('SELECT * FROM hire_vacancies WHERE id=$1', [id])).rows[0];
+  // a vacancy with the full name of its unit («Компания / IT / Разработка»), archived units included
+  const vacRow = async (id: number) => {
+    const v = (await q('SELECT * FROM hire_vacancies WHERE id=$1', [id])).rows[0];
+    return v && { ...v, node_name: v.node_id ? pathName(await orgNodes(), v.node_id) : '' };
+  };
 
   // ===================== справочники и настройки =====================
   app.get('/api/hire/meta', R_OR_H, async (req) => {
@@ -439,6 +443,7 @@ export async function hireRoutes(app: FastifyInstance) {
     const awaiting = (await q(`SELECT p.vacancy_id,count(*)::int AS n FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id
       WHERE v.guided AND v.hiring_manager_id=$1 AND p.flow_step IN ('review','decision') AND p.user_id IS NULL GROUP BY p.vacancy_id`, [u.id])).rows;
     const asks = (await q(`SELECT vacancy_id,count(*)::int AS n FROM hire_vacancy_asks WHERE done_at IS NULL GROUP BY vacancy_id`)).rows;
+    const nodes = await orgNodes();
     return {
       vacancies: rows.map((v) => {
         const c = cnt.filter((x) => x.vacancy_id === v.id);
@@ -450,6 +455,7 @@ export async function hireRoutes(app: FastifyInstance) {
           request_count: Number(requestCounts.find((x) => x.vacancy_id === v.id)?.n ?? 0),
           awaiting_me: Number(awaiting.find((x) => x.vacancy_id === v.id)?.n ?? 0),
           open_asks: Number(asks.find((x) => x.vacancy_id === v.id)?.n ?? 0),
+          node_name: v.node_id ? pathName(nodes, v.node_id) : '',
           members: mem.filter((m) => m.vacancy_id === v.id) };
       }),
     };
@@ -474,10 +480,14 @@ export async function hireRoutes(app: FastifyInstance) {
     if (guided && !req.user!.roles.some((r) => r === 'hr' || r === 'recruiter')) return err(reply, 403, 'hr_only');
     const head = guided ? await decider({ query: q } as any, b.hiring_manager_id) : null;
     if (guided && !head) return err(reply, 400, 'head_required');
+    // the unit the vacancy hires for: required for a guided vacancy (the candidate base is filtered by it); the department follows it
+    const all = await orgNodes(), node = all.find((n) => n.id === I(b.node_id) && !n.archived && n.kind !== 'root') ?? null;
+    if ((guided || I(b.node_id)) && !node) return err(reply, 400, 'node_required', { field: 'node_id' });
+    const dept = I(b.dept_id) || (node ? deptIdOfNode(all, node.id) : null);
     const id = await tx(async (c) => {
       const r = await c.query(`INSERT INTO hire_vacancies(title,dept_id,position_code,description,quota,owner_id,node_id,salary_range,category,opening_reason,guided,hiring_manager_id)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-        [title, I(b.dept_id) || null, pos, S(b.description ?? b.requirements, 5000), Math.max(1, I(b.quota) || 1), req.user!.id, I(b.node_id) || null,
+        [title, dept, pos, S(b.description ?? b.requirements, 5000), Math.max(1, I(b.quota) || 1), req.user!.id, node?.id ?? null,
           S(b.salary_range, 200), S(b.category, 120), S(b.opening_reason, 500), guided, head]);
       await c.query(`INSERT INTO hire_vacancy_members(vacancy_id,user_id,role) VALUES($1,$2,'recruiter')`, [r.rows[0].id, req.user!.id]);
       // the head who decides sees the vacancy's candidates and interviews (visibility goes through members)
@@ -596,13 +606,20 @@ export async function hireRoutes(app: FastifyInstance) {
     const b = (req.body ?? {}) as any;
     const pos = b.position_code === undefined ? v.position_code : (S(b.position_code, 10) || null);
     if (pos && !POSITIONS[pos]) return err(reply, 400, 'invalid');
+    let nodeId = v.node_id, deptId = b.dept_id === undefined ? v.dept_id : (I(b.dept_id) || null);
+    if (b.node_id !== undefined) {
+      const all = await orgNodes(), node = all.find((n) => n.id === I(b.node_id) && !n.archived && n.kind !== 'root') ?? null;
+      if (!node && (I(b.node_id) || v.guided)) return err(reply, 400, 'node_required', { field: 'node_id' });
+      nodeId = node?.id ?? null;
+      if (b.dept_id === undefined && nodeId !== v.node_id) deptId = node ? deptIdOfNode(all, node.id) : null;
+    }
     const r = await q(`UPDATE hire_vacancies SET title=$1,dept_id=$2,position_code=$3,description=$4,quota=$5,node_id=$7,
       salary_range=$8,category=$9,opening_reason=$10,updated_at=now() WHERE id=$6 RETURNING *`,
-      [S(b.title, 120) || v.title, b.dept_id === undefined ? v.dept_id : (I(b.dept_id) || null), pos,
+      [S(b.title, 120) || v.title, deptId, pos,
         b.description === undefined ? v.description : S(b.description, 5000), Math.max(1, I(b.quota) || v.quota), v.id,
-        b.node_id === undefined ? v.node_id : (I(b.node_id) || null), S(b.salary_range ?? v.salary_range, 200),
+        nodeId, S(b.salary_range ?? v.salary_range, 200),
         S(b.category ?? v.category, 120), S(b.opening_reason ?? v.opening_reason, 500)]);
-    return { vacancy: r.rows[0] };
+    return { vacancy: await vacRow(r.rows[0].id) };
   });
   app.post('/api/hire/vacancies/:id/state', R_ONLY, async (req, reply) => {
     const id = Number((req.params as any).id), b = (req.body ?? {}) as any, act = b.action;

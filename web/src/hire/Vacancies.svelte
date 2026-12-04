@@ -138,6 +138,8 @@
     if (immersive && !deciders.length) api.get('/api/hire/deciders').then((r) => (deciders = r.deciders)).catch(() => {});
   }
   const ageDays = (v: any) => Math.max(0, Math.floor((Date.now() - new Date(v.opened_at ?? v.created_at).getTime()) / 86400000));
+  // «Компания / Отдел / Группа» → the last two parts: enough to tell units apart in one line
+  const unitShort = (path: string) => (path || '').split(' / ').slice(-2).join(' / ');
   const deptName = (id: number) => { const d = hs.meta?.departments.find((x: any) => x.id === id); return d ? (uz ? d.name_uz : d.name_ru) : ''; };
   const stateLabel = (s: string) => ({ open: tr('Faol','Активна'), hold: tr('To‘xtatilgan','Приостановлена'), closed: tr('Yopilgan','Закрыта') }[s] ?? s);
 </script>
@@ -151,7 +153,7 @@
     {:else}<span class="hf-flag" class:on={!!v.priority_at} aria-label={v.priority_at ? tr('Ustuvor', 'Приоритет') : undefined}>{v.priority_at ? '⚑' : ''}</span>{/if}
     <div class="hf-v-title">
       <a href={`#/hire/v/${v.id}`} onclick={(e) => openVacancy(e, v.id)}>{v.title}</a>
-      <small>{deptName(v.dept_id) || posName(v.position_code) || ''}</small>
+      <small>{unitShort(v.node_name) || deptName(v.dept_id) || posName(v.position_code) || ''}</small>
       {#if v.awaiting_me}<em class="hf-tag mine">{tr(`Qaroringiz kerak: ${v.awaiting_me}`, `Ваше решение: ${v.awaiting_me}`)}</em>{/if}
       {#if v.open_asks && isHr && v.state !== 'closed'}<em class="hf-tag ask">{tr(`Rahbar so‘rovi: ${v.open_asks}`, `Просьба руководителя: ${v.open_asks}`)}</em>{/if}
       {#if v.late_count && v.state !== 'closed'}<em class="hf-tag bad">{tr(`Kechikkan: ${v.late_count}`, `Просрочено: ${v.late_count}`)}</em>{/if}
@@ -206,7 +208,7 @@
     <form class="stack" onsubmit={create}>
       <h2>{ht('hNewVac')}</h2>
       <label class="f">{ht('hTitle')} *<input bind:value={f.title} required maxlength="120" /></label>
-      <label class="f">{tr('Tuzilmadagi bo‘linma','Подразделение в структуре')}<select bind:value={f.node_id} onchange={pickNodeHead}><option value="">{ht('hNone')}</option>{#each hs.meta?.nodes ?? [] as n}<option value={n.id}>{n.name}</option>{/each}</select></label>
+      <label class="f">{tr('Bo‘linma','Подразделение')}{immersive ? ' *' : ''}<select bind:value={f.node_id} onchange={pickNodeHead} required={immersive}><option value="">{immersive ? tr('Tanlang — nomzodlar shu bo‘linma bo‘yicha saqlanadi','Выберите — кандидаты сохранятся по этому подразделению') : ht('hNone')}</option>{#each hs.meta?.nodes ?? [] as n}<option value={n.id}>{n.name}</option>{/each}</select></label>
       {#if immersive}<label class="f">{tr('Nomzodlar bo‘yicha qarorni kim qabul qiladi','Кто принимает решение по кандидатам')} *<select bind:value={head} required><option value="">—</option>{#each deciders as d (d.id)}<option value={d.id}>{d.name}{d.position ? ` · ${d.position}` : ''}</option>{/each}</select>{#if autoHead && String(autoHead)===String(head)}<small class="muted">{tr('Bo‘linma rahbari — avtomatik qo‘yildi, o‘zgartirish mumkin','Руководитель подразделения — подставлен автоматически, можно изменить')}</small>{/if}</label>{/if}
       <div class="vac-desc">
         <div class="vac-desc-head"><span>{tr('Vazifalar va talablar','Обязанности и требования')} *</span>

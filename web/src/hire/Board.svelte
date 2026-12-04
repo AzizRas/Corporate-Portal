@@ -43,6 +43,13 @@
   };
   const askTitle = (k: string) => (ASKS[k] ?? ASKS.note)[uz() ? 0 : 1];
   const asked = (k: string) => openAsks.some((a: any) => a.kind === k);
+  // HR puts the vacancy in its unit (or fixes a wrong one); the candidates' units follow on the server
+  let unitEdit = $state(false), unitBusy = $state(false);
+  async function setUnit(nodeId: number) {
+    if (!nodeId || unitBusy) return; unitBusy = true;
+    try { await api.patch(`/api/hire/vacancies/${id}`, { node_id: nodeId }); unitEdit = false; toast(uz() ? 'Bo‘linma saqlandi.' : 'Подразделение сохранено.'); await load(); }
+    catch (x) { toast(errText(x), true); } finally { unitBusy = false; }
+  }
   // HR deletes any vacancy, guided or not (its requests and the candidates' way through it go; candidates stay in the base)
   async function removeVacancy() {
     if (!await confirmBox(uz() ? `«${d.vacancy.title}» o‘chirilsinmi? Vakansiya, uning arizasi va nomzodlarning shu vakansiyadagi yo‘li o‘chadi; nomzodlar bazada qoladi. Qaytarib bo‘lmaydi.`
@@ -340,6 +347,16 @@
           </div>{/if}
         </div>
       {:else}<h2>{d.vacancy.title}</h2>{/if}
+      <!-- the unit the vacancy hires for: the candidate base is filed by it; HR fixes it here -->
+      {#if unitEdit}
+        <label class="unit-edit">{uz() ? 'Bo‘linma' : 'Подразделение'}
+          <select value={d.vacancy.node_id ?? ''} onchange={(e) => setUnit(Number((e.currentTarget as HTMLSelectElement).value))} disabled={unitBusy}>
+            <option value="" disabled>{uz() ? 'Tanlang' : 'Выберите'}</option>{#each hs.meta?.nodes ?? [] as n (n.id)}<option value={n.id}>{n.name}</option>{/each}
+          </select><button type="button" class="btn sm" onclick={() => (unitEdit = false)}>{uz() ? 'Bekor qilish' : 'Отмена'}</button></label>
+      {:else}
+        <p class="unit-line" class:missing={!d.vacancy.node_id}>{d.vacancy.node_id ? d.vacancy.node_name : (uz() ? 'Bo‘linma ko‘rsatilmagan' : 'Подразделение не указано')}
+          {#if rec && !headView}<button type="button" class="link-btn" onclick={() => (unitEdit = true)}>{d.vacancy.node_id ? (uz() ? 'o‘zgartirish' : 'изменить') : (uz() ? 'ko‘rsatish' : 'указать')}</button>{/if}</p>
+      {/if}
       <p class="muted small">{posName(d.vacancy.position_code)}{d.vacancy.position_code ? ' · ' : ''}{hg('hState', d.vacancy.state)} · {ht('hQuota')}: {d.vacancy.quota}{d.vacancy.closed_at ? ` · ${fmtD(d.vacancy.closed_at)}` : ''}</p>
     </div>
     <div class="row wrap vh-act">
@@ -698,6 +715,11 @@
   .ask-row.open { border-color: var(--warn, #d97706); }
   .ask-text { flex: 1; min-width: 200px; white-space: pre-wrap; }
   .bad-text { color: var(--bad); }
+  .unit-line { margin: 2px 0 0; font-size: 14px; font-weight: 600; }
+  .unit-line.missing { color: var(--warn, #d97706); }
+  .link-btn { border: 0; background: none; padding: 0 0 0 6px; color: var(--accent); font: inherit; font-size: 13px; font-weight: 400; cursor: pointer; text-decoration: underline; }
+  .unit-edit { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .unit-edit select { width: auto; min-width: 260px; }
   .who { display: flex; align-items: center; gap: 8px; }
 
   @media (max-width: 880px) {
