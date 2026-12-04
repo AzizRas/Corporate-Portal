@@ -5,7 +5,6 @@
   import { app } from '../lib/state.svelte';
   import { hs, isRec, toast, errText, ht, hg, posName } from './store.svelte';
   import { hn } from './h18n';
-  import Requests from './Requests.svelte';
 
   let { immersive = false, vacancyId = $bindable(0) }: { immersive?: boolean; vacancyId?: number } = $props();
 
@@ -15,7 +14,6 @@
   let selectedVacancyId = $state(immersive && new URLSearchParams(location.hash.split('?')[1] ?? '').get('vacancy') ? vacancyId : 0);
   let vacancyOverlay = $state<HTMLDivElement>();
   let recruiterFilter = $state(''), stageFilter = $state(0), search = $state('');
-  let showRequests = $state(true), requestRefresh = $state(0);
   let f = $state({ title: '', dept_id: '', node_id: '', position_code: '', quota: 1, description: '', salary_range: '', category: '', opening_reason: '' });
   // «Моя команда» creates guided vacancies: candidates go through the steps and this head decides on them
   let deciders: { id: number; name: string; position: string | null }[] = $state([]), head = $state('');
@@ -137,13 +135,6 @@
     {#each filtered as v (v.id)}{@render vacancyRow(v)}{/each}
   {/if}
 </section>
-
-{#if immersive}
-  <section class="hf-requests">
-    <button class="btn hf-requests-toggle" aria-expanded={showRequests} onclick={() => showRequests = !showRequests}>{showRequests ? '▾' : '▸'} {tr('Arizalar va tasdiqlar','Заявки и согласования')}</button>
-    {#if showRequests}<Requests guided onopenCandidates={(id)=>{vacancyId=id;selectedVacancyId=id;}} onchanged={()=>requestRefresh++} />{/if}
-  </section>
-{/if}
 
 {#if immersive && selectedVacancyId}<div class="hf-vacancy-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) selectedVacancyId = 0; }}><div class="hf-vacancy-overlay" bind:this={vacancyOverlay} role="dialog" aria-modal="true" aria-label={tr('Vakansiya nomzodlari','Кандидаты вакансии')}><button type="button" class="hf-overlay-close" aria-label={tr('Yopish','Закрыть')} onclick={() => selectedVacancyId = 0}>×</button>{#key selectedVacancyId}<Board id={selectedVacancyId} immersive onBack={() => selectedVacancyId = 0} vacancyOptions={items} onSelectVacancy={switchVacancy} />{/key}</div></div>{/if}
 
