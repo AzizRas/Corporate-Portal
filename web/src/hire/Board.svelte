@@ -22,7 +22,30 @@
   const rec = $derived(isRec());
   // guided vacancies: columns are the workflow steps and a drop runs the workflow action (HR only); others: the configured stages
   const guided = $derived(!!d?.vacancy.guided);
-  const canMove = $derived(d?.vacancy.state !== 'closed' && (guided ? app.user?.roles.includes('hr') || has('admin') : rec));
+  // guided: HR works the vacancy; the deciding head watches it and decides — no moving, adding or closing
+  const hrUser = $derived(!!app.user?.roles.some((r) => r === 'hr' || r === 'recruiter'));
+  const headView = $derived(!!d?.vacancy.guided && !hrUser);
+  const manage = $derived(rec && !headView);
+  const canMove = $derived(d?.vacancy.state !== 'closed' && (guided ? hrUser : rec));
+  const awaitsMe = (c: any) => headView && (c.flow_step === 'review' || c.flow_step === 'decision');
+  const awaitingN = $derived(headView ? (d?.cards ?? []).filter(awaitsMe).length : 0);
+  const openAsks = $derived((d?.asks ?? []).filter((a: any) => !a.done_at));
+  let ask = $state<null | 'note' | 'close' | 'hold'>(null), askText = $state('');
+  const askTitle = (k: string) => k === 'close' ? (uz() ? 'Yopishni so‘rash' : 'Попросить закрыть') : k === 'hold' ? (uz() ? 'To‘xtatishni so‘rash' : 'Попросить приостановить') : (uz() ? 'HR’ga yozish' : 'Написать HR');
+  // how a sent ask reads in the vacancy (HR and the head see the same line)
+  const askLabel = (k: string) => k === 'close' ? (uz() ? 'Yopishni so‘ramoqda' : 'Просит закрыть') : k === 'hold' ? (uz() ? 'To‘xtatishni so‘ramoqda' : 'Просит приостановить') : (uz() ? 'Rahbar xabari' : 'Сообщение руководителя');
+  async function sendAsk(e: Event) {
+    e.preventDefault(); if (!ask) return;
+    try { await api.post(`/api/hire/vacancies/${id}/ask`, { kind: ask, text: askText.trim() }); ask = null; askText = ''; toast(uz() ? 'HR’ga yuborildi.' : 'Отправлено в HR.'); await load(); }
+    catch (x) { toast(errText(x), true); }
+  }
+  async function askDone(a: any) { try { await api.post(`/api/hire/vacancies/${id}/asks/${a.id}/done`, {}); await load(); } catch (x) { toast(errText(x), true); } }
+  // the head: a card waiting for their decision goes to «Мои решения»; any other card shows the candidate read-only
+  function cardClick(c: any) {
+    if (!headView) return openPanel(c);
+    if (awaitsMe(c)) { location.hash = '#/team/hire?tab=decisions'; return; }
+    setView('list'); void pick(c);
+  }
   type BoardMove = { from: string; to: string; action: string; note: boolean; date: boolean; reason: boolean };
   let gm: null | { c: any; m: BoardMove } = $state(null), gmNote = $state(''), gmDate = $state(''), gmReason = $state(0), gmBusy = $state(false);
   const uz = () => app.lang === 'uz';
@@ -36,7 +59,7 @@
     if (d && sel) loadDet();
   }
   load();
-  const timer = setInterval(() => { if (!panel && !reject && !gm && !sub && !lateNote && !adding && !matches && !closing) load(); }, 30000);
+  const timer = setInterval(() => { if (!panel && !reject && !gm && !sub && !lateNote && !adding && !matches && !closing && !ask) load(); }, 30000);
   onDestroy(() => { aiDestroyed = true; clearInterval(timer); });
   async function loadAiReviews() {
     const result = await api.get<{ reviews: ReviewRow[] }>(`/api/hire/vacancies/${id}/ai-reviews`);
@@ -284,7 +307,7 @@
       {:else}<button class="btn grad" onclick={openConvert}>{uz() ? 'Yangi jarayonga o‘tkazish' : 'Перевести на новый процесс'}</button>{/if}
     </div>
   {/if}
-  {#if d.vacancy.guided}<p class="card"><a class="btn" href="#/team/hire?tab=candidates">{app.lang==='uz'?'Nomzodlarning keyingi qadami':'Следующие шаги кандидатов'}</a></p>{/if}
+  {#if d.vacancy.guided && !headView}<p class="card"><a class="btn" href="#/team/hire?tab=candidates">{app.lang==='uz'?'Nomzodlarning keyingi qadami':'Следующие шаги кандидатов'}</a></p>{/if}
   <header class="vh">
     <div class="vh-main">
       {#if onBack}<button type="button" class="muted small board-back" onclick={onBack}>← {ht('hBack')}</button>{:else}<a class="muted small" href={immersive ? '#/team/hire?tab=vacancies' : '#/hire'}>← {ht('hBack')}</a>{/if}
@@ -300,7 +323,12 @@
     </div>
     <div class="row wrap vh-act">
       <div class="seg" role="group" aria-label={ht('vList')}><button type="button" class:on={view === 'list'} onclick={() => setView('list')}>{ht('vList')}</button><button type="button" class:on={view === 'board'} onclick={() => setView('board')}>{ht('vBoard')}</button></div>
-      {#if rec}
+      {#if headView && d.vacancy.state !== 'closed'}
+        <button class="btn sm" onclick={() => { ask = 'note'; askText = ''; }}>{askTitle('note')}</button>
+        {#if d.vacancy.state === 'open'}<button class="btn sm" onclick={() => { ask = 'hold'; askText = ''; }}>{askTitle('hold')}</button>{/if}
+        <button class="btn sm" onclick={() => { ask = 'close'; askText = ''; }}>{askTitle('close')}</button>
+      {/if}
+      {#if manage}
         {#if d.vacancy.state !== 'closed'}<button class="btn grad sm" onclick={() => { batchFirst = false; adding = true; }}>+ {ht('hAddCand')}</button><button class="btn sm" onclick={() => { batchFirst = true; adding = true; }}>{app.lang === 'uz' ? 'Rezyumelarni yuklash' : 'Загрузить резюме'}</button><button class="btn sm" onclick={openAiReviews}>{app.lang === 'uz' ? 'Barcha nomzodlarni tahlil qilish' : 'Анализировать всех кандидатов'}</button><button class="btn sm" onclick={openMatches}>{ht('hMatches')}</button>{/if}
         {#if d.vacancy.state === 'open'}<button class="btn sm" onclick={() => stateAct('hold')}>{ht('hPause')}</button>{/if}
         {#if d.vacancy.state === 'hold'}<button class="btn sm" onclick={() => stateAct('resume')}>{ht('hResume')}</button>{/if}
@@ -311,8 +339,30 @@
   <div class="row wrap members">
     <span class="muted xs">{ht('hMembers')}:</span>
     {#each d.members as m}<span class="chip">{m.name}</span>{/each}
-    {#if rec}<select class="mini" aria-label={ht('hAdd')} onchange={addMember}><option value="">+ {ht('hAdd')}</option>{#each hs.meta!.team.filter((u) => !d.members.some((m: any) => m.id === u.id)) as u}<option value={u.id}>{u.name}</option>{/each}</select>{/if}
+    {#if manage}<select class="mini" aria-label={ht('hAdd')} onchange={addMember}><option value="">+ {ht('hAdd')}</option>{#each hs.meta!.team.filter((u) => !d.members.some((m: any) => m.id === u.id)) as u}<option value={u.id}>{u.name}</option>{/each}</select>{/if}
   </div>
+
+  {#if headView}
+    <section class="head-sum card">
+      <span>{uz() ? `Qabul qilindi: ${hiredN} / ${d.vacancy.quota}` : `Принято: ${hiredN} из ${d.vacancy.quota}`}</span>
+      {#if d.vacancy.needed_by}<span>{uz() ? 'Kerak' : 'Нужен к'}: {d.vacancy.needed_by.split('-').reverse().join('.')}</span>{/if}
+      <span>HR: {d.members.filter((m: any) => m.role === 'recruiter').map((m: any) => m.name).join(', ') || '—'}</span>
+      {#if awaitingN}<a class="btn grad sm" href="#/team/hire?tab=decisions">{uz() ? `Qaroringizni kutmoqda: ${awaitingN} — ko‘rib chiqish` : `Ждут вашего решения: ${awaitingN} — рассмотреть`}</a>{/if}
+    </section>
+  {/if}
+  {#if d.vacancy.guided && (d.asks ?? []).length && (headView || openAsks.length)}
+    <section class="asks">
+      {#each headView ? (d.asks ?? []).slice(0, 5) : openAsks as a (a.id)}
+        <div class="ask-row card" class:open={!a.done_at}>
+          <span><b>{askLabel(a.kind)}</b> · {a.author} · {fmtDT(a.created_at)}</span>
+          <span class="ask-text">{a.text}</span>
+          {#if a.done_at}<small class="muted">{uz() ? 'Bajarildi' : 'Выполнено'}{a.done_by_name ? ` · ${a.done_by_name}` : ''}</small>
+          {:else if headView}<small class="muted">{uz() ? 'HR javobini kutmoqda' : 'Ждёт HR'}</small>
+          {:else}<button class="btn sm" onclick={() => askDone(a)}>{uz() ? 'Bajarildi' : 'Готово'}</button>{/if}
+        </div>
+      {/each}
+    </section>
+  {/if}
 
   {#if view === 'list'}
     <nav class="stages" aria-label={ht('hStatusF')}>
@@ -385,11 +435,12 @@
           <h3 class="colh">{hn(s)}<b>{cardsOf(s.id).length}</b></h3>
           <div class="cards">
           {#each cardsOf(s.id) as c (c.id)}
-            <button class="kc" draggable={canMove} ondragstart={(e) => e.dataTransfer?.setData('text/plain', `${c.id}:${c.col}`)} onclick={() => openPanel(c)}>
+            <button class="kc" class:mine={awaitsMe(c)} draggable={canMove} ondragstart={(e) => e.dataTransfer?.setData('text/plain', `${c.id}:${c.col}`)} onclick={() => cardClick(c)}>
               <span class="who"><span class="ava sm" style:background={tint(c.applicant_id)}>{initials(c)}{#if photoUrl(c)}<img class="avatar-photo" src={photoUrl(c)} alt="" onerror={(e) => { (e.currentTarget as HTMLImageElement).remove(); }} />{/if}</span><b>{fullName(c)}</b></span>
               {#if c.position}<span class="muted small">{c.position}</span>{/if}
               <span class="row wrap u-f0abc1d">{#if c.source}<span class="chip">{c.source}</span>{/if}{#if c.internal}<span class="chip">{ht('hInternal')}</span>{/if}</span>
               {#if c.flow_step === 'review'}<span class="chip">{uz() ? 'Rezyume' : 'Резюме'}</span>{/if}
+              {#if awaitsMe(c)}<span class="chip mine-chip">{uz() ? 'Sizning qaroringiz' : 'Ваше решение'}</span>{/if}
               {#if c.late}<span class="late2">{ht('hLate', { n: c.late })}</span>{/if}
             </button>
           {:else}<p class="muted small empty">{ht('hEmptyCol')}</p>{/each}
@@ -483,6 +534,16 @@
       <label class="f">{ht('hReason')} *<select bind:value={rejReason} required>{#each d.reasons as r}<option value={r.id}>{hn(r)}</option>{/each}</select></label>
       <label class="f">{ht('hComment')}<textarea bind:value={rejNote} maxlength="1000"></textarea></label>
       <div class="row u-455f8cc"><button type="button" class="btn" onclick={() => (reject = null)}>{ht('hCancel')}</button><button class="btn danger">{ht('hMove')}</button></div>
+    </form>
+  </Modal>
+{/if}
+
+{#if ask}
+  <Modal onclose={() => (ask = null)}>
+    <form class="stack" onsubmit={sendAsk}><h2>{askTitle(ask)}</h2>
+      <p class="muted">{ask === 'note' ? (uz() ? 'Xabar vakansiya bo‘yicha HR’ga boradi va shu yerda qoladi.' : 'Сообщение уйдёт HR по этой вакансии и останется здесь.') : (uz() ? 'Vakansiyani HR yopadi yoki to‘xtatadi — sababini yozing.' : 'Закрывает или приостанавливает HR — напишите причину.')}</p>
+      <textarea bind:value={askText} required minlength="3" maxlength="1000" rows="4" aria-label={askTitle(ask)} placeholder={ask === 'note' ? (uz() ? 'Masalan: rus tili talab qilinmaydi' : 'Например: русский язык не обязателен') : (uz() ? 'Masalan: ichkaridan odam topdik' : 'Например: нашли человека внутри компании')}></textarea>
+      <div class="row"><button class="btn grad">{uz() ? 'Yuborish' : 'Отправить'}</button><button type="button" class="btn" onclick={() => (ask = null)}>{ht('hCancel')}</button></div>
     </form>
   </Modal>
 {/if}
@@ -603,6 +664,13 @@
   .colh b { margin-left: auto; font-size: 12px; color: var(--muted); }
   .kc { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; text-align: left; font: inherit; color: var(--text); cursor: grab; width: 100%; flex: none; }
   .kc:hover { border-color: var(--accent); }
+  .kc.mine { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .mine-chip { color: var(--accent); border-color: currentColor; }
+  .head-sum { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; align-items: center; margin: .5rem 0; }
+  .asks { display: flex; flex-direction: column; gap: .4rem; margin: .5rem 0; }
+  .ask-row { display: flex; flex-wrap: wrap; gap: .3rem 1rem; align-items: center; padding: .6rem .9rem; }
+  .ask-row.open { border-color: var(--warn, #d97706); }
+  .ask-text { flex: 1; min-width: 200px; white-space: pre-wrap; }
   .who { display: flex; align-items: center; gap: 8px; }
 
   @media (max-width: 880px) {
