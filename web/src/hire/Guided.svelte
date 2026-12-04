@@ -15,6 +15,7 @@
   import Decisions from './Decisions.svelte';
   import Interviews from './Interviews.svelte';
   import NotifyBell from '../components/NotifyBell.svelte';
+  import RequestsInbox from './RequestsInbox.svelte';
   import { notif } from '../lib/notify.svelte';
   const uz = $derived(app.lang==='uz');
   const tr=(a:string,b:string)=>uz?a:b;
@@ -30,7 +31,7 @@
   const stages = $derived(hs.meta?.statuses.filter(s => s.active) ?? []);
   const rejectionStage = $derived(stages.find(s => s.id === toStage)?.type === 'rejected');
   const standalone=$derived(app.route.split('?')[0]==='/team/hire');
-  $effect(()=>{const params=new URLSearchParams(app.route.split('?')[1]??'');const chosen=params.get('tab');tab=chosen&&(['vacancies','requests','candidates','interviews','ready','decisions'].includes(chosen)||(chosen==='queue'&&hr))?chosen:initialTab();applicantId=Number(params.get('applicant'))||0;vacancyFilter=Number(params.get('vacancy'))||0;});
+  $effect(()=>{const params=new URLSearchParams(app.route.split('?')[1]??'');const chosen=params.get('tab');tab=chosen&&(['vacancies','requests','myrequests','candidates','interviews','ready','decisions'].includes(chosen)||(chosen==='queue'&&hr))?chosen:initialTab();applicantId=Number(params.get('applicant'))||0;vacancyFilter=Number(params.get('vacancy'))||0;});
   async function subscribe(){try{push=await enablePush();}catch{error=tr('Bildirishnomani yoqib bo‘lmadi. Sozlamalarni tekshiring.','Не удалось включить уведомления. Проверьте настройки.');}}
   const labels:Record<string,[string,string]>={interview_done:['Suhbat o‘tkazildi','Собеседование проведено'],resume:['Rezyume va AI tahlili','Резюме и анализ ИИ'],phone:['Telefon suhbati','Телефонный разговор'],interview:['Uchrashuv va xulosa','Встреча и заключение'],review:['Rezyume rahbarda: suhbatga chaqirish haqida qaror','Резюме у руководителя: решение о собеседовании'],decision:['Rahbar qarorini kutmoqda','Ожидает решения руководителя'],approved:['Ishga chiqish sanasini belgilang','Назначьте дату выхода'],ready:['Administrator rasmiylashtiradi','Ожидает оформления администратором'],hired:['Xodim rasmiylashtirildi','Сотрудник оформлен'],rejected:['Rad etildi','Отказ']};
   const label=(s:string)=>labels[s]?tr(...labels[s]):s;
@@ -100,6 +101,10 @@
   let decisionsCount=$state<number|null>(null);
   const decider=$derived(!hr||has('head'));
   const decisionsTab=$derived(decider?[['decisions',tr('Mening qarorlarim','Мои решения')]]:[]);
+  // a department head (not HR) asks for people here; HR approves those requests in «Заявки на вакансию»
+  const asker=$derived(!hr&&!!app.user?.roles.includes('head'));
+  const myRequestsTab=$derived(asker?[['myrequests',tr('Mening arizalarim','Мои заявки')]]:[]);
+  let inbox:RequestsInbox|undefined=$state();
   // HR: requests from department heads that wait for HR (shown on the «Вакансии» tab); refreshed when a notification arrives and every minute
   let reqCount=$state(0);
   const hrWaits=(r:any)=>r.data?.guided&&r.status==='new'&&(!r.approval_status||r.approval_status==='approved'||r.approval_status==='unassigned');
@@ -110,8 +115,8 @@
   $effect(()=>{const n=notif.unread;if(seenUnread>=0&&n>seenUnread&&tab==='queue')void queue?.refresh();seenUnread=n;});
   onMount(()=>{const t=setInterval(()=>{if(!document.hidden)countRequests();},60000);return()=>clearInterval(t);});
   const tabs=$derived(hr
-    ? [...(standalone?[['queue',tr('Navbat','Очередь')]]:[]),...decisionsTab,['vacancies',tr('Vakansiyalar','Вакансии')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]
-    : [...decisionsTab,['vacancies',tr('Vakansiyalar','Вакансии')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]);
+    ? [...(standalone?[['queue',tr('Navbat','Очередь')]]:[]),...decisionsTab,['requests',tr('Vakansiya arizalari','Заявки на вакансию')],['vacancies',tr('Vakansiyalar','Вакансии')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]
+    : [...decisionsTab,...myRequestsTab,['vacancies',tr('Vakansiyalar','Вакансии')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]);
   const modalTitle=()=>(({schedule:tr('Suhbat belgilash','Назначить собеседование'),reschedule:tr('Vaqtini o‘zgartirish','Перенести встречу'),done:tr('Suhbat xulosasi','Итоги собеседования'),absent:tr('Nomzod kelmadi','Кандидат не пришёл'),cancel:tr('Suhbatni bekor qilish','Отменить встречу'),approval:tr('Rahbarga qaror uchun yuborish','Отправить руководителю на решение'),approve:tr('Nomzodni tasdiqlash','Одобрить кандидата'),decline:tr('Nomzodni rad etish','Отклонить кандидата'),reject:tr('Nomzodni rad etish','Отклонить кандидата'),phone:tr('Telefon suhbati natijasi','Итог телефонного разговора'),call_result:tr('Telefon suhbati natijasi','Итог телефонного разговора'),move:tr('Bosqich va natija','Этап и результат'),note:tr('Izoh yozish','Добавить заметку'),start:tr('Ishga chiqish sanasi','Дата выхода'),do_not_contact:tr('Rezervdan chiqarish','Удалить из резерва')} as Record<string,string>)[modal?.kind as string]??tr('Keyingi qadam','Следующий шаг'));
 </script>
 
@@ -124,16 +129,17 @@
   <a href="#/profile/settings">{tr('Telefon va brauzer bildirishnomalarini sozlash','Настроить уведомления на устройстве')}</a>
   </details>
 </section>{/if}
-{#if !standalone || tab!=='vacancies' || hr}<nav class="guide-tabs" aria-label={tr('Ishga qabul qilish bo‘limlari','Разделы найма')}>
+<nav class="guide-tabs" aria-label={tr('Ishga qabul qilish bo‘limlari','Разделы найма')}>
   {#if standalone}<a class="btn" href="#/team">← {tr('Mening jamoam','Моя команда')}</a>{/if}
-  {#each tabs as t}<button class="btn" class:grad={tab===t[0]} aria-current={tab===t[0]?'page':undefined} onclick={()=>goTab(t[0])}>{t[1]}{t[0]==='interviews'&&data?` (${openInterviews.length})`:''}{t[0]==='decisions'&&decisionsCount?` (${decisionsCount})`:''}{#if t[0]==='vacancies'&&hr&&reqCount}<span class="req-badge" title={tr('HR tasdig‘ini kutayotgan arizalar','Заявки, ожидающие HR')}>{reqCount}</span>{/if}</button>{/each}
+  {#each tabs as t}<button class="btn" class:grad={tab===t[0]} aria-current={tab===t[0]?'page':undefined} onclick={()=>goTab(t[0])}>{t[1]}{t[0]==='interviews'&&data?` (${openInterviews.length})`:''}{t[0]==='decisions'&&decisionsCount?` (${decisionsCount})`:''}{#if t[0]==='requests'&&hr&&reqCount}<span class="req-badge" title={tr('HR tasdig‘ini kutayotgan arizalar','Заявки, ожидающие HR')}>{reqCount}</span>{/if}</button>{/each}
   {#if standalone}<span class="team-bell"><NotifyBell /></span>{/if}
-</nav>{/if}
+</nav>
 {#if error&&!modal}<div class="alert" role="alert">{error} <button class="btn" onclick={load}>{tr('Qayta urinish','Повторить')}</button></div>{/if}
 {#if tab==='queue' && hr}<Queue bind:this={queue} bind:vacancyId={vacancyFilter} onaction={show} onadd={id=>modal={kind:'add',p:{id}}} onrequest={()=>newRequest=true} onrequests={()=>goTab('requests')} />
 {:else if tab==='decisions'}<Decisions oncount={n=>decisionsCount=n} />
 {:else if tab==='vacancies'}<Vacancies immersive={standalone} bind:vacancyId={vacancyFilter} />
-{:else if tab==='requests'}<Vacancies immersive={standalone} bind:vacancyId={vacancyFilter} />
+{:else if tab==='requests'&&hr}<RequestsInbox bind:this={inbox} mode="hr" onnew={()=>newRequest=true} oncount={n=>reqCount=n} />
+{:else if tab==='myrequests'||tab==='requests'}<RequestsInbox bind:this={inbox} mode="head" onnew={()=>newRequest=true} />
 {:else if !data}<p>{tr('Yuklanmoqda…','Загрузка…')}</p>
 {:else if tab==='interviews'}
   {#if calendarVacancies.length}<label class="f interview-vacancy">{tr('Vakansiya','Вакансия')}<select bind:value={vacancyFilter}><option value={0}>{tr('Barcha vakansiyalar','Все вакансии')}</option>{#each calendarVacancies as v}<option value={v.id}>{v.title}</option>{/each}</select></label>{/if}
@@ -195,7 +201,7 @@
   </div>
 {/if}
 
-{#if newRequest}<Requests guided modalOnly initialOpen direct onclose={()=>{newRequest=false;void queue?.refresh();}} />{/if}
+{#if newRequest}<Requests guided modalOnly initialOpen direct onclose={()=>{newRequest=false;void inbox?.load();void queue?.refresh();}} />{/if}
 {#if modal?.kind==='add'}<AddCandidate vacancyId={modal.p.id} batchFirst={tab==='queue'} onclose={()=>{modal=null;void queue?.refresh();}} ondone={()=>{const vacancyId=modal.p.id;addVacancy=vacancyId;vacancyFilter=vacancyId;candidateGroup='all';void completed(false);}} />
 {:else if modal}<Modal onclose={()=>{if(!busy){modal=null;error='';}}}>
   <form class="stack" onsubmit={submit}>
