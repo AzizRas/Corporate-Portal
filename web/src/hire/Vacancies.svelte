@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { api } from '../lib/api';
+  import { api, ApiError } from '../lib/api';
   import Modal from '../components/Modal.svelte';
+  import Icon from '../components/Icon.svelte';
+  import { confirmBox } from '../lib/dialog.svelte';
   import Board from './Board.svelte';
   import { app } from '../lib/state.svelte';
   import { hs, isRec, toast, errText, ht, hg, posName } from './store.svelte';
@@ -16,7 +18,14 @@
   let recruiterFilter = $state(''), stageFilter = $state(0), search = $state('');
   let f = $state({ title: '', dept_id: '', node_id: '', position_code: '', quota: 1, description: '', salary_range: '', category: '', opening_reason: '' });
   // «Моя команда» creates guided vacancies: candidates go through the steps and this head decides on them
-  let deciders: { id: number; name: string; position: string | null }[] = $state([]), head = $state('');
+  let deciders: { id: number; name: string; position: string | null }[] = $state([]), head: number | '' = $state('');
+  // choosing a unit puts its head (or the nearest head above) as the deciding head; HR can still pick someone else
+  let autoHead = $state(0);
+  function pickNodeHead() {
+    const id = (hs.meta?.nodes ?? []).find((n: any) => String(n.id) === String(f.node_id))?.head_id ?? 0;
+    autoHead = deciders.some((d) => d.id === id) ? id : 0;
+    if (autoHead) head = autoHead;
+  }
 
   const uz = $derived(app.lang === 'uz');
   const tr = (a: string, b: string) => uz ? a : b;
@@ -65,6 +74,18 @@
     catch { failed = true; } finally { loading = false; }
   }
   load();
+  // why the vacancy opens: a fixed list instead of free text, so reports can count replacements
+  const REASONS = [{ ru: 'Новое место', uz: 'Yangi o‘rin' }, { ru: 'Замена ушедшего сотрудника', uz: 'Ketgan xodim o‘rniga' }, { ru: 'Сезонная / временная работа', uz: 'Mavsumiy / vaqtinchalik ish' }, { ru: 'Другое', uz: 'Boshqa' }];
+  let drafting = $state(false);
+  async function draftWithAi() {
+    if (drafting) return;
+    if (f.description.trim() && !await confirmBox(tr('Joriy matn AI qoralamasi bilan almashtiriladi. Davom etasizmi?', 'Текущий текст заменится черновиком ИИ. Продолжить?'))) return;
+    drafting = true; err = '';
+    const pos = (hs.meta?.positions ?? []).find((p) => p.code === f.position_code);
+    try { f.description = (await api.post<{ description: string }>('/api/hire/vacancies/draft', { title: f.title, node_id: f.node_id || null, position: pos ? pos.ru : '', salary_range: f.salary_range, quota: f.quota })).description; }
+    catch (x) { err = x instanceof ApiError && x.code === 'ai_unavailable' ? tr('AI hozir mavjud emas — matnni qo‘lda yozing.', 'ИИ сейчас недоступен — заполните текст вручную.') : errText(x); }
+    finally { drafting = false; }
+  }
   async function create(e: Event) {
     e.preventDefault(); if (busy) return; busy = true; err = '';
     try {
@@ -85,7 +106,7 @@
   function newVacancy() {
     f = { title: '', dept_id: '', node_id: '', position_code: '', quota: 1, description: '', salary_range: '', category: '', opening_reason: '' };
     creating = true;
-    err = ''; head = '';
+    err = ''; head = ''; autoHead = 0;
     if (immersive && !deciders.length) api.get('/api/hire/deciders').then((r) => (deciders = r.deciders)).catch(() => {});
   }
   const ageDays = (v: any) => Math.max(0, Math.floor((Date.now() - new Date(v.opened_at ?? v.created_at).getTime()) / 86400000));
@@ -143,22 +164,37 @@
     <form class="stack" onsubmit={create}>
       <h2>{ht('hNewVac')}</h2>
       <label class="f">{ht('hTitle')} *<input bind:value={f.title} required maxlength="120" /></label>
-      {#if immersive}<label class="f">{tr('Nomzodlar bo‘yicha qarorni kim qabul qiladi','Кто принимает решение по кандидатам')} *<select bind:value={head} required><option value="">—</option>{#each deciders as d (d.id)}<option value={d.id}>{d.name}{d.position ? ` · ${d.position}` : ''}</option>{/each}</select></label>{/if}
-      <label class="f">{ht('hDept')}<select bind:value={f.dept_id}><option value="">{ht('hNone')}</option>{#each hs.meta?.departments ?? [] as d}<option value={d.id}>{app.lang === 'uz' ? d.name_uz : d.name_ru}</option>{/each}</select></label>
-      <label class="f">{tr('Tuzilmadagi bo‘linma','Подразделение в структуре')}<select bind:value={f.node_id}><option value="">{ht('hNone')}</option>{#each hs.meta?.nodes ?? [] as n}<option value={n.id}>{n.name}</option>{/each}</select></label>
-      <label class="f">{ht('hPosition2')}<select bind:value={f.position_code}><option value="">{ht('hNone')}</option>{#each hs.meta?.positions ?? [] as p}<option value={p.code}>{app.lang === 'uz' ? p.uz : p.ru}</option>{/each}</select></label>
-      <label class="f">{tr('Maosh','Зарплата')}<input bind:value={f.salary_range} maxlength="200" placeholder={tr('Masalan: 8–12 mln so‘m','Например: 8–12 млн сум')} /></label>
-      <label class="f">{tr('Vakansiya toifasi','Категория вакансии')}<input bind:value={f.category} maxlength="120" /></label>
-      <label class="f">{tr('Ochilish sababi','Причина открытия')}<input bind:value={f.opening_reason} maxlength="500" /></label>
-      <label class="f">{ht('hQuota')}<input type="number" min="1" bind:value={f.quota} /></label>
-      <label class="f">{ht('hDesc')}<textarea bind:value={f.description} maxlength="5000"></textarea></label>
+      <label class="f">{tr('Tuzilmadagi bo‘linma','Подразделение в структуре')}<select bind:value={f.node_id} onchange={pickNodeHead}><option value="">{ht('hNone')}</option>{#each hs.meta?.nodes ?? [] as n}<option value={n.id}>{n.name}</option>{/each}</select></label>
+      {#if immersive}<label class="f">{tr('Nomzodlar bo‘yicha qarorni kim qabul qiladi','Кто принимает решение по кандидатам')} *<select bind:value={head} required><option value="">—</option>{#each deciders as d (d.id)}<option value={d.id}>{d.name}{d.position ? ` · ${d.position}` : ''}</option>{/each}</select>{#if autoHead && String(autoHead)===String(head)}<small class="muted">{tr('Bo‘linma rahbari — avtomatik qo‘yildi, o‘zgartirish mumkin','Руководитель подразделения — подставлен автоматически, можно изменить')}</small>{/if}</label>{/if}
+      <div class="vac-desc">
+        <div class="vac-desc-head"><span>{tr('Vazifalar va talablar','Обязанности и требования')} *</span>
+          <button type="button" class="btn sm" disabled={drafting || f.title.trim().length < 2} title={f.title.trim().length < 2 ? tr('Avval nomini yozing','Сначала укажите название') : ''} onclick={draftWithAi}><Icon inline name="bot" /> {drafting ? tr('Yozilmoqda…','Пишу…') : tr('AI bilan to‘ldirish','Заполнить с ИИ')}</button></div>
+        <textarea bind:value={f.description} required minlength="40" maxlength="5000" rows="9" aria-label={tr('Vazifalar va talablar','Обязанности и требования')}
+          placeholder={tr('Vazifalar, talablar (tajriba, ko‘nikmalar, tillar, ish grafigi), sharoitlar','Обязанности, требования (опыт, навыки, языки, график), условия')}></textarea>
+        <small class="muted">{tr('AI rezyumelarni shu matn bo‘yicha saralaydi — talablarni aniq yozing.','ИИ сортирует резюме по этому тексту — пишите требования конкретно.')}</small>
+      </div>
+      <div class="vac-two">
+        <label class="f">{ht('hQuota')}<input type="number" min="1" bind:value={f.quota} /></label>
+        <label class="f">{tr('Maosh','Зарплата')}<input bind:value={f.salary_range} maxlength="200" placeholder={tr('Masalan: 8–12 mln so‘m','Например: 8–12 млн сум')} /></label>
+      </div>
+      <label class="f">{tr('Ochilish sababi','Причина открытия')}<select bind:value={f.opening_reason}><option value="">{ht('hNone')}</option>{#each REASONS as r}<option value={r.ru}>{app.lang === 'uz' ? r.uz : r.ru}</option>{/each}</select></label>
+      <div class="vac-two">
+        <label class="f">{ht('hPosition2')}<select bind:value={f.position_code}><option value="">{ht('hNone')}</option>{#each hs.meta?.positions ?? [] as p}<option value={p.code}>{app.lang === 'uz' ? p.uz : p.ru}</option>{/each}</select></label>
+        <label class="f">{ht('hDept')}<select bind:value={f.dept_id}><option value="">{ht('hNone')}</option>{#each hs.meta?.departments ?? [] as d}<option value={d.id}>{app.lang === 'uz' ? d.name_uz : d.name_ru}</option>{/each}</select></label>
+      </div>
       {#if err}<p class="alert">{err}</p>{/if}
-      <div class="row"><button type="button" class="btn" disabled={busy} onclick={() => creating=false}>{ht('hCancel')}</button><button class="btn grad" disabled={busy}>{ht('hCreate')}</button></div>
+      <div class="row"><button type="button" class="btn" disabled={busy} onclick={() => creating=false}>{ht('hCancel')}</button><button class="btn grad" disabled={busy || drafting}>{ht('hCreate')}</button></div>
     </form>
   </Modal>
 {/if}
 
 <style>
+  /* a div, not a label: a label would click the AI button when its text is clicked */
+  .vac-desc { margin-bottom:14px; font-size:13px; color:var(--muted); }
+  .vac-desc textarea { margin-top:6px; color:var(--text); }
+  .vac-desc-head { display:flex; justify-content:space-between; align-items:center; gap:.5rem; flex-wrap:wrap; }
+  .vac-two { display:grid; grid-template-columns:1fr 1fr; gap:.75rem; }
+  @media (max-width:560px) { .vac-two { grid-template-columns:1fr; } }
   .hf-dashboard { min-height:70vh; max-width:1200px; margin:auto; padding:1.3rem 2rem 3rem; }
   .hf-heading { display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap; }
   .hf-heading h2 { margin:0; }
