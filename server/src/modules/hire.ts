@@ -15,7 +15,7 @@ import { POSITIONS } from '../model.js';
 import { pathFor } from './path.js';
 import { extractResumePhoto, extractText, resumeKind } from './hire-parse.js';
 import { hasProfile, parseResume, profileForAi, type ResumeProfile } from './hire-profile.js';
-import { aiExtractProfile, aiReviewCandidate } from '../hire-ai.js';
+import { aiDraftVacancy, aiExtractProfile, aiReviewCandidate } from '../hire-ai.js';
 import { AiUnavailable, aiStatus } from '../ai.js';
 import { HireInvalidResponse, HireProviderFailure, hireAvailability, type HireFailure } from '../hire-provider.js';
 import { onJob } from '../jobs.js';
@@ -277,7 +277,12 @@ export async function hireRoutes(app: FastifyInstance) {
       team: (await q(`SELECT DISTINCT u.id,u.name,u.position_code FROM users u JOIN user_roles r ON r.user_id=u.id AND r.role IN ('hr','recruiter','manager','head','admin') WHERE u.active ORDER BY u.name`)).rows,
       positions: Object.entries(POSITIONS).map(([code, p]) => ({ code, ru: p.ru, uz: p.uz })),
       departments: (await q('SELECT id,name_ru,name_uz FROM departments ORDER BY id')).rows,
-      nodes: await (async () => { const all = await orgNodes(); return all.filter((n) => !n.archived && n.kind !== 'root').map((n) => ({ id: n.id, name: pathName(all, n.id) })); })(),
+      nodes: await (async () => {
+        const all = await orgNodes(), byId = new Map(all.map((n) => [n.id, n]));
+        // the unit's head, or the nearest head above it: the new vacancy form puts them as the deciding head
+        const headOf = (id: number) => { for (let n = byId.get(id), i = 0; n && i < 50; n = n.parent_id ? byId.get(n.parent_id) : undefined, i++) if (n.head_user_id) return n.head_user_id; return null; };
+        return all.filter((n) => !n.archived && n.kind !== 'root').map((n) => ({ id: n.id, name: pathName(all, n.id), head_id: headOf(n.id) }));
+      })(),
       settings: { tz: cal.tz, workdays: [...cal.days], hm_contacts: cal.hmContacts, sla: (await slaCalendar(pool)).sla, sla_default: DEFAULT_SLA_DAYS },
     };
   });
@@ -1012,6 +1017,19 @@ export async function hireRoutes(app: FastifyInstance) {
     }
   });
   app.get('/api/hire/ai/status', R_ONLY, async (req) => { const s = await aiStatus('recruiter', req.user!.id, hireAvailability()); return { available: s.available, reason: s.reason }; });
+  // «✨ Заполнить с ИИ»: a draft of duties / requirements / conditions for the new vacancy form; HR edits it before saving
+  app.post('/api/hire/vacancies/draft', R_ONLY, async (req, reply) => {
+    const b = (req.body ?? {}) as any, title = S(b.title, 120);
+    if (title.length < 2) return err(reply, 400, 'title_required');
+    const st = await aiStatus('recruiter', req.user!.id, hireAvailability());
+    if (!st.available) return reply.code(503).send({ error: 'ai_unavailable', ...(st.reason ? { reason: st.reason } : {}) });
+    const nodes = await orgNodes(), node = I(b.node_id) ? pathName(nodes, I(b.node_id)) : '';
+    try {
+      const description = await aiDraftVacancy({ title, unit: node, position: S(b.position, 120), salary: S(b.salary_range, 200), quota: Math.max(0, I(b.quota) || 0), lang: req.user!.lang === 'uz' ? 'uz' : 'ru' }, req.user!);
+      if (!description) return err(reply, 502, 'ai_bad_answer');
+      return { description };
+    } catch (e) { const f = reviewFailure(e); return reply.code(f.status).send(f.error); }
+  });
   app.post('/api/hire/pipeline/:id/ai-review', R_ONLY, async (req, reply) => {
     const pid = I((req.params as any).id);
     if (!pid || pid < 1 || pid > 2147483647) return err(reply, 404, 'not_found');

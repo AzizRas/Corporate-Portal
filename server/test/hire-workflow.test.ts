@@ -410,3 +410,40 @@ test('a department head who is also an admin cannot open a vacancy at once; the 
   await pool.query(`DELETE FROM user_roles WHERE user_id=$1 AND role='admin'`, [headid]);
  }
 });
+
+test('new vacancy form: a unit brings its head; «Заполнить с ИИ» drafts the description', async () => {
+ // the unit's own head, or the nearest head above it
+ const nodes = (await call(hr, 'GET', '/api/hire/meta')).json().nodes as { id: number; head_id: number | null }[];
+ const own = (await pool.query('SELECT id FROM org_nodes WHERE head_user_id=$1 AND NOT archived ORDER BY id LIMIT 1', [headid])).rows[0].id;
+ assert.equal(nodes.find((n) => n.id === own)?.head_id, headid);
+ const child = (await pool.query(`SELECT c.id, p.head_user_id FROM org_nodes c JOIN org_nodes p ON p.id=c.parent_id
+   WHERE c.head_user_id IS NULL AND p.head_user_id IS NOT NULL AND NOT c.archived AND c.kind<>'root' LIMIT 1`)).rows[0];
+ if (child) assert.equal(nodes.find((n) => n.id === child.id)?.head_id, child.head_user_id, 'a unit without a head takes the head above');
+
+ assert.equal((await call(hr, 'POST', '/api/hire/vacancies/draft', { title: '' })).statusCode, 400, 'a title is needed');
+ assert.equal((await call(head, 'POST', '/api/hire/vacancies/draft', { title: 'Оператор' })).statusCode, 403, 'HR and recruiters only');
+ const keys = ['OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY', 'HIRE_LOCAL_MODEL'], saved = keys.map((k) => process.env[k]);
+ keys.forEach((k) => delete process.env[k]);
+ try {
+   const r = await call(hr, 'POST', '/api/hire/vacancies/draft', { title: 'Оператор колл-центра' });
+   assert.equal(r.statusCode, 503, r.body); assert.equal(r.json().error, 'ai_unavailable');
+   // with a provider: the answer comes back cleaned, and the prompt carries the title and the unit
+   process.env.ANTHROPIC_API_KEY = 'test-key';
+   const realFetch = globalThis.fetch, asked: any[] = [];
+   globalThis.fetch = (async (url: any, init: any) => {
+     if (!String(url).includes('anthropic.com')) return realFetch(url, init);
+     asked.push(JSON.parse(init.body));
+     return { ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: '## Обязанности:\n- **Принимать** входящие звонки клиентов\n- Оформлять заявки в CRM\nТребования:\n- Грамотная речь, обязательно\nУсловия:\n- График 5/2' }], usage: { input_tokens: 10, output_tokens: 10 } }) } as any;
+   }) as any;
+   try {
+     const ok = await call(hr, 'POST', '/api/hire/vacancies/draft', { title: 'Оператор колл-центра', node_id: own, salary_range: '6–8 млн', quota: 3 });
+     assert.equal(ok.statusCode, 200, ok.body);
+     assert.match(ok.json().description, /^Обязанности:\n- Принимать входящие/);
+     const prompt = JSON.stringify(asked.at(-1)?.messages ?? '');
+     assert.match(prompt, /Оператор колл-центра/); assert.match(prompt, /6–8 млн/);
+   } finally { globalThis.fetch = realFetch; }
+ } finally { keys.forEach((k, i) => { if (saved[i] !== undefined) process.env[k] = saved[i]; else delete process.env[k]; }); }
+
+ const { cleanDraft } = await import('../src/hire-ai.js');
+ assert.equal(cleanDraft('```\n## Обязанности:\n- **звонки**\n\n\n\nТребования:\n- опыт\n```'), 'Обязанности:\n- звонки\n\nТребования:\n- опыт');
+});
