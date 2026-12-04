@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api } from '../lib/api';
   import { hs, loadMeta, toast, errText, ht, hg } from './store.svelte';
+  import { app } from '../lib/state.svelte';
 
   type Col = [string, string, 'text' | 'check' | 'number' | 'color' | 'type' | 'area' | 'date'];
   interface Def { key: string; title: string; metaKey: string; cols: Col[]; pk?: string }
@@ -31,6 +32,16 @@
     [ids[i], ids[j]] = [ids[j], ids[i]];
     try { await api.post('/api/hire/cfg/statuses/reorder', { ids }); await after(true); } catch (e) { await after(false, e); }
   }
+  // step deadlines of guided hiring, working days (server: hire_sla; recomputed for open candidates on save)
+  const SLA_STEPS: [string, string, string][] = [
+    ['resume', 'Rezyumeni ko‘rish', 'Просмотр резюме'], ['phone', 'Qo‘ng‘iroq', 'Звонок'], ['interview', 'Suhbat va xulosa', 'Собеседование и заключение'],
+    ['decision', 'Rahbar qarori', 'Решение руководителя'], ['approved', 'Ishga chiqish sanasi', 'Дата выхода'], ['ready', 'Rasmiylashtirish (admin)', 'Оформление (админ)'],
+  ];
+  let sla: Record<string, number> = $state({ ...(hs.meta!.settings.sla ?? {}) } as Record<string, number>);
+  async function saveSla() {
+    try { await api.patch('/api/hire/settings', { sla: Object.fromEntries(Object.entries(sla).map(([k, v]) => [k, Number(v)])) }); await loadMeta(); toast(ht('hSaved')); err = ''; }
+    catch (e) { err = errText(e); }
+  }
   async function saveGeneral() { try { await api.patch('/api/hire/settings', { hm_contacts: hm }); await loadMeta(); toast(ht('hSaved')); } catch (e) { err = errText(e); } }
 </script>
 
@@ -40,6 +51,15 @@
     <p class="muted small">{ht('hTz')}: {hs.meta!.settings.tz}</p>
     <label class="row u-33fcd4c"><input type="checkbox" bind:checked={hm} /> {ht('hHmC')}</label>
     <div><button class="btn grad" onclick={saveGeneral}>{ht('hSave')}</button></div></section>
+
+  <section class="card stack"><h3 class="card-title">{app.lang === 'uz' ? 'Bosqichlar muddati (ish kunlari)' : 'Сроки этапов (рабочие дни)'}</h3>
+    <p class="muted small">{app.lang === 'uz' ? 'Nomzod bosqichda shundan ko‘p tursa, «Muddati o‘tgan» ro‘yxatiga tushadi va ertalab eslatma yuboriladi.' : 'Если кандидат дольше этого на этапе, он попадает в «Просрочено», и утром приходит напоминание.'}</p>
+    <table class="table"><tbody>
+      {#each SLA_STEPS as [key, uz, ru] (key)}
+        <tr><td>{app.lang === 'uz' ? uz : ru}</td><td><input class="u-581be41" type="number" min="0" max="60" aria-label={app.lang === 'uz' ? uz : ru} bind:value={sla[key]} /></td></tr>
+      {/each}
+    </tbody></table>
+    <div><button class="btn grad" onclick={saveSla}>{ht('hSave')}</button></div></section>
 
   {#each DEFS as d (d.key)}
     <section class="card stack u-0ddf068"><h3 class="card-title">{ht(d.title)}</h3>

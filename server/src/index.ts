@@ -15,6 +15,7 @@ import { registerJobHandlers } from './job-handlers.js';
 import { lintKb, reindexStale } from './kb-rag.js';
 import { getSetting } from './settings.js';
 import { recomputeHireDue } from './hire-flow.js';
+import { hireSlaDigest } from './modules/hire-workflow.js';
 
 async function main() {
   if (config.isProd && !(process.env.DATABASE_URL || process.env.POSTGRES_URL)) {
@@ -39,6 +40,8 @@ async function main() {
   every('transfers', 3600_000, () => applyDueTransfers().then(log('применено переводов')).then(() => syncAllManagers()).then(log('руководитель пересчитан по структуре')), 15_000);
   // просроченные этапы найма (раз в сутки — повтор ничего не делает) и напоминания об испытательном сроке
   every('interview_reminders', 60_000, () => interviewReminders().then(log('suhbat eslatmalari')), 5_000);
+  // утром: HR — просроченные шаги подбора, руководителю — ждущие решения, администратору — ждущие оформления
+  every('hire_sla', 900_000, () => hireSlaDigest().then(log('напоминаний о сроках подбора')), 35_000);
   every('hire', 3600_000, () => hireDigest().then(log('найм: просрочено карточек')).then(() => probationReminders()).then(log('напоминаний об испытательном сроке')), 20_000);
   // использование разделов: раз в неделю снимок и короткий вывод ИИ
   every('usage', 3600_000, () => recordUsageSnapshot().then(() => refreshWeeklyAi()), 30_000);

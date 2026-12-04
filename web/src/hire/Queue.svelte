@@ -9,19 +9,22 @@
     phone: string; email: string; has_resume: boolean; guided: boolean; flow_step: string; status_id: number;
     stage_type: string; queue_date: string | null; status_changed_at: string; max_days: number | null;
     head_ids: number[]; created_at: string; phone_summary: string; approval_summary: string; decision_reason: string;
+    bucket: Exclude<Group, 'all'>; due_at: string | null; waiting_on: string | null; completed_interview: boolean;
+    meeting: Meeting | null; outcomes: { id: number; starts_at: string; outcome: string }[];
   };
   type Meeting = { id: number; pipeline_id: number; starts_at: string; status: string; kind: string; first_name: string; last_name: string; outcome?: string };
   type Vacancy = { id: number; title: string; hh_url: string | null };
   type Request = { id: number; data: { title?: string; guided?: boolean }; status: string; approval_status: string; approval_reviewer?: string; approval_note?: string };
-  type Group = 'all' | 'today' | 'new' | 'review' | 'waiting' | 'later';
-  type Row = { candidate: Candidate; group: Exclude<Group, 'all'> | 'work'; meeting?: Meeting; completedInterview: boolean };
+  type Group = 'all' | 'overdue' | 'today' | 'new' | 'review' | 'work' | 'waiting' | 'later';
+  type Row = { candidate: Candidate; group: Exclude<Group, 'all'>; meeting?: Meeting; completedInterview: boolean };
+  type QueueData = { pipelines: Candidate[]; counts: Record<Exclude<Group, 'all'>, number>; total: number; next_offset: number | null; vacancies: Vacancy[]; today: string };
+  const PAGE = 50;
   let { vacancyId = $bindable(0), onaction, onadd, onrequest, onrequests }: {
     vacancyId?: number; onaction: (kind: string, item: any) => void; onadd: (vacancy: number) => void; onrequest: () => void; onrequests: () => void;
   } = $props();
 
   const tr = (uz: string, ru: string) => app.lang === 'uz' ? uz : ru;
-  const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tashkent', dateStyle: 'short' });
-  let data = $state<{ pipelines: Candidate[]; interviews: Meeting[]; vacancies: Vacancy[]; today: string } | null>(null);
+  let data = $state<QueueData | null>(null), loadingMore = $state(false);
   let requests = $state<Request[]>([]);
   let selectedId = $state(0), group = $state<Group>('all');
   let detail = $state<any>(null), detailError = $state(''), error = $state(''), feedback = $state(''), detailVersion = $state(0);
@@ -33,46 +36,23 @@
   const pendingRequests = $derived(requests.filter(r => r.data.guided && r.status === 'new' && r.approval_status !== 'rejected'));
   const rejectedRequests = $derived(requests.filter(r => r.data.guided && r.approval_status === 'rejected'));
   const buckets = $derived([
-    { key: 'all', title: tr('Barchasi', 'Все') }, { key: 'today', title: tr('Bugun', 'Сегодня') },
+    { key: 'all', title: tr('Barchasi', 'Все') }, { key: 'overdue', title: tr('Muddati o‘tgan', 'Просрочено') }, { key: 'today', title: tr('Bugun', 'Сегодня') },
     { key: 'new', title: tr('Yangi', 'Новые') }, { key: 'review', title: tr('Tekshirish kerak', 'Проверить') },
     { key: 'waiting', title: tr('Kutilmoqda', 'Ожидают') }, { key: 'later', title: tr('Keyinga qoldirilgan', 'Отложены') },
   ] as const);
 
-  const priority = { today: 0, review: 1, new: 2, work: 3, waiting: 4, later: 5 };
-  const rows = $derived.by((): Row[] => {
-    if (!data) return [];
-    const planned = new Map<number, Meeting>(), done = new Set<number>();
-    for (const meeting of data.interviews) {
-      if (meeting.status === 'planned' && !planned.has(meeting.pipeline_id)) planned.set(meeting.pipeline_id, meeting);
-      if (meeting.status === 'done' && meeting.kind !== 'phone') done.add(meeting.pipeline_id);
-    }
-    const result: Row[] = [];
-    for (const candidate of data.pipelines) {
-      if (vacancyId && vacancyId !== candidate.vacancy_id) continue;
-      if (candidate.guided && ['hired', 'rejected'].includes(candidate.flow_step)) continue;
-      const meeting = planned.get(candidate.id);
-      const waiting = candidate.guided && ['decision', 'ready'].includes(candidate.flow_step);
-      const fresh = candidate.guided ? candidate.flow_step === 'resume' : candidate.stage_type === 'new';
-      const overdue = candidate.max_days && Date.parse(candidate.status_changed_at) + candidate.max_days * 86_400_000 < Date.now();
-      let category: Row['group'] = 'work';
-      if (meeting && day.format(new Date(meeting.starts_at)) <= data.today) category = 'today';
-      else if (candidate.queue_date && candidate.queue_date > data.today) category = 'later';
-      else if (meeting || waiting) category = 'waiting';
-      else if (fresh && (!candidate.has_resume || (!candidate.phone && !candidate.email))) category = 'review';
-      else if (overdue) category = 'today';
-      else if (fresh) category = 'new';
-      result.push({ candidate, group: category, meeting, completedInterview: done.has(candidate.id) });
-    }
-    return result.sort((a, b) => priority[a.group] - priority[b.group]
-      || (a.meeting?.starts_at ?? a.candidate.created_at).localeCompare(b.meeting?.starts_at ?? b.candidate.created_at));
-  });
-  const visible = $derived(group === 'all' ? rows : rows.filter(row => row.group === group));
+  // grouping, order and paging are done by the server (GET /api/hire/queue)
+  const rows = $derived((data?.pipelines ?? []).map((candidate): Row => ({
+    candidate, group: candidate.bucket, meeting: candidate.meeting ?? undefined, completedInterview: candidate.completed_interview,
+  })));
+  const countOf = (key: Group) => !data ? 0 : key === 'all' ? data.total : data.counts[key] ?? 0;
+  const visible = $derived(rows);
   const selected = $derived(visible.find(row => row.candidate.id === selectedId));
   const resume = $derived(detail?.resumes?.[0]);
   const photo = $derived(resume && ['application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.oasis.opendocument.text'].includes(resume.mime)
     ? '/api/hire/resumes/' + resume.id + '/photo' : '');
 
-  function setGroup(next: Group) { group = next; selectedId = 0; editingContact = 0; feedback = ''; }
+  function setGroup(next: Group) { group = next; selectedId = 0; editingContact = 0; feedback = ''; void refresh(); }
   function startUpload() {
     if (!vacancyId && vacancies.length > 1) { choosingUpload = true; return; }
     vacancyId ||= vacancies[0]?.id ?? 0;
@@ -82,14 +62,22 @@
     onadd(vacancyId);
   }
 
+  const queueUrl = (offset: number, limit: number) => {
+    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    if (vacancyId) params.set('vacancy', String(vacancyId));
+    if (group !== 'all') params.set('bucket', group);
+    return '/api/hire/queue?' + params;
+  };
+  /** Reload what is on screen (at least one page, as many rows as already loaded, so the list does not jump). */
   export async function refresh(advance = false, reloadDetail = false) {
     const request = ++loadNumber;
     const before = visible.map(row => row.candidate.id);
     const current = selectedId;
     try {
-      const [workflow, approvals] = await Promise.all([api.get('/api/hire/workflow?scope=queue'), api.get('/api/hire/requests')]);
+      const limit = Math.min(200, Math.max(PAGE, data?.pipelines.length ?? 0));
+      const [queue, approvals] = await Promise.all([api.get<QueueData>(queueUrl(0, limit)), api.get('/api/hire/requests')]);
       if (request !== loadNumber) return;
-      data = workflow;
+      data = queue;
       requests = approvals.requests;
       if (vacancyId && !vacancies.some(v => v.id === vacancyId)) vacancyId = 0;
       if (advance && selectedId === current) {
@@ -100,6 +88,19 @@
       if (reloadDetail && selectedId === current && !advance) detailVersion += 1;
       error = '';
     } catch (e) { if (request === loadNumber) error = errText(e); }
+  }
+
+  async function loadMore() {
+    if (!data?.next_offset || loadingMore) return;
+    loadingMore = true;
+    const request = loadNumber;
+    try {
+      const page = await api.get<QueueData>(queueUrl(data.next_offset, PAGE));
+      if (request !== loadNumber || !data) return;
+      const seen = new Set(data.pipelines.map(p => p.id));
+      data = { ...page, pipelines: [...data.pipelines, ...page.pipelines.filter(p => !seen.has(p.id))] };
+    } catch (e) { error = errText(e); }
+    finally { loadingMore = false; }
   }
 
   onMount(() => {
@@ -185,10 +186,18 @@
     const stage = hs.meta?.statuses.find(s => s.id === p.status_id);
     return (app.lang === 'uz' && stage?.name_uz) || stage?.name || tr('Nomzod', 'Кандидат');
   }
+  /** Whole days from today to the deadline in Tashkent time: negative — late. */
+  const dayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' });
+  const daysTo = (iso: string) => Math.round((Date.parse(dayFmt.format(new Date(iso))) - Date.parse(data?.today ?? dayFmt.format(new Date()))) / 86_400_000);
   function dueReason(row: Row) {
     const p = row.candidate;
     if (row.meeting && row.group === 'today') return tr('Suhbat vaqti keldi', 'Время собеседования');
-    if (row.group === 'today') return tr('Bosqich muddati o‘tdi', 'Срок этапа истёк');
+    if (row.group === 'overdue') {
+      const late = p.due_at ? -daysTo(p.due_at) : 0;
+      return late > 0 ? tr(`${late} kun kechikdi`, `Опоздание ${late} дн.`) : tr('Bosqich muddati o‘tdi', 'Срок этапа истёк');
+    }
+    if (row.group === 'today') return tr('Muddat bugun', 'Срок сегодня');
+    if (p.due_at && ['new', 'work'].includes(row.group)) { const left = daysTo(p.due_at); return tr(`${left} kun qoldi`, `Осталось ${left} дн.`); }
     if (row.group === 'review') {
       if (!p.has_resume) return tr('Rezyume yo‘q', 'Нет резюме');
       return tr('Aloqa ma’lumoti yo‘q', 'Нет контактов');
@@ -212,7 +221,7 @@
   {#if data}
     <div class="controls">
       <label class="f">{tr('Vakansiya', 'Вакансия')}
-        <select bind:value={vacancyId} onchange={() => { selectedId = 0; editingLink = false; }}>
+        <select bind:value={vacancyId} onchange={() => { selectedId = 0; editingLink = false; void refresh(); }}>
           <option value={0}>{tr('Barcha vakansiyalar', 'Все вакансии')}</option>
           {#each vacancies as v (v.id)}<option value={v.id}>{v.title}</option>{/each}
         </select>
@@ -245,7 +254,7 @@
     <nav class="queue-filters" aria-label={tr('Navbat holati', 'Статус в очереди')}>
       {#each buckets as bucket (bucket.key)}
         <button class="btn sm" class:current={group === bucket.key} aria-pressed={group === bucket.key} onclick={() => setGroup(bucket.key)}>
-          {bucket.title} <span>{bucket.key === 'all' ? rows.length : rows.filter(row => row.group === bucket.key).length}</span>
+          {bucket.title} <span>{countOf(bucket.key)}</span>
         </button>
       {/each}
     </nav>
@@ -254,11 +263,12 @@
         {#each visible as row (row.candidate.id)}
           <li><button class="queue-row" class:current={selectedId === row.candidate.id} aria-pressed={selectedId === row.candidate.id} onclick={() => { selectedId = row.candidate.id; editingContact = 0; feedback = ''; }}>
             <span><strong>{fullName(row.candidate)}</strong><small>{row.candidate.title}</small></span>
-            <span class="queue-next">{actionLabel(row)}{#if dueReason(row)}<small>{dueReason(row)}</small>{/if}{#if row.meeting}<small>{fmtDT(row.meeting.starts_at)}</small>{/if}</span>
+            <span class="queue-next">{actionLabel(row)}{#if dueReason(row)}<small class:late={row.group === 'overdue'}>{dueReason(row)}</small>{/if}{#if row.meeting}<small>{fmtDT(row.meeting.starts_at)}</small>{/if}</span>
           </button></li>
         {:else}
           <li class="queue-empty">{tr('Bu navbatda hozircha ish yo‘q.', 'В этой очереди пока нет задач.')}</li>
         {/each}
+        {#if data.next_offset}<li><button class="btn sm more" disabled={loadingMore} onclick={loadMore}>{loadingMore ? tr('Yuklanmoqda…', 'Загрузка…') : tr('Yana ko‘rsatish', 'Показать ещё')}</button></li>{/if}
       </ul>
       {#if selected}
         {@const p = selected.candidate}
@@ -326,7 +336,7 @@
             {#if p.approval_summary}<p><strong>{tr('HR xulosasi', 'Заключение HR')}</strong><br />{p.approval_summary}</p>{/if}
             {#if p.decision_reason}<p>{p.decision_reason}</p>{/if}
             <details><summary>{tr('Izohlar va tarix', 'Заметки и история')}</summary>
-              {#each data.interviews.filter(meeting => meeting.pipeline_id === p.id && meeting.outcome) as meeting (meeting.id)}
+              {#each p.outcomes as meeting (meeting.id)}
                 <p>{fmtDT(meeting.starts_at)}<br />{meeting.outcome}</p>
               {/each}
               {#each (detail.timeline ?? []).filter((entry: any) => !entry.pipeline_id || entry.pipeline_id === p.id).slice(0, 20) as entry}
@@ -361,6 +371,8 @@
   .queue-next { text-align: end; font-size: .86rem; color: var(--accent); }
   .queue-row:hover, .current { background: color-mix(in srgb, var(--accent) 13%, var(--card)); }
   .queue-empty { padding: 1rem; color: var(--muted); }
+  .more { margin: .6rem 1rem; }
+  .queue-row small.late { color: var(--bad); font-weight: 600; }
   .candidate-panel { min-width: 0; overflow-wrap: anywhere; display: grid; gap: .7rem; padding: 1rem; border: 1px solid var(--border); border-radius: .9rem; background: var(--card); }
   .panel-head { justify-content: start; }
   .panel-head .btn { margin-inline-start: auto; }
