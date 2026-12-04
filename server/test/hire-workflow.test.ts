@@ -369,3 +369,18 @@ test('«Подходят» on the board; the head looks at a resume before the i
  // a resume look only from «Резюме»: not from «Звонок»
  assert.equal((await call(hr, 'POST', `/api/hire/pipeline/${pid[0]}/approval`, { reviewer_id: headid, summary: 'x', kind: 'resume' })).statusCode, 409);
 });
+
+test('a department head who is also an admin cannot open a vacancy at once; the request goes to HR', async () => {
+ await pool.query(`INSERT INTO user_roles(user_id,role) VALUES($1,'admin') ON CONFLICT DO NOTHING`, [headid]);
+ try {
+  const headAdmin = await login('head');
+  assert.equal((await call(headAdmin, 'POST', '/api/hire/vacancies', { title: 'Admin head direct', guided: true, hiring_manager_id: headid })).statusCode, 403);
+  assert.equal((await call(admin, 'POST', '/api/hire/vacancies', { title: 'Admin direct', guided: true, hiring_manager_id: headid })).statusCode, 403, 'admin is not HR here');
+  const r = await call(headAdmin, 'POST', '/api/hire/requests', { guided: true, data: { title: 'Admin head asks', description: 'x', quota: 1 } });
+  assert.equal(r.statusCode, 200, r.body); assert.equal(r.json().vacancy, undefined, 'not opened');
+  assert.equal(r.json().request.status, 'new');
+  assert.equal((await call(hr, 'POST', `/api/hire/vacancies`, { title: 'HR direct still fine', guided: true, hiring_manager_id: headid })).statusCode, 200);
+ } finally {
+  await pool.query(`DELETE FROM user_roles WHERE user_id=$1 AND role='admin'`, [headid]);
+ }
+});

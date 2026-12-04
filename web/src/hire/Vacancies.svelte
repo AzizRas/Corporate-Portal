@@ -107,7 +107,7 @@
 <section class="hf-dashboard" class:immersive>
   <header class="hf-heading">
     <h2>{tr('Vakansiyalar','Вакансии')} <span>{filtered.length}</span></h2>
-    {#if isRec()}<button class="btn grad" onclick={newVacancy}>{tr('Yangi vakansiya','Новая вакансия')}</button>{/if}
+    {#if immersive ? app.user?.roles.some((r) => r === 'hr' || r === 'recruiter') : isRec()}<button class="btn grad" onclick={newVacancy}>{tr('Yangi vakansiya','Новая вакансия')}</button>{/if}
   </header>
   <div class="hf-filters">
     <input type="search" aria-label={tr('Vakansiyani qidirish','Поиск вакансии')} placeholder={tr('Vakansiyani qidirish','Поиск вакансии')} bind:value={search} />
