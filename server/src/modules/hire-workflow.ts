@@ -95,7 +95,7 @@ export async function hireSlaDigest(now = new Date()): Promise<number> {
       sent++;
     } else if (r.waiting_on === 'head' && r.recipient) {
       await notify([r.recipient], 'hire', `Qaroringizni ${r.waiting} nomzod kutmoqda / Ваше решение ждут кандидаты: ${r.waiting}`,
-        `Eng uzog‘i ${r.oldest_days} kun · Дольше всех: ${r.oldest_days} дн.`, '#/team/hire?tab=candidates');
+        `Eng uzog‘i ${r.oldest_days} kun · Дольше всех: ${r.oldest_days} дн.`, '#/team/hire?tab=decisions');
       sent++;
     } else if (r.waiting_on === 'admin' && admins.length) {
       await notify(admins, 'hire', `Rasmiylashtirish kutmoqda: ${r.waiting} / Ждут оформления: ${r.waiting}`,

@@ -627,7 +627,8 @@ export async function hireRoutes(app: FastifyInstance) {
     const recs = (await q(clean.guided
       ? `SELECT DISTINCT user_id FROM user_roles WHERE role='hr'`
       : `SELECT DISTINCT user_id FROM user_roles WHERE role IN ('hr','admin') OR role='recruiter'`)).rows.map((x) => x.user_id as number);
-    await notify(reviewer ? [reviewer] : recs, 'hire', `📋 Заявка на подбор: ${S(clean.title, 80)}`, `От: ${req.user!.name}`, clean.guided ? '#/team/hire?tab=requests' : '#/hire/req');
+    await notify(reviewer ? [reviewer] : recs, 'hire', `📋 Заявка на подбор: ${S(clean.title, 80)}`, `От: ${req.user!.name}`,
+      reviewer ? '#/team/hire?tab=decisions' : clean.guided ? '#/team/hire?tab=requests' : '#/hire/req');
     return { request };
   });
   app.post('/api/hire/requests/:id/approval', R_OR_H, async (req, reply) => {

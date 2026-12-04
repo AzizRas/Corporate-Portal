@@ -22,6 +22,28 @@ export async function approvalBlocked(pid: number) {
 }
 
 export async function hireApprovalRoutes(app: FastifyInstance) {
+  // «Mening qarorlarim»: everything waiting for this person's decision — vacancy requests and candidates — oldest first.
+  app.get('/api/hire/decisions', access, async (req) => {
+    const u = req.user!;
+    const requests = (await q(`SELECT r.id, r.data, r.created_at, ru.name AS requester,
+        d.name_ru AS dept_ru, d.name_uz AS dept_uz
+      FROM hire_request_approvals ra JOIN hire_requests r ON r.id=ra.request_id JOIN users ru ON ru.id=r.requester_id
+      LEFT JOIN departments d ON d.id = CASE WHEN (r.data->>'dept_id') ~ '^[0-9]+$' THEN (r.data->>'dept_id')::int END
+      WHERE ra.reviewer_id=$1 AND ra.status='pending' AND r.status='new'
+      ORDER BY r.created_at, r.id`, [u.id])).rows;
+    // guided candidates are decided by a department head only (see the decision endpoint)
+    const candidates = (await q(`SELECT h.id AS approval_id, h.pipeline_id, h.summary, h.snapshot, h.created_at, sb.name AS submitted_name,
+        p.applicant_id, p.vacancy_id, p.flow_step, a.first_name, a.last_name, v.title, v.guided,
+        (SELECT json_build_object('id',r.id,'mime',r.mime,'filename',r.filename) FROM hire_resumes r
+          WHERE r.applicant_id=p.applicant_id ORDER BY r.id DESC LIMIT 1) AS resume
+      FROM hire_approvals h JOIN hire_pipeline p ON p.id=h.pipeline_id JOIN hire_applicants a ON a.id=p.applicant_id
+      JOIN hire_vacancies v ON v.id=p.vacancy_id JOIN users sb ON sb.id=h.submitted_by
+      WHERE h.reviewer_id=$1 AND h.status='pending' AND v.state<>'closed' AND NOT a.anonymized AND NOT a.do_not_contact
+        AND a.user_id IS DISTINCT FROM $1 AND (NOT v.guided OR ($2::boolean AND p.flow_step='decision'))
+      ORDER BY h.created_at, h.id`, [u.id, u.roles.includes('head')])).rows;
+    return { requests, candidates, today: tzDate() };
+  });
+
   app.get('/api/hire/approval-reviewers', hr, async (req) => ({ reviewers: (await q(
     `SELECT u.id,u.name,u.position FROM users u WHERE ${eligible} AND u.id<>$1 ORDER BY u.name`, [req.user!.id])).rows }));
 
@@ -81,7 +103,7 @@ export async function hireApprovalRoutes(app: FastifyInstance) {
       const row = (await c.query(`INSERT INTO hire_approvals(pipeline_id,submitted_by,reviewer_id,summary,snapshot)
         VALUES($1,$2,$3,$4,$5) RETURNING *`, [pid,me,reviewer,summary,JSON.stringify(snapshot)])).rows[0];
       // Portal-only notification. Never contact the applicant or invoke candidate messaging.
-      await c.query(`INSERT INTO notifications(user_id,kind,title,body,link) VALUES($1,'hire',$2,$3,'#/team/hire')`,
+      await c.query(`INSERT INTO notifications(user_id,kind,title,body,link) VALUES($1,'hire',$2,$3,'#/team/hire?tab=decisions')`,
         [reviewer,'Номзод тасдиғи / Кандидат на согласование',snapshot.name + ' · ' + p.title]);
       if (p.guided) {
         await transition(c,pid,'submit',me,{note:summary,today:tzDate()});
