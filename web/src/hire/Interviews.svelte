@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api } from '../lib/api';
+  import { onHireChange } from './live.svelte';
   import { app } from '../lib/state.svelte';
   import { isRec, ht, toast, errText, fmtDT } from './store.svelte';
 
@@ -34,11 +35,12 @@
     const first = `${anchor.slice(0, 7)}-01`, s = weekStart(first), last = iso(Date.UTC(+anchor.slice(0, 4), +anchor.slice(5, 7), 0));
     return { from: s, to: addDays(weekStart(last), 6) };
   });
-  async function load() {
-    loading = true;
+  async function load(quiet = false) {
+    if (!quiet) loading = true;
     try { items = (await api.get(`/api/hire/interviews?from=${range.from}&to=${range.to}${mine ? '&mine=1' : ''}`)).interviews; } catch { items = []; } finally { loading = false; }
   }
   $effect(() => { if (guidedEvents !== null) { items = guidedEvents.filter(e => !selectedVacancyId || e.vacancy_id === selectedVacancyId); loading = false; } else { range.from; range.to; mine; void load(); } });
+  onHireChange(() => { if (guidedEvents === null) void load(true); });
   const setMode = (m: 'month' | 'week' | 'list') => { mode = m; try { localStorage.setItem('hire_cal', m); } catch { /* приватный режим */ } };
   const shift = (n: number) => {
     if (mode === 'week') anchor = addDays(anchor, 7 * n);

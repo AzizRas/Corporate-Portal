@@ -7,6 +7,7 @@
   import { app } from '../lib/state.svelte';
   import { hs, isRec, toast, errText, ht, hg, posName, OPENING_REASONS } from './store.svelte';
   import { hn } from './h18n';
+  import { onHireChange } from './live.svelte';
 
   let { immersive = false, vacancyId = $bindable(0) }: { immersive?: boolean; vacancyId?: number } = $props();
 
@@ -88,12 +89,16 @@
     if (s.type === 'rejected') return 'Отказ';
     return hn(s);
   }
-  async function load() {
-    loading = true;
+  // first load shows the spinner; later reloads (live changes) swap the rows in place
+  async function load(quiet = false) {
+    if (!quiet) loading = true;
     try { items = (await api.get('/api/hire/vacancies')).vacancies; failed = false; }
-    catch { failed = true; } finally { loading = false; }
+    catch { if (!quiet) failed = true; } finally { loading = false; }
   }
   load();
+  onHireChange(() => load(true));
+  let wasOpen = 0;
+  $effect(() => { if (wasOpen && !selectedVacancyId) void load(true); wasOpen = selectedVacancyId; });
   // why the vacancy opens: a fixed list instead of free text, so reports can count replacements
   let drafting = $state(false);
   async function draftWithAi() {

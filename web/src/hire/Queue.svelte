@@ -3,6 +3,7 @@
   import { api, ApiError } from '../lib/api';
   import { app } from '../lib/state.svelte';
   import { errText, fmtDT, fullName, hs, ht } from './store.svelte';
+  import { onHireChange } from './live.svelte';
 
   type Candidate = {
     id: number; applicant_id: number; vacancy_id: number; title: string; first_name: string; last_name: string;
@@ -110,6 +111,7 @@
     const timer = setInterval(() => { if (!busy) void refresh(); }, 60_000);
     return () => clearInterval(timer);
   });
+  onHireChange(() => { if (!busy) void refresh(); });
 
   $effect(() => {
     const id = selected?.candidate.applicant_id;

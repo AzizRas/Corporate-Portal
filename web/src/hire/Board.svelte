@@ -4,6 +4,7 @@
   import { onDestroy } from 'svelte';
   import Modal from '../components/Modal.svelte';
   import { confirmBox } from '../lib/dialog.svelte';
+  import { onHireChange } from './live.svelte';
   import { hs, isRec, toast, errText, ht, hg, fullName, posName, fmtD, fmtDT, extraLabel, extraHref } from './store.svelte';
   import { hn } from './h18n';
   import AddCandidate from './AddCandidate.svelte';
@@ -76,7 +77,10 @@
     if (d && sel) loadDet();
   }
   load();
-  const timer = setInterval(() => { if (!panel && !reject && !gm && !sub && !lateNote && !adding && !matches && !closing && !ask) load(); }, 30000);
+  // live: reload on any hiring change unless a form is open here (it would lose what is typed); the 30 s timer catches up after
+  const idle = () => !panel && !reject && !gm && !sub && !lateNote && !adding && !matches && !closing && !ask;
+  onHireChange(() => { if (idle()) void load(); });
+  const timer = setInterval(() => { if (idle()) load(); }, 30000);
   onDestroy(() => { aiDestroyed = true; clearInterval(timer); });
   async function loadAiReviews() {
     const result = await api.get<{ reviews: ReviewRow[] }>(`/api/hire/vacancies/${id}/ai-reviews`);

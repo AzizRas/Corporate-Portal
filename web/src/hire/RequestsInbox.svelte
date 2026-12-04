@@ -11,6 +11,7 @@
   import { errText, fmtD, fmtDT, toast } from './store.svelte';
   import { confirmBox } from '../lib/dialog.svelte';
   import Modal from '../components/Modal.svelte';
+  import { onHireChange } from './live.svelte';
 
   let { mode, onnew, oncount, freshSince = '', onedit, onrepeat }: { mode: 'head' | 'hr'; onnew: () => void; oncount?: (n: number) => void; freshSince?: string;
     onedit?: (id: number, data: Record<string, any>) => void; onrepeat?: (data: Record<string, any>) => void } = $props();
@@ -50,6 +51,7 @@
   }
   // a new notification (HR decided, a head asked) shows up without a reload
   $effect(() => { void notif.unread; void load(); });
+  onHireChange(() => { if (!declining && !answering && !askFor) void load(); });
 
   const hrWaits = (r: Req) => r.status === 'new' && r.approval_status !== 'pending' && r.approval_status !== 'rejected';
   const waiting = $derived(mode === 'hr' ? reqs.filter(hrWaits) : []);

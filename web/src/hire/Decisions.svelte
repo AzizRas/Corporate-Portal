@@ -6,6 +6,7 @@
   import { app } from '../lib/state.svelte';
   import { errText, fmtD, fmtDT, fullName } from './store.svelte';
   import Icon from '../components/Icon.svelte';
+  import { onHireChange } from './live.svelte';
 
   type AiResult = { score?: number; summary?: string; reason?: string; strengths?: string[]; gaps?: string[]; risks?: string[]; questions?: string[]; recommendation?: string };
   type RequestItem = { id: number; created_at: string; requester: string; dept_ru: string | null; dept_uz: string | null;
@@ -43,6 +44,7 @@
   }
   function select(key: string) { selectedKey = key; mode = ''; note = ''; startDate = ''; feedback = ''; }
   onMount(() => { void load(); const t = setInterval(() => { if (!busy && !mode) void load(); }, 60_000); return () => clearInterval(t); });
+  onHireChange(() => { if (!busy && !mode) void load(); });
 
   async function decide(e: SubmitEvent) {
     e.preventDefault();

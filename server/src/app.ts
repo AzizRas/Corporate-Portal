@@ -28,6 +28,7 @@ import { kbRoutes } from './modules/kb.js';
 import { assistRoutes } from './modules/assist.js';
 import { pathRoutes } from './modules/path.js';
 import { settingsRoutes } from './modules/settings.js';
+import { hireBus } from './live.js';
 import { growthRoutes } from './modules/growth.js';
 import { communityRoutes } from './modules/community.js';
 import { socialRoutes } from './modules/social.js';
@@ -71,6 +72,10 @@ export async function buildApp() {
   await app.register(compress);
   await app.register(multipart, { limits: { fileSize: 15 * 1024 * 1024, files: 1 } });
 
+  // hiring screens are live: a successful write anywhere under /api/hire tells every open one to reload (see hireBus)
+  app.addHook('onResponse', async (req, reply) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD' && reply.statusCode < 300 && req.url.startsWith('/api/hire/')) hireBus.emit('change');
+  });
   app.addHook('onSend', async (req, reply) => {
     reply.header('x-request-id', req.id);
     reply.header('x-content-type-options', 'nosniff');

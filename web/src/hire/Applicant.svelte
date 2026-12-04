@@ -8,6 +8,7 @@
   import Messenger from './Messenger.svelte';
   import { hs, isRec, isAdm, toast, errText, ht, hg, fullName, fmtDT } from './store.svelte';
   import { hn } from './h18n';
+  import { onHireChange } from './live.svelte';
   import Offer from './Offer.svelte';
   import Onboard from './Onboard.svelte';
   import { app, has } from '../lib/state.svelte';
@@ -31,6 +32,8 @@
     } catch { failed = true; }
   }
   load();
+  // live: the card follows changes made elsewhere, but never under an open form (what is typed would be lost)
+  onHireChange(() => { if (!editing && sched === null && fbFor === null && offerFor === null && onboardFor === null && !reviewBusy && !note.trim()) void load(); });
   const run = async (fn: () => Promise<unknown>) => { try { await fn(); await load(); } catch (e) { toast(errText(e), true); } };
 
   const addNote = () => note.trim() && run(async () => { await api.post(`/api/hire/applicants/${id}/notes`, { body: note }); note = ''; });
