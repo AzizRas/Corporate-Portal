@@ -7,7 +7,7 @@ process.env.DATABASE_URL=`${base}/portal_test_hire_workflow`;
 process.env.ADMIN_PASSWORD='admin-test-1';
 process.env.UPLOAD_DIR='/tmp/portal-test-hire-workflow';
 let app:any,pool:pg.Pool,hr:string,head:string,otherHead:string,admin:string,op:string,manager:string;
-let pid:number,aid:number,vid:number,hrid:number,headid:number;
+let pid:number,aid:number,vid:number,hrid:number,headid:number,nodeid:number;
 const state=async(id:number)=>(await pool.query('SELECT flow_step,waiting_on,due_at,step_entered_at,ai_state FROM hire_pipeline WHERE id=$1',[id])).rows[0];
 const call=(cookie:string,method:string,url:string,payload?:any)=>app.inject({method,url,headers:{cookie},payload});
 async function login(login:string,password='demo12345') {const r=await app.inject({method:'POST',url:'/api/login',payload:{login,password}});assert.equal(r.statusCode,200,r.body);return r.headers['set-cookie'].split(';')[0];}
@@ -18,7 +18,7 @@ before(async()=>{
  await pool.query("INSERT INTO user_roles(user_id,role) SELECT id,'head' FROM users WHERE login='op2' ON CONFLICT DO NOTHING");
  app=await(await import('../src/app.js')).buildApp();
  hr=await login('hr');head=await login('head');otherHead=await login('op2');op=await login('op1');manager=await login('rustam');admin=await login('admin','admin-test-1');
- hrid=(await pool.query("SELECT id FROM users WHERE login='hr'")).rows[0].id;headid=(await pool.query("SELECT id FROM users WHERE login='head'")).rows[0].id;
+ hrid=(await pool.query("SELECT id FROM users WHERE login='hr'")).rows[0].id;headid=(await pool.query("SELECT id FROM users WHERE login='head'")).rows[0].id;nodeid=(await pool.query("SELECT id FROM org_nodes WHERE head_user_id=$1 ORDER BY id LIMIT 1",[headid])).rows[0].id;
 });
 after(async()=>{await app?.close();await pool?.end();});
 test('guided portal rejects employees and supervisors; accepts HR and department head',async()=>{
@@ -155,7 +155,7 @@ test('HR opens a vacancy at once and tells the head; a head request is approved 
  assert.equal(opened.status, 'accepted'); assert.equal(opened.vacancy_state, 'open'); assert.equal(opened.vacancy_id, vac.id);
  assert.equal((await call(hr, 'POST', `/api/hire/requests/${rid}/accept`, {})).statusCode, 409, 'already open');
  // «Новая вакансия» in «Моя команда» tells the head too
- const direct = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Direct told', guided: true, hiring_manager_id: headid })).json().vacancy.id;
+ const direct = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Direct told', guided: true, hiring_manager_id: headid, node_id: nodeid })).json().vacancy.id;
  assert.ok(direct && (await pool.query(`SELECT 1 FROM notifications WHERE user_id=$1 AND title='HR открыл вакансию: Direct told'`, [headid])).rows.length);
 
  // a head asks: the request goes to HR (no other head approves it); HR approves → vacancy where this head decides
@@ -321,7 +321,7 @@ test('«Моя команда» creates guided vacancies; a board vacancy can be
  assert.ok(ds.includes(headid)); assert.ok(!ds.includes(hrid));
  assert.equal((await call(hr, 'POST', '/api/hire/vacancies', { title: 'Guided no head', guided: true })).statusCode, 400);
  assert.equal((await call(hr, 'POST', '/api/hire/vacancies', { title: 'Guided HR head', guided: true, hiring_manager_id: hrid })).statusCode, 400, 'not a head');
- const g = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Guided direct', guided: true, hiring_manager_id: headid })).json().vacancy;
+ const g = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Guided direct', guided: true, hiring_manager_id: headid, node_id: nodeid })).json().vacancy;
  assert.equal(g.guided, true); assert.equal(g.hiring_manager_id, headid);
  const ga = (await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Direct', phone: '+998905550111' })).json().applicant.id;
  const gp = (await call(hr, 'POST', `/api/hire/vacancies/${g.id}/applicants`, { applicant_id: ga })).json().pipeline.id;
@@ -357,7 +357,7 @@ test('«Моя команда» creates guided vacancies; a board vacancy can be
 });
 
 test('«Подходят» on the board; the head looks at a resume before the interview', async () => {
- const vac = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Match column', guided: true, hiring_manager_id: headid })).json().vacancy.id;
+ const vac = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Match column', guided: true, hiring_manager_id: headid, node_id: nodeid })).json().vacancy.id;
  const pid: number[] = [];
  for (let i = 0; i < 3; i++) {
   const a = (await call(hr, 'POST', '/api/hire/applicants', { first_name: `Match${i}`, phone: `+99890555030${i}` })).json().applicant.id;
@@ -401,12 +401,12 @@ test('a department head who is also an admin cannot open a vacancy at once; the 
  await pool.query(`INSERT INTO user_roles(user_id,role) VALUES($1,'admin') ON CONFLICT DO NOTHING`, [headid]);
  try {
   const headAdmin = await login('head');
-  assert.equal((await call(headAdmin, 'POST', '/api/hire/vacancies', { title: 'Admin head direct', guided: true, hiring_manager_id: headid })).statusCode, 403);
-  assert.equal((await call(admin, 'POST', '/api/hire/vacancies', { title: 'Admin direct', guided: true, hiring_manager_id: headid })).statusCode, 403, 'admin is not HR here');
+  assert.equal((await call(headAdmin, 'POST', '/api/hire/vacancies', { title: 'Admin head direct', guided: true, hiring_manager_id: headid, node_id: nodeid })).statusCode, 403);
+  assert.equal((await call(admin, 'POST', '/api/hire/vacancies', { title: 'Admin direct', guided: true, hiring_manager_id: headid, node_id: nodeid })).statusCode, 403, 'admin is not HR here');
   const r = await call(headAdmin, 'POST', '/api/hire/requests', { guided: true, data: { title: 'Admin head asks', description: 'Someone for the warehouse, forklift license', quota: 1 } });
   assert.equal(r.statusCode, 200, r.body); assert.equal(r.json().vacancy, undefined, 'not opened');
   assert.equal(r.json().request.status, 'new');
-  assert.equal((await call(hr, 'POST', `/api/hire/vacancies`, { title: 'HR direct still fine', guided: true, hiring_manager_id: headid })).statusCode, 200);
+  assert.equal((await call(hr, 'POST', `/api/hire/vacancies`, { title: 'HR direct still fine', guided: true, hiring_manager_id: headid, node_id: nodeid })).statusCode, 200);
  } finally {
   await pool.query(`DELETE FROM user_roles WHERE user_id=$1 AND role='admin'`, [headid]);
  }
@@ -477,7 +477,7 @@ test('a head\'s request: own unit and department, reason with who is replaced, r
 });
 
 test('closing a guided vacancy with places left needs a reason, and the head is told', async () => {
- const v = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Close me', guided: true, hiring_manager_id: headid, quota: 3, description: 'Warehouse work, forklift' })).json().vacancy.id;
+ const v = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Close me', guided: true, hiring_manager_id: headid, node_id: nodeid, quota: 3, description: 'Warehouse work, forklift' })).json().vacancy.id;
  const no = await call(hr, 'POST', `/api/hire/vacancies/${v}/state`, { action: 'close', reason: 'cancelled' });
  assert.equal(no.statusCode, 400); assert.equal(no.json().error, 'close_note_required'); assert.equal(no.json().remaining, 3);
  assert.equal((await call(head, 'POST', `/api/hire/vacancies/${v}/state`, { action: 'close', note: 'x' })).statusCode, 403, 'only HR closes');
@@ -488,7 +488,7 @@ test('closing a guided vacancy with places left needs a reason, and the head is 
 });
 
 test('the head writes to HR or asks to pause / close; HR sees it and closing answers it', async () => {
- const v = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Ask HR', guided: true, hiring_manager_id: headid, quota: 1, description: 'Calls and CRM' })).json().vacancy.id;
+ const v = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Ask HR', guided: true, hiring_manager_id: headid, node_id: nodeid, quota: 1, description: 'Calls and CRM' })).json().vacancy.id;
  assert.equal((await call(otherHead, 'POST', `/api/hire/vacancies/${v}/ask`, { kind: 'close', text: 'Not mine' })).statusCode, 403, 'only the deciding head');
  assert.equal((await call(head, 'POST', `/api/hire/vacancies/${v}/ask`, { kind: 'close', text: '' })).statusCode, 400, 'a reason is needed');
  assert.equal((await call(head, 'POST', `/api/hire/vacancies/${v}/ask`, { kind: 'destroy', text: 'xxx' })).statusCode, 400);
@@ -513,7 +513,7 @@ test('the head writes to HR or asks to pause / close; HR sees it and closing ans
 });
 
 test('the head\'s vacancy list shows decisions waiting for them', async () => {
- const v = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Awaiting me', guided: true, hiring_manager_id: headid, quota: 1, description: 'Calls and CRM' })).json().vacancy.id;
+ const v = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Awaiting me', guided: true, hiring_manager_id: headid, node_id: nodeid, quota: 1, description: 'Calls and CRM' })).json().vacancy.id;
  const a = (await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Await Me', email: 'await-me@example.test' })).json().applicant.id;
  const pid = (await call(hr, 'POST', `/api/hire/vacancies/${v}/applicants`, { applicant_id: a })).json().pipeline.id;
  await pool.query(`UPDATE hire_pipeline SET flow_step='review',waiting_on='head' WHERE id=$1`, [pid]);
@@ -588,7 +588,7 @@ test('«Мои заявки»: edit and withdraw a waiting request; ask to reope
 });
 
 test('the priority flag: HR puts a vacancy on top and takes it off; a head cannot', async () => {
- const v = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Priority one', quota: 1, guided: true, hiring_manager_id: headid, description: 'Incoming calls, CRM, Russian and Uzbek' })).json().vacancy;
+ const v = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Priority one', quota: 1, guided: true, hiring_manager_id: headid, node_id: nodeid, description: 'Incoming calls, CRM, Russian and Uzbek' })).json().vacancy;
  assert.equal((await call(head, 'POST', `/api/hire/vacancies/${v.id}/priority`, { on: true })).statusCode, 403);
  const on = await call(hr, 'POST', `/api/hire/vacancies/${v.id}/priority`, { on: true });
  assert.equal(on.statusCode, 200, on.body); assert.ok(on.json().priority_at);
@@ -607,9 +607,33 @@ test('live hiring screens: a successful write under /api/hire pings the stream; 
   assert.equal(n, 0, 'a read changes nothing');
   assert.equal((await call(head, 'POST', '/api/hire/vacancies/1/priority', { on: true })).statusCode, 403);
   assert.equal(n, 0, 'a refused write changes nothing');
-  const v = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Live one', quota: 1, guided: true, hiring_manager_id: headid, description: 'Incoming calls, CRM, Russian and Uzbek' })).json().vacancy;
+  const v = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Live one', quota: 1, guided: true, hiring_manager_id: headid, node_id: nodeid, description: 'Incoming calls, CRM, Russian and Uzbek' })).json().vacancy;
   assert.equal(n, 1, 'created');
   await call(hr, 'DELETE', `/api/hire/vacancies/${v.id}`);
   assert.equal(n, 2, 'deleted');
  } finally { hireBus.off('change', on); }
+});
+
+test('the unit: required for a guided vacancy, HR fixes it, the candidates keep the units they applied to', async () => {
+ const desc = 'Incoming calls, CRM, Russian and Uzbek';
+ const noUnit = await call(hr, 'POST', '/api/hire/vacancies', { title: 'No unit', guided: true, hiring_manager_id: headid, description: desc });
+ assert.equal(noUnit.statusCode, 400); assert.equal(noUnit.json().error, 'node_required');
+ assert.equal((await call(hr, 'POST', '/api/hire/vacancies', { title: 'Bad unit', guided: true, hiring_manager_id: headid, node_id: 999999, description: desc })).statusCode, 400);
+ const other = (await pool.query(`INSERT INTO org_nodes(parent_id,kind,name_ru,name_uz) SELECT id,'dept','IT','IT' FROM org_nodes WHERE kind='root' RETURNING id`)).rows[0].id;
+ (await import('../src/org-core.js')).invalidateOrg();   // the unit was added straight into the table
+ const v = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Unit check', guided: true, hiring_manager_id: headid, node_id: nodeid, description: desc })).json().vacancy;
+ assert.equal(v.node_id, nodeid); assert.ok(v.node_name, 'the unit name comes with it');
+ const app1 = (await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Unit Person', email: 'unit.person@example.test' })).json().applicant.id;
+ await call(hr, 'POST', `/api/hire/vacancies/${v.id}/applicants`, { applicant_id: app1 });
+ const units = async () => (await pool.query('SELECT node_id,vacancy_id,vacancy_title FROM hire_applicant_units WHERE applicant_id=$1 ORDER BY created_at', [app1])).rows;
+ assert.deepEqual(await units(), [{ node_id: nodeid, vacancy_id: v.id, vacancy_title: 'Unit check' }], 'joining the vacancy files the candidate under its unit');
+ // HR puts the vacancy in the right unit: its candidates follow; a guided vacancy cannot be left without one
+ assert.equal((await call(hr, 'PATCH', `/api/hire/vacancies/${v.id}`, { node_id: null })).statusCode, 400);
+ assert.equal((await call(head, 'PATCH', `/api/hire/vacancies/${v.id}`, { node_id: other })).statusCode, 403, 'only HR');
+ const moved = await call(hr, 'PATCH', `/api/hire/vacancies/${v.id}`, { node_id: other });
+ assert.equal(moved.statusCode, 200, moved.body); assert.equal(moved.json().vacancy.node_id, other); assert.equal(moved.json().vacancy.node_name, 'IT');
+ assert.deepEqual(await units(), [{ node_id: other, vacancy_id: v.id, vacancy_title: 'Unit check' }]);
+ // the vacancy is deleted: the candidate stays in the base, still filed under IT with what they applied for
+ await call(hr, 'DELETE', `/api/hire/vacancies/${v.id}`);
+ assert.deepEqual(await units(), [{ node_id: other, vacancy_id: null, vacancy_title: 'Unit check' }]);
 });
