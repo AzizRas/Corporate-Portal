@@ -131,8 +131,10 @@ const hiddenFrom = async (u: AuthUser, candidateUserId: number | null) => {
 };
 const appVisible = async (u: AuthUser, aid: number) => {
   if (isRec(u)) return true;
-  const a = (await q('SELECT user_id FROM hire_applicants WHERE id=$1', [aid])).rows[0];
-  if (!a) return false;
+  const a = (await q('SELECT user_id,anonymized FROM hire_applicants WHERE id=$1', [aid])).rows[0];
+  if (!a || a.anonymized) return false;
+  if (!a.user_id) return true;                       // «База кандидатов»: every head sees every outside candidate
+
   const ids = await hmVacIds(u);
   if (!(await q(`SELECT 1 FROM hire_pipeline WHERE applicant_id=$1 AND vacancy_id IN (${inList(ids)})`, [aid])).rows.length) return false;
   return !(await hiddenFrom(u, a.user_id));
@@ -1016,7 +1018,7 @@ export async function hireRoutes(app: FastifyInstance) {
   });
   app.get('/api/hire/applicants', R_OR_H, async (req) => {
     const u = req.user!, qs = (req.query ?? {}) as any, cal = await calendar();
-    const where = ['NOT a.anonymized','NOT a.do_not_contact'], args: unknown[] = [];
+    const where = ['NOT a.anonymized','NOT a.do_not_contact','a.deleted_at IS NULL'], args: unknown[] = [];
     if (!isRec(u)) {
       where.push(`a.id IN (SELECT applicant_id FROM hire_pipeline WHERE vacancy_id IN (${inList(await hmVacIds(u))}))`);
       args.push(u.id, u.branch_nodes);
@@ -1057,8 +1059,166 @@ export async function hireRoutes(app: FastifyInstance) {
     if (note) await q("INSERT INTO hire_logs(applicant_id,kind,body,author_id) VALUES($1,'note',$2,$3)", [aid, note, req.user!.id]);
     const resumeText = String(b.resume_text ?? '').slice(0, 60000);
     if (resumeText.trim().length >= 30) await saveProfile(aid, parseResume(resumeText).profile, resumeText, 'rules', req.user!.id);
+    // «База кандидатов»: a resume put in the base for a unit, without a vacancy
+    const unit = I(b.node_id) && (await orgNodes()).find((n) => n.id === I(b.node_id) && !n.archived);
+    if (unit) await q('INSERT INTO hire_applicant_units(applicant_id,node_id) VALUES($1,$2)', [aid, unit.id]);
     return { applicant: pubApplicant(r.rows[0]), duplicates: dupes };
   });
+  // ===================== «База кандидатов» =====================
+  // Every resume ever uploaded, closed and deleted vacancies included; HR and every head see it (not employees applying inside).
+  // The head of a unit the candidate is filed under archives them or moves them to the trash (restorable for 30 days);
+  // HR asks that head. A candidate filed under no unit is HR's to handle.
+  const IN_PROCESS = `(a.user_id IS NOT NULL OR EXISTS(SELECT 1 FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id JOIN hire_statuses s ON s.id=p.status_id
+      WHERE p.applicant_id=a.id AND (p.user_id IS NOT NULL OR p.flow_step='hired' OR s.type='hired'
+        OR (v.state<>'closed' AND (p.flow_step IN ('interview','decision','approved','ready') OR (NOT v.guided AND s.type IN ('interview','offer'))))
+        OR EXISTS(SELECT 1 FROM hire_interviews i WHERE i.pipeline_id=p.id AND i.status='planned'))))`;
+  const BASE_STATUS = `CASE WHEN a.user_id IS NOT NULL OR EXISTS(SELECT 1 FROM hire_pipeline p JOIN hire_statuses s ON s.id=p.status_id WHERE p.applicant_id=a.id AND (p.flow_step='hired' OR s.type='hired')) THEN 'hired'
+      WHEN ${IN_PROCESS} THEN 'process'
+      WHEN EXISTS(SELECT 1 FROM hire_pipeline p WHERE p.applicant_id=a.id AND p.guided_bucket='match') THEN 'match'
+      WHEN EXISTS(SELECT 1 FROM hire_pipeline p WHERE p.applicant_id=a.id AND p.guided_bucket='reserve') THEN 'reserve'
+      WHEN EXISTS(SELECT 1 FROM hire_pipeline p WHERE p.applicant_id=a.id) THEN
+        CASE WHEN NOT EXISTS(SELECT 1 FROM hire_pipeline p JOIN hire_statuses s ON s.id=p.status_id WHERE p.applicant_id=a.id AND p.flow_step IS DISTINCT FROM 'rejected' AND s.type<>'rejected') THEN 'rejected' ELSE 'active' END
+      ELSE 'none' END`;
+  // the heads a candidate's units answer to (nearest head up the structure)
+  async function unitHeads(aid: number): Promise<number[]> {
+    const all = await orgNodes(), byId = new Map(all.map((n) => [n.id, n]));
+    const nodes = (await q('SELECT DISTINCT node_id FROM hire_applicant_units WHERE applicant_id=$1', [aid])).rows.map((r) => r.node_id as number);
+    const heads = new Set<number>();
+    for (const id of nodes) for (let n = byId.get(id), i = 0; n && i < 50; n = n.parent_id ? byId.get(n.parent_id) : undefined, i++) if (n.head_user_id) { heads.add(n.head_user_id); break; }
+    return [...heads];
+  }
+  async function baseManages(u: AuthUser, aid: number) {
+    const nodes = (await q('SELECT DISTINCT node_id FROM hire_applicant_units WHERE applicant_id=$1', [aid])).rows.map((r) => r.node_id as number);
+    return nodes.length ? nodes.some((n) => u.branch_nodes.includes(n)) : u.roles.includes('hr') || u.roles.includes('recruiter');
+  }
+  const baseHr = (u: AuthUser) => u.roles.includes('hr') || u.roles.includes('recruiter');
+
+  app.get('/api/hire/base', R_OR_H, async (req) => {
+    const u = req.user!, qs = (req.query ?? {}) as any, hr = baseHr(u), cal = await calendar();
+    const view = ['archive', 'trash'].includes(qs.view) ? qs.view : 'active';
+    const where = ['NOT a.anonymized'], args: unknown[] = [u.id];
+    where.push(view === 'trash' ? 'a.deleted_at IS NOT NULL' : view === 'archive' ? 'a.deleted_at IS NULL AND a.archived_at IS NOT NULL' : 'a.deleted_at IS NULL AND a.archived_at IS NULL');
+    if (!hr) where.push('a.user_id IS NULL', 'NOT a.do_not_contact');
+    if (qs.q) {
+      // name / phone / e-mail / position / company — and the resume's own text («python», «1С», «английский»)
+      const raw = S(qs.q, 80), digits = raw.replace(/\D/g, '');
+      const toks = translit(raw).replace(/[^a-z0-9@._ -]/g, '').split(/\s+/).filter(Boolean);
+      const parts: string[] = [];
+      if (toks.length) { const conds = toks.map((t) => { args.push('%' + t + '%'); return `(a.name_key LIKE $${args.length} OR a.email_norm LIKE $${args.length})`; }); parts.push(`(${conds.join(' AND ')})`); }
+      if (digits.length >= 3) { args.push('%' + digits + '%'); parts.push(`a.phone_norm LIKE $${args.length}`); }
+      args.push('%' + raw + '%');
+      parts.push(`a.position ILIKE $${args.length}`, `a.company ILIKE $${args.length}`,
+        `EXISTS(SELECT 1 FROM hire_applicant_profile pr WHERE pr.applicant_id=a.id AND (pr.raw_text ILIKE $${args.length} OR pr.data::text ILIKE $${args.length}))`);
+      where.push(`(${parts.join(' OR ')})`);
+    }
+    if (I(qs.node)) { args.push(subtreeIds(await orgNodes(), I(qs.node)!)); where.push(`EXISTS(SELECT 1 FROM hire_applicant_units x WHERE x.applicant_id=a.id AND x.node_id=ANY($${args.length}::int[]))`); }
+    if (I(qs.vacancy)) { args.push(I(qs.vacancy)); where.push(`(EXISTS(SELECT 1 FROM hire_pipeline p WHERE p.applicant_id=a.id AND p.vacancy_id=$${args.length}) OR EXISTS(SELECT 1 FROM hire_applicant_units x WHERE x.applicant_id=a.id AND x.vacancy_id=$${args.length}))`); }
+    if (I(qs.source)) { args.push(I(qs.source)); where.push(`a.source_id=$${args.length}`); }
+    if (qs.starred === '1') where.push('EXISTS(SELECT 1 FROM hire_applicant_stars st WHERE st.applicant_id=a.id AND st.user_id=$1)');
+    const status = ['hired', 'process', 'match', 'reserve', 'rejected', 'active', 'none'].includes(qs.status) ? qs.status : '';
+    if (status) { args.push(status); where.push(`(${BASE_STATUS})=$${args.length}`); }
+    const page = Math.max(1, I(qs.page) || 1), per = 40;
+    const rows = (await q(`SELECT a.id,a.first_name,a.last_name,a.middle_name,a.position,a.company,a.phone,a.email,a.created_at,a.archived_at,a.deleted_at,a.do_not_contact,
+        s.name AS source, count(*) OVER() AS total, (${BASE_STATUS}) AS status, ${IN_PROCESS} AS in_process,
+        EXISTS(SELECT 1 FROM hire_applicant_stars st WHERE st.applicant_id=a.id AND st.user_id=$1) AS starred,
+        (SELECT json_agg(json_build_object('id',r.id,'filename',r.filename) ORDER BY r.id DESC) FROM hire_resumes r WHERE r.applicant_id=a.id) AS resumes,
+        (SELECT json_agg(json_build_object('id',v.id,'pid',p.id,'title',v.title,'state',v.state,'step',p.flow_step,'stage',st2.type,'bucket',p.guided_bucket) ORDER BY p.created_at DESC)
+           FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id JOIN hire_statuses st2 ON st2.id=p.status_id WHERE p.applicant_id=a.id) AS vacancies,
+        (SELECT json_agg(json_build_object('title',x.vacancy_title,'node_id',x.node_id)) FROM hire_applicant_units x WHERE x.applicant_id=a.id AND x.vacancy_id IS NULL AND x.vacancy_title<>'') AS gone,
+        (SELECT array_agg(DISTINCT x.node_id) FROM hire_applicant_units x WHERE x.applicant_id=a.id) AS node_ids,
+        (SELECT count(*)::int FROM hire_applicant_asks k WHERE k.applicant_id=a.id AND k.done_at IS NULL) AS open_asks
+      FROM hire_applicants a LEFT JOIN hire_sources s ON s.id=a.source_id
+      WHERE ${where.join(' AND ')} ORDER BY a.created_at DESC, a.id DESC LIMIT ${per} OFFSET ${(page - 1) * per}`, args)).rows;
+    const nodes = await orgNodes();
+    return {
+      total: Number(rows[0]?.total ?? 0), page, per,
+      candidates: rows.map(({ total, ...r }) => {
+        const ids: number[] = r.node_ids ?? [];
+        return { ...stripContacts(r, cal.hmContacts, u), units: ids.map((id) => ({ id, name: pathName(nodes, id) })),
+          manage: ids.length ? ids.some((id) => u.branch_nodes.includes(id)) : hr };
+      }),
+    };
+  });
+  app.post('/api/hire/base/:id/star', R_OR_H, async (req, reply) => {
+    const id = Number((req.params as any).id), on = !!(req.body as any)?.on;
+    if (!(await appVisible(req.user!, id))) return err(reply, 404, 'not_found');
+    if (on) await q('INSERT INTO hire_applicant_stars(user_id,applicant_id) VALUES($1,$2) ON CONFLICT DO NOTHING', [req.user!.id, id]);
+    else await q('DELETE FROM hire_applicant_stars WHERE user_id=$1 AND applicant_id=$2', [req.user!.id, id]);
+    return { starred: on };
+  });
+  // archive / trash / restore: the unit's head (HR only for a candidate under no unit; HR may also take one back from the trash)
+  app.post('/api/hire/base/:id/:act', R_OR_H, async (req, reply) => {
+    const u = req.user!, p = req.params as any, id = Number(p.id), act = String(p.act);
+    if (!['archive', 'unarchive', 'trash', 'restore'].includes(act)) return err(reply, 404, 'not_found');
+    const a = (await q('SELECT id,first_name,last_name,deleted_at,archived_at FROM hire_applicants WHERE id=$1 AND NOT anonymized', [id])).rows[0];
+    if (!a || !(await appVisible(u, id))) return err(reply, 404, 'not_found');
+    if (!(await baseManages(u, id)) && !(act === 'restore' && baseHr(u))) return err(reply, 403, 'ask_head');
+    if (act === 'trash') {
+      if ((await q(`SELECT ${IN_PROCESS} AS busy FROM hire_applicants a WHERE a.id=$1`, [id])).rows[0].busy) return err(reply, 409, 'in_process');
+      await q('UPDATE hire_applicants SET deleted_at=now(),deleted_by=$2 WHERE id=$1', [id, u.id]);
+    } else if (act === 'restore') await q('UPDATE hire_applicants SET deleted_at=NULL,deleted_by=NULL WHERE id=$1', [id]);
+    else if (act === 'archive') await q('UPDATE hire_applicants SET archived_at=now(),archived_by=$2 WHERE id=$1', [id, u.id]);
+    else await q('UPDATE hire_applicants SET archived_at=NULL,archived_by=NULL WHERE id=$1', [id]);
+    // what HR asked for is done
+    const kind = act === 'trash' ? 'delete' : act === 'archive' ? 'archive' : null;
+    if (kind) {
+      const done = (await q(`UPDATE hire_applicant_asks SET done_at=now(),done_by=$2,outcome='done' WHERE applicant_id=$1 AND kind=$3 AND done_at IS NULL RETURNING by_id`, [id, u.id, kind])).rows;
+      const who = [...new Set(done.map((r) => r.by_id as number))].filter((x) => x !== u.id);
+      if (who.length) await notify(who, 'hire', `${kind === 'delete' ? 'Кандидат удалён в корзину' : 'Кандидат в архиве'}: ${a.first_name} ${a.last_name}`.trim(), `Сделал(а): ${u.name}`, '#/team/hire?tab=candidates');
+    }
+    await audit(req, `hire_base_${act}`, String(id));
+    return { ok: true };
+  });
+  // HR → the unit's head: archive / delete; the head → HR: «Предложить в мою вакансию»
+  app.post('/api/hire/base/:id/ask', R_OR_H, async (req, reply) => {
+    const u = req.user!, id = Number((req.params as any).id), b = (req.body ?? {}) as any, kind = String(b.kind), text = S(b.text, 1000);
+    if (!['archive', 'delete', 'propose'].includes(kind)) return err(reply, 400, 'invalid');
+    const a = (await q('SELECT id,first_name,last_name FROM hire_applicants WHERE id=$1 AND deleted_at IS NULL AND NOT anonymized', [id])).rows[0];
+    if (!a || !(await appVisible(u, id))) return err(reply, 404, 'not_found');
+    const name = `${a.first_name} ${a.last_name}`.trim();
+    let to: number[] = [], vacancyId: number | null = null;
+    if (kind === 'propose') {
+      if (I(b.vacancy_id)) {
+        const mine = await hmVacIds(u);
+        const v = (await q(`SELECT id,state FROM hire_vacancies WHERE id=$1`, [I(b.vacancy_id)])).rows[0];
+        if (!v || !(mine.includes(v.id) || baseHr(u)) || v.state === 'closed') return err(reply, 400, 'invalid', { field: 'vacancy_id' });
+        vacancyId = v.id;
+      }
+      to = await hrPeople(vacancyId, u.id);
+    } else {
+      if (!baseHr(u)) return err(reply, 403, 'forbidden');
+      if (text.length < 3) return err(reply, 400, 'invalid');
+      to = (await unitHeads(id)).filter((x) => x !== u.id);
+      if (!to.length) return err(reply, 409, 'no_head');       // under no unit (or no head there): HR handles it directly
+    }
+    if ((await q(`SELECT 1 FROM hire_applicant_asks WHERE applicant_id=$1 AND kind=$2 AND by_id=$3 AND done_at IS NULL`, [id, kind, u.id])).rows.length) return err(reply, 409, 'already_asked');
+    const row = (await q(`INSERT INTO hire_applicant_asks(applicant_id,kind,by_id,vacancy_id,text) VALUES($1,$2,$3,$4,$5) RETURNING *`, [id, kind, u.id, vacancyId, text])).rows[0];
+    const title = kind === 'propose' ? `Руководитель предлагает кандидата: ${name}` : kind === 'delete' ? `HR просит удалить кандидата: ${name}` : `HR просит архивировать кандидата: ${name}`;
+    await notify(to, 'hire', title, `${u.name}${text ? ': ' + S(text, 300) : ''}`, '#/team/hire?tab=candidates');
+    return { ask: row };
+  });
+  // asks about candidates: what I asked, and what is asked of me (HR: proposals; a head: archive / delete of candidates in their units)
+  app.get('/api/hire/base-asks', R_OR_H, async (req) => {
+    const u = req.user!, hr = baseHr(u);
+    const rows = (await q(`SELECT k.*,a.first_name,a.last_name,b.name AS author,d.name AS done_by_name,v.title AS vacancy_title,
+        ARRAY(SELECT DISTINCT x.node_id FROM hire_applicant_units x WHERE x.applicant_id=k.applicant_id) AS node_ids
+      FROM hire_applicant_asks k JOIN hire_applicants a ON a.id=k.applicant_id JOIN users b ON b.id=k.by_id
+      LEFT JOIN users d ON d.id=k.done_by LEFT JOIN hire_vacancies v ON v.id=k.vacancy_id
+      WHERE k.done_at IS NULL OR k.done_at > now() - interval '30 days' ORDER BY (k.done_at IS NULL) DESC, k.id DESC LIMIT 300`)).rows;
+    return { asks: rows.filter((k) => k.by_id === u.id || (k.kind === 'propose' ? hr : (k.node_ids as number[]).some((n) => u.branch_nodes.includes(n))))
+      .map(({ node_ids, ...k }) => ({ ...k, mine: k.by_id === u.id })) };
+  });
+  app.post('/api/hire/base-asks/:id/answer', R_OR_H, async (req, reply) => {
+    const u = req.user!, id = Number((req.params as any).id), b = (req.body ?? {}) as any, answer = S(b.answer, 1000);
+    const k = (await q(`SELECT k.*,a.first_name,a.last_name FROM hire_applicant_asks k JOIN hire_applicants a ON a.id=k.applicant_id WHERE k.id=$1 AND k.done_at IS NULL`, [id])).rows[0];
+    if (!k) return err(reply, 404, 'not_found');
+    if (k.kind === 'propose' ? !baseHr(u) : !(await baseManages(u, k.applicant_id))) return err(reply, 403, 'forbidden');
+    if (answer.length < 3) return err(reply, 400, 'invalid');
+    await q(`UPDATE hire_applicant_asks SET done_at=now(),done_by=$2,outcome='declined',answer=$3 WHERE id=$1`, [id, u.id, answer]);
+    await notify([k.by_id], 'hire', `Просьба отклонена: ${`${k.first_name} ${k.last_name}`.trim()}`, `${u.name}: ${S(answer, 300)}`, '#/team/hire?tab=candidates');
+    return { ok: true };
+  });
+
   app.get('/api/hire/applicants/:id', R_OR_H, async (req, reply) => {
     const u = req.user!, id = Number((req.params as any).id), cal = await calendar();
     const a = (await q('SELECT a.*,s.name AS source FROM hire_applicants a LEFT JOIN hire_sources s ON s.id=a.source_id WHERE a.id=$1', [id])).rows[0];
@@ -1123,7 +1283,8 @@ export async function hireRoutes(app: FastifyInstance) {
     await audit(req, 'hire_anonymize', String(id));
     return { ok: true };
   });
-  app.delete('/api/hire/applicants/:id', { preHandler: requireRole('admin', 'hr', 'recruiter') }, async (req, reply) => {
+  // immediate full delete: admin only. In everyday work the unit's head moves a candidate to the trash («База кандидатов»)
+  app.delete('/api/hire/applicants/:id', ADMIN, async (req, reply) => {
     const id = Number((req.params as any).id);
     if (!Number.isSafeInteger(id) || id < 1) return err(reply, 400, 'invalid');
     const result = await tx(async (c) => {
@@ -1326,8 +1487,9 @@ export async function hireRoutes(app: FastifyInstance) {
     if (!v) return err(reply, 404, 'not_found');
     if (v.state === 'closed') return err(reply, 409, 'closed');
     const b = (req.body ?? {}) as any, aid = I(b.applicant_id);
-    const a = aid && (await q('SELECT id,do_not_contact FROM hire_applicants WHERE id=$1 AND NOT anonymized', [aid])).rows[0];
+    const a = aid && (await q('SELECT id,do_not_contact,deleted_at FROM hire_applicants WHERE id=$1 AND NOT anonymized', [aid])).rows[0];
     if (!a) return err(reply, 404, 'applicant_not_found');
+    if (a.deleted_at) return err(reply, 409, 'in_trash');
     if (a.do_not_contact) return err(reply,409,'do_not_contact');
     if ((await q('SELECT 1 FROM hire_pipeline WHERE applicant_id=$1 AND vacancy_id=$2', [aid, v.id])).rows.length) return err(reply, 409, 'already');
     let st = I(b.status_id) ? (await q(`SELECT * FROM hire_statuses WHERE id=$1 AND active AND type NOT IN ('rejected','hired')`, [I(b.status_id)])).rows[0]
@@ -1338,6 +1500,10 @@ export async function hireRoutes(app: FastifyInstance) {
       const r = await c.query('INSERT INTO hire_pipeline(applicant_id,vacancy_id,status_id,created_by) VALUES($1,$2,$3,$4) RETURNING id', [aid, v.id, st.id, req.user!.id]);
       await c.query('INSERT INTO hire_stage_history(pipeline_id,status_id,by_id) VALUES($1,$2,$3)', [r.rows[0].id, st.id, req.user!.id]);
       await refreshDue(c, [r.rows[0].id]);          // guided: waiting on HR, first deadline
+      // a head proposed this candidate for this vacancy (or for any of theirs): done
+      await c.query(`UPDATE hire_applicant_asks SET done_at=now(),done_by=$3,outcome='done' WHERE applicant_id=$1 AND kind='propose' AND done_at IS NULL AND (vacancy_id=$2 OR vacancy_id IS NULL)`, [aid, v.id, req.user!.id]);
+      // back from the archive when HR takes them into a vacancy
+      await c.query('UPDATE hire_applicants SET archived_at=NULL,archived_by=NULL WHERE id=$1 AND archived_at IS NOT NULL', [aid]);
       return r.rows[0].id as number;
     });
     return { pipeline: (await q('SELECT * FROM hire_pipeline WHERE id=$1', [pid])).rows[0] };

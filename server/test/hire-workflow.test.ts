@@ -637,3 +637,64 @@ test('the unit: required for a guided vacancy, HR fixes it, the candidates keep 
  await call(hr, 'DELETE', `/api/hire/vacancies/${v.id}`);
  assert.deepEqual(await units(), [{ node_id: other, vacancy_id: null, vacancy_title: 'Unit check' }]);
 });
+
+test('«База кандидатов»: every head sees it; the unit\'s head archives / trashes; HR asks; a head proposes; the trash empties after 30 days', async () => {
+ const org = await import('../src/org-core.js');
+ const op2id = (await pool.query("SELECT id FROM users WHERE login='op2'")).rows[0].id;
+ const store = (await pool.query(`INSERT INTO org_nodes(parent_id,kind,name_ru,name_uz,head_user_id) SELECT id,'dept','Склад','Ombor',$1 FROM org_nodes WHERE kind='root' RETURNING id`, [op2id])).rows[0].id;
+ org.invalidateOrg();
+ try {
+  // HR puts a resume straight into the base, for the head's unit
+  const cv = 'Senior engineer. Kubernetes, PostgreSQL, Go. Seven years of experience in fintech and logistics.';
+  const c1 = (await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Base', last_name: 'Kube', phone: '+998901112233', node_id: nodeid, resume_text: cv })).json().applicant.id;
+  const find = async (who: string, qs = '') => (await call(who, 'GET', `/api/hire/base?${qs}`)).json().candidates.find((c: any) => c.id === c1);
+  const mine = await find(head, 'q=kubernetes');
+  assert.ok(mine, 'found by the resume text'); assert.equal(mine.manage, true); assert.equal(mine.phone, '', 'no contacts for a head');
+  assert.equal(mine.status, 'none'); assert.ok(mine.units.length);
+  const theirs = await find(otherHead);
+  assert.ok(theirs, 'another head sees the whole base'); assert.equal(theirs.manage, false);
+  assert.ok(!(await find(head, `node=${store}`)), 'filtered by unit');
+  // the other head and HR cannot archive or delete it; HR asks the unit's head
+  assert.equal((await call(otherHead, 'POST', `/api/hire/base/${c1}/archive`, {})).statusCode, 403);
+  assert.equal((await call(hr, 'POST', `/api/hire/base/${c1}/trash`, {})).statusCode, 403);
+  const ask = await call(hr, 'POST', `/api/hire/base/${c1}/ask`, { kind: 'delete', text: 'Duplicate of an older resume' });
+  assert.equal(ask.statusCode, 200, ask.body);
+  assert.equal((await call(hr, 'POST', `/api/hire/base/${c1}/ask`, { kind: 'delete', text: 'Again' })).statusCode, 409);
+  assert.ok((await call(head, 'GET', '/api/hire/base-asks')).json().asks.some((k: any) => k.id === ask.json().ask.id), 'the head sees what HR asks');
+  assert.ok(!(await call(otherHead, 'GET', '/api/hire/base-asks')).json().asks.some((k: any) => k.id === ask.json().ask.id));
+  assert.equal((await call(head, 'POST', `/api/hire/base/${c1}/trash`, {})).statusCode, 200);
+  assert.ok(!(await find(head)), 'gone from the base'); assert.ok(await find(head, 'view=trash'), 'in the trash');
+  assert.ok((await call(hr, 'GET', '/api/hire/base-asks')).json().asks.find((k: any) => k.id === ask.json().ask.id).done_at, 'HR\'s ask is done');
+  assert.equal((await call(hr, 'POST', `/api/hire/vacancies/${vid}/applicants`, { applicant_id: c1 })).statusCode, 409, 'not from the trash');
+  assert.equal((await call(hr, 'POST', `/api/hire/base/${c1}/restore`, {})).statusCode, 200, 'HR may take one back');
+  assert.ok(await find(head));
+  // archive and back
+  assert.equal((await call(head, 'POST', `/api/hire/base/${c1}/archive`, {})).statusCode, 200);
+  assert.ok(await find(hr, 'view=archive'));
+  assert.equal((await call(head, 'POST', `/api/hire/base/${c1}/unarchive`, {})).statusCode, 200);
+  // a candidate in an interview is not trashed
+  const v = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Base vac', guided: true, hiring_manager_id: headid, node_id: nodeid, description: 'Incoming calls, CRM, Russian and Uzbek' })).json().vacancy;
+  const pid2 = (await call(hr, 'POST', `/api/hire/vacancies/${v.id}/applicants`, { applicant_id: c1 })).json().pipeline.id;
+  await pool.query(`UPDATE hire_pipeline SET flow_step='interview' WHERE id=$1`, [pid2]);
+  assert.equal((await find(head)).status, 'process');
+  const busy = await call(head, 'POST', `/api/hire/base/${c1}/trash`, {});
+  assert.equal(busy.statusCode, 409); assert.equal(busy.json().error, 'in_process');
+  // a head proposes a candidate from the base; HR takes them into the vacancy and the proposal is done
+  const c2 = (await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Proposed', last_name: 'One', node_id: store })).json().applicant.id;
+  const pr = await call(head, 'POST', `/api/hire/base/${c2}/ask`, { kind: 'propose', vacancy_id: v.id, text: 'Strong in CRM' });
+  assert.equal(pr.statusCode, 200, pr.body);
+  assert.equal((await call(otherHead, 'POST', `/api/hire/base/${c2}/ask`, { kind: 'propose', vacancy_id: v.id })).statusCode, 400, 'not their vacancy');
+  await call(hr, 'POST', `/api/hire/vacancies/${v.id}/applicants`, { applicant_id: c2 });
+  assert.equal((await pool.query('SELECT outcome FROM hire_applicant_asks WHERE id=$1', [pr.json().ask.id])).rows[0].outcome, 'done');
+  // a candidate under no unit is HR's to handle; asking a head makes no sense there
+  const c3 = (await call(hr, 'POST', '/api/hire/applicants', { first_name: 'No', last_name: 'Unit' })).json().applicant.id;
+  assert.equal((await call(hr, 'POST', `/api/hire/base/${c3}/ask`, { kind: 'archive', text: 'Old one' })).statusCode, 409);
+  assert.equal((await call(hr, 'POST', `/api/hire/base/${c3}/trash`, {})).statusCode, 200);
+  // the trash empties after 30 days; HR cannot delete outright any more
+  assert.equal((await call(hr, 'DELETE', `/api/hire/applicants/${c2}`)).statusCode, 403);
+  await pool.query(`UPDATE hire_applicants SET deleted_at=now()-interval '31 days' WHERE id=$1`, [c3]);
+  const { purgeApplicantTrash } = await import('../src/hire-trash.js');
+  assert.ok((await purgeApplicantTrash()) >= 1);
+  assert.equal((await pool.query('SELECT count(*)::int n FROM hire_applicants WHERE id=$1', [c3])).rows[0].n, 0);
+ } finally { await pool.query('UPDATE org_nodes SET head_user_id=NULL WHERE id=$1', [store]); org.invalidateOrg(); }
+});

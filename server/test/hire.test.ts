@@ -116,7 +116,9 @@ test('Заказчик: видит только свои вакансии и к�
   const hr = await login('hr'), hm = await login('rustam'), { v1, p1, a1 } = ctx;
   assert.equal((await get(hm, '/api/hire/vacancies')).json().vacancies.length, 0);
   assert.equal((await get(hm, `/api/hire/vacancies/${v1.id}`)).statusCode, 404);
-  assert.equal((await get(hm, `/api/hire/applicants/${a1.id}`)).statusCode, 404);
+  // «База кандидатов»: a head sees every outside candidate's card (without contacts), not only those in their vacancies
+  assert.equal((await get(hm, `/api/hire/applicants/${a1.id}`)).statusCode, 200);
+  assert.equal((await get(hm, `/api/hire/applicants/${a1.id}`)).json().applicant.phone, '');
   await send(hr, 'PUT', `/api/hire/vacancies/${v1.id}/members/${await uid('rustam')}`, { role: 'hm' });
   const board = (await get(hm, `/api/hire/vacancies/${v1.id}`)).json();
   assert.equal(board.cards.length, 1);
@@ -591,5 +593,5 @@ test('Миграция найма ничего не меняет в сущест
   const cols = (await pool.query(`SELECT column_name FROM information_schema.columns WHERE table_name='users'`)).rows.map((r) => r.column_name);
   assert.ok(!cols.some((c: string) => c.startsWith('hire_')), 'в users нет колонок найма');
   const t = (await pool.query(`SELECT count(*)::int n FROM information_schema.tables WHERE table_schema='public' AND table_name LIKE 'hire_%'`)).rows[0].n;
-  assert.equal(t, 30, '24 таблицы найма, 4 таблицы согласования, истории и напоминаний, просьбы руководителя по вакансии и подразделения кандидата');
+  assert.equal(t, 32, '24 таблицы найма, 4 таблицы согласования, истории и напоминаний, просьбы руководителя по вакансии, подразделения кандидата, отметки и просьбы по кандидату');
 });

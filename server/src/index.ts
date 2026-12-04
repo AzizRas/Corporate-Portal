@@ -1,4 +1,5 @@
 import { interviewReminders } from './hire-reminders.js';
+import { purgeApplicantTrash } from './hire-trash.js';
 import { buildApp } from './app.js';
 import { config } from './config.js';
 import { migrate } from './migrate.js';
@@ -40,6 +41,8 @@ async function main() {
   every('transfers', 3600_000, () => applyDueTransfers().then(log('применено переводов')).then(() => syncAllManagers()).then(log('руководитель пересчитан по структуре')), 15_000);
   // просроченные этапы найма (раз в сутки — повтор ничего не делает) и напоминания об испытательном сроке
   every('interview_reminders', 60_000, () => interviewReminders().then(log('suhbat eslatmalari')), 5_000);
+  // «База кандидатов»: the trash keeps a candidate 30 days, then they go for good
+  every('hire_trash', 3600_000, () => purgeApplicantTrash().then(log('удалено из корзины кандидатов')), 40_000);
   // утром: HR — просроченные шаги подбора, руководителю — ждущие решения, администратору — ждущие оформления
   every('hire_sla', 900_000, () => hireSlaDigest().then(log('напоминаний о сроках подбора')), 35_000);
   every('hire', 3600_000, () => hireDigest().then(log('найм: просрочено карточек')).then(() => probationReminders()).then(log('напоминаний об испытательном сроке')), 20_000);

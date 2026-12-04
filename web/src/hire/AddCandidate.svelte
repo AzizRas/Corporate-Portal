@@ -8,6 +8,8 @@
 
   // vacancyId = 0: кандидат создаётся в общей базе, без вакансии
   let { vacancyId = 0, batchFirst = false, onclose, ondone }: { vacancyId?: number; batchFirst?: boolean; onclose: () => void; ondone: (applicantId?: number) => void } = $props();
+  // «База кандидатов» (no vacancy): the unit the resume is filed under, so the base can be filtered by it and its head manages it
+  let unit: number | '' = $state('');
   const initialTab = () => batchFirst ? 'batch' : 'file';
   let tab = $state<'file' | 'batch' | 'new' | 'base'>(initialTab()), q = $state(''), found: any[] = $state([]), dupes: any[] = $state([]), err = $state(''), busy = $state(false), force = $state(false);
   let f = $state({ first_name: '', last_name: '', middle_name: '', phone: '', email: '', position: '', company: '', birthday: '', salary_expect: '' as string | number, source_id: '' });
@@ -71,7 +73,7 @@
     try {
       const body = { ...f, birthday: f.birthday || null, salary_expect: f.salary_expect === '' ? null : Number(f.salary_expect), source_id: f.source_id || null, force, resume_text: tab === 'file' && imp ? imp.text : undefined,
         extras: chunks.filter((c) => (EXTRA_KINDS as readonly string[]).includes(c.target) && c.text.trim()).map((c) => ({ kind: c.target, value: c.text })),
-        note: chunks.filter((c) => c.target === 'note').map((c) => c.text).join('\n\n') };
+        note: chunks.filter((c) => c.target === 'note').map((c) => c.text).join('\n\n'), node_id: !vacancyId && unit ? unit : undefined };
       if (!pendingApplicantId) pendingApplicantId = (await api.post('/api/hire/applicants', body)).applicant.id;
       if (tab === 'file' && file && attach) { const fd = new FormData(); fd.append('file', file); await api.upload(`/api/hire/applicants/${pendingApplicantId}/resume`, fd); }
       await attachTo(pendingApplicantId);
@@ -89,6 +91,8 @@
 <Modal onclose={close} wide>
   <div class="stack">
     <h2>{ht('hAddCand')}</h2>
+    {#if !vacancyId}<label class="f">{app.lang === 'uz' ? 'Bo‘linma (qaysi bo‘lim uchun)' : 'Подразделение (для какого отдела)'}
+      <select bind:value={unit}><option value="">{app.lang === 'uz' ? 'Ko‘rsatilmagan — nomzodni HR boshqaradi' : 'Не указано — кандидатом занимается HR'}</option>{#each hs.meta?.nodes ?? [] as n (n.id)}<option value={n.id}>{n.name}</option>{/each}</select></label>{/if}
     <div class="tabs u-ef0b7a1">
       <button type="button" disabled={batchStarted || busy} class:on={tab === 'file'} onclick={() => (tab = 'file')}>{ht('iTab')}</button>
       {#if vacancyId}<button type="button" disabled={batchStarted || busy} class:on={tab === 'batch'} onclick={() => (tab = 'batch')}>{app.lang === 'uz' ? 'Bir nechta rezyume' : 'Несколько резюме'}</button>{/if}
