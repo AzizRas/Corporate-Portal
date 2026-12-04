@@ -18,6 +18,9 @@
   import RequestsInbox from './RequestsInbox.svelte';
   import { notif, markRead } from '../lib/notify.svelte';
   import { onHireChange } from './live.svelte';
+  import Lazy from '../components/Lazy.svelte';
+  // «База кандидатов»: its own chunk, loaded when the tab opens
+  const baseLoader=()=>import('./CandidateBase.svelte');
   const uz = $derived(app.lang==='uz');
   const tr=(a:string,b:string)=>uz?a:b;
   const hr=$derived(app.user?.roles.includes('hr')??false), admin=$derived(has('admin'));
@@ -50,12 +53,6 @@
   const done=(p:any)=>(data?.interviews??[]).some((i:any)=>i.pipeline_id===p.id && i.kind!=='phone' && i.status==='done');
   const finalDone=(p:any)=>(data?.interviews??[]).some((i:any)=>i.pipeline_id===p.id && i.kind==='final' && i.status==='done');
   const choices=(p:any)=>(p.heads??data?.heads??[]).filter((h:any)=>p.head_ids?.includes(h.id) && h.id!==app.user?.id);
-  const bucketOf=(p:any)=>p.guided_bucket||(p.ai_recommendation==='advance'?'match':p.ai_recommendation==='reserve'?'reserve':'');
-  const candidatePipelines=$derived((data?.pipelines??[]).filter((p:any)=>
-    (!vacancyFilter||p.vacancy_id===Number(vacancyFilter)) &&
-    (candidateGroup==='all'||bucketOf(p)===candidateGroup)
-  ));
-  const candidateTabs=$derived([['match',tr('Mos keladiganlar','Подходящие')],['reserve',tr('Rezervdagilar','В резерве')],['all',tr('Barcha nomzodlar','Все кандидаты')]]);
   function goTab(next:string){tab=next;applicantId=0;const params=new URLSearchParams();if(next!=='requests'||hr)params.set('tab',next);if(vacancyFilter)params.set('vacancy',String(vacancyFilter));const hash=`#/team/hire${params.size?'?'+params:''}`;if(location.hash!==hash)location.hash=hash;}
   function addCandidateToVacancy(vacancyId:number){
     addVacancy=vacancyId;vacancyFilter=vacancyId;candidateGroup='all';goTab('candidates');
@@ -80,14 +77,6 @@
     else await load();
   }
   async function action(p:any,action:string,advance=false){if(busy)return;busy=true;error='';try{await api.post(`/api/hire/workflow/${p.id}/action`,{action,note,start_date:date});await completed(advance);}catch(e){error=message(e);}finally{busy=false;}}
-  async function setBucket(p:any,bucket:string|null){if(busy)return;busy=true;error='';try{await api.patch(`/api/hire/workflow/${p.id}/bucket`,{bucket});await load();}catch(e){error=message(e);}finally{busy=false;}}
-  async function attachReserve(p:any){if(busy||!addVacancy)return;busy=true;error='';try{await api.post(`/api/hire/vacancies/${addVacancy}/applicants`,{applicant_id:p.applicant_id});await load();}catch(e){error=message(e);}finally{busy=false;}}
-  async function deleteReserveCandidate(p:any){
-    const prompt=tr(`${name(p)} nomzodini butunlay o‘chirasizmi? Uning barcha rezyumelari, vakansiyalardagi arizalari va tanlov tarixi ham o‘chadi. Bu amalni qaytarib bo‘lmaydi.`,`Удалить кандидата «${name(p)}» полностью? Все его резюме, заявки на вакансии и история подбора также будут удалены. Это действие нельзя отменить.`);
-    if(!await confirmBox(prompt)||busy)return;busy=true;error='';
-    try{await api.del(`/api/hire/applicants/${p.applicant_id}`);await load();}
-    catch(e){error=message(e);}finally{busy=false;}
-  }
   async function submit(e:SubmitEvent){e.preventDefault();if(busy)return;const {kind,p}=modal;
     const advance=(e.submitter as HTMLButtonElement | null)?.value==='next';
     if(['phone','call_result','reject','start','screen'].includes(kind))return action(p,kind,advance);
@@ -158,32 +147,20 @@
 {:else if tab==='candidates'&&applicantId}
   <p><a class="btn" href="#/team/hire?tab=candidates">← {tr('Nomzodlar ro‘yxatiga qaytish','Вернуться к списку кандидатов')}</a></p>
   <Applicant id={applicantId}/>
+{:else if tab==='candidates'}<Lazy load={baseLoader} {hr} vacancies={data.vacancies} />
 {:else}
-  {#if tab==='candidates'}
-    <nav class="guide-tabs candidate-tabs" aria-label={tr('Nomzodlar toifasi','Категория кандидатов')}>
-      {#each candidateTabs as t}<button class="btn" class:grad={candidateGroup===t[0]} aria-pressed={candidateGroup===t[0]} onclick={()=>candidateGroup=t[0]}>{t[1]}{t[0]==='match'?` (${data.pipelines.filter((p:any)=>bucketOf(p)==='match'&&(!vacancyFilter||p.vacancy_id===Number(vacancyFilter))).length})`:t[0]==='reserve'?` (${data.pipelines.filter((p:any)=>bucketOf(p)==='reserve'&&(!vacancyFilter||p.vacancy_id===Number(vacancyFilter))).length})`:''}</button>{/each}
-    </nav>
-    <div class="guide-actions candidate-filters">
-      <label class="f">{tr('Vakansiya bo‘yicha','По вакансии')}<select bind:value={vacancyFilter}><option value={0}>{tr('Barcha vakansiyalar','Все вакансии')}</option>{#each data.vacancies as v}<option value={v.id}>{v.title}{v.state==='open'?'':` · ${label(v.state)}`}</option>{/each}</select></label>
-      {#if hr}<label class="f">{tr('Nomzodni vakansiyaga qo‘shish','Добавить кандидата в вакансию')}<select bind:value={addVacancy}><option value={0}>{tr('Ochiq vakansiyani tanlang','Выберите открытую вакансию')}</option>{#each data.vacancies.filter((v:any)=>v.state==='open') as v}<option value={v.id}>{v.title}</option>{/each}</select></label>{#if addVacancy}<button class="btn grad add-candidate" onclick={()=>modal={kind:'add',p:{id:addVacancy}}}>{tr('Yangi nomzod tanlash','Добавить нового кандидата')}</button>{/if}{/if}
-    </div>
-  {/if}
   <div class="stack">
-  {#each (tab==='candidates'?candidatePipelines:data.pipelines.filter((p:any)=>['approved','ready','hired'].includes(p.flow_step))) as p (p.id)}
+  {#each data.pipelines.filter((p:any)=>['approved','ready','hired'].includes(p.flow_step)) as p (p.id)}
     <article class="card stack">
       <div><h2>{name(p)}</h2><p class="muted">{p.title}</p></div>
       {#if p.phone}<p><b>{tr('Telefon','Телефон')}:</b> <a href={`tel:${p.phone}`}>{p.phone}</a></p>{/if}
       <p class="next">{label(p.flow_step)}{p.start_date?` · ${p.start_date}`:''}</p>
-      {#if tab==='candidates'}<p class="muted">{tr('Toifa','Категория')}: {bucketOf(p)==='match'?tr('Mos keladi','Подходит'):bucketOf(p)==='reserve'?tr('Rezervda','В резерве'):tr('Hali belgilanmagan','Не определена')}</p>{/if}
       {#if p.flow_step==='resume'}<p>{tr('Rezyumeni yuklang, AI tahlilini ko‘ring, so‘ng telefon suhbatiga o‘ting.','Загрузите резюме, ознакомьтесь с анализом ИИ и переходите к звонку.')}</p>{/if}
       {#if p.phone_summary}<p><b>{tr('Telefon suhbati: ','Телефонный разговор: ')}</b>{p.phone_summary}</p>{/if}
       {#if p.approval_summary}<p><b>{tr('HR xulosasi: ','Заключение HR: ')}</b>{p.approval_summary}</p>{/if}
       {#if p.decision_reason || (p.flow_step==='rejected'&&p.comment)}<p>{p.decision_reason||p.comment}</p>{/if}
       <div class="guide-actions">
         {#if hr}<a class="btn" href={`#/team/hire?tab=candidates&applicant=${p.applicant_id}`}>{tr('Rezyume va AI tahlili','Резюме и анализ ИИ')}</a>{/if}
-        {#if hr&&tab==='candidates'&&p.flow_step!=='rejected'&&p.flow_step!=='hired'}<button class="btn" disabled={busy||bucketOf(p)==='match'} onclick={()=>setBucket(p,'match')}>{tr('Mos keladiganlarga qo‘shish','В подходящие')}</button><button class="btn" disabled={busy||bucketOf(p)==='reserve'} onclick={()=>setBucket(p,'reserve')}>{tr('Rezervga olish','В резерв')}</button>{#if p.guided_bucket}<button class="btn" disabled={busy} onclick={()=>setBucket(p,null)}>{tr('Belgini olib tashlash','Снять отметку')}</button>{/if}{/if}
-        {#if hr&&tab==='candidates'&&bucketOf(p)==='reserve'&&addVacancy&&p.vacancy_id!==Number(addVacancy)&&!data.pipelines.some((x:any)=>x.applicant_id===p.applicant_id&&x.vacancy_id===Number(addVacancy))}<button class="btn grad" disabled={busy} onclick={()=>attachReserve(p)}>{tr('Tanlangan vakansiyaga qo‘shish','Добавить в выбранную вакансию')}</button>{/if}
-        {#if hr&&tab==='candidates'&&bucketOf(p)==='reserve'}<button class="btn danger" disabled={busy} onclick={()=>show('do_not_contact',p)}>{tr('Qayta murojaat qilinmasin','Больше не связываться')}</button><button class="btn danger" disabled={busy} onclick={()=>deleteReserveCandidate(p)}>{tr('Nomzod va rezyumelarni butunlay o‘chirish','Удалить кандидата и резюме полностью')}</button>{/if}
         {#if hr && p.vacancy_state==='open'}
           {#if p.flow_step==='resume'}<button class="btn grad" disabled={busy} onclick={()=>action(p,'call')}>{tr('Telefon suhbatini boshlash','Начать телефонный разговор')}</button>{#if p.has_resume}<button class="btn" disabled={busy||!p.has_ai} onclick={()=>action(p,'screen')}>{tr('AI tahlilidan keyin davom etish','Продолжить после анализа ИИ')}</button>{/if}{/if}
           {#if p.flow_step==='phone'&&!pending(p)}<button class="btn grad" onclick={()=>show('schedule',p)}>{tr('Telefon suhbatini belgilash','Назначить звонок')}</button>{/if}
@@ -208,7 +185,7 @@
       {#if p.snapshot}<details><summary>{tr('Qaror uchun rezyume va AI xulosasi','Резюме и анализ ИИ для решения')}</summary><p>{p.snapshot.profile?.raw_text}</p>{#if p.snapshot.review?.result}{@const result=p.snapshot.review.result}<p><b>{tr('AI xulosasi','Заключение ИИ')}</b> · {result.score ?? '—'}/100</p><p>{result.summary}</p>{#if result.reason}<p>{result.reason}</p>{/if}{#each [['strengths',tr('Kuchli tomonlari','Сильные стороны')],['gaps',tr('Yetishmayotgan tajriba','Недостающий опыт')],['risks',tr('E’tibor beriladigan jihatlar','На что обратить внимание')]] as section}{#if result[section[0]]?.length}<h3>{section[1]}</h3><ul>{#each result[section[0]] as item}<li>{item}</li>{/each}</ul>{/if}{/each}<p class="muted">{tr('AI tavsiya beradi. Yakuniy qarorni rahbar qabul qiladi.','ИИ даёт рекомендацию. Решение принимает руководитель.')}</p>{/if}</details>{/if}
       <details><summary>{tr('Jarayon tarixi','История подбора')}</summary>{#each data.history.filter((h:any)=>h.pipeline_id===p.id) as h}<p><b>{h.author}</b> · {fmtDT(h.created_at)} · {label(h.step)}<br />{h.note}</p>{/each}{#each data.interviews.filter((i:any)=>i.pipeline_id===p.id&&i.outcome) as i}<p>{fmtDT(i.starts_at)} · {i.outcome}</p>{/each}</details>
     </article>
-  {:else}<section class="card"><p>{tr(candidateGroup==='match'?'Mos keladigan nomzodlar hozircha yo‘q. Nomzod kartasida “Mos keladiganlarga qo‘shish” tugmasini bosing.':candidateGroup==='reserve'?'Rezervda nomzodlar hozircha yo‘q. Nomzod kartasida “Rezervga olish” tugmasini bosing.':'Hozircha nomzodlar yo‘q. Avval vakansiyani tanlab, nomzod qo‘shing.','Кандидатов в этой категории пока нет. Выберите вакансию и добавьте кандидата.')}</p></section>{/each}
+  {:else}<section class="card"><p>{tr('Hozircha ishga chiqadiganlar yo‘q.','Пока никто не выходит на работу.')}</p></section>{/each}
   </div>
 {/if}
 
@@ -249,7 +226,6 @@
 <style>
   .interview-vacancy { display:block; max-width:22rem; margin-bottom:1rem; }
   .guide-intro { margin-bottom: 1rem; } .guide-intro p { margin: .6rem 0; }
-  .candidate-tabs { margin-bottom:.75rem; } .candidate-filters { align-items:end; margin-bottom:1rem; } .candidate-filters .f { min-width:min(20rem,100%); } .add-candidate { align-self:end; } .danger { color:var(--danger,#e66); }
   .next-step { display:grid; gap:.65rem; padding:1rem; border:1px solid var(--border); border-radius:.8rem; background:var(--card-2); } .next-step h3,.next-step p { margin:0; }
   .guide-tabs,.guide-actions { display:flex;flex-wrap:wrap;gap:.65rem; }
   .team-bell { margin-left:auto; display:inline-flex; align-items:center; }
