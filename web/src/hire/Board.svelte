@@ -13,7 +13,7 @@
   let d: any = $state(null), failed = $state(false);
   let panel: any = $state(null), panelTo = $state(0), panelNote = $state('');
   let reject: null | { pid: number; from: number; to: number } = $state(null), rejReason = $state(0), rejNote = $state('');
-  let adding = $state(false), batchFirst = $state(false), matches: any = $state(null), closing = $state(false), over = $state(0);
+  let adding = $state(false), batchFirst = $state(false), matches: any = $state(null), closing = $state(false), closeNote = $state(''), over = $state(0);
   type ReviewRow = { pipeline_id: number; applicant_id: number; first_name: string; last_name: string; has_resume: boolean; has_text: boolean; result: any; reviewed_at: string | null; stale: boolean };
   let aiRows = $state<ReviewRow[]>([]), aiOpen = $state(false), aiBusy = $state(false), aiProgress = $state(''), aiError = $state('');
   let aiDestroyed = false;
@@ -207,9 +207,13 @@
     reject = null;
     if (c) await move(c, r.to, rejNote, rejReason);
   }
-  async function stateAct(action: string, reason?: string) {
-    try { await api.post(`/api/hire/vacancies/${id}/state`, { action, reason }); closing = false; await load(); } catch (e) { toast(errText(e), true); }
+  async function stateAct(action: string, reason?: string, note?: string) {
+    try { await api.post(`/api/hire/vacancies/${id}/state`, { action, reason, ...(note ? { note } : {}) }); closing = false; closeNote = ''; await load(); } catch (e) { toast(errText(e), true); }
   }
+  // guided: the server decides «filled» by itself (everyone hired); with places left it needs a written reason
+  const hiredN = $derived(d?.vacancy?.guided ? (d.cards ?? []).filter((c: any) => c.flow_step === 'ready' || c.flow_step === 'hired').length : 0);
+  const leftN = $derived(d?.vacancy?.guided ? Math.max(0, Number(d.vacancy.quota) - hiredN) : 0);
+  function closeGuided(e: Event) { e.preventDefault(); void stateAct('close', leftN ? 'cancelled' : 'filled', closeNote.trim()); }
   async function addMember(e: Event) {
     const uid = Number((e.currentTarget as HTMLSelectElement).value); if (!uid) return;
     try { await api.put(`/api/hire/vacancies/${id}/members/${uid}`, { role: 'recruiter' }); await load(); } catch (x) { toast(errText(x), true); }
@@ -485,10 +489,23 @@
 
 {#if closing}
   <Modal onclose={() => (closing = false)}>
+    {#if d.vacancy.guided}
+    <form class="stack" onsubmit={closeGuided}><h2>{ht('hCloseWhy')}</h2>
+      <p class="muted">{uz() ? `Qabul qilindi: ${hiredN} / ${d.vacancy.quota}` : `Принято: ${hiredN} из ${d.vacancy.quota}`}</p>
+      {#if leftN}
+        <label class="f">{uz() ? `Yana ${leftN} o‘rin bo‘sh — nega yopamiz?` : `Не закрыто мест: ${leftN} — почему закрываем?`} *
+          <textarea bind:value={closeNote} required minlength="3" maxlength="1000" rows="3" placeholder={uz() ? 'Masalan: shtat qisqardi, ehtiyoj qolmadi' : 'Например: сократили штат, потребность отпала'}></textarea></label>
+        <p class="muted small">{uz() ? 'Sabab bo‘lim rahbariga yuboriladi va vakansiya tarixida qoladi.' : 'Причину получит руководитель отдела, она останется в истории вакансии.'}</p>
+      {/if}
+      <button class="btn grad">{leftN ? (uz() ? 'Vakansiyani yopish' : 'Закрыть вакансию') : ht('hFilled')}</button>
+      <button type="button" class="btn" onclick={() => (closing = false)}>{ht('hCancel')}</button>
+    </form>
+    {:else}
     <div class="stack"><h2>{ht('hCloseWhy')}</h2>
       <button class="btn grad" onclick={() => stateAct('close', 'filled')}>{ht('hFilled')}</button>
       <button class="btn" onclick={() => stateAct('close', 'cancelled')}>{ht('hCancelled')}</button>
       <button class="btn" onclick={() => (closing = false)}>{ht('hCancel')}</button></div>
+    {/if}
   </Modal>
 {/if}
 

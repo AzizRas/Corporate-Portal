@@ -602,12 +602,15 @@ export async function hireRoutes(app: FastifyInstance) {
       await c.query('UPDATE hire_vacancies SET state=$1,close_reason=$2,close_note=$3,closed_at=$4,updated_at=now() WHERE id=$5',
         [next, reason, closeNote, closedAt, v.id]);
       await stateLog(c, v.id, next, req.user!.id);
-      return { id: v.id };
+      return { id: v.id, told: v.guided && next === 'closed' && v.hiring_manager_id && v.hiring_manager_id !== req.user!.id ? { head: v.hiring_manager_id as number, title: v.title as string, reason, note: closeNote } : null };
     });
     if ('error' in result && result.error) {
       const code = result.error === 'not_found' ? 404 : result.error === 'forbidden' ? 403 : result.error === 'close_note_required' ? 400 : 409;
       return err(reply, code, result.error, 'remaining' in result ? { remaining: result.remaining } : {});
     }
+    // the head the vacancy was opened for learns that it is closed, and why
+    if (result.told) await notify([result.told.head], 'hire', `Вакансия закрыта: ${S(result.told.title, 80)}`,
+      result.told.reason === 'filled' ? 'Все места заняты.' : `Причина: ${S(result.told.note, 300)}`, '#/team/hire?tab=myrequests');
     return { vacancy: await vacRow(result.id) };
   });
   app.put('/api/hire/vacancies/:id/members/:uid', R_ONLY, async (req, reply) => {

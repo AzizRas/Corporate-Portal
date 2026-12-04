@@ -475,3 +475,14 @@ test('a head\'s request: own unit and department, reason with who is replaced, r
  assert.equal(fresh.statusCode, 200, fresh.body); assert.equal(fresh.json().request.data.reason_note, 'Calls grew by a third');
  assert.equal((await call(op, 'GET', '/api/hire/requests/form')).statusCode, 403);
 });
+
+test('closing a guided vacancy with places left needs a reason, and the head is told', async () => {
+ const v = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Close me', guided: true, hiring_manager_id: headid, quota: 3, description: 'Warehouse work, forklift' })).json().vacancy.id;
+ const no = await call(hr, 'POST', `/api/hire/vacancies/${v}/state`, { action: 'close', reason: 'cancelled' });
+ assert.equal(no.statusCode, 400); assert.equal(no.json().error, 'close_note_required'); assert.equal(no.json().remaining, 3);
+ assert.equal((await call(head, 'POST', `/api/hire/vacancies/${v}/state`, { action: 'close', note: 'x' })).statusCode, 403, 'only HR closes');
+ const ok = await call(hr, 'POST', `/api/hire/vacancies/${v}/state`, { action: 'close', reason: 'cancelled', note: 'Budget cut' });
+ assert.equal(ok.statusCode, 200, ok.body); assert.equal(ok.json().vacancy.state, 'closed');
+ const told = (await pool.query(`SELECT body,link FROM notifications WHERE user_id=$1 AND title='Вакансия закрыта: Close me'`, [headid])).rows[0];
+ assert.ok(told, 'the head is told'); assert.match(told.body, /Budget cut/); assert.equal(told.link, '#/team/hire?tab=myrequests');
+});

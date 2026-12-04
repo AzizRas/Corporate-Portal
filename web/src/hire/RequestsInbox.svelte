@@ -107,7 +107,7 @@
         <div class="top"><b>{v.title}</b><small class="muted">{fmtD(v.created_at)}</small></div>
         <p class="muted">{tr('Ochdi', 'Открыл(а)')}: {v.opened_by} · {tr('Soni', 'Количество')}: {v.quota} · {vacState(v.state)}</p>
         <p>{tr('Bu vakansiya nomzodlari bo‘yicha qarorni siz qabul qilasiz — ular «Mening qarorlarim»da paydo bo‘ladi.', 'Решения по кандидатам этой вакансии принимаете вы — они появятся в «Мои решения».')}</p>
-        <a class="btn sm" href={`#/team/hire?tab=vacancies&vacancy=${v.id}`}>{tr('Vakansiyani ochish', 'Открыть вакансию')}</a>
+        <a class="btn sm" href={`#/team/hire?tab=vacancies&open=${v.id}`}>{tr('Vakansiyani ochish', 'Открыть вакансию')}</a>
       </article>
     {/each}
   {/if}
@@ -120,7 +120,7 @@
       <div class="top"><b>{r.data.title || '#' + r.id}</b><span class="st {s.cls}">{s.text}</span></div>
       <p class="muted">{mode === 'hr' ? `${tr('Kimdan', 'От')}: ${r.requester} · ` : ''}{tr('Yaratilgan', 'Создана')}: {fmtD(r.created_at)}{r.data.quota ? ` · ${tr('Soni', 'Количество')}: ${r.data.quota}` : ''}{r.decided_at ? ` · ${tr('Qaror', 'Решение')}: ${fmtD(r.decided_at)}${r.decided_by_name ? ` (${r.decided_by_name})` : ''}` : ''}</p>
       {#if s.cls === 'bad' && why(r)}<p class="reason"><b>{tr('Sabab', 'Причина')}:</b> {why(r)}</p>{/if}
-      {#if r.status === 'accepted' && r.vacancy_id}<p class="muted">{tr('Vakansiya', 'Вакансия')}: <a href={`#/team/hire?tab=vacancies&vacancy=${r.vacancy_id}`}>{r.vacancy_title || r.data.title}</a> · {vacState(r.vacancy_state)}{r.vacancy_quota ? ` · ${tr('qabul qilindi', 'принято')} ${r.vacancy_hired ?? 0}/${r.vacancy_quota}` : ''}</p>{/if}
+      {#if r.status === 'accepted' && r.vacancy_id}<p class="muted">{tr('Vakansiya', 'Вакансия')}: <a href={`#/team/hire?tab=vacancies&open=${r.vacancy_id}`}>{r.vacancy_title || r.data.title}</a> · {vacState(r.vacancy_state)}{r.vacancy_quota ? ` · ${tr('qabul qilindi', 'принято')} ${r.vacancy_hired ?? 0}/${r.vacancy_quota}` : ''}</p>{/if}
     </article>
   {/each}
   {/if}

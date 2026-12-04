@@ -12,8 +12,9 @@
 
   let stateFilter = $state(''), items: any[] = $state([]), loading = $state(true), failed = $state(false);
   let creating = $state(false), busy = $state(false), err = $state('');
-  // «Открыть вакансию» from «Мои заявки» comes with ?vacancy=ID: open it right away
-  let selectedVacancyId = $state(immersive && new URLSearchParams(location.hash.split('?')[1] ?? '').get('vacancy') ? vacancyId : 0);
+  // «Открыть вакансию» links come with ?open=ID and open it right away. ?vacancy=ID is only the filter carried between tabs:
+  // it must not pop the vacancy up when someone just clicks «Вакансии»
+  let selectedVacancyId = $state(immersive ? Number(new URLSearchParams(location.hash.split('?')[1] ?? '').get('open')) || 0 : 0);
   let vacancyOverlay = $state<HTMLDivElement>();
   let recruiterFilter = $state(''), stageFilter = $state(0), search = $state('');
   let f = $state({ title: '', dept_id: '', node_id: '', position_code: '', quota: 1, description: '', salary_range: '', category: '', opening_reason: '' });
