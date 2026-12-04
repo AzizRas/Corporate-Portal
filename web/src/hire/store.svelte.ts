@@ -23,9 +23,12 @@ export const isAdm = () => hs.meta?.role === 'admin';
 
 /** A toast; with actions (e.g. «Отменить») it stays for `ms` and a click on an action closes it. */
 export function toast(text: string, bad = false, actions?: ToastAction[], ms = 3500) {
+  // the same message again replaces the old one; errors stay longer but also go away by themselves
+  hs.toasts = hs.toasts.filter((t) => t.text !== text);
   const id = ++seq;
   hs.toasts.push({ id, text, bad, actions });
-  if (!bad) setTimeout(() => { hs.toasts = hs.toasts.filter((t) => t.id !== id); }, ms);
+  setTimeout(() => { hs.toasts = hs.toasts.filter((t) => t.id !== id); }, bad && !actions ? Math.max(ms, 6000) : ms);
+  if (hs.toasts.length > 3) hs.toasts = hs.toasts.slice(-3);
   return id;
 }
 export const dismiss = (id: number) => { hs.toasts = hs.toasts.filter((t) => t.id !== id); };

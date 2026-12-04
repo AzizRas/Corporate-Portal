@@ -10,7 +10,7 @@
   type AiResult = { score?: number; summary?: string; reason?: string; strengths?: string[]; gaps?: string[]; risks?: string[]; questions?: string[]; recommendation?: string };
   type RequestItem = { id: number; created_at: string; requester: string; dept_ru: string | null; dept_uz: string | null;
     data: { title?: string; quota?: number; description?: string; salary_range?: string; category?: string; opening_reason?: string; start_date?: string } };
-  type CandidateItem = { approval_id: number; pipeline_id: number; created_at: string; summary: string; submitted_name: string;
+  type CandidateItem = { approval_id: number; kind: 'hire' | 'resume'; pipeline_id: number; created_at: string; summary: string; submitted_name: string;
     first_name: string; last_name: string; title: string; guided: boolean;
     resume: { id: number; mime: string; filename: string } | null;
     snapshot: { interviews?: { kind: string; starts_at: string; outcome: string }[]; review?: { result?: AiResult } | null; profile?: { raw_text?: string } | null } };
@@ -84,10 +84,10 @@
       <ul class="list">
         {#each items as i (i.key)}
           <li><button class="row" class:current={i.key === selectedKey} aria-pressed={i.key === selectedKey} onclick={() => select(i.key)}>
-            <span class="ico" aria-hidden="true"><Icon name={i.kind === 'request' ? 'request' : 'user'} /></span>
+            <span class="ico" aria-hidden="true"><Icon inline name={i.kind === 'request' ? 'request' : i.c.kind === 'resume' ? 'file' : 'user'} /></span>
             <span class="txt">
               {#if i.kind === 'request'}<strong>{i.r.data.title || '#' + i.r.id}</strong><small>{tr('Vakansiya arizasi', 'Заявка на вакансию')} · {i.r.requester}</small>
-              {:else}<strong>{fullName(i.c)}</strong><small>{i.c.title}</small>{/if}
+              {:else}<strong>{fullName(i.c)}</strong><small>{i.c.kind === 'resume' ? tr('Rezyume', 'Резюме') + ' · ' : ''}{i.c.title}</small>{/if}
             </span>
             <small class="age">{waited(i.at)}</small>
           </button></li>
@@ -114,7 +114,8 @@
             {@const ai = c.snapshot?.review?.result}
             <h2>{fullName(c)}</h2>
             <p class="muted">{c.title} · {tr('Yubordi', 'Передал(а)')}: {c.submitted_name} · {fmtD(c.created_at)}</p>
-            <h3>{tr('HR xulosasi', 'Заключение HR')}</h3><p class="pre">{c.summary}</p>
+            {#if c.kind === 'resume'}<p class="note">{tr('Rezyumeni ko‘rib chiqing: nomzodni suhbatga chaqiramizmi? Tasdiqlasangiz, HR qo‘ng‘iroq qiladi va suhbat belgilaydi; ishga olish bo‘yicha yakuniy qaror suhbatdan keyin yana sizda bo‘ladi.', 'Посмотрите резюме: приглашаем кандидата на собеседование? Если да — HR позвонит и назначит встречу; окончательное решение о найме после собеседования снова будет за вами.')}</p>{/if}
+            <h3>{c.kind === 'resume' ? tr('HR izohi', 'Комментарий HR') : tr('HR xulosasi', 'Заключение HR')}</h3><p class="pre">{c.summary}</p>
             {#if c.snapshot?.interviews?.length}
               <h3>{tr('Suhbatlar', 'Собеседования')}</h3>
               {#each c.snapshot.interviews as m}<p class="pre"><b>{interviewKind(m.kind)} · {fmtDT(m.starts_at)}</b><br />{m.outcome}</p>{/each}
@@ -139,11 +140,11 @@
           <form class="decide" onsubmit={decide}>
             {#if !mode}
               <div class="buttons">
-                <button type="button" class="btn grad" onclick={() => { mode = 'approve'; note = ''; }}>{tr('Tasdiqlash', 'Одобрить')}</button>
+                <button type="button" class="btn grad" onclick={() => { mode = 'approve'; note = ''; }}>{selected.kind === 'candidate' && selected.c.kind === 'resume' ? tr('Suhbatga chaqirish', 'Пригласить на собеседование') : tr('Tasdiqlash', 'Одобрить')}</button>
                 <button type="button" class="btn" onclick={() => { mode = 'reject'; note = ''; }}>{tr('Rad etish', 'Отклонить')}</button>
               </div>
             {:else}
-              {#if mode === 'approve' && selected.kind === 'candidate' && selected.c.guided}
+              {#if mode === 'approve' && selected.kind === 'candidate' && selected.c.guided && selected.c.kind !== 'resume'}
                 <label class="f">{tr('Nomzod ishni qaysi sanadan boshlaydi?', 'С какой даты кандидат выходит на работу?')}
                   <input type="date" required min={data.today} bind:value={startDate} /></label>
               {/if}
@@ -175,7 +176,7 @@
   .row:hover, .row.current { background: color-mix(in srgb, var(--accent) 13%, var(--card)); }
   .txt { flex: 1; min-width: 0; }
   .txt small, .age { display: block; color: var(--muted); font-size: .82rem; }
-  .ico { display: inline-flex; color: var(--accent); }
+  .ico { display: inline-flex; color: var(--accent); font-size: 1.25rem; }
   .panel { display: grid; gap: .7rem; padding: 1.1rem; border: 1px solid var(--border); border-radius: .9rem; background: var(--card); min-width: 0; overflow-wrap: anywhere; }
   .panel h3 { margin: .6rem 0 0; font-size: 1rem; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1rem; margin: 0; }
@@ -193,4 +194,5 @@
   .buttons { display: flex; gap: .55rem; flex-wrap: wrap; }
   .danger { border-color: var(--bad); color: var(--bad); }
   @media (max-width: 850px) { .body { grid-template-columns: 1fr; } .list { max-height: 30vh; } }
+  .note { padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 10%, transparent); }
 </style>

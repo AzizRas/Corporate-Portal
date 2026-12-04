@@ -6,6 +6,7 @@ import { FLOW, STEPS, STEP_STAGE, actionsFrom, nextStep, validStartDate, type St
 test('HR actions from each step match the guided process', () => {
   const expected: Record<Step, string[]> = {
     resume: ['screen', 'call', 'call_result', 'reject'],
+    review: [],
     phone: ['phone', 'reject'],
     interview: ['reject'],
     decision: [],
@@ -21,7 +22,7 @@ test('table of moves', () => {
   const cases: [string, string, Step | null][] = [
     ['resume', 'screen', 'phone'], ['resume', 'call', 'phone'], ['resume', 'call_result', 'interview'],
     ['phone', 'phone', 'interview'], ['phone', 'phone_done', 'interview'], ['interview', 'phone_done', 'interview'],
-    ['interview', 'submit', 'decision'], ['decision', 'approve', 'ready'], ['decision', 'decline', 'rejected'],
+    ['interview', 'submit', 'decision'], ['resume', 'review', 'review'], ['review', 'review_ok', 'phone'], ['review', 'review_no', 'rejected'], ['review', 'reject', null], ['phone', 'review', null], ['decision', 'approve', 'ready'], ['decision', 'decline', 'rejected'],
     ['approved', 'start', 'ready'], ['ready', 'onboard', 'hired'],
     ['resume', 'reject', 'rejected'], ['phone', 'reject', 'rejected'], ['interview', 'reject', 'rejected'],
     // no skipping and no leaving final steps
@@ -34,7 +35,7 @@ test('table of moves', () => {
 });
 
 test('decisions and onboarding cannot be reached through the HR action endpoint', () => {
-  for (const action of ['submit', 'approve', 'decline', 'onboard', 'phone_done'])
+  for (const action of ['submit', 'approve', 'decline', 'onboard', 'phone_done', 'review', 'review_ok', 'review_no'])
     for (const step of STEPS) assert.equal(nextStep(step, action, 'action'), null, `${step} ${action}`);
 });
 
@@ -87,7 +88,7 @@ test('waiting_on in code matches the SQL backfill of migration 048', async () =>
   assert.match(sql, /flow_step='ready' THEN 'admin'/);
   assert.match(sql, /flow_step IN \('hired','rejected'\) THEN NULL/);
   for (const step of STEPS) {
-    const expected = step === 'decision' ? 'head' : step === 'ready' ? 'admin' : ['hired', 'rejected'].includes(step) ? null : 'hr';
+    const expected = step === 'decision' || step === 'review' ? 'head' : step === 'ready' ? 'admin' : ['hired', 'rejected'].includes(step) ? null : 'hr';
     assert.equal(STEP_WAITING[step], expected, step);
     assert.equal(DEFAULT_SLA_DAYS[step] === null, expected === null, `${step}: SLA only where someone has to act`);
   }

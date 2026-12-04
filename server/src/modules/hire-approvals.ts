@@ -32,14 +32,14 @@ export async function hireApprovalRoutes(app: FastifyInstance) {
       WHERE ra.reviewer_id=$1 AND ra.status='pending' AND r.status='new'
       ORDER BY r.created_at, r.id`, [u.id])).rows;
     // guided candidates are decided by a department head only (see the decision endpoint)
-    const candidates = (await q(`SELECT h.id AS approval_id, h.pipeline_id, h.summary, h.snapshot, h.created_at, sb.name AS submitted_name,
+    const candidates = (await q(`SELECT h.id AS approval_id, h.kind, h.pipeline_id, h.summary, h.snapshot, h.created_at, sb.name AS submitted_name,
         p.applicant_id, p.vacancy_id, p.flow_step, a.first_name, a.last_name, v.title, v.guided,
         (SELECT json_build_object('id',r.id,'mime',r.mime,'filename',r.filename) FROM hire_resumes r
           WHERE r.applicant_id=p.applicant_id ORDER BY r.id DESC LIMIT 1) AS resume
       FROM hire_approvals h JOIN hire_pipeline p ON p.id=h.pipeline_id JOIN hire_applicants a ON a.id=p.applicant_id
       JOIN hire_vacancies v ON v.id=p.vacancy_id JOIN users sb ON sb.id=h.submitted_by
       WHERE h.reviewer_id=$1 AND h.status='pending' AND v.state<>'closed' AND NOT a.anonymized AND NOT a.do_not_contact
-        AND a.user_id IS DISTINCT FROM $1 AND (NOT v.guided OR ($2::boolean AND p.flow_step='decision'))
+        AND a.user_id IS DISTINCT FROM $1 AND (NOT v.guided OR ($2::boolean AND p.flow_step = CASE h.kind WHEN 'resume' THEN 'review' ELSE 'decision' END))
       ORDER BY h.created_at, h.id`, [u.id, u.roles.includes('head')])).rows;
     return { requests, candidates, today: tzDate() };
   });
@@ -63,6 +63,8 @@ export async function hireApprovalRoutes(app: FastifyInstance) {
   app.post('/api/hire/pipeline/:id/approval', hr, async (req, reply) => {
     const pid = Number((req.params as any).id), b = (req.body ?? {}) as any;
     const summary = typeof b.summary === 'string' ? b.summary.trim() : '';
+    // 'resume': the head looks at the resume before the call (from «Резюме»/«Подходят»); otherwise the final decision after the interview
+    const kind = b.kind === 'resume' ? 'resume' : 'hire';
     const reviewer = Number(b.reviewer_id), me = req.user!.id;
     if (!Number.isSafeInteger(pid) || !Number.isSafeInteger(reviewer) || !summary || summary.length > 4000 || reviewer === me)
       return reply.code(400).send({ error: 'invalid' });
@@ -76,9 +78,9 @@ export async function hireApprovalRoutes(app: FastifyInstance) {
       if (p.do_not_contact) return {error:'do_not_contact',code:409};
       if (p.guided) {
         if (!hasRole(req.user!,'hr')) return {error:'forbidden',code:403};
-        if (p.flow_step !== 'interview') return {error:'guided_workflow',code:409};
-        if (!(await c.query(`SELECT 1 FROM hire_interviews WHERE pipeline_id=$1 AND kind<>'phone' AND status='done' AND length(trim(outcome))>0`,[pid])).rows.length
-          || (await c.query(`SELECT 1 FROM hire_interviews WHERE pipeline_id=$1 AND status='planned'`,[pid])).rows.length) return {error:'interview_required',code:409};
+        if (p.flow_step !== (kind === 'resume' ? 'resume' : 'interview')) return {error:'guided_workflow',code:409};
+        if (kind === 'hire' && (!(await c.query(`SELECT 1 FROM hire_interviews WHERE pipeline_id=$1 AND kind<>'phone' AND status='done' AND length(trim(outcome))>0`,[pid])).rows.length
+          || (await c.query(`SELECT 1 FROM hire_interviews WHERE pipeline_id=$1 AND status='planned'`,[pid])).rows.length)) return {error:'interview_required',code:409};
         if (p.hiring_head_id !== reviewer || !(await c.query(`SELECT 1 FROM user_roles r JOIN users u ON u.id=r.user_id
           WHERE r.user_id=$1 AND r.role='head' AND u.active AND u.employment<>'dismissed' AND NOT u.is_system`,[reviewer])).rows.length)
           return {error:'invalid',code:400};
@@ -88,10 +90,11 @@ export async function hireApprovalRoutes(app: FastifyInstance) {
       if (p.applicant_user_id === reviewer || p.applicant_user_id === me) return { error: 'forbidden', code: 403 };
       if (!(await c.query(`SELECT 1 FROM users u WHERE u.id=$1 AND ${eligible}`, [reviewer])).rows.length)
         return { error: 'invalid', code: 400 };
-      const last = (await c.query('SELECT status FROM hire_approvals WHERE pipeline_id=$1 ORDER BY id DESC LIMIT 1', [pid])).rows[0];
+      const last = (await c.query('SELECT status FROM hire_approvals WHERE pipeline_id=$1 AND kind=$2 ORDER BY id DESC LIMIT 1', [pid, kind])).rows[0];
       if (last && last.status !== 'rejected') return { error: 'stale', code: 409 };
       const profile = (await c.query('SELECT * FROM hire_applicant_profile WHERE applicant_id=$1', [p.applicant_id])).rows[0];
       const review = (await c.query(`SELECT * FROM hire_ai_reviews WHERE pipeline_id=$1 AND result->>'kind' IS DISTINCT FROM 'screen' ORDER BY id DESC LIMIT 1`, [pid])).rows[0];
+      if (kind === 'resume' && !p.guided) return { error: 'guided_workflow', code: 409 };
       if (!p.guided && (!profile || !review)) return { error: 'approval_ai_required', code: 409 };
       if (profile && review && (new Date(profile.updated_at) > new Date(review.created_at) || (await c.query(
         'SELECT 1 FROM hire_resumes WHERE applicant_id=$1 AND created_at>$2', [p.applicant_id, review.created_at])).rows.length))
@@ -100,13 +103,13 @@ export async function hireApprovalRoutes(app: FastifyInstance) {
       const snapshot = { interviews, applicant_id: p.applicant_id, name: [p.last_name,p.first_name].filter(Boolean).join(' '),
         vacancy_title: p.title, requirements: p.description, profile: profile ? { data: profile.data, raw_text: profile.raw_text, source: profile.source } : null,
         review: review ? { id: review.id, result: review.result, created_at: review.created_at } : null };
-      const row = (await c.query(`INSERT INTO hire_approvals(pipeline_id,submitted_by,reviewer_id,summary,snapshot)
-        VALUES($1,$2,$3,$4,$5) RETURNING *`, [pid,me,reviewer,summary,JSON.stringify(snapshot)])).rows[0];
+      const row = (await c.query(`INSERT INTO hire_approvals(pipeline_id,submitted_by,reviewer_id,summary,snapshot,kind)
+        VALUES($1,$2,$3,$4,$5,$6) RETURNING *`, [pid,me,reviewer,summary,JSON.stringify(snapshot),kind])).rows[0];
       // Portal-only notification. Never contact the applicant or invoke candidate messaging.
       await c.query(`INSERT INTO notifications(user_id,kind,title,body,link) VALUES($1,'hire',$2,$3,'#/team/hire?tab=decisions')`,
-        [reviewer,'Номзод тасдиғи / Кандидат на согласование',snapshot.name + ' · ' + p.title]);
+        [reviewer,kind === 'resume' ? 'Rezyume ko‘rib chiqish uchun / Резюме на просмотр' : 'Номзод тасдиғи / Кандидат на согласование',snapshot.name + ' · ' + p.title]);
       if (p.guided) {
-        await transition(c,pid,'submit',me,{note:summary,today:tzDate()});
+        await transition(c,pid,kind === 'resume' ? 'review' : 'submit',me,{note:summary,today:tzDate()});
       }
       await c.query('UPDATE hire_offers SET token=NULL,token_expires=NULL WHERE pipeline_id=$1', [pid]);
       return { approval: row };
@@ -125,10 +128,19 @@ export async function hireApprovalRoutes(app: FastifyInstance) {
         JOIN hire_vacancies v ON v.id=p.vacancy_id WHERE h.id=$1 FOR UPDATE OF p,h`, [id])).rows[0];
       if (!h || h.reviewer_id !== req.user!.id || h.applicant_user_id === req.user!.id || h.anonymized) return { error: 'not_found', code: 404 };
       if (h.do_not_contact) return {error:'do_not_contact',code:409};
-      if (h.guided && (!req.user!.roles.includes('head') || h.flow_step!=='decision')) return {error:'forbidden',code:403};
+      const resume = h.kind === 'resume';
+      if (h.guided && (!req.user!.roles.includes('head') || h.flow_step!==(resume ? 'review' : 'decision'))) return {error:'forbidden',code:403};
       if (h.status !== 'pending' || h.state === 'closed') return { error: 'stale', code: 409 };
-      if (h.guided && b.status === 'approved' && !validStartDate(b.start_date, tzDate())) return {error:'invalid',code:400};
+      if (h.guided && !resume && b.status === 'approved' && !validStartDate(b.start_date, tzDate())) return {error:'invalid',code:400};
       await c.query('UPDATE hire_approvals SET status=$2,reason=$3,decided_at=now() WHERE id=$1', [id,b.status,reason]);
+      if (resume) {
+        // resume look: invited → HR calls (Звонок); not invited → Отказ with the head's reason
+        await transition(c,h.pipeline_id,b.status==='approved'?'review_ok':'review_no',req.user!.id,{note:reason,today:tzDate()});
+        await c.query(`INSERT INTO notifications(user_id,kind,title,body,link) VALUES($1,'hire',$2,$3,'#/team/hire?tab=queue')`,
+          [h.submitted_by,b.status === 'approved' ? 'Rahbar suhbatga chaqirishni tasdiqladi / Руководитель: пригласить на собеседование' : 'Rahbar rezyumeni rad etdi / Руководитель отклонил резюме',
+            [h.last_name,h.first_name].filter(Boolean).join(' ') + ' · ' + h.title + (reason ? ' · ' + reason : '')]);
+        return { ok: true };
+      }
       if (h.guided) {
         await transition(c,h.pipeline_id,b.status==='approved'?'approve':'decline',req.user!.id,{note:reason,input:{start_date:b.start_date},today:tzDate()});
         if(b.status==='approved') await c.query(`INSERT INTO notifications(user_id,kind,title,body,link)

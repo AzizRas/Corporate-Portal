@@ -36,7 +36,7 @@
     if (d && sel) loadDet();
   }
   load();
-  const timer = setInterval(() => { if (!panel && !reject && !gm && !lateNote && !adding && !matches && !closing) load(); }, 30000);
+  const timer = setInterval(() => { if (!panel && !reject && !gm && !sub && !lateNote && !adding && !matches && !closing) load(); }, 30000);
   onDestroy(() => { aiDestroyed = true; clearInterval(timer); });
   async function loadAiReviews() {
     const result = await api.get<{ reviews: ReviewRow[] }>(`/api/hire/vacancies/${id}/ai-reviews`);
@@ -121,10 +121,23 @@
   }
   // guided: the move must be one HR can make; sending to the head and onboarding have their own screens
   function askGuided(c: any, to: string, note = '') {
-    const m = (d.moves as BoardMove[] | null)?.find((x) => x.from === c.col && x.to === to);
+    // «Решение руководителя»: HR sends the candidate to the vacancy's head with a conclusion; the head decides
+    //   from «Резюме»/«Подходят» the head looks at the resume (invite to the interview or not), from «Собеседование» decides on hiring
+    if (to === 'decision') {
+      const kind = c.flow_step === 'resume' ? 'resume' : c.flow_step === 'interview' ? 'hire' : '';
+      if (!kind) { toast(uz() ? 'Rahbarga rezyume bosqichidan yoki suhbatdan keyin yuboriladi.' : 'Руководителю передают резюме (из «Резюме»/«Подходят») или кандидата после собеседования.', true); return; }
+      if (!d.head) { toast(uz() ? 'Vakansiyada qaror qabul qiluvchi rahbar belgilanmagan.' : 'У вакансии не указан руководитель, который принимает решение.', true); return; }
+      sub = { c, kind }; subText = note; return;
+    }
+    // «Резюме» ↔ «Подходят»: only the category changes (same as «В подходящие» in the candidate card)
+    if (c.flow_step === 'resume' && (to === 'match' || to === 'resume')) {
+      const bucket = to === 'match' ? 'match' : c.ai_recommendation === 'advance' ? 'reserve' : null;
+      api.patch(`/api/hire/workflow/${c.id}/bucket`, { bucket }).then(() => { toast(`${fullName(c)} → ${hn(stOf(to))}`); load(); }).catch((x) => toast(errText(x), true));
+      return;
+    }
+    const m = (d.moves as BoardMove[] | null)?.find((x) => x.from === c.flow_step && x.to === to);
     if (!m) {
-      const why = to === 'decision' ? (uz() ? 'Rahbarga «Nomzodlar» bo‘limidagi «Rahbarga yuborish» orqali yuboriladi.' : 'Руководителю передают кнопкой «Передать руководителю» в карточке кандидата.')
-        : ['ready', 'approved'].includes(to) ? (uz() ? 'Bu qarorni bo‘lim rahbari qabul qiladi.' : 'Это решение принимает руководитель отдела.')
+      const why = ['ready', 'approved'].includes(to) ? (uz() ? 'Bu qarorni bo‘lim rahbari qabul qiladi.' : 'Это решение принимает руководитель отдела.')
         : to === 'hired' ? (uz() ? 'Xodimni administrator «Ishga chiqadiganlar» bo‘limida rasmiylashtiradi.' : 'Сотрудника оформляет администратор во вкладке «Выход на работу».')
         : (uz() ? 'Bu bosqichga to‘g‘ridan-to‘g‘ri o‘tkazib bo‘lmaydi.' : 'В этот этап нельзя перенести напрямую.');
       toast(why, true); return;
@@ -171,6 +184,21 @@
     e.preventDefault(); if (convBusy) return; convBusy = true;
     try { await api.post(`/api/hire/vacancies/${id}/guided`, { hiring_manager_id: Number(convHead) }); conv = null; toast(uz() ? 'Vakansiya yangi jarayonga o‘tkazildi' : 'Вакансия переведена на новый процесс'); await load(); }
     catch (x) { toast(errText(x), true); } finally { convBusy = false; }
+  }
+  let sub: null | { c: any; kind: 'resume' | 'hire' } = $state(null), subText = $state(''), subBusy = $state(false);
+  async function sendToHead(e: Event) {
+    e.preventDefault(); if (!sub || subBusy) return; subBusy = true;
+    const c = sub.c;
+    try {
+      await api.post(`/api/hire/pipeline/${c.id}/approval`, { reviewer_id: d.head.id, summary: subText.trim(), kind: sub.kind });
+      sub = null; toast(`${fullName(c)} → ${d.head.name}`);
+    } catch (x) {
+      const code = x instanceof ApiError ? x.code : '';
+      toast(code === 'interview_required' ? (uz() ? 'Avval suhbatni o‘tkazing va natijasini yozing (rejalashtirilgan suhbat qolmasin).' : 'Сначала проведите собеседование и запишите его итог (запланированных встреч быть не должно).')
+        : code === 'approval_ai_stale' ? (uz() ? 'Rezyume o‘zgargan: AI tahlilini qayta bajaring.' : 'Резюме изменилось: повторите анализ ИИ.')
+        : code === 'stale' ? (uz() ? 'Nomzod allaqachon rahbarga yuborilgan.' : 'Кандидат уже отправлен руководителю.') : errText(x), true);
+    } finally { subBusy = false; }
+    await load();
   }
   function submitGuided(e: Event) { e.preventDefault(); if (gm && !gmBusy) void runGuided(gm.c, gm.m, gmNote.trim(), gmDate, gmReason); }
   async function confirmReject(e: Event) {
@@ -357,6 +385,7 @@
               <span class="who"><span class="ava sm" style:background={tint(c.applicant_id)}>{initials(c)}{#if photoUrl(c)}<img class="avatar-photo" src={photoUrl(c)} alt="" onerror={(e) => { (e.currentTarget as HTMLImageElement).remove(); }} />{/if}</span><b>{fullName(c)}</b></span>
               {#if c.position}<span class="muted small">{c.position}</span>{/if}
               <span class="row wrap u-f0abc1d">{#if c.source}<span class="chip">{c.source}</span>{/if}{#if c.internal}<span class="chip">{ht('hInternal')}</span>{/if}</span>
+              {#if c.flow_step === 'review'}<span class="chip">{uz() ? 'Rezyume' : 'Резюме'}</span>{/if}
               {#if c.late}<span class="late2">{ht('hLate', { n: c.late })}</span>{/if}
             </button>
           {:else}<p class="muted small empty">{ht('hEmptyCol')}</p>{/each}
@@ -406,6 +435,18 @@
         {#if canMove}<button class="btn grad" onclick={applyPanel}>{ht('hMove')}</button>{/if}
       </div>
     </div>
+  </Modal>
+{/if}
+
+{#if sub}
+  <Modal onclose={() => (sub = null)}>
+    <form class="stack" onsubmit={sendToHead}>
+      <h2>{fullName(sub.c)} → {uz() ? 'Rahbar qarori' : 'Решение руководителя'}</h2>
+      {#if sub.kind === 'resume'}<p>{uz() ? 'Rahbar rezyume va AI tahlilini ko‘rib, suhbatga chaqirish yoki chaqirmaslikni hal qiladi. Tasdiqlansa, nomzod «Qo‘ng‘iroq» bosqichiga o‘tadi.' : 'Руководитель посмотрит резюме и анализ ИИ и решит, приглашать ли на собеседование. Если да — кандидат перейдёт в «Звонок».'}</p>{/if}
+      <p class="muted">{uz() ? 'Qarorni qabul qiladi' : 'Решение примет'}: <b>{d.head.name}</b><br />{uz() ? 'Nomzod rahbarning «Mening qarorlarim» ro‘yxatida paydo bo‘ladi, u yerda tasdiqlanadi yoki rad etiladi.' : 'Кандидат появится в списке «Мои решения» руководителя — там его одобрят или откажут.'}</p>
+      <label class="f">{sub.kind === 'resume' ? (uz() ? 'Rahbar uchun izoh' : 'Комментарий для руководителя') : (uz() ? 'HR xulosasi' : 'Заключение HR')} *<textarea bind:value={subText} required maxlength="4000" placeholder={uz() ? 'Nega tavsiya qilasiz: tajriba, suhbat natijasi, maosh kutilmasi…' : 'Почему рекомендуете: опыт, итог собеседования, ожидания по зарплате…'}></textarea></label>
+      <div class="row u-455f8cc"><button type="button" class="btn" onclick={() => (sub = null)}>{ht('hCancel')}</button><button class="btn grad" disabled={subBusy}>{uz() ? 'Rahbarga yuborish' : 'Отправить руководителю'}</button></div>
+    </form>
   </Modal>
 {/if}
 

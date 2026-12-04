@@ -48,7 +48,7 @@ const QUEUE_SQL = `WITH base AS (
   SELECT base.*, CASE
     WHEN meeting_at IS NOT NULL AND (meeting_at AT TIME ZONE $4)::date <= $3::date THEN 'today'
     WHEN queue_date IS NOT NULL AND queue_date::date > $3::date THEN 'later'
-    WHEN meeting_at IS NOT NULL OR (guided AND flow_step IN ('decision','ready')) THEN 'waiting'
+    WHEN meeting_at IS NOT NULL OR (guided AND flow_step IN ('review','decision','ready')) THEN 'waiting'
     WHEN fresh AND (NOT has_resume OR (COALESCE(phone,'')='' AND COALESCE(email,'')='')) THEN 'review'
     WHEN overdue THEN 'overdue'
     WHEN guided AND due_at IS NOT NULL AND (due_at AT TIME ZONE $4)::date <= $3::date THEN 'today'
