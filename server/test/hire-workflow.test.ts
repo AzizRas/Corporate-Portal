@@ -223,6 +223,7 @@ test('HR queue: server buckets, deadlines, paging and morning reminders', async 
  assert.deepEqual(board.columns.map((c: any) => c.id), ['resume', 'phone', 'interview', 'decision', 'ready', 'hired', 'rejected'], 'approved only when someone is there');
  assert.ok(board.columns.every((c: any) => c.name && c.name_uz && c.color));
  assert.equal(board.cards.find((c: any) => c.id === ids[2]).col, 'decision');
+ assert.equal(board.head?.id, headid, 'the head who decides: a drop on «Решение руководителя» goes to them');
  assert.ok(board.cards.find((c: any) => c.id === ids[0]).late >= 1, 'two days past the deadline');
  assert.deepEqual(board.moves.find((m: any) => m.from === 'resume' && m.to === 'phone').action, 'call');
  assert.ok(!board.moves.some((m: any) => m.to === 'decision' || m.to === 'hired'), 'the head and onboarding are not a drag');

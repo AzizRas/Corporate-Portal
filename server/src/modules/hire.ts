@@ -508,6 +508,8 @@ export async function hireRoutes(app: FastifyInstance) {
       : statuses;
     return {
       vacancy: v, statuses, cards: out, columns, moves: v.guided ? boardMoves() : null,
+      // who decides on this vacancy's candidates: a drop on «Решение руководителя» sends the candidate to this head
+      head: v.guided && v.hiring_manager_id ? (await q('SELECT id,name FROM users WHERE id=$1 AND active', [v.hiring_manager_id])).rows[0] ?? null : null,
       members: (await q('SELECT m.role,u.id,u.name FROM hire_vacancy_members m JOIN users u ON u.id=m.user_id WHERE m.vacancy_id=$1', [v.id])).rows,
       reasons: (await q('SELECT * FROM hire_reject_reasons WHERE active ORDER BY id')).rows,
     };
