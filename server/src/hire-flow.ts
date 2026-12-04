@@ -12,19 +12,19 @@ import { pool } from './db.js';
  *   resume | phone | interview ─reject→ rejected
  */
 
-export const STEPS = ['resume', 'phone', 'interview', 'decision', 'approved', 'ready', 'hired', 'rejected'] as const;
+export const STEPS = ['resume', 'review', 'phone', 'interview', 'decision', 'approved', 'ready', 'hired', 'rejected'] as const;
 export type Step = (typeof STEPS)[number];
 export type StageType = 'new' | 'work' | 'interview' | 'offer' | 'hired' | 'rejected';
 
 /** Board/report stage type that mirrors each guided step (hire_statuses.type). */
 export const STEP_STAGE: Record<Step, StageType> = {
-  resume: 'new', phone: 'work', interview: 'interview', decision: 'interview',
+  resume: 'new', review: 'new', phone: 'work', interview: 'interview', decision: 'interview',
   approved: 'offer', ready: 'offer', hired: 'hired', rejected: 'rejected',
 };
 
 /** Step names for the board columns and reports: [ru, uz]. */
 export const STEP_LABELS: Record<Step, [string, string]> = {
-  resume: ['Резюме', 'Rezyume'], phone: ['Звонок', 'Qo‘ng‘iroq'], interview: ['Собеседование', 'Suhbat'],
+  resume: ['Резюме', 'Rezyume'], review: ['Резюме у руководителя', 'Rezyume rahbarda'], phone: ['Звонок', 'Qo‘ng‘iroq'], interview: ['Собеседование', 'Suhbat'],
   decision: ['Решение руководителя', 'Rahbar qarori'], approved: ['Дата выхода', 'Chiqish sanasi'], ready: ['Оформление', 'Rasmiylashtirish'],
   hired: ['Принят', 'Qabul qilindi'], rejected: ['Отказ', 'Rad etildi'],
 };
@@ -32,11 +32,11 @@ export const STEP_LABELS: Record<Step, [string, string]> = {
 /** Who has to act next on each step (hire_pipeline.waiting_on). Must match the backfill in migrations/048_hire_flow_state.sql. */
 export type Waiting = 'hr' | 'head' | 'admin';
 export const STEP_WAITING: Record<Step, Waiting | null> = {
-  resume: 'hr', phone: 'hr', interview: 'hr', decision: 'head', approved: 'hr', ready: 'admin', hired: null, rejected: null,
+  resume: 'hr', review: 'head', phone: 'hr', interview: 'hr', decision: 'head', approved: 'hr', ready: 'admin', hired: null, rejected: null,
 };
 /** Default time on each step, in working days; overridden per step by the setting hire_sla ({ "decision": 1, ... }). */
 export const DEFAULT_SLA_DAYS: Record<Step, number | null> = {
-  resume: 1, phone: 2, interview: 5, decision: 2, approved: 2, ready: 3, hired: null, rejected: null,
+  resume: 1, review: 1, phone: 2, interview: 5, decision: 2, approved: 2, ready: 3, hired: null, rejected: null,
 };
 
 export interface WorkCal { days: Set<number>; holidays: Set<string>; sla: Record<Step, number | null>; tz: string }
@@ -156,6 +156,10 @@ export const FLOW = {
   call_result: { from: ['resume'], to: 'interview', via: 'action', needNote: true, guards: [noPlannedInterview], effects: [savePhoneSummary] },
   phone_done:  { from: ['phone', 'interview'], to: 'interview', via: 'internal', effects: [savePhoneSummary] },
   reject:      { from: ['resume', 'phone', 'interview'], to: 'rejected', via: 'action', needNote: true, effects: [cancelPlannedInterviews, saveRejectReason] },
+  // the head looks at a resume before the call: invite (→ Звонок) or not (→ Отказ); sent and decided through hire-approvals
+  review:      { from: ['resume'], to: 'review', via: 'internal' },
+  review_ok:   { from: ['review'], to: 'phone', via: 'internal' },
+  review_no:   { from: ['review'], to: 'rejected', via: 'internal', needNote: true },
   submit:      { from: ['interview'], to: 'decision', via: 'internal' },
   approve:     { from: ['decision'], to: 'ready', via: 'internal', guards: [startDate], effects: [saveStartDate] },
   decline:     { from: ['decision'], to: 'rejected', via: 'internal' },

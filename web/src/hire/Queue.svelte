@@ -174,6 +174,7 @@
   function actionLabel(row: Row) {
     const p = row.candidate;
     if (row.meeting) return tr('Suhbat', 'Собеседование');
+    if (p.guided && p.flow_step === 'review') return tr('Rezyume rahbarda', 'Резюме у руководителя');
     if (p.guided && p.flow_step === 'decision') return tr('Rahbar qarori', 'Решение руководителя');
     if (p.guided && p.flow_step === 'ready') return tr('Rasmiylashtirish', 'Оформление');
     if (p.guided && p.flow_step === 'approved') return tr('Ishga chiqish sanasi', 'Дата выхода');

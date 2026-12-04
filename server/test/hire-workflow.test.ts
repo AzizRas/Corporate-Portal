@@ -220,7 +220,7 @@ test('HR queue: server buckets, deadlines, paging and morning reminders', async 
 
  // board of a guided vacancy: columns are the workflow steps, cards sit in their step, late = past due_at
  const board = (await call(hr, 'GET', `/api/hire/vacancies/${vac}`)).json();
- assert.deepEqual(board.columns.map((c: any) => c.id), ['resume', 'phone', 'interview', 'decision', 'ready', 'hired', 'rejected'], 'approved only when someone is there');
+ assert.deepEqual(board.columns.map((c: any) => c.id), ['resume', 'match', 'phone', 'interview', 'decision', 'ready', 'hired', 'rejected'], 'approved only when someone is there');
  assert.ok(board.columns.every((c: any) => c.name && c.name_uz && c.color));
  assert.equal(board.cards.find((c: any) => c.id === ids[2]).col, 'decision');
  assert.equal(board.head?.id, headid, 'the head who decides: a drop on «Решение руководителя» goes to them');
@@ -324,4 +324,45 @@ test('«Моя команда» creates guided vacancies; a board vacancy can be
  // the board now shows the workflow columns and the head sees the vacancy's decisions
  const b = (await call(hr, 'GET', `/api/hire/vacancies/${lv}`)).json();
  assert.ok(b.moves); assert.equal(b.cards.find((c: any) => c.id === pids.offer).col, 'approved');
+});
+
+test('«Подходят» on the board; the head looks at a resume before the interview', async () => {
+ const vac = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Match column', guided: true, hiring_manager_id: headid })).json().vacancy.id;
+ const pid: number[] = [];
+ for (let i = 0; i < 3; i++) {
+  const a = (await call(hr, 'POST', '/api/hire/applicants', { first_name: `Match${i}`, phone: `+99890555030${i}` })).json().applicant.id;
+  pid.push((await call(hr, 'POST', `/api/hire/vacancies/${vac}/applicants`, { applicant_id: a })).json().pipeline.id);
+ }
+ // AI: 0 advance (match), 1 reject; 2 no review but HR marks it as matching
+ for (const [i, rec] of [[0, 'advance'], [1, 'reject']] as const)
+  await pool.query(`INSERT INTO hire_ai_reviews(pipeline_id,applicant_id,result,model) SELECT $1,applicant_id,$2,'test' FROM hire_pipeline WHERE id=$1`, [pid[i], JSON.stringify({ recommendation: rec, score: rec === 'advance' ? 85 : 20, verdict: rec === 'advance' ? 'fit' : 'no_fit', summary: 'x' })]);
+ assert.equal((await call(hr, 'PATCH', `/api/hire/workflow/${pid[2]}/bucket`, { bucket: 'match' })).statusCode, 200);
+ const cols = async () => Object.fromEntries((await call(hr, 'GET', `/api/hire/vacancies/${vac}`)).json().cards.map((c: any) => [c.id, c.col]));
+ assert.deepEqual(Object.values(await cols()).sort(), ['match', 'match', 'resume']);
+ assert.equal((await cols())[pid[1]], 'resume');
+ // from «Подходят» to the head: a resume look, no interview needed
+ const sent = await call(hr, 'POST', `/api/hire/pipeline/${pid[0]}/approval`, { reviewer_id: headid, summary: 'Опыт подходит, посмотрите', kind: 'resume' });
+ assert.equal(sent.statusCode, 200, sent.body); assert.equal(sent.json().approval.kind, 'resume');
+ const st = async (id: number) => (await pool.query('SELECT flow_step,waiting_on FROM hire_pipeline WHERE id=$1', [id])).rows[0];
+ assert.deepEqual(Object.values(await st(pid[0])), ['review', 'head']);
+ assert.equal((await cols())[pid[0]], 'decision', 'sits in «Решение руководителя»');
+ assert.equal((await call(hr, 'POST', `/api/hire/pipeline/${pid[0]}/approval`, { reviewer_id: headid, summary: 'again', kind: 'resume' })).statusCode, 409);
+ const dec = (await call(head, 'GET', '/api/hire/decisions')).json().candidates.find((c: any) => c.pipeline_id === pid[0]);
+ assert.equal(dec.kind, 'resume');
+ // invited: no start date needed → «Звонок», HR is told
+ assert.equal((await call(head, 'POST', `/api/hire/approvals/${dec.approval_id}/decision`, { status: 'approved', reason: '' })).statusCode, 200);
+ assert.deepEqual(Object.values(await st(pid[0])), ['phone', 'hr']);
+ assert.ok((await pool.query(`SELECT 1 FROM notifications WHERE user_id=$1 AND title LIKE '%пригласить на собеседование%'`, [hrid])).rows.length);
+ // later the final decision after the interview is still possible (the resume approval does not block it)
+ await call(hr, 'POST', `/api/hire/workflow/${pid[0]}/action`, { action: 'phone', note: 'Созвонились' });
+ await pool.query(`INSERT INTO hire_interviews(pipeline_id,starts_at,status,kind,outcome,created_by) VALUES($1,now()-interval '1 hour','done','office','Хорошо',$2)`, [pid[0], hrid]);
+ const fin = await call(hr, 'POST', `/api/hire/pipeline/${pid[0]}/approval`, { reviewer_id: headid, summary: 'Рекомендую' });
+ assert.equal(fin.statusCode, 200, fin.body); assert.equal((await st(pid[0])).flow_step, 'decision');
+ // not invited: reason required → «Отказ»
+ const s2 = (await call(hr, 'POST', `/api/hire/pipeline/${pid[2]}/approval`, { reviewer_id: headid, summary: 'Посмотрите', kind: 'resume' })).json().approval.id;
+ assert.equal((await call(head, 'POST', `/api/hire/approvals/${s2}/decision`, { status: 'rejected', reason: '' })).statusCode, 400);
+ assert.equal((await call(head, 'POST', `/api/hire/approvals/${s2}/decision`, { status: 'rejected', reason: 'Нет опыта склада' })).statusCode, 200);
+ assert.equal((await st(pid[2])).flow_step, 'rejected');
+ // a resume look only from «Резюме»: not from «Звонок»
+ assert.equal((await call(hr, 'POST', `/api/hire/pipeline/${pid[0]}/approval`, { reviewer_id: headid, summary: 'x', kind: 'resume' })).statusCode, 409);
 });
