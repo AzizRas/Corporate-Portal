@@ -59,7 +59,12 @@
   }
   async function create(e: Event) {
     e.preventDefault(); if(busy) return; busy=true; err = '';
-    try { await api.post('/api/hire/requests', { data, guided }); closeCreate(); data = {}; toast(ht('hReqSent')); if (!modalOnly) await load(); }
+    try {
+      const r = await api.post('/api/hire/requests', { data, guided }); closeCreate(); data = {};
+      toast(r.vacancy ? (app.lang==='uz'?'Vakansiya ochildi, bo‘lim rahbariga xabar yuborildi.':'Вакансия открыта, руководитель отдела уведомлён.')
+        : guided ? (app.lang==='uz'?'Ariza HR’ga yuborildi. Tasdiqlangach vakansiya ochiladi.':'Заявка отправлена в HR. После одобрения откроется вакансия.') : ht('hReqSent'));
+      onchanged(); if (!modalOnly) await load();
+    }
     catch (x) {
       const code = (x as { code?: string })?.code;
       err = code === 'department_head_required' ? (app.lang==='uz'?'Tanlangan bo‘limga boshliq biriktirilmagan.':'У выбранного отдела нет назначенного руководителя.')
@@ -166,7 +171,7 @@
             {#each sideFields as f (f.id)}
               <label class="f">{label(f)}{f.required ? ' *' : ''}<input type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'} min={f.type==='number'?'1':undefined} bind:value={data[f.key]} required={f.required} /></label>
             {/each}
-            <div class="request-approval"><b>{app.lang==='uz'?'Bo‘lim rahbari bilan kelishish':'Согласование руководителем отдела'}</b><span>{hrRequest ? (app.lang==='uz'?'Bo‘lim rahbari tasdiqlagach, vakansiya Qadamda ochiladi.':'После согласования руководителем отдела вакансия откроется в Qadam.') : selectedDepartment ? (app.lang==='uz'?`Ariza «${selectedDepartment.name_uz || selectedDepartment.name_ru}» bo‘limi rahbariga, so‘ng HR’ga yuboriladi.`:`Заявка будет направлена руководителю отдела «${selectedDepartment.name_ru}», затем — в HR.`) : (app.lang==='uz'?'Avval bo‘limni tanlang. Ariza shu bo‘lim rahbariga, so‘ng HR’ga yuboriladi.':'Сначала выберите отдел. Заявка поступит его руководителю, затем — в HR.')}</span></div>
+            <div class="request-approval"><b>{hrRequest ? (app.lang==='uz'?'Vakansiya darhol ochiladi':'Вакансия откроется сразу') : guided ? (app.lang==='uz'?'HR tasdiqlaydi':'Одобряет HR') : (app.lang==='uz'?'Bo‘lim rahbari bilan kelishish':'Согласование руководителем отдела')}</b><span>{hrRequest ? (app.lang==='uz'?'Tasdiqlash kerak emas: tanlangan bo‘lim rahbariga xabar boradi, nomzodlar bo‘yicha qarorlarni u qabul qiladi.':'Согласование не нужно: руководитель выбранного отдела получит уведомление и будет принимать решения по кандидатам.') : guided ? (app.lang==='uz'?'Ariza HR’ga yuboriladi. HR tasdiqlagach vakansiya ochiladi, nomzodlar bo‘yicha qarorlarni siz qabul qilasiz.':'Заявка уйдёт в HR. После одобрения откроется вакансия, решения по кандидатам будете принимать вы.') : selectedDepartment ? (app.lang==='uz'?`Ariza «${selectedDepartment.name_uz || selectedDepartment.name_ru}» bo‘limi rahbariga, so‘ng HR’ga yuboriladi.`:`Заявка будет направлена руководителю отдела «${selectedDepartment.name_ru}», затем — в HR.`) : (app.lang==='uz'?'Avval bo‘limni tanlang. Ariza shu bo‘lim rahbariga, so‘ng HR’ga yuboriladi.':'Сначала выберите отдел. Заявка поступит его руководителю, затем — в HR.')}</span></div>
           </aside>
         </div>
         {#if err}<p class="alert">{err}</p>{/if}

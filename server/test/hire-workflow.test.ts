@@ -30,7 +30,7 @@ test('vacancy approval is atomic, rejection reason required, candidates cannot s
  const rid=r.json().request.id;
  const other=await call(otherHead,'POST','/api/hire/requests',{guided:true,data:{title:'Other department',description:'Separate request',quota:1}});assert.equal(other.statusCode,200,other.body);
  const own=(await call(head,'GET','/api/hire/requests')).json().requests;
- assert.deepEqual(own.map((x:any)=>x.id).sort(),[rid,other.json().request.id].sort(),'department head sees requests routed to their department for approval');
+ assert.deepEqual(own.map((x:any)=>x.id),[rid],'a head request goes to HR, not to another head for approval');
  assert.deepEqual((await call(otherHead,'GET','/api/hire/requests')).json().requests.map((x:any)=>x.id),[other.json().request.id],'another department head sees only their own request');
  const all=(await call(hr,'GET','/api/hire/requests')).json().requests.map((x:any)=>x.id);
  assert.ok(all.includes(rid)&&all.includes(other.json().request.id),'HR sees requests from all departments');
@@ -138,34 +138,38 @@ test('anonymization also clears new decision snapshots, phone notes and intervie
  assert.ok(!(await call(hr,'GET','/api/hire/workflow')).json().pipelines.some((p:any)=>p.id===pid));
 });
 
-test('HR vacancy requests open once on department approval and join the queue', async () => {
+test('HR opens a vacancy at once and tells the head; a head request is approved by HR', async () => {
  const deptId = (await pool.query('SELECT dept_id FROM org_nodes WHERE head_user_id=$1 AND dept_id IS NOT NULL ORDER BY id LIMIT 1', [headid])).rows[0].dept_id;
  const request = (title: string) => call(hr, 'POST', '/api/hire/requests', { guided: true, data: { title, description: 'Customer support', dept_id: deptId, quota: 2 } });
  const submitted = await request('Queue vacancy');
  assert.equal(submitted.statusCode, 200, submitted.body);
- const rid = submitted.json().request.id;
- const waiting = (await call(head, 'GET', '/api/hire/decisions')).json().requests.find((r: any) => r.id === rid);
- assert.ok(waiting, 'the department head sees the vacancy request in «Mening qarorlarim»');
- assert.equal(waiting.data.title, 'Queue vacancy'); assert.ok(waiting.dept_ru);
- assert.ok(!(await call(otherHead, 'GET', '/api/hire/decisions')).json().requests.some((r: any) => r.id === rid));
- const link = (await pool.query(`SELECT link FROM notifications WHERE user_id=$1 AND title LIKE '%Queue vacancy%' ORDER BY id DESC LIMIT 1`, [headid])).rows[0]?.link;
- assert.equal(link, '#/team/hire?tab=decisions', 'the notification opens the decisions list');
- const decide = (cookie: string, id: number, status: string, note = '') => call(cookie, 'POST', `/api/hire/requests/${id}/approval`, { status, note });
- assert.equal((await decide(otherHead, rid, 'approved')).statusCode, 403);
- assert.equal((await call(hr, 'POST', `/api/hire/requests/${rid}/accept`, {})).statusCode, 409);
- const approvals = await Promise.all([decide(head, rid, 'approved'), decide(head, rid, 'approved')]);
- assert.deepEqual(approvals.map(response => response.statusCode).sort(), [200, 403], approvals.map(response => response.body).join(' '));
+ const rid = submitted.json().request.id, vac = submitted.json().vacancy;
+ // no approval: the vacancy is open, the department head decides on its candidates and is only told
+ assert.equal(vac.state, 'open'); assert.equal(vac.guided, true); assert.equal(vac.hiring_manager_id, headid);
+ assert.ok(!(await call(head, 'GET', '/api/hire/decisions')).json().requests.some((r: any) => r.id === rid), 'nothing to approve');
+ const note = (await pool.query(`SELECT title,link FROM notifications WHERE user_id=$1 AND title LIKE '%Queue vacancy%' ORDER BY id DESC LIMIT 1`, [headid])).rows[0];
+ assert.ok(note?.title.startsWith('HR открыл вакансию')); assert.equal(note.link, '#/team/hire?tab=vacancies');
+ assert.equal((await pool.query('SELECT count(*)::int AS n FROM hire_request_approvals WHERE request_id=$1', [rid])).rows[0].n, 0);
  const requests = () => call(hr, 'GET', '/api/hire/requests').then(response => response.json().requests);
  const opened = (await requests()).find((r: any) => r.id === rid);
- assert.ok(!(await call(head, 'GET', '/api/hire/decisions')).json().requests.some((r: any) => r.id === rid), 'approved — gone from the list');
- assert.equal(opened.vacancy_state, 'open');
- assert.equal(opened.approval_reviewer_id, headid);
- assert.ok(opened.vacancy_id);
- const rejected = (await request('Denied queue vacancy')).json().request.id;
- assert.equal((await decide(head, rejected, 'rejected', 'No budget')).statusCode, 200);
- const denied = (await requests()).find((r: any) => r.id === rejected);
- assert.equal(denied.approval_note, 'No budget');
- assert.equal(denied.vacancy_id, null);
+ assert.equal(opened.status, 'accepted'); assert.equal(opened.vacancy_state, 'open'); assert.equal(opened.vacancy_id, vac.id);
+ assert.equal((await call(hr, 'POST', `/api/hire/requests/${rid}/accept`, {})).statusCode, 409, 'already open');
+ // «Новая вакансия» in «Моя команда» tells the head too
+ const direct = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Direct told', guided: true, hiring_manager_id: headid })).json().vacancy.id;
+ assert.ok(direct && (await pool.query(`SELECT 1 FROM notifications WHERE user_id=$1 AND title='HR открыл вакансию: Direct told'`, [headid])).rows.length);
+
+ // a head asks: the request goes to HR (no other head approves it); HR approves → vacancy where this head decides
+ const asked = await call(head, 'POST', '/api/hire/requests', { guided: true, data: { title: 'Head asks', description: 'Two operators', quota: 2 } });
+ assert.equal(asked.statusCode, 200, asked.body); assert.equal(asked.json().vacancy, undefined);
+ const hid = asked.json().request.id;
+ assert.ok((await pool.query(`SELECT 1 FROM notifications WHERE user_id=$1 AND title LIKE '%Head asks%' AND link='#/team/hire?tab=requests'`, [hrid])).rows.length, 'HR is asked');
+ assert.ok(!(await call(otherHead, 'GET', '/api/hire/decisions')).json().requests.some((r: any) => r.id === hid));
+ assert.equal((await call(head, 'POST', `/api/hire/requests/${hid}/accept`, {})).statusCode, 403, 'only HR approves');
+ const acc = await call(hr, 'POST', `/api/hire/requests/${hid}/accept`, {});
+ assert.equal(acc.statusCode, 200, acc.body); assert.equal(acc.json().vacancy.hiring_manager_id, headid); assert.equal(acc.json().vacancy.guided, true);
+ const declined = (await call(head, 'POST', '/api/hire/requests', { guided: true, data: { title: 'Head asks again', description: 'x', quota: 1 } })).json().request.id;
+ assert.equal((await call(hr, 'POST', `/api/hire/requests/${declined}/decline`, { note: 'No budget' })).statusCode, 200);
+ assert.equal((await requests()).find((r: any) => r.id === declined).vacancy_id, null);
 
  const candidate = await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Queue Tester', email: 'test-queue@example.test' });
  const assigned = await call(hr, 'POST', `/api/hire/vacancies/${opened.vacancy_id}/applicants`, { applicant_id: candidate.json().applicant.id });
@@ -188,8 +192,7 @@ test('HR vacancy requests open once on department approval and join the queue', 
 test('HR queue: server buckets, deadlines, paging and morning reminders', async () => {
  const deptId = (await pool.query('SELECT dept_id FROM org_nodes WHERE head_user_id=$1 AND dept_id IS NOT NULL ORDER BY id LIMIT 1', [headid])).rows[0].dept_id;
  const req = await call(hr, 'POST', '/api/hire/requests', { guided: true, data: { title: 'Queue paging', description: 'Calls', dept_id: deptId, quota: 3 } });
- assert.equal((await call(head, 'POST', `/api/hire/requests/${req.json().request.id}/approval`, { status: 'approved' })).statusCode, 200);
- const vac = (await call(hr, 'GET', '/api/hire/requests')).json().requests.find((r: any) => r.id === req.json().request.id).vacancy_id;
+ const vac = req.json().vacancy.id;              // HR opens it at once
  const ids: number[] = [];
  for (let i = 0; i < 5; i++) {
   const a = await call(hr, 'POST', '/api/hire/applicants', { first_name: `Paged${i}`, phone: `+99890555000${i}` });

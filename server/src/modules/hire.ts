@@ -448,6 +448,7 @@ export async function hireRoutes(app: FastifyInstance) {
       await stateLog(c, r.rows[0].id, 'open', req.user!.id);
       return r.rows[0].id as number;
     });
+    if (head && head !== req.user!.id) await notify([head], 'hire', `HR открыл вакансию: ${title}`, `Решения по кандидатам будут приходить вам в «Мои решения». Открыл(а): ${req.user!.name}`, '#/team/hire?tab=vacancies');
     return { vacancy: await vacRow(id) };
   });
   // move a board vacancy to the guided workflow: each candidate gets the step matching its stage, in the same column order
@@ -658,7 +659,8 @@ export async function hireRoutes(app: FastifyInstance) {
     // узел, куда нужен человек: указан в заявке или первый узел, которым руководит автор
     let node = I((req.body as any)?.node_id) || (await q('SELECT id FROM org_nodes WHERE head_user_id=$1 AND NOT archived ORDER BY id LIMIT 1', [req.user!.id])).rows[0]?.id || null;
     const deptId = I(clean.dept_id) || req.user!.dept_id || null;
-    let reviewer: number | null;
+    let reviewer: number | null, guidedBy: 'hr' | 'head' | null = null;
+    // «Моя команда»: HR opens the vacancy at once and the department head is only told; a head's request goes to HR, who approves it
     if ((req.body as any)?.guided) {
       const autoOpen = req.user!.roles.includes('hr');
       if (!autoOpen && !req.user!.roles.includes('head')) return err(reply, 403, 'forbidden');
@@ -670,10 +672,25 @@ export async function hireRoutes(app: FastifyInstance) {
           AND EXISTS(SELECT 1 FROM user_roles WHERE user_id=u.id AND role='head')
           ORDER BY (n.kind='dept') DESC,n.id LIMIT 1`, [deptId,req.user!.id])).rows[0];
         if (!lead) return err(reply,409,'department_head_required');
-        clean.auto_open = true;
         node = lead.id;
         reviewer = lead.head_user_id;
-      }
+        guidedBy = 'hr';
+      } else { reviewer = null; guidedBy = 'head'; }
+    }
+    if (guidedBy === 'hr') {
+      const head = reviewer!, me = req.user!;
+      const opened = await tx(async c => {
+        const row = (await c.query('INSERT INTO hire_requests(requester_id,data,node_id) VALUES($1,$2,$3) RETURNING *', [me.id, JSON.stringify(clean), node])).rows[0];
+        return { row, vacancy: await openRequestVacancy(c, row, me.id, head, {}, me.id) };
+      });
+      await notify([head], 'hire', `HR открыл вакансию: ${S(clean.title, 80)}`, `Решения по кандидатам будут приходить вам в «Мои решения». Открыл(а): ${me.name}`, '#/team/hire?tab=vacancies');
+      return { request: { ...opened.row, status: 'accepted', vacancy_id: opened.vacancy }, vacancy: await vacRow(opened.vacancy) };
+    }
+    if (guidedBy === 'head') {
+      const row = (await q('INSERT INTO hire_requests(requester_id,data,node_id) VALUES($1,$2,$3) RETURNING *', [req.user!.id, JSON.stringify(clean), node])).rows[0];
+      const hrs = (await q(`SELECT DISTINCT user_id FROM user_roles WHERE role='hr'`)).rows.map((x) => x.user_id as number);
+      await notify(hrs, 'hire', `Заявка на вакансию: ${S(clean.title, 80)}`, `От руководителя: ${req.user!.name}. Нужно одобрить`, '#/team/hire?tab=requests');
+      return { request: row };
     }
     reviewer ??= deptId == null ? null : (await q(`SELECT n.head_user_id AS id FROM org_nodes n WHERE n.dept_id=$1 AND n.head_user_id IS NOT NULL AND n.head_user_id<>$2 AND NOT n.archived ORDER BY (n.kind='dept') DESC,n.id LIMIT 1`, [deptId, req.user!.id])).rows[0]?.id ?? null;
     const request = await tx(async c => {
