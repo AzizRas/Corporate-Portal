@@ -26,6 +26,7 @@
   type BoardMove = { from: string; to: string; action: string; note: boolean; date: boolean; reason: boolean };
   let gm: null | { c: any; m: BoardMove } = $state(null), gmNote = $state(''), gmDate = $state(''), gmReason = $state(0), gmBusy = $state(false);
   const uz = () => app.lang === 'uz';
+  let lateNote: null | { c: any; log: number } = $state(null), lateText = $state(''), lateBusy = $state(false);
   const setView = (v: 'list' | 'board') => { view = v; try { localStorage.setItem('hire_view', v); } catch { /* приватный режим */ } };
 
   async function load() {
@@ -35,7 +36,7 @@
     if (d && sel) loadDet();
   }
   load();
-  const timer = setInterval(() => { if (!panel && !reject && !gm && !adding && !matches && !closing) load(); }, 30000);
+  const timer = setInterval(() => { if (!panel && !reject && !gm && !lateNote && !adding && !matches && !closing) load(); }, 30000);
   onDestroy(() => { aiDestroyed = true; clearInterval(timer); });
   async function loadAiReviews() {
     const result = await api.get<{ reviews: ReviewRow[] }>(`/api/hire/vacancies/${id}/ai-reviews`);
@@ -134,8 +135,15 @@
   async function runGuided(c: any, m: BoardMove, note: string, date: string, reason: number) {
     gmBusy = true;
     try {
-      await api.post(`/api/hire/workflow/${c.id}/action`, { action: m.action, note, start_date: date, reason_id: m.reason ? reason : null });
-      gm = null; toast(ht('hMoved'));
+      const r = await api.post<{ log_id: number; undo: number }>(`/api/hire/workflow/${c.id}/action`, { action: m.action, note, start_date: date, reason_id: m.reason ? reason : null });
+      gm = null;
+      const text = `${fullName(c)} → ${hn(stOf(m.to))}`;
+      // nothing was asked: offer to add a comment or take the move back (the server allows it for r.undo seconds)
+      if (r.undo) toast(text, false, [
+        { label: uz() ? 'Izoh qo‘shish' : 'Добавить комментарий', run: () => { lateNote = { c, log: r.log_id }; lateText = ''; } },
+        { label: uz() ? 'Bekor qilish' : 'Отменить', run: () => void undo(c, r.log_id) },
+      ], r.undo * 1000 - 5000);
+      else toast(text);
     } catch (e) {
       const code = e instanceof ApiError ? e.code : '';
       toast(code === 'reason_required' ? (uz() ? 'Izoh yozing.' : 'Добавьте комментарий.')
@@ -144,6 +152,17 @@
         : code === 'stale' ? ht('hStale') : errText(e), true);
     } finally { gmBusy = false; }
     await load();
+  }
+  async function undo(c: any, log: number) {
+    try { await api.post(`/api/hire/workflow/${c.id}/undo`, { log_id: log }); toast(uz() ? 'Qaytarildi' : 'Перенос отменён'); }
+    catch (e) { toast(e instanceof ApiError && e.code === 'undo_expired' ? (uz() ? 'Bekor qilish vaqti o‘tib ketdi yoki nomzod boshqa bosqichga o‘tgan.' : 'Отменить уже нельзя: прошло время или кандидата уже перенесли дальше.') : errText(e), true); }
+    await load();
+  }
+  async function saveLateNote(e: Event) {
+    e.preventDefault(); if (!lateNote || lateBusy) return;
+    lateBusy = true;
+    try { await api.patch(`/api/hire/workflow/${lateNote.c.id}/log/${lateNote.log}`, { note: lateText.trim() }); lateNote = null; toast(uz() ? 'Izoh saqlandi' : 'Комментарий сохранён'); }
+    catch (e) { toast(errText(e), true); } finally { lateBusy = false; }
   }
   function submitGuided(e: Event) { e.preventDefault(); if (gm && !gmBusy) void runGuided(gm.c, gm.m, gmNote.trim(), gmDate, gmReason); }
   async function confirmReject(e: Event) {
@@ -368,6 +387,16 @@
         {#if canMove}<button class="btn grad" onclick={applyPanel}>{ht('hMove')}</button>{/if}
       </div>
     </div>
+  </Modal>
+{/if}
+
+{#if lateNote}
+  <Modal onclose={() => (lateNote = null)}>
+    <form class="stack" onsubmit={saveLateNote}>
+      <h2>{fullName(lateNote.c)}</h2>
+      <label class="f">{ht('hComment')} *<textarea bind:value={lateText} required maxlength="4000"></textarea></label>
+      <div class="row u-455f8cc"><button type="button" class="btn" onclick={() => (lateNote = null)}>{ht('hCancel')}</button><button class="btn grad" disabled={lateBusy}>{uz() ? 'Saqlash' : 'Сохранить'}</button></div>
+    </form>
   </Modal>
 {/if}
 

@@ -189,6 +189,28 @@ export function boardMoves(): BoardMove[] {
   return [...out.values()].map(({ checks: _, ...m }) => m);
 }
 
+/** A board move with nothing to fill in (no note, date or reason) can be taken back right after it was made. */
+export const UNDO_SECONDS = 60;
+export const undoable = (from: string, to: string) => boardMoves().some((m) => m.from === from && m.to === to && !m.note && !m.date && !m.reason);
+
+/** Take back the latest move of a pipeline: only the person who made it, within UNDO_SECONDS, and only an undoable move.
+ *  The step goes back and its time in the step is restored, so the deadline is the one it had before; the log keeps both entries. */
+export async function undoMove(c: PoolClient, id: number, logId: number, by: number): Promise<Step> {
+  const log = (await c.query(`SELECT id,step,by_id,created_at > now() - make_interval(secs => $2) AS recent FROM hire_flow_log
+    WHERE pipeline_id=$1 ORDER BY id DESC LIMIT 1`, [id, UNDO_SECONDS])).rows[0];
+  const p = (await c.query('SELECT flow_step,created_at FROM hire_pipeline WHERE id=$1', [id])).rows[0];
+  if (!log || !p || log.id !== logId || log.by_id !== by || !log.recent || p.flow_step !== log.step) throw new FlowError('undo_expired');
+  const prev = (await c.query('SELECT step,created_at FROM hire_flow_log WHERE pipeline_id=$1 AND id<$2 ORDER BY id DESC LIMIT 1', [id, logId])).rows[0];
+  const from = (prev?.step ?? 'resume') as Step;
+  if (!undoable(from, log.step)) throw new FlowError('undo_expired');
+  const entered = (await c.query(`SELECT COALESCE(
+      (SELECT max(created_at) FROM hire_flow_log WHERE pipeline_id=$1 AND id<$2 AND step=$3), $4::timestamptz) AS t`, [id, logId, from, p.created_at])).rows[0].t;
+  await setHireStep(c, id, from, by, 'Перенос отменён');
+  await c.query('UPDATE hire_pipeline SET step_entered_at=$2 WHERE id=$1', [id, entered]);
+  await refreshDue(c, [id]);
+  return from;
+}
+
 /** Actions available from a step (for 'action' — only those HR can call directly). */
 export function actionsFrom(from: string, via: Rule['via'] = 'action'): FlowAction[] {
   return (Object.keys(FLOW) as FlowAction[]).filter((a) => nextStep(from, a, via) !== null);
