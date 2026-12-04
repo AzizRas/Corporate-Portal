@@ -283,3 +283,44 @@ test('HR queue: server buckets, deadlines, paging and morning reminders', async 
  assert.equal((await call(admin, 'GET', '/api/hire/meta')).json().settings.sla.resume, 10);
  assert.equal((await call(admin, 'GET', '/api/hire/meta')).json().settings.sla.hired, null, 'final steps have no deadline');
 });
+
+test('«Моя команда» creates guided vacancies; a board vacancy can be moved to the workflow', async () => {
+ // the deciders list holds department heads only
+ const ds = (await call(hr, 'GET', '/api/hire/deciders')).json().deciders.map((d: any) => d.id);
+ assert.ok(ds.includes(headid)); assert.ok(!ds.includes(hrid));
+ assert.equal((await call(hr, 'POST', '/api/hire/vacancies', { title: 'Guided no head', guided: true })).statusCode, 400);
+ assert.equal((await call(hr, 'POST', '/api/hire/vacancies', { title: 'Guided HR head', guided: true, hiring_manager_id: hrid })).statusCode, 400, 'not a head');
+ const g = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Guided direct', guided: true, hiring_manager_id: headid })).json().vacancy;
+ assert.equal(g.guided, true); assert.equal(g.hiring_manager_id, headid);
+ const ga = (await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Direct', phone: '+998905550111' })).json().applicant.id;
+ const gp = (await call(hr, 'POST', `/api/hire/vacancies/${g.id}/applicants`, { applicant_id: ga })).json().pipeline.id;
+ assert.deepEqual(Object.values((await pool.query('SELECT flow_step,waiting_on FROM hire_pipeline WHERE id=$1', [gp])).rows[0]), ['resume', 'hr']);
+ const legacyDefault = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Board as before' })).json().vacancy;
+ assert.equal(legacyDefault.guided, false, 'the old screen keeps board vacancies');
+
+ // convert: each candidate lands in the step that matches its stage
+ const lv = legacyDefault.id, st = (await pool.query('SELECT id,type FROM hire_statuses WHERE active ORDER BY ord,id')).rows;
+ const sid = (t: string) => st.find((s: any) => s.type === t).id;
+ const pids: Record<string, number> = {};
+ for (const [i, t] of ['new', 'work', 'interview', 'offer', 'rejected'].entries()) {
+  const a = (await call(hr, 'POST', '/api/hire/applicants', { first_name: `Conv${t}`, phone: `+99890555020${i}` })).json().applicant.id;
+  pids[t] = (await call(hr, 'POST', `/api/hire/vacancies/${lv}/applicants`, { applicant_id: a })).json().pipeline.id;
+  await pool.query(`UPDATE hire_pipeline SET status_id=$2,status_changed_at=now()-interval '4 days' WHERE id=$1`, [pids[t], sid(t)]);
+ }
+ assert.equal((await call(hr, 'POST', `/api/hire/vacancies/${lv}/guided`, {})).statusCode, 400, 'head required');
+ assert.equal((await call(op, 'POST', `/api/hire/vacancies/${lv}/guided`, { hiring_manager_id: headid })).statusCode, 403);
+ const cv = await call(hr, 'POST', `/api/hire/vacancies/${lv}/guided`, { hiring_manager_id: headid });
+ assert.equal(cv.statusCode, 200, cv.body); assert.equal(cv.json().vacancy.guided, true);
+ const got = Object.fromEntries((await pool.query('SELECT id,flow_step,waiting_on,due_at FROM hire_pipeline WHERE vacancy_id=$1', [lv])).rows.map((r: any) => [r.id, r]));
+ assert.deepEqual(['new', 'work', 'interview', 'offer', 'rejected'].map((t) => got[pids[t]].flow_step), ['resume', 'phone', 'interview', 'approved', 'rejected']);
+ assert.equal(got[pids.new].waiting_on, 'hr'); assert.equal(got[pids.rejected].waiting_on, null);
+ // the deadline counts from the time already spent in the stage (4 days ago), not from the conversion
+ const sla = (await call(hr, 'GET', '/api/hire/meta')).json().settings.sla.resume;
+ const due = (await pool.query(`SELECT due_at, status_changed_at FROM hire_pipeline WHERE id=$1`, [pids.new])).rows[0];
+ assert.ok(due.due_at.getTime() - due.status_changed_at.getTime() <= (sla + 4) * 864e5, `due from the stage time (sla ${sla})`);
+ assert.ok(due.due_at.getTime() >= due.status_changed_at.getTime() + sla * 864e5 - 1000);
+ assert.equal((await call(hr, 'POST', `/api/hire/vacancies/${lv}/guided`, { hiring_manager_id: headid })).statusCode, 409, 'once');
+ // the board now shows the workflow columns and the head sees the vacancy's decisions
+ const b = (await call(hr, 'GET', `/api/hire/vacancies/${lv}`)).json();
+ assert.ok(b.moves); assert.equal(b.cards.find((c: any) => c.id === pids.offer).col, 'approved');
+});
