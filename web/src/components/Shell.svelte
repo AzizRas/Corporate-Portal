@@ -141,11 +141,13 @@
     {/each}
   </nav>{/if}
 
-  {#if !standaloneHire}<div class="toasts">
+  <!-- also in «Моя команда → Подбор» (no side menu there): a head's request or a decision must not go unnoticed -->
+  <div class="toasts" class:toasts-hire={standaloneHire}>
     {#each notif.toasts as ts (ts.id)}
       <button class="toast card" onclick={() => ts.link && go(ts.link.replace(/^#/, ''))}><b>{ts.title}</b>{#if ts.body && !ts.body.startsWith('#')}<span class="muted small">{ts.body}</span>{/if}</button>
     {/each}
   </div>
+  {#if !standaloneHire}
   <Wellness />
   <!-- «Спросить ИИ»: штатным с помощником оператора или базой знаний (HR — по базе), не внешним и не в мессенджере -->
   {#if !standaloneHire}<Tour />{/if}
