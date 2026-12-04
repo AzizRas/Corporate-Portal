@@ -436,8 +436,11 @@ export async function hireRoutes(app: FastifyInstance) {
     if (!title) return err(reply, 400, 'invalid');
     const pos = S(b.position_code, 10) || null;
     if (pos && !POSITIONS[pos]) return err(reply, 400, 'invalid');
-    // guided (the «Моя команда» screen): candidates go through the workflow steps and this head decides on them
-    const guided = b.guided === true, head = guided ? await decider({ query: q } as any, b.hiring_manager_id) : null;
+    // guided (the «Моя команда» screen): candidates go through the workflow steps and this head decides on them.
+    // Only HR opens a vacancy at once; anyone else (a department head, also one who is an admin) sends a request that HR approves
+    const guided = b.guided === true;
+    if (guided && !req.user!.roles.some((r) => r === 'hr' || r === 'recruiter')) return err(reply, 403, 'hr_only');
+    const head = guided ? await decider({ query: q } as any, b.hiring_manager_id) : null;
     if (guided && !head) return err(reply, 400, 'head_required');
     const id = await tx(async (c) => {
       const r = await c.query(`INSERT INTO hire_vacancies(title,dept_id,position_code,description,quota,owner_id,node_id,salary_range,category,opening_reason,guided,hiring_manager_id)
