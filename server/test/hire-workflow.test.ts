@@ -521,3 +521,12 @@ test('the head\'s vacancy list shows decisions waiting for them', async () => {
  assert.equal(mine.awaiting_me, 1);
  assert.equal((await call(hr, 'GET', '/api/hire/vacancies')).json().vacancies.find((x: any) => x.id === v).awaiting_me, 0, 'counted for the deciding head only');
 });
+
+test('a request shows its vacancy closed, with the reason', async () => {
+ const asked = (await call(head, 'POST', '/api/hire/requests', { guided: true, data: { title: 'Closed later', description: 'Night shift operator for calls', quota: 2 } })).json().request.id;
+ const vid = (await call(hr, 'POST', `/api/hire/requests/${asked}/accept`, {})).json().vacancy.id;
+ assert.equal((await call(hr, 'POST', `/api/hire/vacancies/${vid}/state`, { action: 'close', reason: 'cancelled', note: 'Night shift cancelled' })).statusCode, 200);
+ const r = (await call(head, 'GET', '/api/hire/requests')).json().requests.find((x: any) => x.id === asked);
+ assert.equal(r.status, 'accepted'); assert.equal(r.vacancy_state, 'closed');
+ assert.equal(r.vacancy_close_reason, 'cancelled'); assert.equal(r.vacancy_close_note, 'Night shift cancelled'); assert.ok(r.vacancy_closed_at);
+});
