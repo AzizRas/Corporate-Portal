@@ -491,7 +491,7 @@ test('the head writes to HR or asks to pause / close; HR sees it and closing ans
  const v = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Ask HR', guided: true, hiring_manager_id: headid, quota: 1, description: 'Calls and CRM' })).json().vacancy.id;
  assert.equal((await call(otherHead, 'POST', `/api/hire/vacancies/${v}/ask`, { kind: 'close', text: 'Not mine' })).statusCode, 403, 'only the deciding head');
  assert.equal((await call(head, 'POST', `/api/hire/vacancies/${v}/ask`, { kind: 'close', text: '' })).statusCode, 400, 'a reason is needed');
- assert.equal((await call(head, 'POST', `/api/hire/vacancies/${v}/ask`, { kind: 'delete', text: 'xxx' })).statusCode, 400);
+ assert.equal((await call(head, 'POST', `/api/hire/vacancies/${v}/ask`, { kind: 'destroy', text: 'xxx' })).statusCode, 400);
  const note = await call(head, 'POST', `/api/hire/vacancies/${v}/ask`, { kind: 'note', text: 'Russian is not required' });
  assert.equal(note.statusCode, 200, note.body);
  const close = await call(head, 'POST', `/api/hire/vacancies/${v}/ask`, { kind: 'close', text: 'Found someone inside' });
@@ -529,4 +529,60 @@ test('a request shows its vacancy closed, with the reason', async () => {
  const r = (await call(head, 'GET', '/api/hire/requests')).json().requests.find((x: any) => x.id === asked);
  assert.equal(r.status, 'accepted'); assert.equal(r.vacancy_state, 'closed');
  assert.equal(r.vacancy_close_reason, 'cancelled'); assert.equal(r.vacancy_close_note, 'Night shift cancelled'); assert.ok(r.vacancy_closed_at);
+});
+
+test('«Мои заявки»: edit and withdraw a waiting request; ask to reopen / delete; HR deletes at any time', async () => {
+ const desc = 'Incoming calls, CRM, Russian and Uzbek';
+ const mk = async (title: string) => (await call(head, 'POST', '/api/hire/requests', { guided: true, data: { title, quota: 1, description: desc } })).json().request.id;
+ // edit while HR has not decided
+ const w = await mk('Edit me');
+ assert.equal((await call(otherHead, 'PATCH', `/api/hire/requests/${w}`, { data: { title: 'x', quota: 1, description: desc } })).statusCode, 403);
+ assert.equal((await call(head, 'PATCH', `/api/hire/requests/${w}`, { data: { title: 'Edited', quota: 2, description: 'short' } })).statusCode, 400);
+ const ed = await call(head, 'PATCH', `/api/hire/requests/${w}`, { data: { title: 'Edited', quota: 2, description: desc } });
+ assert.equal(ed.statusCode, 200, ed.body); assert.equal(ed.json().request.data.title, 'Edited'); assert.equal(ed.json().request.data.quota, 2);
+ // withdraw
+ const wd = await call(head, 'POST', `/api/hire/requests/${w}/withdraw`, {});
+ assert.equal(wd.statusCode, 200, wd.body); assert.equal(wd.json().request.status, 'withdrawn');
+ assert.equal((await call(head, 'POST', `/api/hire/requests/${w}/withdraw`, {})).statusCode, 409, 'already withdrawn');
+ assert.equal((await call(head, 'PATCH', `/api/hire/requests/${w}`, { data: { title: 'Again', quota: 1, description: desc } })).statusCode, 409, 'no edits after');
+ assert.equal((await call(hr, 'POST', `/api/hire/requests/${w}/accept`, {})).statusCode, 409, 'HR cannot approve a withdrawn request');
+
+ // ask to delete a request without a vacancy; HR declines, then deletes anyway
+ const del = await call(head, 'POST', `/api/hire/requests/${w}/ask`, { kind: 'delete', text: 'Created by mistake' });
+ assert.equal(del.statusCode, 200, del.body);
+ assert.equal((await call(head, 'POST', `/api/hire/requests/${w}/ask`, { kind: 'delete', text: 'Again please' })).statusCode, 409, 'one open ask of a kind');
+ const hrAsks = (await call(hr, 'GET', '/api/hire/asks')).json().asks;
+ assert.ok(hrAsks.some((a: any) => a.id === del.json().ask.id && a.title === 'Edited' && !a.done_at));
+ assert.ok(!(await call(otherHead, 'GET', '/api/hire/asks')).json().asks.some((a: any) => a.id === del.json().ask.id), 'a head sees only their own');
+ assert.equal((await call(hr, 'POST', `/api/hire/asks/${del.json().ask.id}/answer`, { outcome: 'declined' })).statusCode, 400, 'a declined ask needs an answer');
+ assert.equal((await call(hr, 'POST', `/api/hire/asks/${del.json().ask.id}/answer`, { outcome: 'declined', answer: 'Keep it for the report' })).statusCode, 200);
+ assert.ok((await pool.query(`SELECT 1 FROM notifications WHERE user_id=$1 AND title='HR отклонил просьбу: Edited' AND body='Keep it for the report'`, [headid])).rows.length);
+ assert.equal((await call(head, 'DELETE', `/api/hire/requests/${w}`)).statusCode, 403, 'only HR deletes');
+ assert.equal((await call(hr, 'DELETE', `/api/hire/requests/${w}`)).statusCode, 200);
+ assert.equal((await pool.query('SELECT count(*)::int AS n FROM hire_requests WHERE id=$1', [w])).rows[0].n, 0);
+ assert.ok((await pool.query(`SELECT 1 FROM notifications WHERE user_id=$1 AND title='HR удалил: Edited'`, [headid])).rows.length, 'the head is told');
+
+ // a closed vacancy: ask to reopen; HR reopens → answered, the head told; resume does not fit an open vacancy
+ const r2 = await mk('Reopen me');
+ const vid = (await call(hr, 'POST', `/api/hire/requests/${r2}/accept`, {})).json().vacancy.id;
+ assert.equal((await call(head, 'POST', `/api/hire/vacancies/${vid}/ask`, { kind: 'reopen', text: 'Need again' })).statusCode, 409, 'it is open');
+ await call(hr, 'POST', `/api/hire/vacancies/${vid}/state`, { action: 'close', reason: 'cancelled', note: 'Paused budget' });
+ const ro = await call(head, 'POST', `/api/hire/vacancies/${vid}/ask`, { kind: 'reopen', text: 'Budget is back' });
+ assert.equal(ro.statusCode, 200, ro.body);
+ assert.equal((await call(hr, 'POST', `/api/hire/vacancies/${vid}/state`, { action: 'reopen' })).statusCode, 200);
+ const mine = (await call(head, 'GET', '/api/hire/asks')).json().asks.find((a: any) => a.id === ro.json().ask.id);
+ assert.equal(mine.outcome, 'done'); assert.ok(mine.done_at);
+ assert.ok((await pool.query(`SELECT 1 FROM notifications WHERE user_id=$1 AND title='Вакансия снова открыта: Reopen me'`, [headid])).rows.length);
+ assert.equal((await call(head, 'POST', `/api/hire/vacancies/${vid}/ask`, { kind: 'resume', text: 'Go on' })).statusCode, 409, 'not paused');
+
+ // ask to delete a vacancy; HR deletes it: the vacancy, its request and the candidates' way through it go, the candidate stays
+ const app1 = (await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Stays In Base', email: 'stays@example.test' })).json().applicant.id;
+ const pid = (await call(hr, 'POST', `/api/hire/vacancies/${vid}/applicants`, { applicant_id: app1 })).json().pipeline.id;
+ assert.equal((await call(head, 'POST', `/api/hire/vacancies/${vid}/ask`, { kind: 'delete', text: 'Opened twice' })).statusCode, 200);
+ assert.equal((await call(head, 'DELETE', `/api/hire/vacancies/${vid}`)).statusCode, 403);
+ assert.equal((await call(hr, 'DELETE', `/api/hire/vacancies/${vid}`)).statusCode, 200);
+ const left = (await pool.query(`SELECT (SELECT count(*)::int FROM hire_vacancies WHERE id=$1) AS v, (SELECT count(*)::int FROM hire_requests WHERE id=$2) AS r,
+   (SELECT count(*)::int FROM hire_pipeline WHERE id=$3) AS p, (SELECT count(*)::int FROM hire_applicants WHERE id=$4) AS a, (SELECT count(*)::int FROM hire_vacancy_asks WHERE vacancy_id=$1) AS asks`, [vid, r2, pid, app1])).rows[0];
+ assert.deepEqual(left, { v: 0, r: 0, p: 0, a: 1, asks: 0 });
+ assert.equal((await call(hr, 'DELETE', `/api/hire/vacancies/${vid}`)).statusCode, 404);
 });
