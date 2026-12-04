@@ -11,7 +11,7 @@
   let { mode, onnew, oncount }: { mode: 'head' | 'hr'; onnew: () => void; oncount?: (n: number) => void } = $props();
   const tr = (uz: string, ru: string) => (app.lang === 'uz' ? uz : ru);
 
-  type Req = { id: number; data: { title?: string; quota?: number; salary_range?: string; description?: string; guided?: boolean }; status: string; note: string | null;
+  type Req = { id: number; data: { title?: string; quota?: number; salary_range?: string; description?: string; guided?: boolean; opening_reason?: string; reason_note?: string; start_date?: string }; replaces_name?: string | null; status: string; note: string | null;
     created_at: string; decided_at: string | null; requester: string; requester_id: number; decided_by_name: string | null;
     vacancy_id: number | null; vacancy_title: string | null; vacancy_state: string | null; vacancy_hired: number | null; vacancy_quota: number | null;
     approval_status: string | null; approval_reviewer: string | null; approval_note: string | null };
@@ -81,6 +81,8 @@
       <article class="card item wait-item">
         <div class="top"><b>{r.data.title || '#' + r.id}</b><small class="muted">{fmtD(r.created_at)}</small></div>
         <p class="muted">{tr('Kimdan', 'От')}: <b>{r.requester}</b>{r.data.quota ? ` · ${tr('Soni', 'Количество')}: ${r.data.quota}` : ''}{r.data.salary_range ? ` · ${r.data.salary_range}` : ''}</p>
+        {#if r.data.opening_reason || r.data.start_date}<p><b>{tr('Sabab', 'Причина')}:</b> {r.data.opening_reason || '—'}{r.replaces_name ? ` — ${r.replaces_name}` : ''}{r.data.start_date ? ` · ${tr('Kerak', 'Нужен к')}: ${r.data.start_date.split('-').reverse().join('.')}` : ''}</p>{/if}
+        {#if r.data.reason_note}<p class="muted">{r.data.reason_note}</p>{/if}
         {#if r.data.description}<p class="pre">{r.data.description}</p>{/if}
         {#if declining === r.id}
           <form class="row wrap" onsubmit={decline}>

@@ -26,9 +26,9 @@ test('guided portal rejects employees and supervisors; accepts HR and department
  for(const cookie of [hr,head,admin])assert.equal((await call(cookie,'GET','/api/hire/workflow')).statusCode,200);
 });
 test('vacancy approval is atomic, rejection reason required, candidates cannot skip stages',async()=>{
- const r=await call(head,'POST','/api/hire/requests',{guided:true,data:{title:'Workflow test',description:'Sales experience',quota:1}});assert.equal(r.statusCode,200,r.body);
+ const r=await call(head,'POST','/api/hire/requests',{guided:true,data:{title:'Workflow test',description:'Sales experience, two years at least',quota:1}});assert.equal(r.statusCode,200,r.body);
  const rid=r.json().request.id;
- const other=await call(otherHead,'POST','/api/hire/requests',{guided:true,data:{title:'Other department',description:'Separate request',quota:1}});assert.equal(other.statusCode,200,other.body);
+ const other=await call(otherHead,'POST','/api/hire/requests',{guided:true,data:{title:'Other department',description:'Separate request for another department',quota:1}});assert.equal(other.statusCode,200,other.body);
  const own=(await call(head,'GET','/api/hire/requests')).json().requests;
  assert.deepEqual(own.map((x:any)=>x.id),[rid],'a head request goes to HR, not to another head for approval');
  assert.deepEqual((await call(otherHead,'GET','/api/hire/requests')).json().requests.map((x:any)=>x.id),[other.json().request.id],'another department head sees only their own request');
@@ -159,7 +159,7 @@ test('HR opens a vacancy at once and tells the head; a head request is approved 
  assert.ok(direct && (await pool.query(`SELECT 1 FROM notifications WHERE user_id=$1 AND title='HR открыл вакансию: Direct told'`, [headid])).rows.length);
 
  // a head asks: the request goes to HR (no other head approves it); HR approves → vacancy where this head decides
- const asked = await call(head, 'POST', '/api/hire/requests', { guided: true, data: { title: 'Head asks', description: 'Two operators', quota: 2 } });
+ const asked = await call(head, 'POST', '/api/hire/requests', { guided: true, data: { title: 'Head asks', description: 'Two operators for incoming calls', quota: 2, start_date: '2031-03-15' } });
  assert.equal(asked.statusCode, 200, asked.body); assert.equal(asked.json().vacancy, undefined);
  const hid = asked.json().request.id;
  assert.ok((await pool.query(`SELECT 1 FROM notifications WHERE user_id=$1 AND title LIKE '%Head asks%' AND link='#/team/hire?tab=requests'`, [hrid])).rows.length, 'HR is asked');
@@ -167,7 +167,8 @@ test('HR opens a vacancy at once and tells the head; a head request is approved 
  assert.equal((await call(head, 'POST', `/api/hire/requests/${hid}/accept`, {})).statusCode, 403, 'only HR approves');
  const acc = await call(hr, 'POST', `/api/hire/requests/${hid}/accept`, {});
  assert.equal(acc.statusCode, 200, acc.body); assert.equal(acc.json().vacancy.hiring_manager_id, headid); assert.equal(acc.json().vacancy.guided, true);
- const declined = (await call(head, 'POST', '/api/hire/requests', { guided: true, data: { title: 'Head asks again', description: 'x', quota: 1 } })).json().request.id;
+ assert.equal(acc.json().vacancy.needed_by, '2031-03-15', '«Когда нужен» becomes the vacancy target date');
+ const declined = (await call(head, 'POST', '/api/hire/requests', { guided: true, data: { title: 'Head asks again', description: 'One more operator for the evening shift', quota: 1 } })).json().request.id;
  assert.equal((await call(hr, 'POST', `/api/hire/requests/${declined}/decline`, { note: 'No budget' })).statusCode, 200);
  const gone = (await requests()).find((r: any) => r.id === declined);
  assert.equal(gone.vacancy_id, null); assert.equal(gone.status, 'declined'); assert.equal(gone.note, 'No budget'); assert.ok(gone.decided_by_name, 'who declined is shown');
@@ -402,7 +403,7 @@ test('a department head who is also an admin cannot open a vacancy at once; the 
   const headAdmin = await login('head');
   assert.equal((await call(headAdmin, 'POST', '/api/hire/vacancies', { title: 'Admin head direct', guided: true, hiring_manager_id: headid })).statusCode, 403);
   assert.equal((await call(admin, 'POST', '/api/hire/vacancies', { title: 'Admin direct', guided: true, hiring_manager_id: headid })).statusCode, 403, 'admin is not HR here');
-  const r = await call(headAdmin, 'POST', '/api/hire/requests', { guided: true, data: { title: 'Admin head asks', description: 'x', quota: 1 } });
+  const r = await call(headAdmin, 'POST', '/api/hire/requests', { guided: true, data: { title: 'Admin head asks', description: 'Someone for the warehouse, forklift license', quota: 1 } });
   assert.equal(r.statusCode, 200, r.body); assert.equal(r.json().vacancy, undefined, 'not opened');
   assert.equal(r.json().request.status, 'new');
   assert.equal((await call(hr, 'POST', `/api/hire/vacancies`, { title: 'HR direct still fine', guided: true, hiring_manager_id: headid })).statusCode, 200);
@@ -421,7 +422,7 @@ test('new vacancy form: a unit brings its head; «Заполнить с ИИ» d
  if (child) assert.equal(nodes.find((n) => n.id === child.id)?.head_id, child.head_user_id, 'a unit without a head takes the head above');
 
  assert.equal((await call(hr, 'POST', '/api/hire/vacancies/draft', { title: '' })).statusCode, 400, 'a title is needed');
- assert.equal((await call(head, 'POST', '/api/hire/vacancies/draft', { title: 'Оператор' })).statusCode, 403, 'HR and recruiters only');
+ assert.equal((await call(op, 'POST', '/api/hire/vacancies/draft', { title: 'Оператор' })).statusCode, 403, 'HR, recruiters and heads only');
  const keys = ['OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY', 'HIRE_LOCAL_MODEL'], saved = keys.map((k) => process.env[k]);
  keys.forEach((k) => delete process.env[k]);
  try {
@@ -446,4 +447,31 @@ test('new vacancy form: a unit brings its head; «Заполнить с ИИ» d
 
  const { cleanDraft } = await import('../src/hire-ai.js');
  assert.equal(cleanDraft('```\n## Обязанности:\n- **звонки**\n\n\n\nТребования:\n- опыт\n```'), 'Обязанности:\n- звонки\n\nТребования:\n- опыт');
+});
+
+test('a head\'s request: own unit and department, reason with who is replaced, requirements required', async () => {
+ const form = (await call(head, 'GET', '/api/hire/requests/form')).json();
+ const mine = (await pool.query('SELECT id,dept_id FROM org_nodes WHERE head_user_id=$1 AND NOT archived ORDER BY id', [headid])).rows;
+ assert.deepEqual(form.nodes.map((n: any) => n.id).sort(), mine.map((n: any) => n.id).sort());
+ assert.ok(form.team.length > 0, 'the head has a team to pick «кого заменяем» from');
+ const who = form.team[0].id;
+ const ask = (data: any, extra: any = {}) => call(head, 'POST', '/api/hire/requests', { guided: true, data: { title: 'Form check', quota: 1, description: 'Calls, CRM, Russian and Uzbek languages', ...data }, ...extra });
+
+ assert.equal((await ask({ description: 'short' })).statusCode, 400, 'requirements are required');
+ assert.equal((await ask({}, { node_id: 999999 })).statusCode, 400, 'only a unit the head runs');
+ const stranger = (await pool.query(`SELECT id FROM users WHERE id<>ALL($1::int[]) AND NOT is_system ORDER BY id DESC LIMIT 1`, [[headid, ...form.team.map((t: any) => t.id)]])).rows[0].id;
+ assert.equal((await ask({ opening_reason: 'Замена ушедшего сотрудника', replaces_id: stranger })).statusCode, 400, 'only someone from the team');
+
+ const ok = await ask({ opening_reason: 'Замена ушедшего сотрудника', replaces_id: who, category: 'ignored', dept_id: 424242 }, { node_id: mine[0].id });
+ assert.equal(ok.statusCode, 200, ok.body);
+ const d = ok.json().request.data;
+ assert.equal(d.replaces_id, who); assert.equal(d.category, undefined, 'no category in a head request');
+ assert.equal(d.dept_id ?? null, mine[0].dept_id ?? null, 'the department comes from the unit, not from the form');
+ assert.equal(ok.json().request.node_id, mine[0].id);
+ const listed = (await call(hr, 'GET', '/api/hire/requests')).json().requests.find((r: any) => r.id === ok.json().request.id);
+ assert.equal(listed.replaces_name, form.team[0].name, 'HR sees who is replaced');
+
+ const fresh = await ask({ opening_reason: 'Новое место', reason_note: 'Calls grew by a third' });
+ assert.equal(fresh.statusCode, 200, fresh.body); assert.equal(fresh.json().request.data.reason_note, 'Calls grew by a third');
+ assert.equal((await call(op, 'GET', '/api/hire/requests/form')).statusCode, 403);
 });

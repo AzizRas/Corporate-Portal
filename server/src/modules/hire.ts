@@ -1,5 +1,5 @@
 import { DEFAULT_SLA_DAYS, STEPS, STEP_LABELS, STEP_STAGE, STEP_WAITING, boardMoves, recomputeHireDue, refreshDue, slaCalendar, transition } from '../hire-flow.js';
-import { orgNodes, pathName } from '../org-core.js';
+import { orgNodes, pathName, subtreeIds } from '../org-core.js';
 import crypto from 'node:crypto';
 // Найм: вакансии, воронка по этапам, кандидаты, заявки руководителей, встречи, офферы, отчёты.
 // Права: рекрутер = роль recruiter или hr (и admin), заказчик = manager или head.
@@ -377,11 +377,12 @@ export async function hireRoutes(app: FastifyInstance) {
   async function openRequestVacancy(c: import('pg').PoolClient, rq: any, owner: number, reviewer: number, overrides: any = {}, decidedBy = owner) {
     const d = rq.data, pos = S(overrides.position_code, 10);
     // reviewer — whoever approved or asked for the vacancy on the department's side; decides on its candidates
-    const vacancy = (await c.query(`INSERT INTO hire_vacancies(title,dept_id,position_code,description,quota,owner_id,node_id,salary_range,category,opening_reason,guided,hiring_manager_id)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+    const neededBy = /^\d{4}-\d{2}-\d{2}$/.test(String(d.start_date ?? '')) && !Number.isNaN(Date.parse(String(d.start_date))) ? String(d.start_date) : null;
+    const vacancy = (await c.query(`INSERT INTO hire_vacancies(title,dept_id,position_code,description,quota,owner_id,node_id,salary_range,category,opening_reason,guided,hiring_manager_id,needed_by)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
       [S(overrides.title || d.title, 120) || `Заявка №${rq.id}`, I(overrides.dept_id) || I(d.dept_id) || null, pos && POSITIONS[pos] ? pos : null,
         S(d.description, 5000), Math.max(1, I(d.quota) || 1), owner, I(overrides.node_id) || rq.node_id || null,
-        S(d.salary_range, 200), S(d.category, 120), S(d.opening_reason, 500), !!d.guided, reviewer])).rows[0].id as number;
+        S(d.salary_range, 200), S(d.category, 120), S(d.opening_reason, 500), !!d.guided, reviewer, neededBy])).rows[0].id as number;
     await c.query(`INSERT INTO hire_vacancy_members(vacancy_id,user_id,role) VALUES($1,$2,'recruiter')`, [vacancy, owner]);
     if (reviewer !== owner) await c.query(`INSERT INTO hire_vacancy_members(vacancy_id,user_id,role) VALUES($1,$2,'hm')`, [vacancy, reviewer]);
     await stateLog(c, vacancy, 'open', decidedBy);
@@ -644,13 +645,13 @@ export async function hireRoutes(app: FastifyInstance) {
     const u = req.user!;
     // История заявки доступна HR и только её автору, включая администратора без роли HR.
     const rows = u.roles.includes('hr')
-      ? (await q(`SELECT r.*,u.name AS requester,db.name AS decided_by_name,v.title AS vacancy_title,v.state AS vacancy_state,v.quota AS vacancy_quota,v.close_note AS vacancy_close_note,
+      ? (await q(`SELECT r.*,u.name AS requester,db.name AS decided_by_name,(SELECT name FROM users WHERE id=(r.data->>'replaces_id')::int) AS replaces_name,v.title AS vacancy_title,v.state AS vacancy_state,v.quota AS vacancy_quota,v.close_note AS vacancy_close_note,
           a.status AS approval_status,a.reviewer_id AS approval_reviewer_id,ru.name AS approval_reviewer,a.note AS approval_note,a.decided_at AS approval_decided_at,
           (SELECT count(*)::int FROM hire_pipeline p WHERE p.vacancy_id=v.id AND
             ((v.guided AND p.flow_step IN ('ready','hired')) OR (NOT v.guided AND p.status_id IN (SELECT id FROM hire_statuses WHERE type='hired')))) AS vacancy_hired
           FROM hire_requests r JOIN users u ON u.id=r.requester_id LEFT JOIN users db ON db.id=r.decided_by LEFT JOIN hire_vacancies v ON v.id=r.vacancy_id LEFT JOIN hire_request_approvals a ON a.request_id=r.id LEFT JOIN users ru ON ru.id=a.reviewer_id
           ORDER BY r.created_at DESC LIMIT 200`)).rows
-      : (await q(`SELECT r.*,u.name AS requester,db.name AS decided_by_name,v.title AS vacancy_title,v.state AS vacancy_state,v.quota AS vacancy_quota,v.close_note AS vacancy_close_note,
+      : (await q(`SELECT r.*,u.name AS requester,db.name AS decided_by_name,(SELECT name FROM users WHERE id=(r.data->>'replaces_id')::int) AS replaces_name,v.title AS vacancy_title,v.state AS vacancy_state,v.quota AS vacancy_quota,v.close_note AS vacancy_close_note,
           a.status AS approval_status,a.reviewer_id AS approval_reviewer_id,ru.name AS approval_reviewer,a.note AS approval_note,a.decided_at AS approval_decided_at,
           (SELECT count(*)::int FROM hire_pipeline p WHERE p.vacancy_id=v.id AND
             ((v.guided AND p.flow_step IN ('ready','hired')) OR (NOT v.guided AND p.status_id IN (SELECT id FROM hire_statuses WHERE type='hired')))) AS vacancy_hired
@@ -658,6 +659,17 @@ export async function hireRoutes(app: FastifyInstance) {
           WHERE r.requester_id=$1 OR a.reviewer_id=$1 ORDER BY r.created_at DESC LIMIT 200`, [u.id])).rows;
     return { requests: rows };
   });
+  // the head's request form: units they run and their team (for «кого заменяем»: also people who left in the last 6 months)
+  async function headRequestForm(userId: number) {
+    const all = await orgNodes(), mine = all.filter((n) => n.head_user_id === userId && !n.archived);
+    const unitIds = [...new Set(mine.flatMap((n) => subtreeIds(all, n.id)))];
+    const team = (await q(`SELECT id,name,position,employment='dismissed' AS left FROM users
+      WHERE id<>$1 AND NOT is_system AND (manager_id=$1 OR node_id=ANY($2::int[]))
+        AND (employment<>'dismissed' OR dismissed_at > now() - interval '6 months')
+      ORDER BY (employment='dismissed') DESC, name LIMIT 500`, [userId, unitIds])).rows as { id: number; name: string; position: string | null; left: boolean }[];
+    return { nodes: mine.map((n) => ({ id: n.id, name: pathName(all, n.id) })), team };
+  }
+  app.get('/api/hire/requests/form', R_OR_H, async (req) => headRequestForm(req.user!.id));
   // a department head: vacancies HR opened for them (they decide on the candidates) without their own request — «Мои заявки» shows them as news
   app.get('/api/hire/requests/opened-for-me', R_OR_H, async (req) => ({ vacancies: (await q(
     `SELECT v.id,v.title,v.state,v.quota,v.created_at,o.name AS opened_by FROM hire_vacancies v JOIN users o ON o.id=v.owner_id
@@ -692,7 +704,23 @@ export async function hireRoutes(app: FastifyInstance) {
         node = lead.id;
         reviewer = lead.head_user_id;
         guidedBy = 'hr';
-      } else { reviewer = null; guidedBy = 'head'; }
+      } else {
+        reviewer = null; guidedBy = 'head';
+        // the unit is one the head runs (asked in the form only when there are several); the department comes from it
+        const form = await headRequestForm(req.user!.id);
+        const asked = I((req.body as any)?.node_id);
+        if (asked && !form.nodes.some((n) => n.id === asked)) return err(reply, 400, 'invalid', { field: 'node_id' });
+        node = asked || form.nodes[0]?.id || node;
+        const nd = node ? (await orgNodes()).find((n) => n.id === node) : null;
+        if (nd?.dept_id) clean.dept_id = nd.dept_id;
+        delete clean.category;
+        if (String(clean.description ?? '').trim().length < 20) return err(reply, 400, 'invalid', { field: 'description' });
+        // «Замена ушедшего сотрудника»: who left (someone from the head's team); «Новое место»: why it is needed
+        const rid = I(data.replaces_id);
+        if (rid) { if (!form.team.some((t) => t.id === rid)) return err(reply, 400, 'invalid', { field: 'replaces_id' }); clean.replaces_id = rid; }
+        const why = S(data.reason_note, 500);
+        if (why) clean.reason_note = why;
+      }
     }
     if (guidedBy === 'hr') {
       const head = reviewer!, me = req.user!;
@@ -1018,7 +1046,7 @@ export async function hireRoutes(app: FastifyInstance) {
   });
   app.get('/api/hire/ai/status', R_ONLY, async (req) => { const s = await aiStatus('recruiter', req.user!.id, hireAvailability()); return { available: s.available, reason: s.reason }; });
   // «✨ Заполнить с ИИ»: a draft of duties / requirements / conditions for the new vacancy form; HR edits it before saving
-  app.post('/api/hire/vacancies/draft', R_ONLY, async (req, reply) => {
+  app.post('/api/hire/vacancies/draft', R_OR_H, async (req, reply) => {
     const b = (req.body ?? {}) as any, title = S(b.title, 120);
     if (title.length < 2) return err(reply, 400, 'title_required');
     const st = await aiStatus('recruiter', req.user!.id, hireAvailability());

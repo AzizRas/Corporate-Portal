@@ -5,7 +5,7 @@
   import { confirmBox } from '../lib/dialog.svelte';
   import Board from './Board.svelte';
   import { app } from '../lib/state.svelte';
-  import { hs, isRec, toast, errText, ht, hg, posName } from './store.svelte';
+  import { hs, isRec, toast, errText, ht, hg, posName, OPENING_REASONS } from './store.svelte';
   import { hn } from './h18n';
 
   let { immersive = false, vacancyId = $bindable(0) }: { immersive?: boolean; vacancyId?: number } = $props();
@@ -75,7 +75,6 @@
   }
   load();
   // why the vacancy opens: a fixed list instead of free text, so reports can count replacements
-  const REASONS = [{ ru: 'Новое место', uz: 'Yangi o‘rin' }, { ru: 'Замена ушедшего сотрудника', uz: 'Ketgan xodim o‘rniga' }, { ru: 'Сезонная / временная работа', uz: 'Mavsumiy / vaqtinchalik ish' }, { ru: 'Другое', uz: 'Boshqa' }];
   let drafting = $state(false);
   async function draftWithAi() {
     if (drafting) return;
@@ -86,6 +85,9 @@
     catch (x) { err = x instanceof ApiError && x.code === 'ai_unavailable' ? tr('AI hozir mavjud emas — matnni qo‘lda yozing.', 'ИИ сейчас недоступен — заполните текст вручную.') : errText(x); }
     finally { drafting = false; }
   }
+  // «Когда нужен сотрудник» from the head's request: days left until that date (local calendar days)
+  const fmtDay = (d: string) => d.slice(8, 10) + '.' + d.slice(5, 7);
+  function daysLeft(d: string) { const [y, m, day] = d.split('-').map(Number), t = new Date(); return Math.round((Date.UTC(y, m - 1, day) - Date.UTC(t.getFullYear(), t.getMonth(), t.getDate())) / 864e5); }
   async function create(e: Event) {
     e.preventDefault(); if (busy) return; busy = true; err = '';
     try {
@@ -118,6 +120,7 @@
   <a class="hf-vacancy" href={`#/hire/v/${v.id}`} onclick={(e) => openVacancy(e, v.id)}>
     <div class="hf-v-title"><b>⚑ {v.title}</b><span class="hf-state" class:hold={v.state==='hold'} class:closed={v.state==='closed'}>{stateLabel(v.state)} · {v.hired}/{v.quota}</span>
       <small>{deptName(v.dept_id) || v.node_id || posName(v.position_code) || tr('Bo‘lim ko‘rsatilmagan','Подразделение не указано')} · {v.active} {tr('ochiq nomzod','активных кандидатов')}{v.request_count?` · ${v.request_count} ${tr('ariza','заявки')}`:''}</small>
+      {#if v.needed_by && v.state !== 'closed'}{@const d = daysLeft(v.needed_by)}<em class="hf-due" class:soon={d >= 0 && d <= 7} class:over={d < 0}>{d < 0 ? tr(`Muddat ${-d} kun oldin o‘tgan (${fmtDay(v.needed_by)})`, `Срок прошёл ${-d} дн. назад (${fmtDay(v.needed_by)})`) : tr(`${fmtDay(v.needed_by)} gacha kerak · ${d} kun qoldi`, `Нужен к ${fmtDay(v.needed_by)} · осталось ${d} дн.`)}</em>{/if}
       {#if v.late_count}<em>{tr(`${v.late_count} ta bosqich kechikmoqda`,`Просрочено этапов: ${v.late_count}`)}</em>{/if}
     </div>
     <span>{ageDays(v)}</span><span>{v.total}</span><span>{v.owner_name || '—'}</span>
@@ -177,7 +180,7 @@
         <label class="f">{ht('hQuota')}<input type="number" min="1" bind:value={f.quota} /></label>
         <label class="f">{tr('Maosh','Зарплата')}<input bind:value={f.salary_range} maxlength="200" placeholder={tr('Masalan: 8–12 mln so‘m','Например: 8–12 млн сум')} /></label>
       </div>
-      <label class="f">{tr('Ochilish sababi','Причина открытия')}<select bind:value={f.opening_reason}><option value="">{ht('hNone')}</option>{#each REASONS as r}<option value={r.ru}>{app.lang === 'uz' ? r.uz : r.ru}</option>{/each}</select></label>
+      <label class="f">{tr('Ochilish sababi','Причина открытия')}<select bind:value={f.opening_reason}><option value="">{ht('hNone')}</option>{#each OPENING_REASONS as r}<option value={r.ru}>{app.lang === 'uz' ? r.uz : r.ru}</option>{/each}</select></label>
       <div class="vac-two">
         <label class="f">{ht('hPosition2')}<select bind:value={f.position_code}><option value="">{ht('hNone')}</option>{#each hs.meta?.positions ?? [] as p}<option value={p.code}>{app.lang === 'uz' ? p.uz : p.ru}</option>{/each}</select></label>
         <label class="f">{ht('hDept')}<select bind:value={f.dept_id}><option value="">{ht('hNone')}</option>{#each hs.meta?.departments ?? [] as d}<option value={d.id}>{app.lang === 'uz' ? d.name_uz : d.name_ru}</option>{/each}</select></label>
@@ -209,6 +212,9 @@
   .hf-v-title>b { color:var(--accent); }
   .hf-v-title small { color:var(--muted); }
   .hf-v-title em { color:var(--bad); font-size:.78rem; font-style:normal; }
+  .hf-v-title em.hf-due { color:var(--muted); }
+  .hf-v-title em.hf-due.soon { color:var(--warn, #d97706); }
+  .hf-v-title em.hf-due.over { color:var(--bad); }
   .hf-state { width:max-content; padding:.13rem .45rem; border-radius:99px; color:var(--good); background:color-mix(in srgb,var(--good) 12%,transparent); font-size:.72rem; }
   .hf-state.hold { color:var(--warn); background:color-mix(in srgb,var(--warn) 12%,transparent); }
   .hf-state.closed { color:var(--muted); background:var(--card-2); }

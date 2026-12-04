@@ -1,15 +1,31 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api } from '../lib/api';
+  import { api, ApiError } from '../lib/api';
+  import Icon from '../components/Icon.svelte';
+  import { confirmBox } from '../lib/dialog.svelte';
   import { app } from '../lib/state.svelte';
   import Modal from '../components/Modal.svelte';
-  import { hs, toast, errText, ht, hg, fmtD } from './store.svelte';
+  import { hs, toast, errText, ht, hg, fmtD, OPENING_REASONS } from './store.svelte';
 
   let { guided = false, onopenCandidates = () => {}, onchanged = () => {}, modalOnly = false, initialOpen = false, direct = false, initialSource = 'new', onclose = () => {} }: { guided?: boolean; onopenCandidates?: (vacancyId: number) => void; onchanged?: () => void; modalOnly?: boolean; initialOpen?: boolean; direct?: boolean; initialSource?: 'new'|'previous'; onclose?: () => void } = $props();
   let busy = $state(false);
   let items: any[] = $state([]), loading = $state(true), creating = $state(false), createStep = $state<'choose'|'form'>('choose'), requestSource = $state<'new'|'previous'>('new'), data: Record<string, any> = $state({ quota: 1 }), err = $state(''), declining: null | number = $state(null), approvalRejecting: null | number = $state(null), approvalRejectNote = $state(''), closing: any = $state(null), note = $state(''), closeNote = $state('');
   onMount(() => { if (initialOpen) { creating = true; requestSource = initialSource; if (direct) continueCreate(); } });
   const hrRequest = $derived(guided && !!app.user?.roles.includes('hr'));
+  // a department head's request in «Моя команда»: the unit comes from the head, the reason is a choice, requirements are required (with an AI draft)
+  const headMode = $derived(guided && !hrRequest);
+  const tr = (uz: string, ru: string) => (app.lang === 'uz' ? uz : ru);
+  let form: { nodes: { id: number; name: string }[]; team: { id: number; name: string; position: string | null; left: boolean }[] } = $state({ nodes: [], team: [] });
+  let nodeId = $state(0), drafting = $state(false);
+  const reasonKey = $derived(OPENING_REASONS.find((r) => r.ru === data.opening_reason)?.key ?? '');
+  async function draftWithAi() {
+    if (drafting) return;
+    if (String(data.description ?? '').trim() && !await confirmBox(tr('Joriy matn AI qoralamasi bilan almashtiriladi. Davom etasizmi?', 'Текущий текст заменится черновиком ИИ. Продолжить?'))) return;
+    drafting = true; err = '';
+    try { data.description = (await api.post<{ description: string }>('/api/hire/vacancies/draft', { title: data.title, node_id: nodeId || form.nodes[0]?.id || null, salary_range: data.salary_range, quota: data.quota })).description; }
+    catch (x) { err = x instanceof ApiError && x.code === 'ai_unavailable' ? tr('AI hozir mavjud emas — matnni qo‘lda yozing.', 'ИИ сейчас недоступен — заполните текст вручную.') : errText(x); }
+    finally { drafting = false; }
+  }
   let vacancyGroup = $state('all');
   $effect(() => {
     const routeBase = app.route.split('?')[0], params = new URLSearchParams(app.route.split('?')[1] ?? '');
@@ -25,7 +41,7 @@
   const selectedDepartment = $derived((hs.meta?.departments ?? []).find((d: any) => String(d.id) === String(data.dept_id)));
   const previousRequests = $derived(items.filter((r) => r.requester_id === app.user?.id));
   const requestFieldOrder = ['title','dept_id','salary_range','category','opening_reason','description'];
-  const mainFields = $derived(fields.filter((f) => !['quota','start_date'].includes(f.key)).sort((a,b) => requestFieldOrder.indexOf(a.key)-requestFieldOrder.indexOf(b.key)));
+  const mainFields = $derived(fields.filter((f) => !['quota','start_date'].includes(f.key) && !(headMode && ['dept_id','category'].includes(f.key))).sort((a,b) => requestFieldOrder.indexOf(a.key)-requestFieldOrder.indexOf(b.key)));
   const sideFields = $derived(fields.filter((f) => ['quota','start_date'].includes(f.key)));
   const vacancyGroups = $derived([
     { id: 'all', label: app.lang === 'uz' ? 'Barchasi' : 'Все', count: items.length },
@@ -54,13 +70,16 @@
       delete previous.guided;
       data = previous;
     } else data = { quota: 1 };
+    if (headMode) { delete data.dept_id; delete data.category; api.get<typeof form>('/api/hire/requests/form').then((r) => { form = r; nodeId = r.nodes[0]?.id ?? 0; }).catch(() => {}); }
     createStep = 'form';
     err = '';
   }
   async function create(e: Event) {
     e.preventDefault(); if(busy) return; busy=true; err = '';
     try {
-      const r = await api.post('/api/hire/requests', { data, guided }); closeCreate(); data = {};
+      if (headMode && reasonKey !== 'replace') delete data.replaces_id;
+      if (headMode && reasonKey !== 'new') delete data.reason_note;
+      const r = await api.post('/api/hire/requests', { data, guided, ...(headMode && nodeId ? { node_id: nodeId } : {}) }); closeCreate(); data = {};
       toast(r.vacancy ? (app.lang==='uz'?'Vakansiya ochildi, bo‘lim rahbariga xabar yuborildi.':'Вакансия открыта, руководитель отдела уведомлён.')
         : guided ? (app.lang==='uz'?'Ariza HR’ga yuborildi. Tasdiqlangach vakansiya ochiladi.':'Заявка отправлена в HR. После одобрения откроется вакансия.') : ht('hReqSent'));
       onchanged(); if (!modalOnly) await load();
@@ -160,11 +179,24 @@
         <header class="request-form-head"><h2>{ht('hNewReq')}</h2><button type="button" class="request-close" aria-label={app.lang==='uz'?'Yopish':'Закрыть'} onclick={closeCreate}>×</button></header>
         <div class="request-form-grid">
           <div class="request-main-fields">
+            {#if headMode && form.nodes.length > 1}<label class="f">{tr('Bo‘linma','Подразделение')} *<select bind:value={nodeId} required>{#each form.nodes as n (n.id)}<option value={n.id}>{n.name}</option>{/each}</select></label>{/if}
             {#each mainFields as f (f.id)}
+              {#if headMode && f.key === 'opening_reason'}
+                <label class="f">{label(f)} *<select bind:value={data.opening_reason} required><option value="">{tr('Tanlang','Выберите')}</option>{#each OPENING_REASONS as r}<option value={r.ru}>{app.lang === 'uz' ? r.uz : r.ru}</option>{/each}</select></label>
+                {#if reasonKey === 'replace'}<label class="f">{tr('Kimning o‘rniga','Кого заменяем')} *<select bind:value={data.replaces_id} required><option value="">{tr('Tanlang','Выберите')}</option>{#each form.team as t (t.id)}<option value={t.id}>{t.name}{t.position ? ` · ${t.position}` : ''}{t.left ? ` · ${tr('ketgan','уволен(а)')}` : ''}</option>{/each}</select></label>{/if}
+                {#if reasonKey === 'new'}<label class="f">{tr('Nega yangi o‘rin kerak','Зачем нужно новое место')} *<textarea bind:value={data.reason_note} required minlength="10" maxlength="500" rows="2" placeholder={tr('Masalan: qo‘ng‘iroqlar soni 30% oshdi','Например: звонков стало на 30% больше')}></textarea></label>{/if}
+              {:else if headMode && f.key === 'description'}
+                <div class="req-desc">
+                  <div class="req-desc-head"><span>{label(f)} *</span><button type="button" class="btn sm" disabled={drafting || String(data.title ?? '').trim().length < 2} title={String(data.title ?? '').trim().length < 2 ? tr('Avval lavozim nomini yozing','Сначала укажите название должности') : ''} onclick={draftWithAi}><Icon inline name="bot" /> {drafting ? tr('Yozilmoqda…','Пишу…') : tr('AI bilan to‘ldirish','Заполнить с ИИ')}</button></div>
+                  <textarea bind:value={data.description} required minlength="20" maxlength="2000" rows="8" aria-label={label(f)} placeholder={tr('Vazifalar, talablar (tajriba, ko‘nikmalar, tillar, grafik)','Обязанности, требования (опыт, навыки, языки, график)')}></textarea>
+                  <small>{tr('Tasdiqlangach bu matn vakansiya tavsifiga o‘tadi, AI rezyumelarni shu bo‘yicha saralaydi.','После одобрения текст станет описанием вакансии — ИИ сортирует резюме по нему.')}</small>
+                </div>
+              {:else}
               <label class="f">{label(f)}{f.required || (hrRequest && f.key==='dept_id') ? ' *' : ''}
                 {#if f.key === 'dept_id'}<select bind:value={data[f.key]} required={f.required || hrRequest}><option value="">{app.lang==='uz'?'Tanlanmagan':'Не выбрано'}</option>{#each hs.meta?.departments ?? [] as d}<option value={String(d.id)}>{app.lang==='uz'?d.name_uz:d.name_ru}</option>{/each}</select>
                 {:else if f.type === 'textarea'}<textarea bind:value={data[f.key]} maxlength="2000" required={f.required}></textarea>
                 {:else}<input type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'} bind:value={data[f.key]} required={f.required} />{/if}</label>
+              {/if}
             {/each}
           </div>
           <aside class="request-side-fields">
@@ -175,7 +207,7 @@
           </aside>
         </div>
         {#if err}<p class="alert">{err}</p>{/if}
-        <div class="row request-actions"><button class="btn grad" disabled={busy}>{app.lang==='uz'?'Saqlash':'Сохранить'}</button><button type="button" class="btn" disabled={busy} onclick={closeCreate}>{ht('hCancel')}</button></div>
+        <div class="row request-actions"><button class="btn grad" disabled={busy || drafting}>{headMode ? tr('HR’ga yuborish','Отправить в HR') : app.lang==='uz'?'Saqlash':'Сохранить'}</button><button type="button" class="btn" disabled={busy} onclick={closeCreate}>{ht('hCancel')}</button></div>
       </form>
     {/if}
   </Modal>
@@ -220,6 +252,10 @@
 {/if}
 
 <style>
+  /* a div, not a label: a label would click the AI button when its text is clicked */
+  .req-desc { margin-bottom:14px; font-size:13px; color:var(--muted); display:flex; flex-direction:column; gap:6px; }
+  .req-desc textarea { color:var(--text); }
+  .req-desc-head { display:flex; justify-content:space-between; align-items:center; gap:.5rem; flex-wrap:wrap; }
   .vacancy-groups { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1rem 0; }
   .sm2 { padding: 4px 10px; font-size: 12px; }
   .req-status { border-color: transparent; }
