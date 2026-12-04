@@ -16,7 +16,7 @@
 
   type Cand = { id: number; first_name: string; last_name: string; middle_name: string; position: string; company: string; phone: string; email: string;
     created_at: string; archived_at: string | null; deleted_at: string | null; do_not_contact: boolean; source: string | null; status: string; in_process: boolean;
-    starred: boolean; resumes: { id: number; filename: string }[] | null; vacancies: { id: number; pid: number; title: string; state: string; step: string | null; stage: string; bucket: string | null }[] | null;
+    starred: boolean; resumes: { id: number; filename: string; mime?: string; photo?: boolean | null }[] | null; vacancies: { id: number; pid: number; title: string; state: string; step: string | null; stage: string; bucket: string | null }[] | null;
     gone: { title: string }[] | null; units: { id: number; name: string }[]; manage: boolean; open_asks: number };
   type Ask = { id: number; applicant_id: number; kind: 'archive' | 'delete' | 'propose'; text: string; created_at: string; done_at: string | null; outcome: string | null; answer: string | null;
     first_name: string; last_name: string; author: string; vacancy_id: number | null; vacancy_title: string | null; mine: boolean };
@@ -57,7 +57,11 @@
     ['process', STATUS.process[app.lang === 'uz' ? 0 : 1]], ['rejected', STATUS.rejected[app.lang === 'uz' ? 0 : 1]], ['hired', tr('Ishga olinganlar', 'Принятые')], ['none', STATUS.none[app.lang === 'uz' ? 0 : 1]]]);
   const vacLabel = (v: NonNullable<Cand['vacancies']>[number]) => v.title + (v.step === 'rejected' || v.stage === 'rejected' ? tr(' · rad', ' · отказ')
     : v.step === 'hired' || v.stage === 'hired' ? tr(' · qabul', ' · принят') : v.state === 'closed' ? tr(' · yopilgan', ' · закрыта') : '');
-  const unitShort = (s: string) => s.split(' / ').slice(-2).join(' / ');
+  const unitShort = (s: string) => s.split(' / ').slice(-1)[0];
+  const ext = (f: string) => (/\.([a-z0-9]{2,4})$/i.exec(f)?.[1] ?? 'file').toUpperCase();
+  const PAL = ['#25CFE8', '#FFD95C', '#FF8E7D', '#B8A8FF', '#3CF686'];
+  const tint = (n: number) => PAL[n % PAL.length];
+  const initials = (c: Cand) => ((c.first_name ?? '').slice(0, 1) + (c.last_name ?? '').slice(0, 1)).toUpperCase() || '·';
   const purgeDay = (d: string) => fmtD(new Date(Date.parse(d) + 30 * 864e5).toISOString());
   const openVacs = $derived(vacancies.filter((v: any) => v.state === 'open'));
 
@@ -109,10 +113,12 @@
 
 <section class="cb">
   <header class="cb-head">
-    <div><h1>{tr('Nomzodlar bazasi', 'База кандидатов')} <span class="muted">{total}</span></h1>
-      <p class="muted">{tr('Yuklangan barcha rezyumelar — yopilgan va o‘chirilgan vakansiyalarnikilari ham. Ism, telefon yoki rezyume matni bo‘yicha qidiring.',
-        'Все загруженные резюме — и из закрытых, и из удалённых вакансий. Ищите по имени, телефону или тексту резюме.')}</p></div>
-    {#if hr}<button class="btn grad" onclick={() => (adding = true)}>+ {tr('Rezyumeni bazaga yuklash', 'Загрузить резюме в базу')}</button>{/if}
+    <h1 title={tr('Yuklangan barcha rezyumelar — yopilgan va o‘chirilgan vakansiyalarnikilari ham.', 'Все загруженные резюме — и из закрытых, и из удалённых вакансий.')}>{tr('Nomzodlar bazasi', 'База кандидатов')} <span class="muted">{total}</span></h1>
+    <nav class="views" aria-label={tr('Bo‘lim', 'Раздел')}>
+      {#each [['active', tr('Baza', 'База')], ['archive', tr('Arxiv', 'Архив')], ['trash', tr('Savat', 'Корзина')]] as [id, label] (id)}
+        <button class:on={view === id} aria-pressed={view === id} onclick={() => (view = id as typeof view)}>{label}</button>{/each}
+    </nav>
+    {#if hr}<button class="btn grad sm up" onclick={() => (adding = true)}>+ {tr('Rezyume yuklash', 'Загрузить резюме')}</button>{/if}
   </header>
 
   {#if toMe.length}
@@ -137,16 +143,12 @@
       {/each}
     </section>
   {/if}
-  {#if myAsks.length}
+  {#if myAsks.some((k) => !k.done_at || k.outcome === 'declined')}
     <details class="card mine"><summary>{tr('Mening so‘rovlarim', 'Мои просьбы')} ({myAsks.filter((k) => !k.done_at).length} {tr('kutilmoqda', 'ждут')})</summary>
       {#each myAsks as k (k.id)}<p class:bad={k.outcome === 'declined'}>{askWhat(k)}: <b>{name(k)}</b> — {!k.done_at ? tr('javob kutilmoqda', 'ждёт ответа') : k.outcome === 'declined' ? tr(`rad etildi: ${k.answer ?? ''}`, `отклонено: ${k.answer ?? ''}`) : tr('bajarildi', 'выполнено')}</p>{/each}
     </details>
   {/if}
 
-  <nav class="views" aria-label={tr('Bo‘lim', 'Раздел')}>
-    {#each [['active', tr('Baza', 'База')], ['archive', tr('Arxiv', 'Архив')], ['trash', tr('Savat', 'Корзина')]] as [id, label] (id)}
-      <button class:on={view === id} aria-pressed={view === id} onclick={() => (view = id as typeof view)}>{label}</button>{/each}
-  </nav>
   <div class="filters">
     <input type="search" bind:value={q} oninput={onq} placeholder={tr('Ism, telefon, email yoki rezyumedagi so‘z: python, 1С, ingliz…', 'Имя, телефон, e-mail или слово из резюме: python, 1С, английский…')} aria-label={tr('Qidirish', 'Поиск')} />
     <select bind:value={unit} aria-label={tr('Bo‘linma', 'Подразделение')}><option value={0}>{tr('Barcha bo‘linmalar', 'Все подразделения')}</option>{#each hs.meta?.nodes ?? [] as n (n.id)}<option value={n.id}>{n.name}</option>{/each}</select>
@@ -164,35 +166,45 @@
     <div class="table">
       {#each items as c (c.id)}
         {@const st = STATUS[c.status] ?? STATUS.none}
+        {@const res = c.resumes?.[0]}
+        {@const where = [...(c.vacancies ?? []).map((v) => ({ k: `v${v.id}`, t: vacLabel(v), gone: false })), ...(c.gone ?? []).map((g, i) => ({ k: `g${i}`, t: g.title, gone: true }))]}
         <article class="row-c" class:dnc={c.do_not_contact}>
-          <button class="star" class:on={c.starred} aria-pressed={c.starred} onclick={() => star(c)} title={c.starred ? tr('Belgini olish', 'Снять отметку') : tr('Qiziq — belgilash', 'Интересен — отметить')}>{c.starred ? '★' : '☆'}</button>
+          <span class="ava" style:background={tint(c.id)}>{initials(c)}{#if res && res.photo !== false && !String(res.mime ?? '').startsWith('image/')}<img src={`/api/hire/resumes/${res.id}/photo`} alt="" loading="lazy" onerror={(e) => { (e.currentTarget as HTMLImageElement).hidden = true; }} />{/if}</span>
           <div class="who">
-            <a href={`#/team/hire?tab=candidates&applicant=${c.id}`}>{name(c)}</a>
-            <small>{[c.position, c.company].filter(Boolean).join(' · ') || tr('Lavozim ko‘rsatilmagan', 'Должность не указана')}{c.phone ? ` · ${c.phone}` : ''}</small>
+            <div class="nm"><a href={`#/team/hire?tab=candidates&applicant=${c.id}`}>{name(c)}</a>
+              <button class="star" class:on={c.starred} aria-pressed={c.starred} onclick={() => star(c)} title={c.starred ? tr('Belgini olish', 'Снять отметку') : tr('Qiziq — belgilash', 'Интересен — отметить')}>{c.starred ? '★' : '☆'}</button></div>
+            <small>{[c.position, c.company, c.phone].filter(Boolean).join(' · ') || tr('Lavozim ko‘rsatilmagan', 'Должность не указана')}</small>
           </div>
-          <div class="units">{#each c.units.slice(0, 2) as u (u.id)}<span>{unitShort(u.name)}</span>{/each}{#if c.units.length > 2}<span>+{c.units.length - 2}</span>{/if}{#if !c.units.length}<small class="muted">—</small>{/if}</div>
-          <div class="vacs">
-            {#each (c.vacancies ?? []).slice(0, 2) as v (v.id)}<span title={v.title}>{vacLabel(v)}</span>{/each}
-            {#each (c.gone ?? []).slice(0, Math.max(0, 2 - (c.vacancies?.length ?? 0))) as g, i (i)}<span class="gone" title={tr('Vakansiya o‘chirilgan', 'Вакансия удалена')}>{g.title}</span>{/each}
-            {#if (c.vacancies?.length ?? 0) + (c.gone?.length ?? 0) > 2}<span>+{(c.vacancies?.length ?? 0) + (c.gone?.length ?? 0) - 2}</span>{/if}
+          <div class="where">
+            {#if c.units.length}<span class="unit" title={c.units.map((u) => u.name).join('\n')}>{unitShort(c.units[0].name)}{c.units.length > 1 ? ` +${c.units.length - 1}` : ''}</span>{/if}
+            {#if where.length}<span class="vac" class:gone={where[0].gone} title={where.map((w) => w.t).join('\n')}>{where[0].t}{where.length > 1 ? ` +${where.length - 1}` : ''}</span>{/if}
+            {#if !c.units.length && !where.length}<small class="muted">{tr('Bo‘limsiz', 'Без подразделения')}</small>{/if}
           </div>
           <span class="st {st[2]}">{tr(st[0], st[1])}{c.do_not_contact ? tr(' · bog‘lanilmasin', ' · не связываться') : ''}</span>
-          <div class="file">{#if c.resumes?.length}<a href={`/api/hire/resumes/${c.resumes[0].id}/file`} target="_blank" rel="noopener" title={c.resumes[0].filename}>{tr('Rezyume', 'Резюме')}</a>{:else}<small class="muted">—</small>{/if}</div>
           <small class="date">{view === 'trash' && c.deleted_at ? tr(`${purgeDay(c.deleted_at)} o‘chadi`, `удалится ${purgeDay(c.deleted_at)}`) : fmtD(c.created_at)}</small>
           <div class="acts">
+            {#if res}<a class="ib ext" href={`/api/hire/resumes/${res.id}/file`} target="_blank" rel="noopener" title={`${tr('Rezyume', 'Резюме')}: ${res.filename}`} aria-label={`${tr('Rezyume', 'Резюме')}: ${res.filename}`}>{ext(res.filename)}</a>{/if}
             {#if view === 'trash'}
               {#if c.manage || hr}<button class="btn sm" onclick={() => act(c, 'restore')}>{tr('Tiklash', 'Восстановить')}</button>{/if}
             {:else}
-              {#if hr && view === 'active' && !c.do_not_contact && openVacs.length}<button class="btn sm" onclick={() => open('attach', c)}>{tr('Vakansiyaga', 'В вакансию')}</button>{/if}
-              {#if hr && view === 'active' && c.status === 'reserve' && !c.do_not_contact && c.vacancies?.some((v) => v.bucket === 'reserve')}<button class="btn sm danger-ghost" onclick={() => open('dnc', c)}>{tr('Bog‘lanilmasin', 'Не связываться')}</button>{/if}
-              {#if !hr && view === 'active'}<button class="btn sm" onclick={() => open('propose', c)}>{tr('Taklif qilish', 'Предложить')}</button>{/if}
-              {#if c.manage}
-                {#if view === 'archive'}<button class="btn sm" onclick={() => act(c, 'unarchive')}>{tr('Qaytarish', 'Вернуть')}</button>
-                {:else}<button class="btn sm" onclick={() => act(c, 'archive')}>{tr('Arxivga', 'В архив')}</button>{/if}
-                <button class="btn sm danger-ghost" disabled={c.in_process} title={c.in_process ? tr('Nomzod jarayonda', 'Кандидат в процессе') : ''} onclick={() => act(c, 'trash')}>{tr('O‘chirish', 'Удалить')}</button>
-              {:else if hr && c.units.length}
-                <button class="btn sm" onclick={() => open('archive', c)}>{tr('Arxivlashni so‘rash', 'Попросить в архив')}</button>
-                <button class="btn sm danger-ghost" onclick={() => open('delete', c)}>{tr('O‘chirishni so‘rash', 'Попросить удалить')}</button>
+              {#if hr && view === 'active' && !c.do_not_contact && openVacs.length}<button class="btn sm" onclick={() => open('attach', c)}>{tr('Vakansiyaga', 'В вакансию')}</button>
+              {:else if !hr && view === 'active'}<button class="btn sm" onclick={() => open('propose', c)}>{tr('Taklif qilish', 'Предложить')}</button>{/if}
+              {@const dnc = hr && view === 'active' && c.status === 'reserve' && !c.do_not_contact && c.vacancies?.some((v) => v.bucket === 'reserve')}
+              {#if c.manage || (hr && c.units.length) || dnc}
+                <details class="menu">
+                  <summary class="ib" aria-label={tr('Yana', 'Ещё')} title={tr('Yana', 'Ещё')}>⋯</summary>
+                  <div class="pop" role="menu" onclick={(e) => (e.currentTarget.closest('details') as HTMLDetailsElement).open = false} onkeydown={() => {}} tabindex="-1">
+                    {#if dnc}<button role="menuitem" class="bad" onclick={() => open('dnc', c)}>{tr('Boshqa bog‘lanilmasin', 'Больше не связываться')}</button>{/if}
+                    {#if c.manage}
+                      {#if view === 'archive'}<button role="menuitem" onclick={() => act(c, 'unarchive')}>{tr('Arxivdan qaytarish', 'Вернуть из архива')}</button>
+                      {:else}<button role="menuitem" onclick={() => act(c, 'archive')}>{tr('Arxivga olish', 'В архив')}</button>{/if}
+                      <button role="menuitem" class="bad" disabled={c.in_process} title={c.in_process ? tr('Nomzod jarayonda', 'Кандидат в процессе') : ''} onclick={() => act(c, 'trash')}>{tr('Savatga o‘tkazish', 'Удалить в корзину')}</button>
+                    {:else if hr && c.units.length}
+                      <button role="menuitem" onclick={() => open('archive', c)}>{tr('Arxivlashni so‘rash', 'Попросить в архив')}</button>
+                      <button role="menuitem" class="bad" onclick={() => open('delete', c)}>{tr('O‘chirishni so‘rash', 'Попросить удалить')}</button>
+                    {/if}
+                  </div>
+                </details>
               {/if}
             {/if}
           </div>
@@ -227,50 +239,65 @@
 {/if}
 
 <style>
-  .cb { display: flex; flex-direction: column; gap: .75rem; padding: 1.2rem 0 2rem; }
-  .cb-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
-  .cb-head h1 { margin: 0 0 .2rem; }
+  .cb { display: flex; flex-direction: column; gap: .6rem; padding: 1rem 0 2rem; }
+  .cb-head { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; }
+  .cb-head h1 { margin: 0; font-size: 1.6rem; margin-right: auto; }
   .cb-head h1 .muted { font-size: .6em; font-weight: 400; }
-  .cb-head p { margin: 0; }
   .asks h2 { margin: 0 0 .5rem; font-size: 1rem; display: flex; gap: .5rem; align-items: center; }
   .n { min-width: 1.6em; padding: 0 .45em; border-radius: 999px; background: var(--bad); color: #fff; font-size: .8em; text-align: center; }
   .ask { padding: .5rem 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: .4rem; }
   .ask p { margin: 0; }
   .mine p { margin: .3rem 0; font-size: .9em; }
   .mine p.bad { color: var(--bad); }
-  .views, .chips { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 12px; background: var(--card-2); width: max-content; max-width: 100%; overflow-x: auto; }
-  .views button, .chips button { border: 0; background: none; color: var(--muted); padding: .35rem .8rem; border-radius: 9px; font: inherit; font-size: .88rem; cursor: pointer; white-space: nowrap; }
+  .views, .chips { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 11px; background: var(--card-2); width: max-content; max-width: 100%; overflow-x: auto; }
+  .views button, .chips button { border: 0; background: none; color: var(--muted); padding: .28rem .75rem; border-radius: 8px; font: inherit; font-size: .84rem; cursor: pointer; white-space: nowrap; }
   .views button.on, .chips button.on { background: var(--card); color: var(--text); box-shadow: 0 1px 3px #0003; }
   .filters { display: flex; gap: .5rem; flex-wrap: wrap; }
-  .filters input { flex: 2 1 20rem; }
-  .filters select { flex: 1 1 12rem; width: auto; }
-  .star-filter { border: 1px solid var(--border); background: var(--card); color: var(--muted); border-radius: 10px; padding: 0 .8rem; font: inherit; cursor: pointer; }
+  .filters input { flex: 3 1 18rem; }
+  .filters select { flex: 1 1 11rem; width: auto; }
+  .filters input, .filters select { min-height: 40px; padding-block: .4rem; }
+  .star-filter { border: 1px solid var(--border); background: var(--card); color: var(--muted); border-radius: 10px; padding: 0 .8rem; font: inherit; font-size: .88rem; cursor: pointer; }
   .star-filter.on { color: var(--warn, #d97706); border-color: currentColor; }
-  /* one grid for all rows (subgrid): the columns line up whatever buttons a row has */
-  .table { display: grid; grid-template-columns: 28px minmax(180px, 1.3fr) minmax(110px, .8fr) minmax(150px, 1.1fr) 120px 64px 80px auto; column-gap: .6rem; border-top: 1px solid var(--border); }
-  .row-c { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center;
-    padding: .45rem .5rem; border-bottom: 1px solid var(--border); font-size: .9rem; min-height: 46px; }
-  .row-c:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
-  .row-c.dnc { opacity: .65; }
-  .star { border: 0; background: none; font-size: 18px; color: var(--muted); cursor: pointer; padding: 0; line-height: 1; }
+  .table { display: grid; grid-template-columns: calc(40px + .75rem) minmax(200px, 2fr) minmax(140px, 1.2fr) auto auto auto; column-gap: .9rem; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+  /* subgrid: колонки одинаковые во всех строках, сколько бы кнопок ни было */
+  .row-c { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; column-gap: .9rem; align-items: center;
+    padding: .5rem 0; border-top: 1px solid var(--border); font-size: .9rem; }   /* поля по краям — в колонках: у subgrid padding съедает промежуток */
+  .row-c:first-child { border-top: 0; }
+  .row-c:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+  .row-c.dnc { opacity: .6; }
+  .ava { margin-left: .75rem; position: relative; width: 40px; height: 40px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; font-size: .8rem; font-weight: 700; color: #10131a; }
+  .ava img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 25%; }
+  .who { min-width: 0; }
+  .nm { display: flex; align-items: center; gap: .3rem; min-width: 0; }
+  .nm a { font-weight: 600; color: var(--text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nm a:hover { color: var(--accent); }
+  .star { border: 0; background: none; font-size: 15px; color: var(--muted); cursor: pointer; padding: 0 .15rem; line-height: 1; opacity: .55; }
+  .row-c:hover .star, .star.on { opacity: 1; }
   .star.on { color: var(--warn, #d97706); }
-  .who { display: flex; flex-direction: column; min-width: 0; }
-  .who a { font-weight: 600; color: var(--accent); text-decoration: none; }
-  .who small, .units small { color: var(--muted); font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .units, .vacs { display: flex; gap: .25rem; flex-wrap: wrap; min-width: 0; }
-  .units span, .vacs span { font-size: .72rem; padding: .1rem .45rem; border-radius: 99px; background: var(--card-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-  .vacs span.gone { text-decoration: line-through; color: var(--muted); }
+  .who small { display: block; color: var(--muted); font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .where { display: flex; flex-direction: column; gap: .15rem; min-width: 0; align-items: flex-start; }
+  .where span { font-size: .74rem; padding: .08rem .5rem; border-radius: 99px; background: var(--card-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .where .unit { font-weight: 600; }
+  .where .vac.gone { text-decoration: line-through; color: var(--muted); }
+  .where small { font-size: .76rem; }
   .st { font-size: .78rem; font-weight: 600; }
   .st.ok { color: var(--good, #16a34a); } .st.acc { color: var(--accent); } .st.warn { color: var(--warn, #d97706); } .st.bad { color: var(--bad); } .st.mut { color: var(--muted); }
-  .file a { font-size: .82rem; }
-  .date { color: var(--muted); font-size: .78rem; }
-  .acts { display: flex; gap: .3rem; justify-content: flex-end; flex-wrap: wrap; }
-  .danger-ghost { color: var(--bad); }
+  .date { color: var(--muted); font-size: .76rem; white-space: nowrap; }
+  .acts { padding-right: .75rem; display: flex; gap: .3rem; justify-content: flex-end; align-items: center; }
+  .ib { width: 32px; height: 32px; display: inline-grid; place-items: center; border-radius: 9px; border: 1px solid var(--border); background: var(--card-2); color: var(--text); cursor: pointer; list-style: none; font-size: 1rem; text-decoration: none; }
+  .ib:hover { border-color: var(--accent); color: var(--accent); }
+  .ib.ext { width: auto; padding: 0 .5rem; font-size: .68rem; font-weight: 700; letter-spacing: .03em; color: var(--muted); }
+  summary.ib::-webkit-details-marker { display: none; }
+  .menu { position: relative; }
+  .pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 210px; display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); box-shadow: 0 10px 30px #0005; }
+  .pop button { text-align: left; border: 0; background: none; color: var(--text); font: inherit; font-size: .86rem; padding: .5rem .7rem; border-radius: 8px; cursor: pointer; }
+  .pop button:hover:not(:disabled) { background: var(--card-2); }
+  .pop button.bad { color: var(--bad); }
+  .pop button:disabled { opacity: .45; cursor: not-allowed; }
   .grow { flex: 1; min-width: 200px; }
   .more { align-self: center; }
   @media (max-width: 900px) {
-    .table { grid-template-columns: 28px 1fr auto; }
-    .row-c > .units, .row-c > .vacs, .row-c > .file, .row-c > .date { display: none; }
-    .acts { grid-column: 2 / -1; justify-content: flex-start; }
+    .table { grid-template-columns: calc(40px + .75rem) 1fr auto; }
+    .row-c > .where, .row-c > .date, .row-c > .st { display: none; }
   }
 </style>
