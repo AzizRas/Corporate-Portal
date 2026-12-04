@@ -30,9 +30,21 @@ const SECTION: Record<string, string> = {
   'навыки': 'skills', 'ключевые навыки': 'skills', 'образование': 'education', 'знание языков': 'languages', 'языки': 'languages',
   'повышение квалификации, курсы': 'courses', 'курсы': 'courses', 'повышение квалификации': 'courses',
   'обо мне': 'about', 'о себе': 'about', 'дополнительная информация': 'additional', 'опыт работы': 'experience',
+  'профессиональные навыки': 'skills', 'навыки и умения': 'skills', 'знание иностранных языков': 'languages', 'иностранные языки': 'languages',
+  'сертификаты': 'courses', 'тренинги': 'courses', 'личные качества': 'about', 'трудовая деятельность': 'experience',
+  // узбекские и английские резюме
+  "ko'nikmalar": 'skills', 'malakalar': 'skills', "ta'lim": 'education', "ma'lumoti": 'education', "ma'lumot": 'education', 'tillar': 'languages',
+  'til bilish': 'languages', 'chet tillari': 'languages', 'kurslar': 'courses', 'sertifikatlar': 'courses', "o'zim haqimda": 'about', 'men haqimda': 'about',
+  "qo'shimcha ma'lumot": 'additional', 'ish tajribasi': 'experience', 'tajriba': 'experience', 'mehnat faoliyati': 'experience',
+  'skills': 'skills', 'key skills': 'skills', 'education': 'education', 'languages': 'languages', 'courses': 'courses', 'certificates': 'courses',
+  'certifications': 'courses', 'about me': 'about', 'summary': 'about', 'additional information': 'additional', 'experience': 'experience', 'work experience': 'experience',
 };
-const STOP = new Set([...Object.keys(SECTION), 'контакты', 'резюме']);
-const isHeading = (l: string) => STOP.has(l.toLowerCase().trim());
+const STOP = new Set([...Object.keys(SECTION), 'контакты', 'резюме', 'contacts', 'aloqa', "bog'lanish"]);
+/** Заголовок раздела без учёта регистра, вида апострофа (o‘ / o' / oʼ) и двоеточия в конце. */
+const headKey = (l: string) => l.toLowerCase().trim().replace(/[‘’ʼ`´]/g, "'").replace(/\s*[:：]$/, '');
+/** «Навыки: Python, SQL» — заголовок и содержимое в одной строке. */
+const inlineHead = (l: string) => { const m = /^([^:：]{3,40})[:：]\s*(.+)$/.exec(l.trim()); return m && SECTION[headKey(m[1])] ? { sec: SECTION[headKey(m[1])], rest: m[2] } : null; };
+const isHeading = (l: string) => STOP.has(headKey(l)) || (!!inlineHead(l) && inlineHead(l)!.sec !== 'experience');
 const isPeriodStart = (l: string) => rePeriodOne.test(l) || rePeriodStart.test(l);
 const SAL = /^(.{3,90}?)\s+(\d[\d\s]{1,11}\d)\s*(\$|usd|долл\w*|сум\w*|uzs|so.?m|₽|руб\w*|€|eur)\s*(на руки|до вычета налогов|gross|net)?\.?$/i;
 
@@ -109,12 +121,13 @@ export function parseProfile(lines: string[], used: Set<number>): ResumeProfile 
 
   // разделы с заголовками
   for (let i = 0; i < lines.length; i++) {
-    const sec = SECTION[lines[i].toLowerCase().trim()];
+    const inl = used.has(i) ? null : inlineHead(lines[i]);
+    const sec = SECTION[headKey(lines[i])] ?? inl?.sec;
     if (!sec || sec === 'experience') continue;
     take(i);
     const idxs: number[] = [];
     for (let j = i + 1; j < lines.length && !isHeading(lines[j]); j++) if (!used.has(j)) idxs.push(j);
-    const body = idxs.map((k) => lines[k]);
+    const body = [...(inl && !SECTION[headKey(lines[i])] ? [inl.rest] : []), ...idxs.map((k) => lines[k])];
     idxs.forEach((k) => used.add(k));
     if (sec === 'about') p.about = body.join(' ');
     else if (sec === 'skills') {
@@ -154,8 +167,8 @@ const profileIsEmpty = (p: ResumeProfile) => !p.experience.length && !p.educatio
 export const hasProfile = (p: ResumeProfile) => !profileIsEmpty(p);
 
 /** Полный разбор: поля формы, профиль и куски текста для ручной раскладки (то, что не вошло в структуру). */
-export function parseResume(text: string): ResumeFields & { profile: ResumeProfile } {
-  const out = parseBasic(text) as ResumeFields & { profile: ResumeProfile };
+export function parseResume(text: string, hint = ''): ResumeFields & { profile: ResumeProfile } {
+  const out = parseBasic(text, hint) as ResumeFields & { profile: ResumeProfile };
   out.profile = emptyProfile();
   if (!text) return out;
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -167,8 +180,9 @@ export function parseResume(text: string): ResumeFields & { profile: ResumeProfi
     if (phoneD && !/[A-Za-zА-Яа-я]/.test(l) && l.replace(/\D/g, '') === phoneD) used.add(i);
     if (/^(контакты|резюме)$/i.test(l)) used.add(i);
     if (out.last_name && out.first_name && l.length <= 60 && l.includes(out.last_name) && l.includes(out.first_name)) used.add(i);
+    if (out.middle_name && l.length <= 60 && l.replace(/\s+/g, ' ').includes(out.middle_name)) used.add(i);
     if (/родил(ся|ась)/i.test(l) && /\d{4}/.test(l)) used.add(i);
-    if (out.city && l.startsWith(out.city)) used.add(i);
+    if (out.city && l.startsWith(out.city) && !/^[\p{L}]/u.test(l.slice(out.city.length))) used.add(i);   // «Ташкент, …», но не «Ташкентский университет»
   });
   out.profile = parseProfile(lines, used);
   const pr = out.profile;
