@@ -183,6 +183,19 @@ test('HR opens a vacancy at once and tells the head; a head request is approved 
  assert.ok(titles.includes('Queue vacancy') && titles.includes('Direct told'), titles.join());
  assert.ok(!titles.includes('Head asks'), 'own requests are in the history, not here');
  assert.ok(!(await call(otherHead, 'GET', '/api/hire/requests/opened-for-me')).json().vacancies.some((v: any) => v.title === 'Direct told'));
+ // the head of a vacancy HR opened directly sees its candidates and the interview plan, even without being invited to the meeting
+ const dc = (await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Direct Plan', email: 'direct-plan@example.test' })).json().applicant.id;
+ const dp = (await call(hr, 'POST', `/api/hire/vacancies/${direct}/applicants`, { applicant_id: dc })).json().pipeline.id;
+ assert.equal((await call(hr, 'POST', `/api/hire/workflow/${dp}/action`, { action: 'call_result', note: 'Ready to meet' })).statusCode, 200);
+ const planned = await call(hr, 'POST', `/api/hire/pipeline/${dp}/interviews`, { starts_local: '2031-06-02T11:00', people: [], kind: 'office' });
+ assert.equal(planned.statusCode, 200, planned.body);
+ const seen = (await call(head, 'GET', '/api/hire/workflow')).json();
+ assert.ok(seen.pipelines.some((p: any) => p.id === dp), 'head sees the candidate');
+ assert.ok(seen.interviews.some((i: any) => i.id === planned.json().interview.id), 'head sees the interview plan');
+ assert.ok(!(await call(otherHead, 'GET', '/api/hire/workflow')).json().interviews.some((i: any) => i.id === planned.json().interview.id), 'another head does not');
+ assert.equal((await call(hr, 'PATCH', `/api/hire/interviews/${planned.json().interview.id}`, { status: 'cancelled' })).statusCode, 200);
+ const withHead = await call(hr, 'POST', `/api/hire/pipeline/${dp}/interviews`, { starts_local: '2031-06-03T11:00', people: [headid], kind: 'final' });
+ assert.equal(withHead.statusCode, 200, 'HR can invite the deciding head: ' + withHead.body);
 
  const candidate = await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Queue Tester', email: 'test-queue@example.test' });
  const assigned = await call(hr, 'POST', `/api/hire/vacancies/${opened.vacancy_id}/applicants`, { applicant_id: candidate.json().applicant.id });

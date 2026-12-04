@@ -448,6 +448,8 @@ export async function hireRoutes(app: FastifyInstance) {
         [title, I(b.dept_id) || null, pos, S(b.description ?? b.requirements, 5000), Math.max(1, I(b.quota) || 1), req.user!.id, I(b.node_id) || null,
           S(b.salary_range, 200), S(b.category, 120), S(b.opening_reason, 500), guided, head]);
       await c.query(`INSERT INTO hire_vacancy_members(vacancy_id,user_id,role) VALUES($1,$2,'recruiter')`, [r.rows[0].id, req.user!.id]);
+      // the head who decides sees the vacancy's candidates and interviews (visibility goes through members)
+      if (head) await c.query(`INSERT INTO hire_vacancy_members(vacancy_id,user_id,role) VALUES($1,$2,'hm') ON CONFLICT (vacancy_id,user_id) DO NOTHING`, [r.rows[0].id, head]);
       await stateLog(c, r.rows[0].id, 'open', req.user!.id);
       return r.rows[0].id as number;
     });
@@ -467,6 +469,7 @@ export async function hireRoutes(app: FastifyInstance) {
       const head = await decider(c, (req.body as any)?.hiring_manager_id);
       if (!head) return 'head_required';
       await c.query('UPDATE hire_vacancies SET guided=true,hiring_manager_id=$2 WHERE id=$1', [id, head]);
+      await c.query(`INSERT INTO hire_vacancy_members(vacancy_id,user_id,role) VALUES($1,$2,'hm') ON CONFLICT (vacancy_id,user_id) DO NOTHING`, [id, head]);
       const rows = (await c.query(`SELECT p.id,p.user_id,p.status_changed_at,s.type FROM hire_pipeline p LEFT JOIN hire_statuses s ON s.id=p.status_id WHERE p.vacancy_id=$1`, [id])).rows;
       for (const p of rows) {
         const step = (STAGE_STEP[p.type] ?? 'resume') as keyof typeof STEP_WAITING;
