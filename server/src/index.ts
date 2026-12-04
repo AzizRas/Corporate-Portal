@@ -14,6 +14,7 @@ import { every, startWorker, stopJobs } from './jobs.js';
 import { registerJobHandlers } from './job-handlers.js';
 import { lintKb, reindexStale } from './kb-rag.js';
 import { getSetting } from './settings.js';
+import { recomputeHireDue } from './hire-flow.js';
 
 async function main() {
   if (config.isProd && !(process.env.DATABASE_URL || process.env.POSTGRES_URL)) {
@@ -23,6 +24,8 @@ async function main() {
   await migrate();
   await ensureBase();
   await seedHireTemplates().then((n) => n && console.log(`[portal] добавлено шаблонов найма: ${n}`)).catch((e) => console.error('[hire-templates]', e));
+  // step deadlines of guided hiring: filled after migration 048, then kept by every move; cheap, so recomputed on every start
+  await recomputeHireDue().catch((e) => console.error('[hire-due]', e));
   const app = await buildApp();
   await app.listen({ port: config.port, host: '0.0.0.0' });
   console.log(`[portal] http://localhost:${config.port}`);

@@ -8,6 +8,7 @@ process.env.ADMIN_PASSWORD='admin-test-1';
 process.env.UPLOAD_DIR='/tmp/portal-test-hire-workflow';
 let app:any,pool:pg.Pool,hr:string,head:string,otherHead:string,admin:string,op:string,manager:string;
 let pid:number,aid:number,vid:number,hrid:number,headid:number;
+const state=async(id:number)=>(await pool.query('SELECT flow_step,waiting_on,due_at,step_entered_at,ai_state FROM hire_pipeline WHERE id=$1',[id])).rows[0];
 const call=(cookie:string,method:string,url:string,payload?:any)=>app.inject({method,url,headers:{cookie},payload});
 async function login(login:string,password='demo12345') {const r=await app.inject({method:'POST',url:'/api/login',payload:{login,password}});assert.equal(r.statusCode,200,r.body);return r.headers['set-cookie'].split(';')[0];}
 before(async()=>{
@@ -41,6 +42,9 @@ test('vacancy approval is atomic, rejection reason required, candidates cannot s
  assert.deepEqual((await call(head,'GET','/api/hire/workflow')).json().vacancies,[],'department head does not get HR vacancy controls');
  const a=await call(hr,'POST','/api/hire/applicants',{first_name:'Workflow',last_name:'Candidate',phone:'+998901110999'});assert.equal(a.statusCode,200,a.body);aid=a.json().applicant.id;
  const p=await call(hr,'POST',`/api/hire/vacancies/${vid}/applicants`,{applicant_id:aid});assert.equal(p.statusCode,200,p.body);pid=p.json().pipeline.id;
+ assert.equal((await pool.query('SELECT hiring_manager_id FROM hire_vacancies WHERE id=$1',[vid])).rows[0].hiring_manager_id,headid,'the head who asked for the vacancy decides on its candidates');
+ let st=await state(pid);
+ assert.equal(st.waiting_on,'hr');assert.equal(st.ai_state,'none');assert.ok(st.due_at>st.step_entered_at,'new candidate gets a deadline');
  assert.equal((await call(hr,'POST',`/api/hire/workflow/${pid}/action`,{action:'screen'})).statusCode,409);
  assert.equal((await call(hr,'POST',`/api/hire/workflow/${pid}/action`,{action:'start',start_date:'2031-01-01'})).statusCode,409);
  const hired=(await pool.query("SELECT id FROM hire_statuses WHERE type='hired' LIMIT 1")).rows[0].id;
@@ -49,9 +53,19 @@ test('vacancy approval is atomic, rejection reason required, candidates cannot s
  await pool.query(`INSERT INTO hire_resumes(applicant_id,filename,mime,size,data,created_by) VALUES($1,'cv.txt','text/plain',2,$2,$3)`,[aid,Buffer.from('CV'),hrid]);
  await pool.query(`INSERT INTO hire_applicant_profile(applicant_id,data,raw_text,source,updated_by) VALUES($1,'{}','Sales experience','manual',$2)`,[aid,hrid]);
  await pool.query(`INSERT INTO hire_ai_reviews(pipeline_id,applicant_id,result,model,created_by) VALUES($1,$2,'{"summary":"Suitable","score":80}','test',$3)`,[pid,aid,hrid]);
+ assert.equal((await state(pid)).ai_state,'fresh');
+ await pool.query(`UPDATE hire_applicant_profile SET updated_at=now()+interval '1 second' WHERE applicant_id=$1`,[aid]);
+ assert.equal((await state(pid)).ai_state,'stale','profile edited after the review');
+ assert.equal((await call(hr,'POST',`/api/hire/workflow/${pid}/action`,{action:'screen'})).json().error,'approval_ai_required');
+ await pool.query(`INSERT INTO hire_ai_reviews(pipeline_id,applicant_id,result,model,created_by,created_at) VALUES($1,$2,'{"summary":"Suitable","score":80}','test',$3,now()+interval '2 seconds')`,[pid,aid,hrid]);
+ assert.equal((await state(pid)).ai_state,'fresh');
+ assert.ok((await call(hr,'GET','/api/hire/workflow')).json().pipelines.find((x:any)=>x.id===pid).has_ai);
+ const before=await state(pid);
  assert.equal((await call(hr,'POST',`/api/hire/workflow/${pid}/action`,{action:'screen'})).statusCode,200);
  assert.equal((await call(hr,'POST',`/api/hire/workflow/${pid}/action`,{action:'phone',note:' '})).statusCode,409);
  assert.equal((await call(hr,'POST',`/api/hire/workflow/${pid}/action`,{action:'phone',note:'Phone screening passed'})).statusCode,200);
+ st=await state(pid);
+ assert.equal(st.flow_step,'interview');assert.equal(st.waiting_on,'hr');assert.ok(st.step_entered_at>before.step_entered_at,'entering a step restarts its clock');
 });
 test('interview reminders survive repeats, rescheduling and cancellation; conclusions required',async()=>{
  const {interviewReminders}=await import('../src/hire-reminders.js');
@@ -76,11 +90,18 @@ test('interview reminders survive repeats, rescheduling and cancellation; conclu
 test('department head makes decision and sends approved candidate to admin for onboarding',async()=>{
  const r=await call(hr,'POST',`/api/hire/pipeline/${pid}/approval`,{reviewer_id:headid,summary:'Recommend hiring'});assert.equal(r.statusCode,200,r.body);
  const approval=r.json().approval.id;
+ for(const action of ['approve','decline','onboard','submit']){
+  const bypass=await call(hr,'POST',`/api/hire/workflow/${pid}/action`,{action,start_date:'2031-05-20',note:'skip head'});
+  assert.equal(bypass.statusCode,409,bypass.body);assert.equal(bypass.json().error,'stale',`HR cannot ${action} through the action endpoint`);
+ }
+ assert.equal((await pool.query('SELECT flow_step FROM hire_pipeline WHERE id=$1',[pid])).rows[0].flow_step,'decision');
+ assert.equal((await state(pid)).waiting_on,'head','the decision is now waiting for the head');
  assert.equal((await call(hr,'POST',`/api/hire/approvals/${approval}/decision`,{status:'approved'})).statusCode,404);
  assert.equal((await call(head,'POST',`/api/hire/approvals/${approval}/decision`,{status:'rejected',reason:''})).statusCode,400);
  assert.equal((await call(head,'POST',`/api/hire/approvals/${approval}/decision`,{status:'approved'})).statusCode,400,'approval requires a valid start date');
  assert.equal((await call(head,'POST',`/api/hire/approvals/${approval}/decision`,{status:'approved',start_date:'2031-05-20'})).statusCode,200);
  assert.equal((await pool.query('SELECT flow_step,start_date FROM hire_pipeline WHERE id=$1',[pid])).rows[0].flow_step,'ready');
+ assert.equal((await state(pid)).waiting_on,'admin');
  assert.equal((await pool.query('SELECT start_date::text FROM hire_pipeline WHERE id=$1',[pid])).rows[0].start_date,'2031-05-20');
  assert.equal((await call(hr,'POST',`/api/hire/pipeline/${pid}/onboard`,{})).statusCode,403);
  const meta=(await call(admin,'GET',`/api/hire/pipeline/${pid}/onboard`)).json();
@@ -88,6 +109,7 @@ test('department head makes decision and sends approved candidate to admin for o
  const onboard=await call(admin,'POST',`/api/hire/pipeline/${pid}/onboard`,{...meta.prefill,node_id:node,course_id:null});assert.equal(onboard.statusCode,200,onboard.body);
  assert.ok((await call(head,'GET','/api/hire/workflow')).json().pipelines.some((p:any)=>p.id===pid),'head still sees the hired person');
  assert.equal((await pool.query('SELECT flow_step FROM hire_pipeline WHERE id=$1',[pid])).rows[0].flow_step,'hired');
+ const done=await state(pid);assert.equal(done.waiting_on,null);assert.equal(done.due_at,null);
  assert.equal((await call(admin,'POST',`/api/hire/pipeline/${pid}/onboard`,{...meta.prefill,node_id:node})).statusCode,409);
 });
 
@@ -143,6 +165,7 @@ test('HR vacancy requests open once on department approval and join the queue', 
  assert.equal(queueResponse.statusCode, 200, queueResponse.body);
  const queue = queueResponse.json(), row = queue.pipelines.find((p: any) => p.id === pipelineId);
  assert.equal(row.flow_step, 'interview');
+ assert.equal(row.waiting_on, 'hr');
  assert.deepEqual(row.head_ids, [headid]);
  assert.ok(row.queue_date > queue.today);
  assert.equal(queue.vacancies.find((v: any) => v.id === opened.vacancy_id).hh_url, 'https://hh.uz/vacancy/123');

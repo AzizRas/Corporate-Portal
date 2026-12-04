@@ -9,6 +9,7 @@ import { q, tx } from '../db.js';
 import { audit, hasRole, isLead, requireAuth, requireRole, teamIds, type AuthUser } from '../auth.js';
 import { chainOf, logEmployment, membershipChanged, orgNodes, pathName, placeUser, syncManager, syncUserDept } from '../org-core.js';
 import { getSetting, tzDate } from '../settings.js';
+import { transition } from '../hire-flow.js';
 import { notify } from '../notify.js';
 import { hashPasswordAsync } from '../security.js';
 import { POSITIONS } from '../model.js';
@@ -123,17 +124,14 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
            b.lang === 'uz' ? 'uz' : 'ru', String(b.phone ?? p.phone ?? '').slice(0, 40) || null, start, isDay(b.birthday) ? b.birthday : p.birthday, pol.start, pol.end])).rows[0].id as number;
         for (const r of roles) await c.query('INSERT INTO user_roles VALUES($1,$2) ON CONFLICT DO NOTHING', [id, r]);
         await c.query('UPDATE hire_pipeline SET user_id=$2, hired_at=COALESCE(hired_at, now()) WHERE id=$1', [pid, id]);
-        if (p.guided) {
-          await c.query("UPDATE hire_pipeline SET flow_step='hired' WHERE id=$1",[pid]);
-          await c.query("INSERT INTO hire_flow_log(pipeline_id,step,by_id) VALUES($1,'hired',$2)",[pid,me.id]);
-        }
+        if (p.guided) await transition(c, pid, 'onboard', me.id, { today: tzDate() });     // also moves the board stage to «Принят»
         await c.query('UPDATE hire_applicants SET user_id=$2 WHERE id=$1', [p.applicant_id, id]);
         await c.query(`UPDATE hire_offers SET status='accepted', updated_at=now() WHERE pipeline_id=$1 AND status<>'accepted'`, [pid]);
         if (salary !== null) await c.query('INSERT INTO employee_compensation(user_id,base_salary,effective_from,note,created_by) VALUES($1,$2,$3,$4,$5)', [id, salary, start, 'оффер', me.id]);
         if (probEnd) await c.query('INSERT INTO probations(user_id,starts_on,ends_on) VALUES($1,$2,$3)', [id, start, probEnd]);
         // карточка переходит на этап «Принят», если ещё не там
         const hiredSt = (await c.query(`SELECT id FROM hire_statuses WHERE type='hired' AND active ORDER BY ord LIMIT 1`)).rows[0];
-        if (hiredSt && p.status_type !== 'hired') {
+        if (hiredSt && !p.guided && p.status_type !== 'hired') {
           await c.query('UPDATE hire_pipeline SET status_id=$2, status_changed_at=now() WHERE id=$1', [pid, hiredSt.id]);
           await c.query('UPDATE hire_stage_history SET left_at=now() WHERE pipeline_id=$1 AND left_at IS NULL', [pid]);
           await c.query('INSERT INTO hire_stage_history(pipeline_id,status_id,by_id) VALUES($1,$2,$3)', [pid, hiredSt.id, me.id]);

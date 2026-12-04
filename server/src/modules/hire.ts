@@ -1,4 +1,4 @@
-import { setHireStep } from '../hire-flow.js';
+import { recomputeHireDue, refreshDue, transition } from '../hire-flow.js';
 import { orgNodes, pathName } from '../org-core.js';
 import crypto from 'node:crypto';
 // Найм: вакансии, воронка по этапам, кандидаты, заявки руководителей, встречи, офферы, отчёты.
@@ -10,7 +10,7 @@ import { q, tx } from '../db.js';
 import { audit, hasRole, requireRole, type AuthUser, isLead, requireLead } from '../auth.js';
 import { config } from '../config.js';
 import { notify } from '../notify.js';
-import { getSetting, setSetting } from '../settings.js';
+import { getSetting, setSetting, tzDate } from '../settings.js';
 import { POSITIONS } from '../model.js';
 import { pathFor } from './path.js';
 import { extractResumePhoto, extractText, resumeKind } from './hire-parse.js';
@@ -284,7 +284,10 @@ export async function hireRoutes(app: FastifyInstance) {
   app.patch('/api/hire/settings', ADMIN, async (req) => {
     const b = (req.body ?? {}) as any;
     if (typeof b.hm_contacts === 'boolean') await setSetting('hire_hm_contacts', b.hm_contacts);
-    if (Array.isArray(b.workdays)) await setSetting('hire_workdays', b.workdays.map(Number).filter((n: number) => n >= 1 && n <= 7));
+    if (Array.isArray(b.workdays)) {
+      await setSetting('hire_workdays', b.workdays.map(Number).filter((n: number) => n >= 1 && n <= 7));
+      await recomputeHireDue();          // step deadlines count working days
+    }
     return { ok: true };
   });
 
@@ -301,6 +304,10 @@ export async function hireRoutes(app: FastifyInstance) {
     }
     return v;
   };
+  // holidays move step deadlines (due_at counts working days)
+  app.addHook('onResponse', async (req, reply) => {
+    if (req.method !== 'GET' && reply.statusCode < 300 && req.url.split('?')[0].startsWith('/api/hire/cfg/holidays')) await recomputeHireDue().catch((e) => req.log.error(e));
+  });
   app.post('/api/hire/cfg/statuses/reorder', ADMIN, async (req, reply) => {
     const ids = (req.body as any)?.ids;
     if (!Array.isArray(ids)) return err(reply, 400, 'invalid');
@@ -351,11 +358,12 @@ export async function hireRoutes(app: FastifyInstance) {
   const stateLog = (c: any, vid: number, state: string, uid: number) => c.query('INSERT INTO hire_vacancy_states(vacancy_id,state,by_id) VALUES($1,$2,$3)', [vid, state, uid]);
   async function openRequestVacancy(c: import('pg').PoolClient, rq: any, owner: number, reviewer: number, overrides: any = {}, decidedBy = owner) {
     const d = rq.data, pos = S(overrides.position_code, 10);
-    const vacancy = (await c.query(`INSERT INTO hire_vacancies(title,dept_id,position_code,description,quota,owner_id,node_id,salary_range,category,opening_reason,guided)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+    // reviewer — whoever approved or asked for the vacancy on the department's side; decides on its candidates
+    const vacancy = (await c.query(`INSERT INTO hire_vacancies(title,dept_id,position_code,description,quota,owner_id,node_id,salary_range,category,opening_reason,guided,hiring_manager_id)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
       [S(overrides.title || d.title, 120) || `Заявка №${rq.id}`, I(overrides.dept_id) || I(d.dept_id) || null, pos && POSITIONS[pos] ? pos : null,
         S(d.description, 5000), Math.max(1, I(d.quota) || 1), owner, I(overrides.node_id) || rq.node_id || null,
-        S(d.salary_range, 200), S(d.category, 120), S(d.opening_reason, 500), !!d.guided])).rows[0].id as number;
+        S(d.salary_range, 200), S(d.category, 120), S(d.opening_reason, 500), !!d.guided, reviewer])).rows[0].id as number;
     await c.query(`INSERT INTO hire_vacancy_members(vacancy_id,user_id,role) VALUES($1,$2,'recruiter')`, [vacancy, owner]);
     if (reviewer !== owner) await c.query(`INSERT INTO hire_vacancy_members(vacancy_id,user_id,role) VALUES($1,$2,'hm')`, [vacancy, reviewer]);
     await stateLog(c, vacancy, 'open', decidedBy);
@@ -986,6 +994,7 @@ export async function hireRoutes(app: FastifyInstance) {
     const pid = await tx(async (c) => {
       const r = await c.query('INSERT INTO hire_pipeline(applicant_id,vacancy_id,status_id,created_by) VALUES($1,$2,$3,$4) RETURNING id', [aid, v.id, st.id, req.user!.id]);
       await c.query('INSERT INTO hire_stage_history(pipeline_id,status_id,by_id) VALUES($1,$2,$3)', [r.rows[0].id, st.id, req.user!.id]);
+      await refreshDue(c, [r.rows[0].id]);          // guided: waiting on HR, first deadline
       return r.rows[0].id as number;
     });
     return { pipeline: (await q('SELECT * FROM hire_pipeline WHERE id=$1', [pid])).rows[0] };
@@ -1091,10 +1100,7 @@ export async function hireRoutes(app: FastifyInstance) {
         reminder_version=reminder_version+CASE WHEN $9 THEN 1 ELSE 0 END,scheduled_at=CASE WHEN $9 THEN now() ELSE scheduled_at END WHERE id=$7 RETURNING *`,
         [start,Math.max(5,Math.min(600,I(b.duration_min)||cur.duration_min)),b.place===undefined?cur.place:S(b.place,200),b.link===undefined?cur.link:S(b.link,300),b.note===undefined?cur.note:S(b.note,1000),st,cur.id,outcome,reset])).rows[0];
       if(p.guided && st==='done') {
-        if(cur.kind==='phone') {
-          await c.query('UPDATE hire_pipeline SET phone_summary=$2 WHERE id=$1',[p.id,outcome]);
-          await setHireStep(c,p.id,'interview',req.user!.id,outcome);
-        }
+        if(cur.kind==='phone') await transition(c,p.id,'phone_done',req.user!.id,{note:outcome,today:tzDate()});
         await c.query(`INSERT INTO hire_flow_log(pipeline_id,step,note,by_id) VALUES($1,'interview_done',$2,$3)`,[p.id,outcome,req.user!.id]);
       }
       return {interview:row};
