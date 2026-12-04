@@ -90,6 +90,12 @@ test('interview reminders survive repeats, rescheduling and cancellation; conclu
 test('department head makes decision and sends approved candidate to admin for onboarding',async()=>{
  const r=await call(hr,'POST',`/api/hire/pipeline/${pid}/approval`,{reviewer_id:headid,summary:'Recommend hiring'});assert.equal(r.statusCode,200,r.body);
  const approval=r.json().approval.id;
+ const mine=(await call(head,'GET','/api/hire/decisions')).json();
+ const item=mine.candidates.find((c:any)=>c.approval_id===approval);
+ assert.ok(item,'the head sees the candidate in «Mening qarorlarim»');
+ assert.equal(item.summary,'Recommend hiring');assert.ok(item.snapshot.interviews.length,'with the interview conclusions');
+ assert.ok(!(await call(otherHead,'GET','/api/hire/decisions')).json().candidates.some((c:any)=>c.approval_id===approval),'another head does not');
+ assert.equal((await call(op,'GET','/api/hire/decisions')).statusCode,403,'an operator has no decisions');
  for(const action of ['approve','decline','onboard','submit']){
   const bypass=await call(hr,'POST',`/api/hire/workflow/${pid}/action`,{action,start_date:'2031-05-20',note:'skip head'});
   assert.equal(bypass.statusCode,409,bypass.body);assert.equal(bypass.json().error,'stale',`HR cannot ${action} through the action endpoint`);
@@ -100,6 +106,7 @@ test('department head makes decision and sends approved candidate to admin for o
  assert.equal((await call(head,'POST',`/api/hire/approvals/${approval}/decision`,{status:'rejected',reason:''})).statusCode,400);
  assert.equal((await call(head,'POST',`/api/hire/approvals/${approval}/decision`,{status:'approved'})).statusCode,400,'approval requires a valid start date');
  assert.equal((await call(head,'POST',`/api/hire/approvals/${approval}/decision`,{status:'approved',start_date:'2031-05-20'})).statusCode,200);
+ assert.ok(!(await call(head,'GET','/api/hire/decisions')).json().candidates.some((c:any)=>c.approval_id===approval),'decided — gone from the list');
  assert.equal((await pool.query('SELECT flow_step,start_date FROM hire_pipeline WHERE id=$1',[pid])).rows[0].flow_step,'ready');
  assert.equal((await state(pid)).waiting_on,'admin');
  assert.equal((await pool.query('SELECT start_date::text FROM hire_pipeline WHERE id=$1',[pid])).rows[0].start_date,'2031-05-20');
@@ -137,6 +144,12 @@ test('HR vacancy requests open once on department approval and join the queue', 
  const submitted = await request('Queue vacancy');
  assert.equal(submitted.statusCode, 200, submitted.body);
  const rid = submitted.json().request.id;
+ const waiting = (await call(head, 'GET', '/api/hire/decisions')).json().requests.find((r: any) => r.id === rid);
+ assert.ok(waiting, 'the department head sees the vacancy request in «Mening qarorlarim»');
+ assert.equal(waiting.data.title, 'Queue vacancy'); assert.ok(waiting.dept_ru);
+ assert.ok(!(await call(otherHead, 'GET', '/api/hire/decisions')).json().requests.some((r: any) => r.id === rid));
+ const link = (await pool.query(`SELECT link FROM notifications WHERE user_id=$1 AND title LIKE '%Queue vacancy%' ORDER BY id DESC LIMIT 1`, [headid])).rows[0]?.link;
+ assert.equal(link, '#/team/hire?tab=decisions', 'the notification opens the decisions list');
  const decide = (cookie: string, id: number, status: string, note = '') => call(cookie, 'POST', `/api/hire/requests/${id}/approval`, { status, note });
  assert.equal((await decide(otherHead, rid, 'approved')).statusCode, 403);
  assert.equal((await call(hr, 'POST', `/api/hire/requests/${rid}/accept`, {})).statusCode, 409);
@@ -144,6 +157,7 @@ test('HR vacancy requests open once on department approval and join the queue', 
  assert.deepEqual(approvals.map(response => response.statusCode).sort(), [200, 403], approvals.map(response => response.body).join(' '));
  const requests = () => call(hr, 'GET', '/api/hire/requests').then(response => response.json().requests);
  const opened = (await requests()).find((r: any) => r.id === rid);
+ assert.ok(!(await call(head, 'GET', '/api/hire/decisions')).json().requests.some((r: any) => r.id === rid), 'approved — gone from the list');
  assert.equal(opened.vacancy_state, 'open');
  assert.equal(opened.approval_reviewer_id, headid);
  assert.ok(opened.vacancy_id);
