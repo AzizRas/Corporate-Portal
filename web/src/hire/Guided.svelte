@@ -14,6 +14,8 @@
   import Queue from './Queue.svelte';
   import Decisions from './Decisions.svelte';
   import Interviews from './Interviews.svelte';
+  import NotifyBell from '../components/NotifyBell.svelte';
+  import { notif } from '../lib/notify.svelte';
   const uz = $derived(app.lang==='uz');
   const tr=(a:string,b:string)=>uz?a:b;
   const hr=$derived(app.user?.roles.includes('hr')??false), admin=$derived(has('admin'));
@@ -98,6 +100,15 @@
   let decisionsCount=$state<number|null>(null);
   const decider=$derived(!hr||has('head'));
   const decisionsTab=$derived(decider?[['decisions',tr('Mening qarorlarim','Мои решения')]]:[]);
+  // HR: requests from department heads that wait for HR (shown on the «Вакансии» tab); refreshed when a notification arrives and every minute
+  let reqCount=$state(0);
+  const hrWaits=(r:any)=>r.data?.guided&&r.status==='new'&&(!r.approval_status||r.approval_status==='approved'||r.approval_status==='unassigned');
+  async function countRequests(){if(!hr)return;try{reqCount=(await api.get('/api/hire/requests')).requests.filter(hrWaits).length;}catch{/* keep the last count */}}
+  $effect(()=>{void notif.unread;void tab;countRequests();});
+  // a new notification (a head's request, a decision): the open queue shows it without a reload
+  let seenUnread=-1;
+  $effect(()=>{const n=notif.unread;if(seenUnread>=0&&n>seenUnread&&tab==='queue')void queue?.refresh();seenUnread=n;});
+  onMount(()=>{const t=setInterval(()=>{if(!document.hidden)countRequests();},60000);return()=>clearInterval(t);});
   const tabs=$derived(hr
     ? [...(standalone?[['queue',tr('Navbat','Очередь')]]:[]),...decisionsTab,['vacancies',tr('Vakansiyalar','Вакансии')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]
     : [...decisionsTab,['vacancies',tr('Vakansiyalar','Вакансии')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]);
@@ -115,7 +126,8 @@
 </section>{/if}
 {#if !standalone || tab!=='vacancies' || hr}<nav class="guide-tabs" aria-label={tr('Ishga qabul qilish bo‘limlari','Разделы найма')}>
   {#if standalone}<a class="btn" href="#/team">← {tr('Mening jamoam','Моя команда')}</a>{/if}
-  {#each tabs as t}<button class="btn" class:grad={tab===t[0]} aria-current={tab===t[0]?'page':undefined} onclick={()=>goTab(t[0])}>{t[1]}{t[0]==='interviews'&&data?` (${openInterviews.length})`:''}{t[0]==='decisions'&&decisionsCount?` (${decisionsCount})`:''}</button>{/each}
+  {#each tabs as t}<button class="btn" class:grad={tab===t[0]} aria-current={tab===t[0]?'page':undefined} onclick={()=>goTab(t[0])}>{t[1]}{t[0]==='interviews'&&data?` (${openInterviews.length})`:''}{t[0]==='decisions'&&decisionsCount?` (${decisionsCount})`:''}{#if t[0]==='vacancies'&&hr&&reqCount}<span class="req-badge" title={tr('HR tasdig‘ini kutayotgan arizalar','Заявки, ожидающие HR')}>{reqCount}</span>{/if}</button>{/each}
+  {#if standalone}<span class="team-bell"><NotifyBell /></span>{/if}
 </nav>{/if}
 {#if error&&!modal}<div class="alert" role="alert">{error} <button class="btn" onclick={load}>{tr('Qayta urinish','Повторить')}</button></div>{/if}
 {#if tab==='queue' && hr}<Queue bind:this={queue} bind:vacancyId={vacancyFilter} onaction={show} onadd={id=>modal={kind:'add',p:{id}}} onrequest={()=>newRequest=true} onrequests={()=>goTab('requests')} />
@@ -222,7 +234,9 @@
   .guide-intro { margin-bottom: 1rem; } .guide-intro p { margin: .6rem 0; }
   .candidate-tabs { margin-bottom:.75rem; } .candidate-filters { align-items:end; margin-bottom:1rem; } .candidate-filters .f { min-width:min(20rem,100%); } .add-candidate { align-self:end; } .danger { color:var(--danger,#e66); }
   .next-step { display:grid; gap:.65rem; padding:1rem; border:1px solid var(--border); border-radius:.8rem; background:var(--card-2); } .next-step h3,.next-step p { margin:0; }
-  .guide-tabs,.guide-actions { display:flex;flex-wrap:wrap;gap:.65rem; } .guide-tabs { margin:1rem 0 1.5rem; }
+  .guide-tabs,.guide-actions { display:flex;flex-wrap:wrap;gap:.65rem; }
+  .team-bell { margin-left:auto; display:inline-flex; align-items:center; }
+  .req-badge { margin-left:.4rem; min-width:1.4em; padding:0 .4em; border-radius:999px; background:var(--bad); color:#fff; font-size:.8em; line-height:1.4em; display:inline-block; text-align:center; } .guide-tabs { margin:1rem 0 1.5rem; }
   .next { font-weight:650;background:var(--card-2);padding:.8rem 1rem;border-radius:.65rem;border-left:3px solid var(--accent); }
   summary { cursor:pointer;font-weight:600; } details { border-top:1px solid var(--border);padding-top:.8rem; }
   details p { white-space:pre-wrap; } p { overflow-wrap:anywhere; } h2 { font-size:1.2rem; }

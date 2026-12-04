@@ -692,7 +692,7 @@ export async function hireRoutes(app: FastifyInstance) {
     if (guidedBy === 'head') {
       const row = (await q('INSERT INTO hire_requests(requester_id,data,node_id) VALUES($1,$2,$3) RETURNING *', [req.user!.id, JSON.stringify(clean), node])).rows[0];
       const hrs = (await q(`SELECT DISTINCT user_id FROM user_roles WHERE role='hr'`)).rows.map((x) => x.user_id as number);
-      await notify(hrs, 'hire', `Заявка на вакансию: ${S(clean.title, 80)}`, `От руководителя: ${req.user!.name}. Нужно одобрить`, '#/team/hire?tab=requests');
+      await notify(hrs, 'hire', `Заявка на вакансию: ${S(clean.title, 80)}`, `От руководителя: ${req.user!.name} — нужно одобрить`, '#/team/hire?tab=requests');
       return { request: row };
     }
     reviewer ??= deptId == null ? null : (await q(`SELECT n.head_user_id AS id FROM org_nodes n WHERE n.dept_id=$1 AND n.head_user_id IS NOT NULL AND n.head_user_id<>$2 AND NOT n.archived ORDER BY (n.kind='dept') DESC,n.id LIMIT 1`, [deptId, req.user!.id])).rows[0]?.id ?? null;

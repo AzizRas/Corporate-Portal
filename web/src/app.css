@@ -304,6 +304,7 @@ h1, h2, h3 { letter-spacing: -.015em; }
 .shell.hire-standalone { display: block; min-height: 100vh; }
 .hire-standalone .main.hire-main { width: 100%; max-width: none; min-height: 100vh; padding: 0; }
 .hire-standalone .ac-fab, .hire-standalone .ac { display: none !important; }
+.toasts.toasts-hire { top: auto; bottom: 18px; z-index: 1950; }   /* portal notifications in «Моя команда → Подбор»: above the vacancy overlay, below the hiring toasts at the top */
 .hire-standalone .guide-tabs { margin: 0; padding: 12px 28px 0; border-bottom: 1px solid var(--border); }
 .hire-standalone .guide-tabs > button { border-radius: 8px 8px 0 0; }
 .hire-standalone .hf-dashboard { padding: 24px 28px 0; }

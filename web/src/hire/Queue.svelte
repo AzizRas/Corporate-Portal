@@ -33,6 +33,8 @@
   let loadNumber = 0;
   const vacancies = $derived(data?.vacancies ?? []);
   const vacancy = $derived(vacancies.find(v => v.id === vacancyId));
+  // a department head asked to open a vacancy and only HR can approve it: not hidden in the collapsed list below
+  const hrRequests = $derived(requests.filter((r: any) => r.data.guided && r.status === 'new' && (!r.approval_status || r.approval_status === 'approved' || r.approval_status === 'unassigned')));
   const pendingRequests = $derived(requests.filter(r => r.data.guided && r.status === 'new' && r.approval_status !== 'rejected'));
   const rejectedRequests = $derived(requests.filter(r => r.data.guided && r.approval_status === 'rejected'));
   const buckets = $derived([
@@ -242,6 +244,13 @@
         <button type="button" class="btn" onclick={() => editingLink = false}>{tr('Bekor qilish', 'Отмена')}</button>
       </form>
     {/if}
+    {#if !vacancyId && hrRequests.length}
+      <section class="card req-alert" role="status">
+        <b>{tr('Bo‘lim rahbarlari vakansiya ochishni so‘ramoqda', 'Руководители просят открыть вакансию')}: {hrRequests.length}</b>
+        <ul>{#each hrRequests.slice(0, 5) as r (r.id)}<li>{r.data.title || '#' + r.id}{(r as any).requester ? ` · ${(r as any).requester}` : ''}</li>{/each}</ul>
+        <button class="btn sm grad" onclick={onrequests}>{tr('Ko‘rib chiqish', 'Рассмотреть')}</button>
+      </section>
+    {/if}
     {#if !vacancyId && (pendingRequests.length || rejectedRequests.length)}
       <details class="approvals">
         <summary>{tr('Vakansiya arizalari', 'Заявки на вакансии')} · {pendingRequests.length} {tr('kutilmoqda', 'ожидают')} · {rejectedRequests.length} {tr('rad etilgan', 'отклонено')}</summary>
@@ -385,4 +394,7 @@
     .queue-body.split { grid-template-columns: 1fr; }
     .split .queue-list { max-height: 28vh; }
   }
+  .req-alert { display:flex; flex-direction:column; gap:.5rem; border-color: var(--bad); margin-bottom: 1rem; }
+  .req-alert ul { margin:0; padding-left:1.2rem; }
+  .req-alert .btn { align-self:flex-start; }
 </style>
