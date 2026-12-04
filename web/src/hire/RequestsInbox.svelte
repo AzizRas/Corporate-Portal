@@ -8,7 +8,9 @@
   import { notif } from '../lib/notify.svelte';
   import { errText, fmtD, toast } from './store.svelte';
 
-  let { mode, onnew, oncount }: { mode: 'head' | 'hr'; onnew: () => void; oncount?: (n: number) => void } = $props();
+  let { mode, onnew, oncount, freshSince = '' }: { mode: 'head' | 'hr'; onnew: () => void; oncount?: (n: number) => void; freshSince?: string } = $props();
+  // answered / opened since the head last looked (the tab badge): marked «Новое» and shown first
+  const isNew = (at: string | null | undefined) => !!freshSince && !!at && Date.parse(at) >= Date.parse(freshSince);
   const tr = (uz: string, ru: string) => (app.lang === 'uz' ? uz : ru);
 
   type Req = { id: number; data: { title?: string; quota?: number; salary_range?: string; description?: string; guided?: boolean; opening_reason?: string; reason_note?: string; start_date?: string }; replaces_name?: string | null; status: string; note: string | null;
@@ -32,7 +34,7 @@
 
   const hrWaits = (r: Req) => r.status === 'new' && r.approval_status !== 'pending' && r.approval_status !== 'rejected';
   const waiting = $derived(mode === 'hr' ? reqs.filter(hrWaits) : []);
-  const history = $derived(mode === 'hr' ? reqs.filter((r) => !hrWaits(r)) : reqs);
+  const history = $derived(mode === 'hr' ? reqs.filter((r) => !hrWaits(r)) : [...reqs].sort((a, b) => Number(isNew(b.decided_at)) - Number(isNew(a.decided_at))));
   $effect(() => { oncount?.(waiting.length); });
 
   function reqStatus(r: Req): { cls: string; text: string } {
@@ -103,8 +105,8 @@
   {#if mode === 'head' && opened.length}
     <h2>{tr('HR siz uchun ochgan vakansiyalar', 'Вакансии, открытые HR для вас')}</h2>
     {#each opened as v (v.id)}
-      <article class="card item note-item">
-        <div class="top"><b>{v.title}</b><small class="muted">{fmtD(v.created_at)}</small></div>
+      <article class="card item note-item" class:fresh={isNew(v.created_at)}>
+        <div class="top"><b>{v.title}{#if isNew(v.created_at)} <span class="new">{tr('Yangi', 'Новое')}</span>{/if}</b><small class="muted">{fmtD(v.created_at)}</small></div>
         <p class="muted">{tr('Ochdi', 'Открыл(а)')}: {v.opened_by} · {tr('Soni', 'Количество')}: {v.quota} · {vacState(v.state)}</p>
         <p>{tr('Bu vakansiya nomzodlari bo‘yicha qarorni siz qabul qilasiz — ular «Mening qarorlarim»da paydo bo‘ladi.', 'Решения по кандидатам этой вакансии принимаете вы — они появятся в «Мои решения».')}</p>
         <a class="btn sm" href={`#/team/hire?tab=vacancies&open=${v.id}`}>{tr('Vakansiyani ochish', 'Открыть вакансию')}</a>
@@ -116,8 +118,8 @@
   {#if !history.length}<p class="card muted">{mode === 'head' ? tr('Siz hali ariza yaratmagansiz.', 'Вы ещё не создавали заявок.') : tr('Tarix bo‘sh.', 'История пуста.')}</p>{/if}
   {#each history as r (r.id)}
     {@const s = reqStatus(r)}
-    <article class="card item">
-      <div class="top"><b>{r.data.title || '#' + r.id}</b><span class="st {s.cls}">{s.text}</span></div>
+    <article class="card item" class:fresh={mode === 'head' && isNew(r.decided_at)}>
+      <div class="top"><b>{r.data.title || '#' + r.id}{#if mode === 'head' && isNew(r.decided_at)} <span class="new">{tr('Yangi', 'Новое')}</span>{/if}</b><span class="st {s.cls}">{s.text}</span></div>
       <p class="muted">{mode === 'hr' ? `${tr('Kimdan', 'От')}: ${r.requester} · ` : ''}{tr('Yaratilgan', 'Создана')}: {fmtD(r.created_at)}{r.data.quota ? ` · ${tr('Soni', 'Количество')}: ${r.data.quota}` : ''}{r.decided_at ? ` · ${tr('Qaror', 'Решение')}: ${fmtD(r.decided_at)}${r.decided_by_name ? ` (${r.decided_by_name})` : ''}` : ''}</p>
       {#if s.cls === 'bad' && why(r)}<p class="reason"><b>{tr('Sabab', 'Причина')}:</b> {why(r)}</p>{/if}
       {#if r.status === 'accepted' && r.vacancy_id}<p class="muted">{tr('Vakansiya', 'Вакансия')}: <a href={`#/team/hire?tab=vacancies&open=${r.vacancy_id}`}>{r.vacancy_title || r.data.title}</a> · {vacState(r.vacancy_state)}{r.vacancy_quota ? ` · ${tr('qabul qilindi', 'принято')} ${r.vacancy_hired ?? 0}/${r.vacancy_quota}` : ''}</p>{/if}
@@ -144,5 +146,7 @@
   .st.wait { color: var(--warn, #d97706); border-color: currentColor; }
   .reason { padding: .5rem .75rem; border-radius: 10px; background: color-mix(in srgb, var(--bad) 10%, transparent); }
   .pre { white-space: pre-wrap; }
+  .fresh { box-shadow: 0 0 0 2px var(--accent); }
+  .new { margin-left: .4rem; padding: .05em .5em; border-radius: 999px; background: var(--accent); color: #fff; font-size: .75em; font-weight: 600; vertical-align: middle; }
   .grow { flex: 1; min-width: 220px; }
 </style>
