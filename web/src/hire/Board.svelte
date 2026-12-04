@@ -145,7 +145,7 @@
   const PAL = ['#25CFE8', '#FFD95C', '#FF8E7D', '#B8A8FF', '#3CF686'];
   const tint = (n: number) => PAL[n % PAL.length];
   const initials = (c: any) => ((c.first_name ?? '').slice(0, 1) + (c.last_name ?? '').slice(0, 1)).toUpperCase() || '·';
-  const photoUrl = (c: any) => c?.resume_id && ['application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.oasis.opendocument.text'].includes(c.resume_mime)
+  const photoUrl = (c: any) => c?.resume_id && !String(c.resume_mime ?? '').startsWith('image/')
     ? `/api/hire/resumes/${c.resume_id}/photo` : '';
 
   async function pick(c: any) { sel = c.id; det = null; await loadDet(); }
@@ -461,9 +461,9 @@
               {#each det.resumes as r (r.id)}
                 {#if r.mime === 'application/pdf'}<iframe class="resume-pdf" src={`/api/hire/resumes/${r.id}/file?inline=1`} title={`${app.lang === 'uz' ? 'Rezyume' : 'Резюме'}: ${r.filename}`}></iframe>
                 {:else if String(r.mime).startsWith('image/')}<img class="resume-image" src={`/api/hire/resumes/${r.id}/file?inline=1`} alt={`${app.lang === 'uz' ? 'Rezyume rasmi' : 'Изображение резюме'}: ${r.filename}`} />
-                {:else if ['application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.oasis.opendocument.text'].includes(r.mime)}<img class="resume-image embedded-photo" src={`/api/hire/resumes/${r.id}/photo`} alt={app.lang === 'uz' ? 'Rezyumega joylangan surat' : 'Фотография из резюме'} onerror={(e) => { (e.currentTarget as HTMLImageElement).hidden = true; }} />
-                {:else}<a class="btn sm" href={`/api/hire/resumes/${r.id}/file`} download>{app.lang === 'uz' ? 'Asl faylni yuklab olish' : 'Скачать оригинал'} · {r.filename}</a>{/if}
-                {#if ['application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.oasis.opendocument.text'].includes(r.mime)}<a class="btn sm" href={`/api/hire/resumes/${r.id}/file`} download>{app.lang === 'uz' ? 'Asl faylni yuklab olish' : 'Скачать оригинал'} · {r.filename}</a>{/if}
+                {:else}<img class="resume-image embedded-photo" src={`/api/hire/resumes/${r.id}/photo`} alt={app.lang === 'uz' ? 'Rezyumega joylangan surat' : 'Фотография из резюме'} onerror={(e) => { (e.currentTarget as HTMLImageElement).hidden = true; }} />
+                {/if}
+                {#if r.mime !== 'application/pdf' && !String(r.mime).startsWith('image/')}<a class="btn sm" href={`/api/hire/resumes/${r.id}/file`} download>{app.lang === 'uz' ? 'Asl faylni yuklab olish' : 'Скачать оригинал'} · {r.filename}</a>{/if}
               {/each}
             </details>
           {/if}
@@ -670,7 +670,7 @@
   .pt b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pt .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ava { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px; color: #1d1d1f; flex: none; position: relative; overflow: hidden; }
-  .avatar-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .avatar-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 25%; }
   .ava.sm { width: 28px; height: 28px; font-size: 11px; }
   .ava.big { width: 96px; height: 96px; border-radius: 20px; font-size: 30px; }
   .late { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); font-size: 12px; font-weight: 700; border-radius: 999px; min-width: 22px; height: 22px; display: grid; place-items: center; padding: 0 6px; }

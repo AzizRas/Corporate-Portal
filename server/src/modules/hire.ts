@@ -178,6 +178,8 @@ const MIME: Record<string, string> = {
   pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', odt: 'application/vnd.oasis.opendocument.text',
   doc: 'application/msword', rtf: 'application/rtf', txt: 'text/plain; charset=utf-8', image: '',
 };
+/** Версия поиска фото в резюме: поднять, когда алгоритм улучшится, — старые резюме пересмотрятся при показе. */
+const PHOTO_VER = 2;
 const sniff = (b: Buffer): string | null => {
   const k = resumeKind(b);
   if (k === 'image') return b[0] === 0xff ? 'image/jpeg' : 'image/png';
@@ -1335,10 +1337,11 @@ export async function hireRoutes(app: FastifyInstance) {
     const key = storageKind() === 's3' ? `resume/${crypto.randomUUID()}` : null;
     if (key) { try { await putFile(key, buf, mime); } catch (e) { req.log.error(e); return err(reply, 502, 'storage'); } }
     const r = await q('INSERT INTO hire_resumes(applicant_id,filename,mime,size,data,storage_key,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,filename,mime,size,created_at', [id, name, mime, buf.length, key ? null : buf, key, req.user!.id]).catch(async (e) => { if (key) await deleteFile(key); throw e; });
-    const { text } = await extractText(buf);
+    const [{ text }, photo] = await Promise.all([extractText(buf), extractResumePhoto(buf).catch(() => null)]);
+    await q('UPDATE hire_resumes SET photo=$2,photo_mime=$3,photo_ver=$4 WHERE id=$1', [r.rows[0].id, photo?.data ?? null, photo?.mime ?? null, PHOTO_VER]);
     const textReady = text.trim().length >= 30;
-    if (textReady) await saveProfile(id, parseResume(text).profile, text, 'rules', req.user!.id);
-    return { resume: r.rows[0], text_ready: textReady };
+    if (textReady) await saveProfile(id, parseResume(text, name).profile, text, 'rules', req.user!.id);
+    return { resume: { ...r.rows[0], has_photo: !!photo }, text_ready: textReady };
   });
   // импорт резюме: файл → текст → поля формы (ничего не сохраняется, рекрутер проверяет и создаёт кандидата сам)
   app.post('/api/hire/import', R_ONLY, async (req, reply) => {
@@ -1348,11 +1351,13 @@ export async function hireRoutes(app: FastifyInstance) {
     if (!buf.length) return err(reply, 400, 'empty');
     if (file.file?.truncated || buf.length > 5 * 1024 * 1024) return err(reply, 413, 'too_big');
     if (!sniff(buf)) return err(reply, 415, 'bad_type');
-    const { kind, text } = await extractText(buf);
-    const fields = parseResume(text);
+    const [{ kind, text }, ph] = await Promise.all([extractText(buf), extractResumePhoto(buf).catch(() => null)]);
+    const fields = parseResume(text, String(file.filename ?? ''));
+    // найденное фото показываем в форме сразу; сохранится вместе с файлом резюме
+    const photo = ph && ph.data.length <= 700 * 1024 ? `data:${ph.mime};base64,${ph.data.toString('base64')}` : null;
     const a = appFields(fields as any);
     const dupes = fields.first_name || fields.phone || fields.email ? await findDupes(a) : [];
-    return { kind, chars: text.length, fields, duplicates: dupes, text };
+    return { kind, chars: text.length, fields, duplicates: dupes, text, photo };
   });
   app.get('/api/hire/resumes/:rid/file', R_OR_H, async (req, reply) => {
     const f = (await q('SELECT * FROM hire_resumes WHERE id=$1', [Number((req.params as any).rid)])).rows[0];
@@ -1365,16 +1370,22 @@ export async function hireRoutes(app: FastifyInstance) {
       .header('content-security-policy', "default-src 'none'; img-src 'self' data:").header('cache-control', 'private, no-store');
     return reply.send(body);
   });
+  // фото из резюме для аватара: вынимается один раз и хранится рядом с файлом; старые резюме — при первом показе
   app.get('/api/hire/resumes/:rid/photo', R_OR_H, async (req, reply) => {
-    const f = (await q('SELECT * FROM hire_resumes WHERE id=$1', [Number((req.params as any).rid)])).rows[0];
+    const rid = I((req.params as any).rid);
+    const f = rid ? (await q('SELECT id,applicant_id,storage_key,photo,photo_mime,photo_ver FROM hire_resumes WHERE id=$1', [rid])).rows[0] : null;
     if (!f || !(await appVisible(req.user!, f.applicant_id))) return err(reply, 404, 'not_found');
-    const body = f.storage_key ? await getFile(f.storage_key).catch(() => null) : f.data;
-    if (!body) return err(reply, 404, 'not_found');
-    const photo = await extractResumePhoto(body as Buffer);
+    let photo: { data: Buffer; mime: string } | null = f.photo ? { data: f.photo, mime: f.photo_mime } : null;
+    if (f.photo_ver < PHOTO_VER) {
+      const body = f.storage_key ? await getFile(f.storage_key).catch(() => null) : (await q('SELECT data FROM hire_resumes WHERE id=$1', [rid])).rows[0]?.data;
+      if (!body) return err(reply, 404, 'not_found');
+      photo = await extractResumePhoto(body as Buffer).catch(() => null);
+      await q('UPDATE hire_resumes SET photo=$2,photo_mime=$3,photo_ver=$4 WHERE id=$1', [rid, photo?.data ?? null, photo?.mime ?? null, PHOTO_VER]);
+    }
+    // ответ «фото нет» тоже кэшируется браузером, чтобы списки не спрашивали заново
+    reply.header('cache-control', 'private, max-age=3600');
     if (!photo) return err(reply, 404, 'no_photo');
-    await audit(req, 'hire_resume_view', String(f.applicant_id), { embedded_photo: true });
-    reply.header('content-type', photo.mime).header('content-disposition', 'inline')
-      .header('content-security-policy', "default-src 'none'; img-src 'self'").header('cache-control', 'private, no-store');
+    reply.header('content-type', photo.mime).header('content-disposition', 'inline').header('content-security-policy', "default-src 'none'; img-src 'self'");
     return reply.send(photo.data);
   });
   // профиль резюме: правка исходного текста и повторный разбор; разбор ИИ для нестандартных резюме

@@ -52,7 +52,7 @@
   const visible = $derived(rows);
   const selected = $derived(visible.find(row => row.candidate.id === selectedId));
   const resume = $derived(detail?.resumes?.[0]);
-  const photo = $derived(resume && ['application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.oasis.opendocument.text'].includes(resume.mime)
+  const photo = $derived(resume && !String(resume.mime ?? '').startsWith('image/')
     ? '/api/hire/resumes/' + resume.id + '/photo' : '');
 
   function setGroup(next: Group) { group = next; selectedId = 0; editingContact = 0; feedback = ''; void refresh(); }

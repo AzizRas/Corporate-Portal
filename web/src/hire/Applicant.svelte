@@ -84,6 +84,7 @@
     <div class="stack">
       <section class="card">
         <div class="row wrap u-ed7b3d8">
+          {#if d.resumes?.length && !String(d.resumes[0].mime).startsWith('image/')}<img class="portrait" src={`/api/hire/resumes/${d.resumes[0].id}/photo`} alt="" onerror={(e) => { (e.currentTarget as HTMLImageElement).hidden = true; }} />{/if}
           <div class="u-eeb8c10"><h2 class="u-7afcb61">{fullName(a)} {#if a.user_id}<span class="chip sm2">{ht('hInternal')}</span>{/if}</h2>
             <p class="muted">{a.position}{a.company ? ` · ${a.company}` : ''}</p><p class="small">{a.phone} {a.email}</p></div>
           {#if rec}<button class="btn sm" onclick={startEdit}>{ht('hEdit')}</button>{/if}
@@ -201,6 +202,7 @@
 {#if offerFor}<Offer pipelineId={offerFor} name={d ? fullName(d.applicant) : ''} onclose={() => (offerFor = null)} />{/if}
 
 <style>
+  .portrait { width: 88px; height: 88px; border-radius: 18px; object-fit: cover; object-position: center 25%; flex: none; }
   .tagx { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 15px; line-height: 1; padding: 0 0 0 6px; }
   .tagx:hover { color: var(--bad); }
   .grid.two { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }

@@ -120,9 +120,9 @@
         {#if err}<p class="alert">{err}</p>{/if}
       {:else}
         {#if tab === 'file' && imp}
-          <div class="alert info row wrap u-f3d7ce7"><span class="u-97445a8">
+          <div class="alert info row wrap u-f3d7ce7">{#if imp.photo}<img class="imp-photo" src={imp.photo} alt={app.lang === 'uz' ? 'Rezyumedagi surat' : 'Фото из резюме'} />{/if}<span class="u-97445a8">
             <b>{file?.name}</b><br />
-            {#if imp.chars < 20}{ht('iNoText')}{:else}{ht('iFound', { n: foundN })}{#if imp.kind === 'doc'} {ht('iPartial')}{/if}{/if}</span>
+            {#if imp.chars < 20}{ht('iNoText')}{:else}{ht('iFound', { n: foundN })}{/if}{#if imp.photo}<br /><span class="muted small">{app.lang === 'uz' ? 'Surat nomzod avatariga qo‘yiladi.' : 'Фото станет аватаром кандидата.'}</span>{/if}</span>
             <button type="button" class="btn sm" onclick={() => { imp = null; file = null; }}>{ht('iAnother')}</button></div>
         {/if}
         <form class="stack" onsubmit={create}>
@@ -168,6 +168,7 @@
 </Modal>
 
 <style>
+  .imp-photo { width: 64px; height: 64px; border-radius: 14px; object-fit: cover; object-position: center 25%; flex: none; }
   .drop { border: 1.5px dashed var(--border); border-radius: 12px; padding: 36px 20px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; cursor: pointer; }
   .drop:hover, .drop.drag { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
   .drop:focus-within { border-color: var(--accent); }
