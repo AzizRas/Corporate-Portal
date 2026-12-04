@@ -4,6 +4,7 @@
   import Modal from '../components/Modal.svelte';
 import AddCandidate from './AddCandidate.svelte';
   import { hs, isRec, toast, errText, ht, hg, fullName } from './store.svelte';
+  import { onHireChange } from './live.svelte';
 
   let q = $state(''), source = $state(''), tag = $state(''), page = $state(1);
   let items: any[] = $state([]), total = $state(0), loading = $state(true), failed = $state(false);
@@ -17,14 +18,15 @@ import AddCandidate from './AddCandidate.svelte';
   });
   const pages = $derived(Math.max(1, Math.ceil(total / 30)));
 
-  async function load() {
-    loading = true;
+  async function load(quiet = false) {
+    if (!quiet) loading = true;
     try {
       const r = await api.get(`/api/hire/applicants?${new URLSearchParams({ q, source, tag, page: String(page) })}`);
       items = r.applicants; total = r.total; failed = false;
     } catch { failed = true; } finally { loading = false; }
   }
   load();
+  onHireChange(() => void load(true));
   const reset = () => { page = 1; load(); };
   const onq = () => { clearTimeout(tm); tm = setTimeout(reset, 250); };
 

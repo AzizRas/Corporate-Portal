@@ -1,12 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api } from '../lib/api';
+  import { onHireChange } from './live.svelte';
   import { app } from '../lib/state.svelte';
   const fmtDT=(d:string)=>new Date(d).toLocaleString(app.lang==='uz'?'uz-UZ':'ru-RU',{timeZone:'Asia/Tashkent',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
   let items:any[]=$state([]),failed=$state(false);
   const tr=(a:string,b:string)=>app.lang==='uz'?a:b;
   async function load(){try{const d=await api.get('/api/hire/workflow');items=d.interviews.filter((i:any)=>i.status==='planned'&&(i.created_by===app.user?.id||app.user?.roles.includes('head'))&&new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tashkent'}).format(new Date(i.starts_at))<=d.today);failed=false;}catch{failed=true;}}
   onMount(()=>{load();const t=setInterval(load,60000);return()=>clearInterval(t);});
+  onHireChange(()=>void load());
 </script>
 <section class="card today-hire">
   <h2>{tr('Bugungi suhbatlar','Сегодняшние собеседования')}</h2>

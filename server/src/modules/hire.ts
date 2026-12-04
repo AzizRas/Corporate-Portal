@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { deleteFile, getFile, putFile, storageKind } from '../storage.js';
 import type { FastifyInstance } from 'fastify';
 import { pool, q, tx } from '../db.js';
+import { hireBus } from '../live.js';
 import { audit, hasRole, requireRole, type AuthUser, isLead, requireLead } from '../auth.js';
 import { config } from '../config.js';
 import { notify } from '../notify.js';
@@ -403,6 +404,18 @@ export async function hireRoutes(app: FastifyInstance) {
     return result.rowCount ? { ok:true } : err(reply,404,'not_found');
   });
 
+  // live hiring screens: a ping on every change under /api/hire (no data — the screen reloads what it shows, with its own access rules)
+  app.get('/api/hire/stream', R_OR_H, (req, reply) => {
+    reply.hijack();
+    const res = reply.raw;
+    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    res.write('retry: 3000\n\n');
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const onChange = () => { if (t) return; t = setTimeout(() => { t = undefined; if (!res.writableEnded) res.write('data: change\n\n'); }, 150); };
+    hireBus.on('change', onChange);
+    const beat = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 25_000);
+    res.on('close', () => { clearInterval(beat); clearTimeout(t); hireBus.off('change', onChange); });
+  });
   // the priority flag: HR puts a vacancy at the top of the list and takes it off again
   app.post('/api/hire/vacancies/:id/priority', R_ONLY, async (req, reply) => {
     const id = Number((req.params as any).id), on = !!(req.body as any)?.on;

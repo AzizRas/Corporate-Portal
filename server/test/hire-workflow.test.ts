@@ -598,3 +598,18 @@ test('the priority flag: HR puts a vacancy on top and takes it off; a head canno
  assert.equal((await call(hr, 'POST', `/api/hire/vacancies/${v.id}/priority`, { on: false })).json().priority_at, null);
  assert.equal((await call(hr, 'POST', '/api/hire/vacancies/999999/priority', { on: true })).statusCode, 404);
 });
+
+test('live hiring screens: a successful write under /api/hire pings the stream; reads and refusals do not', async () => {
+ const { hireBus } = await import('../src/live.js');
+ let n = 0; const on = () => { n++; }; hireBus.on('change', on);
+ try {
+  await call(hr, 'GET', '/api/hire/vacancies');
+  assert.equal(n, 0, 'a read changes nothing');
+  assert.equal((await call(head, 'POST', '/api/hire/vacancies/1/priority', { on: true })).statusCode, 403);
+  assert.equal(n, 0, 'a refused write changes nothing');
+  const v = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Live one', quota: 1, guided: true, hiring_manager_id: headid, description: 'Incoming calls, CRM, Russian and Uzbek' })).json().vacancy;
+  assert.equal(n, 1, 'created');
+  await call(hr, 'DELETE', `/api/hire/vacancies/${v.id}`);
+  assert.equal(n, 2, 'deleted');
+ } finally { hireBus.off('change', on); }
+});

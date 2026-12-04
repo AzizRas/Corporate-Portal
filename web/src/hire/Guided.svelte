@@ -17,6 +17,7 @@
   import NotifyBell from '../components/NotifyBell.svelte';
   import RequestsInbox from './RequestsInbox.svelte';
   import { notif, markRead } from '../lib/notify.svelte';
+  import { onHireChange } from './live.svelte';
   const uz = $derived(app.lang==='uz');
   const tr=(a:string,b:string)=>uz?a:b;
   const hr=$derived(app.user?.roles.includes('hr')??false), admin=$derived(has('admin'));
@@ -66,6 +67,8 @@
     return messages[code]?tr(...messages[code]):tr('Amal bajarilmadi. Qayta urinib ko‘ring.','Не удалось выполнить действие. Попробуйте ещё раз.');
   }
   async function load(){try{data=await api.get('/api/hire/workflow');error='';}catch(e){error=message(e);}}
+  // live: any hiring change (here or by a colleague) — the tab counts and the open list follow at once
+  onHireChange(()=>{countRequests();if(!modal&&!busy&&!ownList(tab))void load();});
   // the queue tab loads its own paged list (GET /api/hire/queue); the full workflow is loaded only for the other tabs
   const ownList=(t:string)=>t==='queue'||t==='decisions';      // these tabs load their own data
   onMount(()=>{pushState().then(s=>push=s).catch(()=>push='off');const timer=setInterval(()=>{if(!modal&&!busy&&!ownList(tab))load();},60000);return()=>clearInterval(timer);});
