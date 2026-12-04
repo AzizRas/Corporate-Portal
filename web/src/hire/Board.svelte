@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { app } from '../lib/state.svelte';
+  import { app, has } from '../lib/state.svelte';
+  import { api as api, ApiError } from '../lib/api';
   import { onDestroy } from 'svelte';
-  import { api } from '../lib/api';
   import Modal from '../components/Modal.svelte';
   import { hs, isRec, toast, errText, ht, hg, fullName, posName, fmtD, fmtDT, extraLabel, extraHref } from './store.svelte';
   import { hn } from './h18n';
@@ -20,7 +20,12 @@
   let view = $state<'list' | 'board'>((() => { try { return localStorage.getItem('hire_view') === 'board' ? 'board' : 'list'; } catch { return 'list'; } })());
   let stage = $state(0), sel = $state(0), det: any = $state(null);
   const rec = $derived(isRec());
-  const canMove = $derived(!d?.vacancy.guided && rec && d?.vacancy.state !== 'closed');
+  // guided vacancies: columns are the workflow steps and a drop runs the workflow action (HR only); others: the configured stages
+  const guided = $derived(!!d?.vacancy.guided);
+  const canMove = $derived(d?.vacancy.state !== 'closed' && (guided ? app.user?.roles.includes('hr') || has('admin') : rec));
+  type BoardMove = { from: string; to: string; action: string; note: boolean; date: boolean; reason: boolean };
+  let gm: null | { c: any; m: BoardMove } = $state(null), gmNote = $state(''), gmDate = $state(''), gmReason = $state(0), gmBusy = $state(false);
+  const uz = () => app.lang === 'uz';
   const setView = (v: 'list' | 'board') => { view = v; try { localStorage.setItem('hire_view', v); } catch { /* приватный режим */ } };
 
   async function load() {
@@ -30,7 +35,7 @@
     if (d && sel) loadDet();
   }
   load();
-  const timer = setInterval(() => { if (!panel && !reject && !adding && !matches && !closing) load(); }, 30000);
+  const timer = setInterval(() => { if (!panel && !reject && !gm && !adding && !matches && !closing) load(); }, 30000);
   onDestroy(() => { aiDestroyed = true; clearInterval(timer); });
   async function loadAiReviews() {
     const result = await api.get<{ reviews: ReviewRow[] }>(`/api/hire/vacancies/${id}/ai-reviews`);
@@ -81,10 +86,10 @@
     finally { aiBusy = false; }
   }
 
-  const cardsOf = (sid: number) => (d?.cards ?? []).filter((c: any) => c.status_id === sid);
+  const cardsOf = (col: number | string) => (d?.cards ?? []).filter((c: any) => c.col === col);
   const shown = $derived(d ? (stage ? cardsOf(stage) : d.cards) : []);
   const cur = $derived(d?.cards.find((c: any) => c.id === sel) ?? null);
-  const stOf = (sid: number) => d?.statuses.find((s: any) => s.id === sid);
+  const stOf = (col: number | string) => d?.columns.find((s: any) => s.id === col);
   const PAL = ['#25CFE8', '#FFD95C', '#FF8E7D', '#B8A8FF', '#3CF686'];
   const tint = (n: number) => PAL[n % PAL.length];
   const initials = (c: any) => ((c.first_name ?? '').slice(0, 1) + (c.last_name ?? '').slice(0, 1)).toUpperCase() || '·';
@@ -106,12 +111,41 @@
     } catch (e: any) { toast(e?.code === 'stale' ? ht('hStale') : errText(e), true); }
     await load();
   }
-  function askMove(c: any, to: number, note = '') {
-    if (to === c.status_id) return;
+  function askMove(c: any, to: any, note = '') {
+    if (to === c.col) return;
+    if (guided) return askGuided(c, to, note);
     const st = d.statuses.find((s: any) => s.id === to);
     if (st.type === 'rejected') { reject = { pid: c.id, from: c.status_id, to }; rejReason = d.reasons[0]?.id ?? 0; rejNote = note; }
     else move(c, to, note);
   }
+  // guided: the move must be one HR can make; sending to the head and onboarding have their own screens
+  function askGuided(c: any, to: string, note = '') {
+    const m = (d.moves as BoardMove[] | null)?.find((x) => x.from === c.col && x.to === to);
+    if (!m) {
+      const why = to === 'decision' ? (uz() ? 'Rahbarga «Nomzodlar» bo‘limidagi «Rahbarga yuborish» orqali yuboriladi.' : 'Руководителю передают кнопкой «Передать руководителю» в карточке кандидата.')
+        : ['ready', 'approved'].includes(to) ? (uz() ? 'Bu qarorni bo‘lim rahbari qabul qiladi.' : 'Это решение принимает руководитель отдела.')
+        : to === 'hired' ? (uz() ? 'Xodimni administrator «Ishga chiqadiganlar» bo‘limida rasmiylashtiradi.' : 'Сотрудника оформляет администратор во вкладке «Выход на работу».')
+        : (uz() ? 'Bu bosqichga to‘g‘ridan-to‘g‘ri o‘tkazib bo‘lmaydi.' : 'В этот этап нельзя перенести напрямую.');
+      toast(why, true); return;
+    }
+    if (!m.note && !m.date && !m.reason) { void runGuided(c, m, '', '', 0); return; }
+    gm = { c, m }; gmNote = note; gmDate = ''; gmReason = d.reasons[0]?.id ?? 0;
+  }
+  async function runGuided(c: any, m: BoardMove, note: string, date: string, reason: number) {
+    gmBusy = true;
+    try {
+      await api.post(`/api/hire/workflow/${c.id}/action`, { action: m.action, note, start_date: date, reason_id: m.reason ? reason : null });
+      gm = null; toast(ht('hMoved'));
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : '';
+      toast(code === 'reason_required' ? (uz() ? 'Izoh yozing.' : 'Добавьте комментарий.')
+        : code === 'interview_pending' ? (uz() ? 'Avval belgilangan suhbatni yakunlang yoki bekor qiling.' : 'Сначала завершите или отмените назначенную встречу.')
+        : code === 'approval_ai_required' ? (uz() ? 'Rezyumeni yuklang va AI tahlilini bajaring.' : 'Загрузите резюме и выполните анализ ИИ.')
+        : code === 'stale' ? ht('hStale') : errText(e), true);
+    } finally { gmBusy = false; }
+    await load();
+  }
+  function submitGuided(e: Event) { e.preventDefault(); if (gm && !gmBusy) void runGuided(gm.c, gm.m, gmNote.trim(), gmDate, gmReason); }
   async function confirmReject(e: Event) {
     e.preventDefault();
     const r = reject!, c = d.cards.find((x: any) => x.id === r.pid);
@@ -134,9 +168,9 @@
     } catch (e) { toast(errText(e), true); }
   }
   // перетаскивание мышью; на телефоне основной путь — панель карточки
-  function drop(e: DragEvent, sid: number) {
+  function drop(e: DragEvent, sid: number | string) {
     e.preventDefault(); over = 0;
-    const [pid] = (e.dataTransfer?.getData('text/plain') ?? '').split(':');
+    const pid = (e.dataTransfer?.getData('text/plain') ?? '').split(':')[0];
     const c = d.cards.find((x: any) => x.id === Number(pid));
     if (c && canMove) askMove(c, sid);
   }
@@ -169,11 +203,11 @@
     if (e.clientX < r.left + zone) boardEl!.scrollLeft -= 18;
     else if (e.clientX > r.right - zone) boardEl!.scrollLeft += 18;
   }
-  function openPanel(c: any) { panel = c; panelTo = c.status_id; panelNote = ''; }
+  function openPanel(c: any) { panel = c; panelTo = c.col; panelNote = ''; }
   function applyPanel() {
     const c = panel, to = panelTo, note = panelNote;
     panel = null;
-    if (c && to !== c.status_id) askMove(c, to, note);
+    if (c && to !== c.col) askMove(c, to, note);
   }
 </script>
 
@@ -213,12 +247,12 @@
   {#if view === 'list'}
     <nav class="stages" aria-label={ht('hStatusF')}>
       <button type="button" class:on={!stage} onclick={() => (stage = 0)}>{ht('hAll')}<b>{d.cards.length}</b></button>
-      {#each d.statuses as s (s.id)}<button type="button" class:on={stage === s.id} onclick={() => (stage = s.id)}><i style:background={s.color}></i>{hn(s)}<b>{cardsOf(s.id).length}</b></button>{/each}
+      {#each d.columns as s (s.id)}<button type="button" class:on={stage === s.id} onclick={() => (stage = s.id)}><i style:background={s.color}></i>{hn(s)}<b>{cardsOf(s.id).length}</b></button>{/each}
     </nav>
     <div class="split" class:has-sel={!!cur}>
       <section class="people" aria-label={ht('hPeople')}>
         {#each shown as c (c.id)}
-          {@const st = stOf(c.status_id)}
+          {@const st = stOf(c.col)}
           <button type="button" class="prow" class:on={sel === c.id} onclick={() => pick(c)}>
             <span class="ava" style:background={tint(c.applicant_id)}>{initials(c)}{#if photoUrl(c)}<img class="avatar-photo" src={photoUrl(c)} alt="" onerror={(e) => { (e.currentTarget as HTMLImageElement).remove(); }} />{/if}</span>
             <span class="pt"><b>{fullName(c)}</b><span class="muted small">{c.position || '—'}</span>{#if !stage}<span class="muted xs"><i class="dot" style:background={st?.color}></i>{st ? hn(st) : ''}{c.source ? ` · ${c.source}` : ''}</span>{:else if c.source}<span class="muted xs">{c.source}</span>{/if}</span>
@@ -229,7 +263,7 @@
       <section class="detail" aria-live="polite">
         {#if !cur}<p class="muted pick">{ht('vPick')}</p>
         {:else}
-          {@const st = stOf(cur.status_id)}
+          {@const st = stOf(cur.col)}
           <button type="button" class="back muted small" onclick={() => (sel = 0)}>← {ht('vBackList')}</button>
           <div class="who2">
             <div>
@@ -276,12 +310,12 @@
     </div>
   {:else}
     <div class="board" role="region" aria-label={ht('vBoard')} class:panning={pan.on} bind:this={boardEl} style:height={boardH ? `${boardH}px` : null} onpointerdown={panStart} onpointermove={panMove} onpointerup={panEnd} onpointercancel={panEnd} ondragover={edgeScroll}>
-      {#each d.statuses as s (s.id)}
+      {#each d.columns as s (s.id)}
         <section class="col" class:over={over === s.id} style:--c={s.color} ondragover={(e) => { e.preventDefault(); over = s.id; }} ondragleave={() => (over = 0)} ondrop={(e) => drop(e, s.id)} aria-label={hn(s)}>
           <h3 class="colh">{hn(s)}<b>{cardsOf(s.id).length}</b></h3>
           <div class="cards">
           {#each cardsOf(s.id) as c (c.id)}
-            <button class="kc" draggable={canMove} ondragstart={(e) => e.dataTransfer?.setData('text/plain', `${c.id}:${c.status_id}`)} onclick={() => openPanel(c)}>
+            <button class="kc" draggable={canMove} ondragstart={(e) => e.dataTransfer?.setData('text/plain', `${c.id}:${c.col}`)} onclick={() => openPanel(c)}>
               <span class="who"><span class="ava sm" style:background={tint(c.applicant_id)}>{initials(c)}{#if photoUrl(c)}<img class="avatar-photo" src={photoUrl(c)} alt="" onerror={(e) => { (e.currentTarget as HTMLImageElement).remove(); }} />{/if}</span><b>{fullName(c)}</b></span>
               {#if c.position}<span class="muted small">{c.position}</span>{/if}
               <span class="row wrap u-f0abc1d">{#if c.source}<span class="chip">{c.source}</span>{/if}{#if c.internal}<span class="chip">{ht('hInternal')}</span>{/if}</span>
@@ -325,7 +359,7 @@
       {#if panel.position}<p class="muted">{panel.position}</p>{/if}
       {#if panel.phone || panel.email}<p class="small">{panel.phone} {panel.email}</p>{/if}
       {#if canMove}
-        <label class="f">{ht('hMoveSel')}<select bind:value={panelTo}>{#each d.statuses as s}<option value={s.id}>{hn(s)}</option>{/each}</select></label>
+        <label class="f">{ht('hMoveSel')}<select bind:value={panelTo}>{#each d.columns as s}<option value={s.id}>{hn(s)}</option>{/each}</select></label>
         <label class="f">{ht('hComment')}<input bind:value={panelNote} maxlength="1000" /></label>
       {/if}
       <div class="row wrap u-455f8cc">
@@ -334,6 +368,18 @@
         {#if canMove}<button class="btn grad" onclick={applyPanel}>{ht('hMove')}</button>{/if}
       </div>
     </div>
+  </Modal>
+{/if}
+
+{#if gm}
+  <Modal onclose={() => (gm = null)}>
+    <form class="stack" onsubmit={submitGuided}>
+      <h2>{fullName(gm.c)} → {hn(stOf(gm.m.to))}</h2>
+      {#if gm.m.reason}<label class="f">{ht('hReason')} *<select bind:value={gmReason} required>{#each d.reasons as r}<option value={r.id}>{hn(r)}</option>{/each}</select></label>{/if}
+      {#if gm.m.date}<label class="f">{uz() ? 'Ishga chiqish sanasi' : 'Дата выхода'} *<input type="date" required bind:value={gmDate} /></label>{/if}
+      {#if gm.m.note}<label class="f">{gm.m.reason ? (uz() ? 'Rad etish sababi (izoh)' : 'Комментарий к отказу') : (uz() ? 'Qo‘ng‘iroq natijasi' : 'Итог звонка')} *<textarea bind:value={gmNote} required maxlength="4000"></textarea></label>{/if}
+      <div class="row u-455f8cc"><button type="button" class="btn" onclick={() => (gm = null)}>{ht('hCancel')}</button><button class="btn" class:danger={gm.m.reason} class:grad={!gm.m.reason} disabled={gmBusy}>{ht('hMove')}</button></div>
+    </form>
   </Modal>
 {/if}
 

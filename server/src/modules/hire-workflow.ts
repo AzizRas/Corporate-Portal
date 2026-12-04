@@ -218,7 +218,7 @@ export async function hireWorkflowRoutes(app: FastifyInstance) {
         if(!p?.guided) return 'not_found';
         if(p.do_not_contact) return 'closed';
         if(p.user_id || p.state!=='open' || ['hired','rejected'].includes(p.flow_step)) return 'closed';
-        await transition(c,id,String(b.action??''),me.id,{note,input:{start_date:b.start_date},today:tzDate(),via:'action'});
+        await transition(c,id,String(b.action??''),me.id,{note,input:{start_date:b.start_date,reason_id:b.reason_id},today:tzDate(),via:'action'});
         return null;
       });
       return result ? reply.code(result==='not_found'?404:409).send({error:result}) : {ok:true};

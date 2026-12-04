@@ -22,6 +22,13 @@ export const STEP_STAGE: Record<Step, StageType> = {
   approved: 'offer', ready: 'offer', hired: 'hired', rejected: 'rejected',
 };
 
+/** Step names for the board columns and reports: [ru, uz]. */
+export const STEP_LABELS: Record<Step, [string, string]> = {
+  resume: ['Резюме', 'Rezyume'], phone: ['Звонок', 'Qo‘ng‘iroq'], interview: ['Собеседование', 'Suhbat'],
+  decision: ['Решение руководителя', 'Rahbar qarori'], approved: ['Дата выхода', 'Chiqish sanasi'], ready: ['Оформление', 'Rasmiylashtirish'],
+  hired: ['Принят', 'Qabul qilindi'], rejected: ['Отказ', 'Rad etildi'],
+};
+
 /** Who has to act next on each step (hire_pipeline.waiting_on). Must match the backfill in migrations/048_hire_flow_state.sql. */
 export type Waiting = 'hr' | 'head' | 'admin';
 export const STEP_WAITING: Record<Step, Waiting | null> = {
@@ -132,6 +139,12 @@ const startDate: Guard = ({ input, today }) => (validStartDate(input.start_date,
 const savePhoneSummary: Effect = ({ c, id, note }) => c.query('UPDATE hire_pipeline SET phone_summary=$2 WHERE id=$1', [id, note]);
 const saveStartDate: Effect = ({ c, id, input }) => c.query('UPDATE hire_pipeline SET start_date=$2 WHERE id=$1', [id, String(input.start_date)]);
 const cancelPlannedInterviews: Effect = ({ c, id }) => c.query(`UPDATE hire_interviews SET status='cancelled' WHERE pipeline_id=$1 AND status='planned'`, [id]);
+// optional reason from the reject-reason list (reports group refusals by it); the free-text note stays in comment
+const saveRejectReason: Effect = ({ c, id, input }) => {
+  const rid = Number(input.reason_id);
+  return Number.isSafeInteger(rid) && rid > 0
+    ? c.query('UPDATE hire_pipeline SET reason_id=(SELECT id FROM hire_reject_reasons WHERE id=$2 AND active) WHERE id=$1', [id, rid]) : Promise.resolve();
+};
 const notifyAdminsStart: Effect = ({ c, id, input }) => c.query(`INSERT INTO notifications(user_id,kind,title,body,link)
   SELECT u.id,'hire','Ishga chiqish / Выход сотрудника',$1,'#/team/hire?tab=ready' FROM users u
   WHERE u.active AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='admin')`, [`#${id} · ${String(input.start_date)}`]);
@@ -142,7 +155,7 @@ export const FLOW = {
   phone:       { from: ['phone'], to: 'interview', via: 'action', needNote: true, guards: [noPlannedInterview], effects: [savePhoneSummary] },
   call_result: { from: ['resume'], to: 'interview', via: 'action', needNote: true, guards: [noPlannedInterview], effects: [savePhoneSummary] },
   phone_done:  { from: ['phone', 'interview'], to: 'interview', via: 'internal', effects: [savePhoneSummary] },
-  reject:      { from: ['resume', 'phone', 'interview'], to: 'rejected', via: 'action', needNote: true, effects: [cancelPlannedInterviews] },
+  reject:      { from: ['resume', 'phone', 'interview'], to: 'rejected', via: 'action', needNote: true, effects: [cancelPlannedInterviews, saveRejectReason] },
   submit:      { from: ['interview'], to: 'decision', via: 'internal' },
   approve:     { from: ['decision'], to: 'ready', via: 'internal', guards: [startDate], effects: [saveStartDate] },
   decline:     { from: ['decision'], to: 'rejected', via: 'internal' },
@@ -158,6 +171,22 @@ export function nextStep(from: string, action: string, via: Rule['via'] = 'inter
   const r = rule(action);
   if (!r || (via === 'action' && r.via !== 'action')) return null;
   return (r.from as readonly string[]).includes(from) ? r.to : null;
+}
+
+export interface BoardMove { from: Step; to: Step; action: FlowAction; note: boolean; date: boolean; reason: boolean }
+/** Moves HR can make by dragging a card on the board: one action per (from, to), the one with the fewest checks
+ *  (resume → phone is «call», not «screen» which needs a fresh AI review). Others (to the head, onboarding) go through their own screens. */
+export function boardMoves(): BoardMove[] {
+  const out = new Map<string, BoardMove & { checks: number }>();
+  for (const [action, r] of Object.entries(FLOW) as [FlowAction, Rule][]) {
+    if (r.via !== 'action') continue;
+    for (const from of r.from) {
+      const key = `${from}>${r.to}`, checks = r.guards?.length ?? 0;
+      if (from === r.to || (out.has(key) && out.get(key)!.checks <= checks)) continue;
+      out.set(key, { from, to: r.to, action, note: !!r.needNote, date: (r.guards ?? []).includes(startDate), reason: r.to === 'rejected', checks });
+    }
+  }
+  return [...out.values()].map(({ checks: _, ...m }) => m);
 }
 
 /** Actions available from a step (for 'action' — only those HR can call directly). */
