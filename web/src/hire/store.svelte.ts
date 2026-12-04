@@ -73,3 +73,9 @@ export function extraHref(kind: string, value: string): string | null {
   if (kind === 'email2') return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? `mailto:${v}` : null;
   return null;
 }
+
+// why a vacancy opens: a fixed list (HR form and a head's request), so reports can count replacements
+export const OPENING_REASONS = [
+  { ru: 'Новое место', uz: 'Yangi o‘rin', key: 'new' }, { ru: 'Замена ушедшего сотрудника', uz: 'Ketgan xodim o‘rniga', key: 'replace' },
+  { ru: 'Сезонная / временная работа', uz: 'Mavsumiy / vaqtinchalik ish', key: 'season' }, { ru: 'Другое', uz: 'Boshqa', key: 'other' },
+] as const;
