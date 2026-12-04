@@ -1,4 +1,4 @@
-import { FlowError, transition } from '../hire-flow.js';
+import { FlowError, UNDO_SECONDS, transition, undoMove, undoable } from '../hire-flow.js';
 import type { FastifyInstance } from 'fastify';
 import { requireRole } from '../auth.js';
 import { q, tx } from '../db.js';
@@ -218,13 +218,40 @@ export async function hireWorkflowRoutes(app: FastifyInstance) {
         if(!p?.guided) return 'not_found';
         if(p.do_not_contact) return 'closed';
         if(p.user_id || p.state!=='open' || ['hired','rejected'].includes(p.flow_step)) return 'closed';
-        await transition(c,id,String(b.action??''),me.id,{note,input:{start_date:b.start_date,reason_id:b.reason_id},today:tzDate(),via:'action'});
-        return null;
+        const to=await transition(c,id,String(b.action??''),me.id,{note,input:{start_date:b.start_date,reason_id:b.reason_id},today:tzDate(),via:'action'});
+        const log=(await c.query('SELECT max(id) AS id FROM hire_flow_log WHERE pipeline_id=$1',[id])).rows[0].id;
+        return {log_id:log, undo:undoable(p.flow_step,to) ? UNDO_SECONDS : 0};
       });
-      return result ? reply.code(result==='not_found'?404:409).send({error:result}) : {ok:true};
+      return typeof result==='string' ? reply.code(result==='not_found'?404:409).send({error:result}) : {ok:true,...result};
     } catch(e) {
       if(e instanceof FlowError) return reply.code(e.status).send({error:e.code});
       throw e;
     }
+  });
+
+  // take back a board move made by mistake (see undoMove: own move, within a minute, nothing filled in)
+  app.post('/api/hire/workflow/:id/undo',hr,async(req,reply)=>{
+    const id=Number((req.params as any).id), logId=Number((req.body as any)?.log_id), me=req.user!;
+    if(!Number.isSafeInteger(logId)) return reply.code(400).send({error:'bad_request'});
+    try {
+      const step=await tx(async c=>{
+        const p=(await c.query(`SELECT v.guided,v.state FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id WHERE p.id=$1 FOR UPDATE OF p`,[id])).rows[0];
+        if(!p?.guided || p.state!=='open') throw new FlowError('undo_expired');
+        return undoMove(c,id,logId,me.id);
+      });
+      return {ok:true,step};
+    } catch(e) {
+      if(e instanceof FlowError) return reply.code(e.status).send({error:e.code});
+      throw e;
+    }
+  });
+
+  // a note added after the move («Добавить комментарий» on the board): own entry of the last 15 minutes that has none yet
+  app.patch('/api/hire/workflow/:id/log/:logId',hr,async(req,reply)=>{
+    const {id,logId}=req.params as any, me=req.user!, note=String((req.body as any)?.note??'').trim().slice(0,4000);
+    if(!note) return reply.code(400).send({error:'reason_required'});
+    const r=await q(`UPDATE hire_flow_log SET note=$4 WHERE id=$2 AND pipeline_id=$1 AND by_id=$3 AND note='' AND created_at > now()-interval '15 minutes'`,
+      [Number(id),Number(logId),me.id,note]);
+    return r.rowCount ? {ok:true} : reply.code(409).send({error:'stale'});
   });
 }

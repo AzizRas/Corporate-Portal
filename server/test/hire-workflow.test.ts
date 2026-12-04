@@ -226,6 +226,29 @@ test('HR queue: server buckets, deadlines, paging and morning reminders', async 
  assert.ok(board.cards.find((c: any) => c.id === ids[0]).late >= 1, 'two days past the deadline');
  assert.deepEqual(board.moves.find((m: any) => m.from === 'resume' && m.to === 'phone').action, 'call');
  assert.ok(!board.moves.some((m: any) => m.to === 'decision' || m.to === 'hired'), 'the head and onboarding are not a drag');
+ // undo a plain board move: own move, within a minute; the step and its deadline come back
+ const ua = await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Undo', phone: '+998905550077' });
+ const u = (await call(hr, 'POST', `/api/hire/vacancies/${vac}/applicants`, { applicant_id: ua.json().applicant.id })).json().pipeline.id;
+ const ub = (await pool.query("SELECT due_at,step_entered_at FROM hire_pipeline WHERE id=$1", [u])).rows[0];
+ const mv = (await call(hr, 'POST', `/api/hire/workflow/${u}/action`, { action: 'call' })).json();
+ assert.ok(mv.log_id > 0); assert.equal(mv.undo, 60);
+ assert.equal((await call(admin, 'POST', `/api/hire/workflow/${u}/undo`, { log_id: mv.log_id })).statusCode, 409, 'only who moved it');
+ assert.equal((await call(hr, 'PATCH', `/api/hire/workflow/${u}/log/${mv.log_id}`, { note: 'Договорились на звонок в 15:00' })).statusCode, 200);
+ assert.equal((await call(hr, 'PATCH', `/api/hire/workflow/${u}/log/${mv.log_id}`, { note: 'ещё раз' })).statusCode, 409, 'a note is added once');
+ const un = await call(hr, 'POST', `/api/hire/workflow/${u}/undo`, { log_id: mv.log_id });
+ assert.equal(un.statusCode, 200); assert.equal(un.json().step, 'resume');
+ const ua2 = (await pool.query("SELECT flow_step,due_at,step_entered_at FROM hire_pipeline WHERE id=$1", [u])).rows[0];
+ assert.equal(ua2.flow_step, 'resume');
+ assert.equal(ua2.step_entered_at.getTime(), ub.step_entered_at.getTime(), 'time in step restored');
+ assert.equal(ua2.due_at?.getTime(), ub.due_at?.getTime(), 'deadline restored');
+ assert.equal((await call(hr, 'POST', `/api/hire/workflow/${u}/undo`, { log_id: mv.log_id })).statusCode, 409, 'not twice');
+ const mv2 = (await call(hr, 'POST', `/api/hire/workflow/${u}/action`, { action: 'call' })).json();
+ await pool.query("UPDATE hire_flow_log SET created_at=now()-interval '2 minutes' WHERE id=$1", [mv2.log_id]);
+ assert.equal((await call(hr, 'POST', `/api/hire/workflow/${u}/undo`, { log_id: mv2.log_id })).statusCode, 409, 'too late');
+ const mv3 = (await call(hr, 'POST', `/api/hire/workflow/${u}/action`, { action: 'phone', note: 'Хороший звонок' })).json();
+ assert.equal(mv3.undo, 0, 'a move with a note is not undone');
+ assert.equal((await call(hr, 'POST', `/api/hire/workflow/${u}/undo`, { log_id: mv3.log_id })).statusCode, 409);
+
  // reject from the board: reason from the list is kept for reports
  const reason = (await pool.query('SELECT id FROM hire_reject_reasons WHERE active ORDER BY id LIMIT 1')).rows[0].id;
  assert.equal((await call(hr, 'POST', `/api/hire/workflow/${ids[4]}/action`, { action: 'reject', note: 'Не вышел на связь', reason_id: reason })).statusCode, 200);

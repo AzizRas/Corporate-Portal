@@ -10,7 +10,9 @@ export interface Meta {
   settings: { tz: string; workdays: number[]; hm_contacts: boolean; sla?: Record<string, number | null> };
 }
 
-export const hs = $state({ meta: null as Meta | null, toasts: [] as { id: number; text: string; bad: boolean }[] });
+export const hs = $state({ meta: null as Meta | null, toasts: [] as Toast[] });
+export interface ToastAction { label: string; run: () => void }
+export interface Toast { id: number; text: string; bad: boolean; actions?: ToastAction[] }
 let seq = 0;
 
 export async function loadMeta(): Promise<boolean> {
@@ -19,10 +21,12 @@ export async function loadMeta(): Promise<boolean> {
 export const isRec = () => hs.meta?.role === 'admin' || hs.meta?.role === 'recruiter';
 export const isAdm = () => hs.meta?.role === 'admin';
 
-export function toast(text: string, bad = false) {
+/** A toast; with actions (e.g. «Отменить») it stays for `ms` and a click on an action closes it. */
+export function toast(text: string, bad = false, actions?: ToastAction[], ms = 3500) {
   const id = ++seq;
-  hs.toasts.push({ id, text, bad });
-  if (!bad) setTimeout(() => { hs.toasts = hs.toasts.filter((t) => t.id !== id); }, 3500);
+  hs.toasts.push({ id, text, bad, actions });
+  if (!bad) setTimeout(() => { hs.toasts = hs.toasts.filter((t) => t.id !== id); }, ms);
+  return id;
 }
 export const dismiss = (id: number) => { hs.toasts = hs.toasts.filter((t) => t.id !== id); };
 

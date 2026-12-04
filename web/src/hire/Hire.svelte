@@ -41,11 +41,19 @@
   {/key}
 {/if}
 
-<div class="toasts" role="status" aria-live="polite">
-  {#each hs.toasts as t (t.id)}<button type="button" class="toast" class:bad={t.bad} onclick={() => dismiss(t.id)}>{t.text}</button>{/each}
+<div class="toasts hire-toasts" role="status" aria-live="polite">
+  {#each hs.toasts as t (t.id)}
+    {#if t.actions?.length}
+      <div class="toast acts">{t.text}<span class="ta">{#each t.actions as a}<button type="button" class="btn sm" onclick={() => { dismiss(t.id); a.run(); }}>{a.label}</button>{/each}</span></div>
+    {:else}<button type="button" class="toast" class:bad={t.bad} onclick={() => dismiss(t.id)}>{t.text}</button>{/if}
+  {/each}
 </div>
 
 <style>
   .toast { background: var(--card); border: 1px solid var(--border); color: var(--text); font: inherit; }
   .toast.bad { color: var(--bad); border-color: var(--bad); }
+  /* above the vacancy overlay (.hf-vacancy-backdrop, 1800), below notifications and search */
+  .hire-toasts { z-index: 1900; }
+  .toast.acts { cursor: default; gap: 10px; }
+  .ta { display: flex; gap: 8px; flex-wrap: wrap; }
 </style>
