@@ -1,4 +1,4 @@
-import { recomputeHireDue, refreshDue, transition } from '../hire-flow.js';
+import { DEFAULT_SLA_DAYS, STEPS, recomputeHireDue, refreshDue, slaCalendar, transition } from '../hire-flow.js';
 import { orgNodes, pathName } from '../org-core.js';
 import crypto from 'node:crypto';
 // Найм: вакансии, воронка по этапам, кандидаты, заявки руководителей, встречи, офферы, отчёты.
@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 // Заказчик видит только свои вакансии (где он участник или автор заявки) и кандидатов на них.
 import { deleteFile, getFile, putFile, storageKind } from '../storage.js';
 import type { FastifyInstance } from 'fastify';
-import { q, tx } from '../db.js';
+import { pool, q, tx } from '../db.js';
 import { audit, hasRole, requireRole, type AuthUser, isLead, requireLead } from '../auth.js';
 import { config } from '../config.js';
 import { notify } from '../notify.js';
@@ -278,16 +278,29 @@ export async function hireRoutes(app: FastifyInstance) {
       positions: Object.entries(POSITIONS).map(([code, p]) => ({ code, ru: p.ru, uz: p.uz })),
       departments: (await q('SELECT id,name_ru,name_uz FROM departments ORDER BY id')).rows,
       nodes: await (async () => { const all = await orgNodes(); return all.filter((n) => !n.archived && n.kind !== 'root').map((n) => ({ id: n.id, name: pathName(all, n.id) })); })(),
-      settings: { tz: cal.tz, workdays: [...cal.days], hm_contacts: cal.hmContacts },
+      settings: { tz: cal.tz, workdays: [...cal.days], hm_contacts: cal.hmContacts, sla: (await slaCalendar(pool)).sla, sla_default: DEFAULT_SLA_DAYS },
     };
   });
-  app.patch('/api/hire/settings', ADMIN, async (req) => {
+  app.patch('/api/hire/settings', ADMIN, async (req, reply) => {
     const b = (req.body ?? {}) as any;
     if (typeof b.hm_contacts === 'boolean') await setSetting('hire_hm_contacts', b.hm_contacts);
+    let due = false;
     if (Array.isArray(b.workdays)) {
       await setSetting('hire_workdays', b.workdays.map(Number).filter((n: number) => n >= 1 && n <= 7));
-      await recomputeHireDue();          // step deadlines count working days
+      due = true;                        // step deadlines count working days
     }
+    if (b.sla && typeof b.sla === 'object') {
+      // working days per guided step; only steps where someone has to act, 0–60
+      const sla: Record<string, number> = {};
+      for (const [k, v] of Object.entries(b.sla)) {
+        if (!(STEPS as readonly string[]).includes(k) || DEFAULT_SLA_DAYS[k as keyof typeof DEFAULT_SLA_DAYS] === null) continue;
+        if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > 60) return reply.code(400).send({ error: 'invalid' });
+        sla[k] = v as number;
+      }
+      await setSetting('hire_sla', sla);
+      due = true;
+    }
+    if (due) await recomputeHireDue();
     return { ok: true };
   });
 
