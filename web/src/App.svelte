@@ -5,7 +5,9 @@
   import Login from './pages/Login.svelte';
   import Shell from './components/Shell.svelte';
   import Router from './Router.svelte';
-  import TwoFactor from './components/TwoFactor.svelte';
+  import Lazy from './components/Lazy.svelte';
+  // forced 2FA setup is rare: its code loads only when needed, keeping the startup bundle small
+  const twoFactor = () => import('./components/TwoFactor.svelte');
 
   applyTheme();
   loadMe();
@@ -42,7 +44,7 @@
     </form>
   </div>
 {:else if app.user.must_setup_2fa}
-  <div class="center-screen"><div class="login-box"><TwoFactor forced /></div></div>
+  <div class="center-screen"><div class="login-box"><Lazy load={twoFactor} forced /></div></div>
 {:else if !app.consents.includes('data')}
   <div class="center-screen">
     <div class="card login-box stack">

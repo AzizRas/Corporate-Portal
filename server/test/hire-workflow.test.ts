@@ -148,7 +148,7 @@ test('HR opens a vacancy at once and tells the head; a head request is approved 
  assert.equal(vac.state, 'open'); assert.equal(vac.guided, true); assert.equal(vac.hiring_manager_id, headid);
  assert.ok(!(await call(head, 'GET', '/api/hire/decisions')).json().requests.some((r: any) => r.id === rid), 'nothing to approve');
  const note = (await pool.query(`SELECT title,link FROM notifications WHERE user_id=$1 AND title LIKE '%Queue vacancy%' ORDER BY id DESC LIMIT 1`, [headid])).rows[0];
- assert.ok(note?.title.startsWith('HR открыл вакансию')); assert.equal(note.link, '#/team/hire?tab=vacancies');
+ assert.ok(note?.title.startsWith('HR открыл вакансию')); assert.equal(note.link, '#/team/hire?tab=myrequests');
  assert.equal((await pool.query('SELECT count(*)::int AS n FROM hire_request_approvals WHERE request_id=$1', [rid])).rows[0].n, 0);
  const requests = () => call(hr, 'GET', '/api/hire/requests').then(response => response.json().requests);
  const opened = (await requests()).find((r: any) => r.id === rid);
@@ -169,7 +169,20 @@ test('HR opens a vacancy at once and tells the head; a head request is approved 
  assert.equal(acc.statusCode, 200, acc.body); assert.equal(acc.json().vacancy.hiring_manager_id, headid); assert.equal(acc.json().vacancy.guided, true);
  const declined = (await call(head, 'POST', '/api/hire/requests', { guided: true, data: { title: 'Head asks again', description: 'x', quota: 1 } })).json().request.id;
  assert.equal((await call(hr, 'POST', `/api/hire/requests/${declined}/decline`, { note: 'No budget' })).statusCode, 200);
- assert.equal((await requests()).find((r: any) => r.id === declined).vacancy_id, null);
+ const gone = (await requests()).find((r: any) => r.id === declined);
+ assert.equal(gone.vacancy_id, null); assert.equal(gone.status, 'declined'); assert.equal(gone.note, 'No budget'); assert.ok(gone.decided_by_name, 'who declined is shown');
+ // «Мои заявки»: the head sees the reason; the request links to the head's tab
+ const mine = (await call(head, 'GET', '/api/hire/requests')).json().requests;
+ assert.equal(mine.find((r: any) => r.id === declined).note, 'No budget');
+ assert.equal(mine.find((r: any) => r.id === hid).vacancy_title, 'Head asks');
+ assert.ok((await pool.query(`SELECT 1 FROM notifications WHERE user_id=$1 AND title='Заявка отклонена' AND link='#/team/hire?tab=myrequests'`, [headid])).rows.length);
+ // vacancies HR opened for the head without the head's own request
+ const forMe = await call(head, 'GET', '/api/hire/requests/opened-for-me');
+ assert.equal(forMe.statusCode, 200, forMe.body);
+ const titles = forMe.json().vacancies.map((v: any) => v.title);
+ assert.ok(titles.includes('Queue vacancy') && titles.includes('Direct told'), titles.join());
+ assert.ok(!titles.includes('Head asks'), 'own requests are in the history, not here');
+ assert.ok(!(await call(otherHead, 'GET', '/api/hire/requests/opened-for-me')).json().vacancies.some((v: any) => v.title === 'Direct told'));
 
  const candidate = await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Queue Tester', email: 'test-queue@example.test' });
  const assigned = await call(hr, 'POST', `/api/hire/vacancies/${opened.vacancy_id}/applicants`, { applicant_id: candidate.json().applicant.id });

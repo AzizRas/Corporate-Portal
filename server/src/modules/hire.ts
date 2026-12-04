@@ -451,7 +451,7 @@ export async function hireRoutes(app: FastifyInstance) {
       await stateLog(c, r.rows[0].id, 'open', req.user!.id);
       return r.rows[0].id as number;
     });
-    if (head && head !== req.user!.id) await notify([head], 'hire', `HR открыл вакансию: ${title}`, `Решения по кандидатам будут приходить вам в «Мои решения». Открыл(а): ${req.user!.name}`, '#/team/hire?tab=vacancies');
+    if (head && head !== req.user!.id) await notify([head], 'hire', `HR открыл вакансию: ${title}`, `Решения по кандидатам будут приходить вам в «Мои решения». Открыл(а): ${req.user!.name}`, '#/team/hire?tab=myrequests');
     return { vacancy: await vacRow(id) };
   });
   // move a board vacancy to the guided workflow: each candidate gets the step matching its stage, in the same column order
@@ -636,20 +636,26 @@ export async function hireRoutes(app: FastifyInstance) {
     const u = req.user!;
     // История заявки доступна HR и только её автору, включая администратора без роли HR.
     const rows = u.roles.includes('hr')
-      ? (await q(`SELECT r.*,u.name AS requester,v.state AS vacancy_state,v.quota AS vacancy_quota,v.close_note AS vacancy_close_note,
+      ? (await q(`SELECT r.*,u.name AS requester,db.name AS decided_by_name,v.title AS vacancy_title,v.state AS vacancy_state,v.quota AS vacancy_quota,v.close_note AS vacancy_close_note,
           a.status AS approval_status,a.reviewer_id AS approval_reviewer_id,ru.name AS approval_reviewer,a.note AS approval_note,a.decided_at AS approval_decided_at,
           (SELECT count(*)::int FROM hire_pipeline p WHERE p.vacancy_id=v.id AND
             ((v.guided AND p.flow_step IN ('ready','hired')) OR (NOT v.guided AND p.status_id IN (SELECT id FROM hire_statuses WHERE type='hired')))) AS vacancy_hired
-          FROM hire_requests r JOIN users u ON u.id=r.requester_id LEFT JOIN hire_vacancies v ON v.id=r.vacancy_id LEFT JOIN hire_request_approvals a ON a.request_id=r.id LEFT JOIN users ru ON ru.id=a.reviewer_id
+          FROM hire_requests r JOIN users u ON u.id=r.requester_id LEFT JOIN users db ON db.id=r.decided_by LEFT JOIN hire_vacancies v ON v.id=r.vacancy_id LEFT JOIN hire_request_approvals a ON a.request_id=r.id LEFT JOIN users ru ON ru.id=a.reviewer_id
           ORDER BY r.created_at DESC LIMIT 200`)).rows
-      : (await q(`SELECT r.*,u.name AS requester,v.state AS vacancy_state,v.quota AS vacancy_quota,v.close_note AS vacancy_close_note,
+      : (await q(`SELECT r.*,u.name AS requester,db.name AS decided_by_name,v.title AS vacancy_title,v.state AS vacancy_state,v.quota AS vacancy_quota,v.close_note AS vacancy_close_note,
           a.status AS approval_status,a.reviewer_id AS approval_reviewer_id,ru.name AS approval_reviewer,a.note AS approval_note,a.decided_at AS approval_decided_at,
           (SELECT count(*)::int FROM hire_pipeline p WHERE p.vacancy_id=v.id AND
             ((v.guided AND p.flow_step IN ('ready','hired')) OR (NOT v.guided AND p.status_id IN (SELECT id FROM hire_statuses WHERE type='hired')))) AS vacancy_hired
-          FROM hire_requests r JOIN users u ON u.id=r.requester_id LEFT JOIN hire_vacancies v ON v.id=r.vacancy_id LEFT JOIN hire_request_approvals a ON a.request_id=r.id LEFT JOIN users ru ON ru.id=a.reviewer_id
+          FROM hire_requests r JOIN users u ON u.id=r.requester_id LEFT JOIN users db ON db.id=r.decided_by LEFT JOIN hire_vacancies v ON v.id=r.vacancy_id LEFT JOIN hire_request_approvals a ON a.request_id=r.id LEFT JOIN users ru ON ru.id=a.reviewer_id
           WHERE r.requester_id=$1 OR a.reviewer_id=$1 ORDER BY r.created_at DESC LIMIT 200`, [u.id])).rows;
     return { requests: rows };
   });
+  // a department head: vacancies HR opened for them (they decide on the candidates) without their own request — «Мои заявки» shows them as news
+  app.get('/api/hire/requests/opened-for-me', R_OR_H, async (req) => ({ vacancies: (await q(
+    `SELECT v.id,v.title,v.state,v.quota,v.created_at,o.name AS opened_by FROM hire_vacancies v JOIN users o ON o.id=v.owner_id
+      WHERE v.guided AND v.state<>'closed' AND v.hiring_manager_id=$1 AND v.owner_id<>$1
+        AND NOT EXISTS (SELECT 1 FROM hire_requests r WHERE r.vacancy_id=v.id AND r.requester_id=$1)
+      ORDER BY v.created_at DESC LIMIT 100`, [req.user!.id])).rows }));
   app.post('/api/hire/requests', R_OR_H, async (req, reply) => {
     const data = ((req.body as any)?.data ?? {}) as Record<string, unknown>;
     const fields = (await q(`SELECT * FROM hire_form_fields WHERE form='request' AND active`)).rows;
@@ -686,7 +692,7 @@ export async function hireRoutes(app: FastifyInstance) {
         const row = (await c.query('INSERT INTO hire_requests(requester_id,data,node_id) VALUES($1,$2,$3) RETURNING *', [me.id, JSON.stringify(clean), node])).rows[0];
         return { row, vacancy: await openRequestVacancy(c, row, me.id, head, {}, me.id) };
       });
-      await notify([head], 'hire', `HR открыл вакансию: ${S(clean.title, 80)}`, `Решения по кандидатам будут приходить вам в «Мои решения». Открыл(а): ${me.name}`, '#/team/hire?tab=vacancies');
+      await notify([head], 'hire', `HR открыл вакансию: ${S(clean.title, 80)}`, `Решения по кандидатам будут приходить вам в «Мои решения». Открыл(а): ${me.name}`, '#/team/hire?tab=myrequests');
       return { request: { ...opened.row, status: 'accepted', vacancy_id: opened.vacancy }, vacancy: await vacRow(opened.vacancy) };
     }
     if (guidedBy === 'head') {
@@ -742,7 +748,7 @@ export async function hireRoutes(app: FastifyInstance) {
       return openRequestVacancy(c,rq,me.id,rq.requester_id,b);
     });
     if (!vid) return err(reply, 409, 'decided');
-    await notify([rq.requester_id], 'hire', '✅ Заявка принята', S(d.title, 100), d.guided ? '#/team/hire' : `#/hire/v/${vid}`);
+    await notify([rq.requester_id], 'hire', '✅ Заявка принята', S(d.title, 100), d.guided ? '#/team/hire?tab=myrequests' : `#/hire/v/${vid}`);
     return { vacancy: await vacRow(vid) };
   });
   app.post('/api/hire/requests/:id/decline', HR_ONLY, async (req, reply) => {
@@ -753,7 +759,7 @@ export async function hireRoutes(app: FastifyInstance) {
     const r = await q(`UPDATE hire_requests SET status='declined',note=$1,decided_by=$2,decided_at=now() WHERE id=$3 AND status='new' RETURNING requester_id,data`,
       [S((req.body as any)?.note, 500), req.user!.id, Number((req.params as any).id)]);
     if (!r.rows.length) return err(reply, 409, 'decided');
-    await notify([r.rows[0].requester_id], 'hire', 'Заявка отклонена', S((req.body as any)?.note, 200), request?.data.guided ? '#/team/hire' : '#/hire/req');
+    await notify([r.rows[0].requester_id], 'hire', 'Заявка отклонена', S((req.body as any)?.note, 200), request?.data.guided ? '#/team/hire?tab=myrequests' : '#/hire/req');
     return { ok: true };
   });
 
