@@ -164,6 +164,14 @@
     try { await api.patch(`/api/hire/workflow/${lateNote.c.id}/log/${lateNote.log}`, { note: lateText.trim() }); lateNote = null; toast(uz() ? 'Izoh saqlandi' : 'Комментарий сохранён'); }
     catch (e) { toast(errText(e), true); } finally { lateBusy = false; }
   }
+  // a board vacancy → guided: candidates keep their place (Новый → Резюме, Скрининг → Звонок, Интервью → Собеседование, Оффер → Дата выхода)
+  let conv: null | { id: number; name: string }[] = $state(null), convHead = $state(''), convBusy = $state(false);
+  async function openConvert() { try { conv = (await api.get('/api/hire/deciders')).deciders; convHead = ''; } catch (e) { toast(errText(e), true); } }
+  async function convert(e: Event) {
+    e.preventDefault(); if (convBusy) return; convBusy = true;
+    try { await api.post(`/api/hire/vacancies/${id}/guided`, { hiring_manager_id: Number(convHead) }); conv = null; toast(uz() ? 'Vakansiya yangi jarayonga o‘tkazildi' : 'Вакансия переведена на новый процесс'); await load(); }
+    catch (x) { toast(errText(x), true); } finally { convBusy = false; }
+  }
   function submitGuided(e: Event) { e.preventDefault(); if (gm && !gmBusy) void runGuided(gm.c, gm.m, gmNote.trim(), gmDate, gmReason); }
   async function confirmReject(e: Event) {
     e.preventDefault();
@@ -233,6 +241,17 @@
 {#if failed}<p class="alert">{hg('hErr', 'not_found')}</p>
 {:else if !d}<p class="muted"><span class="spin"></span></p>
 {:else}
+  {#if !d.vacancy.guided && immersive && app.user?.roles.includes('hr') && d.vacancy.state !== 'closed'}
+    <div class="card legacy-note">
+      <p>{uz() ? 'Bu vakansiya eski sxema bo‘yicha ishlaydi: ustunlar sozlamalardagi bosqichlar, qadamlar va muddatlar yo‘q.' : 'Эта вакансия работает по старой схеме: колонки — этапы из настроек, без шагов и сроков.'}</p>
+      {#if conv}
+        <form class="row wrap" onsubmit={convert}>
+          <select bind:value={convHead} required aria-label={uz() ? 'Qarorni kim qabul qiladi' : 'Кто принимает решение'}><option value="">{uz() ? 'Qarorni kim qabul qiladi' : 'Кто принимает решение по кандидатам'}</option>{#each conv as h (h.id)}<option value={h.id}>{h.name}</option>{/each}</select>
+          <button class="btn grad" disabled={convBusy}>{uz() ? 'O‘tkazish' : 'Перевести'}</button><button type="button" class="btn" onclick={() => (conv = null)}>{ht('hCancel')}</button>
+        </form>
+      {:else}<button class="btn grad" onclick={openConvert}>{uz() ? 'Yangi jarayonga o‘tkazish' : 'Перевести на новый процесс'}</button>{/if}
+    </div>
+  {/if}
   {#if d.vacancy.guided}<p class="card"><a class="btn" href="#/team/hire?tab=candidates">{app.lang==='uz'?'Nomzodlarning keyingi qadami':'Следующие шаги кандидатов'}</a></p>{/if}
   <header class="vh">
     <div class="vh-main">
@@ -539,4 +558,5 @@
     .board { scroll-snap-type: x mandatory; cursor: auto; }
     .col { flex-basis: 84vw; scroll-snap-align: start; }
   }
+  .legacy-note { display: flex; flex-direction: column; gap: 10px; }
 </style>

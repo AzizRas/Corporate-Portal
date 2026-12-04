@@ -1,4 +1,4 @@
-import { DEFAULT_SLA_DAYS, STEPS, STEP_LABELS, STEP_STAGE, boardMoves, recomputeHireDue, refreshDue, slaCalendar, transition } from '../hire-flow.js';
+import { DEFAULT_SLA_DAYS, STEPS, STEP_LABELS, STEP_STAGE, STEP_WAITING, boardMoves, recomputeHireDue, refreshDue, slaCalendar, transition } from '../hire-flow.js';
 import { orgNodes, pathName } from '../org-core.js';
 import crypto from 'node:crypto';
 // Найм: вакансии, воронка по этапам, кандидаты, заявки руководителей, встречи, офферы, отчёты.
@@ -422,22 +422,61 @@ export async function hireRoutes(app: FastifyInstance) {
       }),
     };
   });
+  // who can decide on candidates of a guided vacancy: an active department head (the decision endpoint checks the same)
+  const DECIDERS = `SELECT u.id,u.name,u.position FROM users u WHERE u.active AND u.employment<>'dismissed' AND NOT u.is_system
+    AND EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='head')`;
+  const decider = async (c: { query: typeof q }, id: unknown) => {
+    const n = I(id);
+    return n && (await c.query(`${DECIDERS} AND u.id=$1`, [n])).rows.length ? n : null;
+  };
+  app.get('/api/hire/deciders', R_ONLY, async () => ({ deciders: (await q(`${DECIDERS} ORDER BY u.name`)).rows }));
+
   app.post('/api/hire/vacancies', R_ONLY, async (req, reply) => {
     const b = (req.body ?? {}) as any, title = S(b.title, 120);
     if (!title) return err(reply, 400, 'invalid');
     const pos = S(b.position_code, 10) || null;
     if (pos && !POSITIONS[pos]) return err(reply, 400, 'invalid');
+    // guided (the «Моя команда» screen): candidates go through the workflow steps and this head decides on them
+    const guided = b.guided === true, head = guided ? await decider({ query: q } as any, b.hiring_manager_id) : null;
+    if (guided && !head) return err(reply, 400, 'head_required');
     const id = await tx(async (c) => {
-      const r = await c.query(`INSERT INTO hire_vacancies(title,dept_id,position_code,description,quota,owner_id,node_id,salary_range,category,opening_reason)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      const r = await c.query(`INSERT INTO hire_vacancies(title,dept_id,position_code,description,quota,owner_id,node_id,salary_range,category,opening_reason,guided,hiring_manager_id)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
         [title, I(b.dept_id) || null, pos, S(b.description ?? b.requirements, 5000), Math.max(1, I(b.quota) || 1), req.user!.id, I(b.node_id) || null,
-          S(b.salary_range, 200), S(b.category, 120), S(b.opening_reason, 500)]);
+          S(b.salary_range, 200), S(b.category, 120), S(b.opening_reason, 500), guided, head]);
       await c.query(`INSERT INTO hire_vacancy_members(vacancy_id,user_id,role) VALUES($1,$2,'recruiter')`, [r.rows[0].id, req.user!.id]);
       await stateLog(c, r.rows[0].id, 'open', req.user!.id);
       return r.rows[0].id as number;
     });
     return { vacancy: await vacRow(id) };
   });
+  // move a board vacancy to the guided workflow: each candidate gets the step matching its stage, in the same column order
+  const STAGE_STEP: Record<string, string> = { new: 'resume', work: 'phone', interview: 'interview', offer: 'approved', hired: 'hired', rejected: 'rejected' };
+  app.post('/api/hire/vacancies/:id/guided', R_ONLY, async (req, reply) => {
+    const id = Number((req.params as any).id), u = req.user!;
+    const v = await vacRow(id);
+    if (!v || !(await vacVisible(u, id))) return err(reply, 404, 'not_found');
+    const result = await tx(async (c) => {
+      const cur = (await c.query('SELECT guided,state FROM hire_vacancies WHERE id=$1 FOR UPDATE', [id])).rows[0];
+      if (cur.guided) return 'already';
+      if (cur.state === 'closed') return 'closed';
+      const head = await decider(c, (req.body as any)?.hiring_manager_id);
+      if (!head) return 'head_required';
+      await c.query('UPDATE hire_vacancies SET guided=true,hiring_manager_id=$2 WHERE id=$1', [id, head]);
+      const rows = (await c.query(`SELECT p.id,p.user_id,p.status_changed_at,s.type FROM hire_pipeline p LEFT JOIN hire_statuses s ON s.id=p.status_id WHERE p.vacancy_id=$1`, [id])).rows;
+      for (const p of rows) {
+        const step = (STAGE_STEP[p.type] ?? 'resume') as keyof typeof STEP_WAITING;
+        await c.query(`UPDATE hire_pipeline SET flow_step=$2,waiting_on=$3,step_entered_at=COALESCE($4,now()) WHERE id=$1`,
+          [p.id, step, p.user_id ? null : STEP_WAITING[step], p.status_changed_at]);
+        await c.query(`INSERT INTO hire_flow_log(pipeline_id,step,note,by_id) VALUES($1,$2,'Переведено на новый процесс',$3)`, [p.id, step, u.id]);
+      }
+      await refreshDue(c, rows.map((p) => p.id));        // after guided=true: deadlines count from the time already spent in the stage
+      return null;
+    });
+    if (result) return err(reply, result === 'head_required' ? 400 : 409, result);
+    return { ok: true, vacancy: await vacRow(id) };
+  });
+
   app.get('/api/hire/vacancies/:id', R_OR_H, async (req, reply) => {
     const u = req.user!, v = await vacRow(Number((req.params as any).id));
     if (!v || !(await vacVisible(u, v.id))) return err(reply, 404, 'not_found');

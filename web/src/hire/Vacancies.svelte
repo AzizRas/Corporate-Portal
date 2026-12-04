@@ -16,6 +16,8 @@
   let recruiterFilter = $state(''), stageFilter = $state(0), search = $state('');
   let showRequests = $state(true), requestRefresh = $state(0);
   let f = $state({ title: '', dept_id: '', node_id: '', position_code: '', quota: 1, description: '', salary_range: '', category: '', opening_reason: '' });
+  // «Моя команда» creates guided vacancies: candidates go through the steps and this head decides on them
+  let deciders: { id: number; name: string; position: string | null }[] = $state([]), head = $state('');
 
   const uz = $derived(app.lang === 'uz');
   const tr = (a: string, b: string) => uz ? a : b;
@@ -67,7 +69,8 @@
   async function create(e: Event) {
     e.preventDefault(); if (busy) return; busy = true; err = '';
     try {
-      const r = await api.post('/api/hire/vacancies', { ...f, dept_id: f.dept_id || null, node_id: f.node_id || null, position_code: f.position_code || null });
+      const r = await api.post('/api/hire/vacancies', { ...f, dept_id: f.dept_id || null, node_id: f.node_id || null, position_code: f.position_code || null,
+        ...(immersive ? { guided: true, hiring_manager_id: Number(head) } : {}) });
       if (immersive) { creating = false; selectedVacancyId = r.vacancy.id; vacancyId = r.vacancy.id; await load(); }
       else location.hash = `#/hire/v/${r.vacancy.id}`;
     } catch (x) { err = errText(x); } finally { busy = false; }
@@ -83,7 +86,8 @@
   function newVacancy() {
     f = { title: '', dept_id: '', node_id: '', position_code: '', quota: 1, description: '', salary_range: '', category: '', opening_reason: '' };
     creating = true;
-    err = '';
+    err = ''; head = '';
+    if (immersive && !deciders.length) api.get('/api/hire/deciders').then((r) => (deciders = r.deciders)).catch(() => {});
   }
   const ageDays = (v: any) => Math.max(0, Math.floor((Date.now() - new Date(v.opened_at ?? v.created_at).getTime()) / 86400000));
   const deptName = (id: number) => { const d = hs.meta?.departments.find((x: any) => x.id === id); return d ? (uz ? d.name_uz : d.name_ru) : ''; };
@@ -147,6 +151,7 @@
     <form class="stack" onsubmit={create}>
       <h2>{ht('hNewVac')}</h2>
       <label class="f">{ht('hTitle')} *<input bind:value={f.title} required maxlength="120" /></label>
+      {#if immersive}<label class="f">{tr('Nomzodlar bo‘yicha qarorni kim qabul qiladi','Кто принимает решение по кандидатам')} *<select bind:value={head} required><option value="">—</option>{#each deciders as d (d.id)}<option value={d.id}>{d.name}{d.position ? ` · ${d.position}` : ''}</option>{/each}</select></label>{/if}
       <label class="f">{ht('hDept')}<select bind:value={f.dept_id}><option value="">{ht('hNone')}</option>{#each hs.meta?.departments ?? [] as d}<option value={d.id}>{app.lang === 'uz' ? d.name_uz : d.name_ru}</option>{/each}</select></label>
       <label class="f">{tr('Tuzilmadagi bo‘linma','Подразделение в структуре')}<select bind:value={f.node_id}><option value="">{ht('hNone')}</option>{#each hs.meta?.nodes ?? [] as n}<option value={n.id}>{n.name}</option>{/each}</select></label>
       <label class="f">{ht('hPosition2')}<select bind:value={f.position_code}><option value="">{ht('hNone')}</option>{#each hs.meta?.positions ?? [] as p}<option value={p.code}>{app.lang === 'uz' ? p.uz : p.ru}</option>{/each}</select></label>
