@@ -1,4 +1,4 @@
-import { setHireStep } from '../hire-flow.js';
+import { FlowError, transition, validStartDate } from '../hire-flow.js';
 import type { FastifyInstance } from 'fastify';
 import { hasRole, requireLead, requireRole } from '../auth.js';
 import { q, tx } from '../db.js';
@@ -10,6 +10,10 @@ const recruiters = (u: Parameters<typeof hasRole>[0]) => hasRole(u, 'hr', 'recru
 const eligible = `u.active AND u.employment <> 'dismissed' AND NOT u.is_system AND (
   EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role IN ('manager','head'))
   OR EXISTS (SELECT 1 FROM org_nodes n WHERE n.head_user_id=u.id AND NOT n.archived))`;
+
+/** A refused workflow move rolls the transaction back and answers like the endpoint's own checks. */
+const flowResult = <T,>(p: Promise<T>): Promise<T | { error: string; code: number }> =>
+  p.catch((e) => { if (e instanceof FlowError) return { error: e.code, code: e.status }; throw e; });
 
 // Legacy hiring stays usable; once submitted, this pipeline requires its decision.
 export async function approvalBlocked(pid: number) {
@@ -40,12 +44,10 @@ export async function hireApprovalRoutes(app: FastifyInstance) {
     const reviewer = Number(b.reviewer_id), me = req.user!.id;
     if (!Number.isSafeInteger(pid) || !Number.isSafeInteger(reviewer) || !summary || summary.length > 4000 || reviewer === me)
       return reply.code(400).send({ error: 'invalid' });
-    const result = await tx(async (c) => {
+    const result = await flowResult(tx(async (c) => {
       const p = (await c.query(`SELECT p.*,a.first_name,a.last_name,a.user_id AS applicant_user_id,a.anonymized,a.do_not_contact,
         v.title,v.description,v.state,v.guided,s.type,
-        (SELECT CASE WHEN rq.data->>'auto_open'='true' THEN ra.reviewer_id ELSE rq.requester_id END
-         FROM hire_requests rq LEFT JOIN hire_request_approvals ra ON ra.request_id=rq.id
-         WHERE rq.vacancy_id=v.id AND rq.status='accepted' ORDER BY rq.id LIMIT 1) AS hiring_head_id
+        v.hiring_manager_id AS hiring_head_id
         FROM hire_pipeline p JOIN hire_applicants a ON a.id=p.applicant_id
         JOIN hire_vacancies v ON v.id=p.vacancy_id JOIN hire_statuses s ON s.id=p.status_id WHERE p.id=$1 FOR UPDATE OF p`, [pid])).rows[0];
       if (!p || p.anonymized) return { error: 'not_found', code: 404 };
@@ -58,11 +60,7 @@ export async function hireApprovalRoutes(app: FastifyInstance) {
         if (p.hiring_head_id !== reviewer || !(await c.query(`SELECT 1 FROM user_roles r JOIN users u ON u.id=r.user_id
           WHERE r.user_id=$1 AND r.role='head' AND u.active AND u.employment<>'dismissed' AND NOT u.is_system`,[reviewer])).rows.length)
           return {error:'invalid',code:400};
-        if (b.status === 'approved') {
-          const start=String(b.start_date??'');
-          if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || Number.isNaN(Date.parse(start)) || new Date(start).toISOString().slice(0,10)!==start || start<tzDate())
-            return {error:'invalid',code:400};
-        }
+        if (b.status === 'approved' && !validStartDate(b.start_date, tzDate())) return {error:'invalid',code:400};
       }
       if (p.state === 'closed' || p.user_id || p.type === 'hired') return { error: 'closed', code: 409 };
       if (p.applicant_user_id === reviewer || p.applicant_user_id === me) return { error: 'forbidden', code: 403 };
@@ -86,11 +84,11 @@ export async function hireApprovalRoutes(app: FastifyInstance) {
       await c.query(`INSERT INTO notifications(user_id,kind,title,body,link) VALUES($1,'hire',$2,$3,'#/team/hire')`,
         [reviewer,'Номзод тасдиғи / Кандидат на согласование',snapshot.name + ' · ' + p.title]);
       if (p.guided) {
-        await setHireStep(c,pid,'decision',me,summary);
+        await transition(c,pid,'submit',me,{note:summary,today:tzDate()});
       }
       await c.query('UPDATE hire_offers SET token=NULL,token_expires=NULL WHERE pipeline_id=$1', [pid]);
       return { approval: row };
-    });
+    }));
     return 'error' in result ? reply.code(result.code!).send({ error: result.error }) : result;
   });
 
@@ -99,7 +97,7 @@ export async function hireApprovalRoutes(app: FastifyInstance) {
     const reason = typeof b.reason === 'string' ? b.reason.trim() : '';
     if (!Number.isSafeInteger(id) || !['approved','rejected'].includes(b.status) || reason.length > 2000 || (b.status === 'rejected' && !reason))
       return reply.code(400).send({ error: 'reason_required' });
-    const result = await tx(async (c) => {
+    const result = await flowResult(tx(async (c) => {
       const h = (await c.query(`SELECT h.*,a.user_id AS applicant_user_id,a.anonymized,a.do_not_contact,a.first_name,a.last_name,v.title,v.state,v.guided,p.flow_step FROM hire_approvals h
         JOIN hire_pipeline p ON p.id=h.pipeline_id JOIN hire_applicants a ON a.id=p.applicant_id
         JOIN hire_vacancies v ON v.id=p.vacancy_id WHERE h.id=$1 FOR UPDATE OF p,h`, [id])).rows[0];
@@ -107,16 +105,10 @@ export async function hireApprovalRoutes(app: FastifyInstance) {
       if (h.do_not_contact) return {error:'do_not_contact',code:409};
       if (h.guided && (!req.user!.roles.includes('head') || h.flow_step!=='decision')) return {error:'forbidden',code:403};
       if (h.status !== 'pending' || h.state === 'closed') return { error: 'stale', code: 409 };
-      if (h.guided && b.status === 'approved') {
-        const start=String(b.start_date??'');
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || Number.isNaN(Date.parse(start))
-          || new Date(start).toISOString().slice(0,10)!==start || start<tzDate()) return {error:'invalid',code:400};
-      }
+      if (h.guided && b.status === 'approved' && !validStartDate(b.start_date, tzDate())) return {error:'invalid',code:400};
       await c.query('UPDATE hire_approvals SET status=$2,reason=$3,decided_at=now() WHERE id=$1', [id,b.status,reason]);
       if (h.guided) {
-        const step=b.status==='approved'?'ready':'rejected';
-        if(b.status==='approved') await c.query('UPDATE hire_pipeline SET start_date=$2 WHERE id=$1',[h.pipeline_id,String(b.start_date)]);
-        await setHireStep(c,h.pipeline_id,step,req.user!.id,reason);
+        await transition(c,h.pipeline_id,b.status==='approved'?'approve':'decline',req.user!.id,{note:reason,input:{start_date:b.start_date},today:tzDate()});
         if(b.status==='approved') await c.query(`INSERT INTO notifications(user_id,kind,title,body,link)
           SELECT u.id,'hire','Ishga chiqadigan nomzod / Кандидат выходит на работу',$1,'#/team/hire?tab=ready' FROM users u
           WHERE u.active AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='admin')`,
@@ -133,7 +125,7 @@ export async function hireApprovalRoutes(app: FastifyInstance) {
       await c.query(`INSERT INTO notifications(user_id,kind,title,body,link) VALUES($1,'hire',$2,$3,'#/team/hire')`,
         [h.submitted_by,b.status === 'approved' ? 'Tasdiqlandi / Кандидат согласован' : 'Rad etildi / Кандидат отклонён',h.snapshot.name]);
       return { ok: true };
-    });
+    }));
     return 'error' in result ? reply.code(result.code!).send({ error: result.error }) : result;
   });
 }

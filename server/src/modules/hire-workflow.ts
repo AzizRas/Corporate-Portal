@@ -1,4 +1,4 @@
-import { setHireStep } from '../hire-flow.js';
+import { FlowError, transition } from '../hire-flow.js';
 import type { FastifyInstance } from 'fastify';
 import { requireRole } from '../auth.js';
 import { q, tx } from '../db.js';
@@ -13,17 +13,13 @@ export async function hireWorkflowRoutes(app: FastifyInstance) {
     const queue = all && (req.query as { scope?: string })?.scope === 'queue';
     const rows = (await q(`SELECT p.*,a.first_name,a.last_name,a.phone,CASE WHEN $5 THEN a.email ELSE '' END AS email,v.title,v.state AS vacancy_state,v.guided,
       s.type AS stage_type,s.max_days,p.queue_snoozed_until::text AS queue_date,
-      ARRAY(SELECT CASE WHEN r.data->>'auto_open'='true' THEN ra.reviewer_id ELSE r.requester_id END
-        FROM hire_requests r LEFT JOIN hire_request_approvals ra ON ra.request_id=r.id
-        WHERE r.vacancy_id=p.vacancy_id AND r.status='accepted' ORDER BY r.id LIMIT 1) AS head_ids,
+      CASE WHEN v.hiring_manager_id IS NULL THEN '{}'::int[] ELSE ARRAY[v.hiring_manager_id] END AS head_ids,
       h.id AS approval_id,h.status AS approval_status,h.reviewer_id,h.summary AS approval_summary,
       CASE WHEN $5 THEN NULL ELSE h.snapshot END AS snapshot,h.reason AS decision_reason,
       EXISTS(SELECT 1 FROM hire_resumes r WHERE r.applicant_id=p.applicant_id) AS has_resume,
       (SELECT ar.result->>'recommendation' FROM hire_ai_reviews ar WHERE ar.pipeline_id=p.id AND ar.result->>'kind' IS DISTINCT FROM 'screen'
         ORDER BY ar.id DESC LIMIT 1) AS ai_recommendation,
-      EXISTS(SELECT 1 FROM hire_ai_reviews ar WHERE ar.pipeline_id=p.id AND ar.result->>'kind' IS DISTINCT FROM 'screen'
-        AND NOT EXISTS(SELECT 1 FROM hire_resumes r WHERE r.applicant_id=p.applicant_id AND r.created_at>ar.created_at)
-        AND NOT EXISTS(SELECT 1 FROM hire_applicant_profile pr WHERE pr.applicant_id=p.applicant_id AND pr.updated_at>ar.created_at)) AS has_ai
+      p.ai_state='fresh' AS has_ai
       FROM hire_pipeline p JOIN hire_applicants a ON a.id=p.applicant_id JOIN hire_vacancies v ON v.id=p.vacancy_id
       JOIN hire_statuses s ON s.id=p.status_id
       LEFT JOIN LATERAL(SELECT * FROM hire_approvals WHERE pipeline_id=p.id ORDER BY id DESC LIMIT 1) h ON true
@@ -100,48 +96,25 @@ export async function hireWorkflowRoutes(app: FastifyInstance) {
     return result?reply.code(result==='not_found'?404:409).send({error:result}):{ok:true};
   });
 
+  // HR moves a guided candidate one step; which moves exist and what they check lives in hire-flow.ts (FLOW).
   app.post('/api/hire/workflow/:id/action',hr,async(req,reply)=>{
     const b = (req.body ?? {}) as any, id=Number((req.params as any).id), me=req.user!;
     const note=typeof b.note==='string' ? b.note.trim().slice(0,4000) : '';
-    const result=await tx(async c=>{
-      const p=(await c.query(`SELECT p.*,v.guided,v.state,a.do_not_contact FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id
-        JOIN hire_applicants a ON a.id=p.applicant_id
-        WHERE p.id=$1 FOR UPDATE OF p`,[id])).rows[0];
-      if(!p?.guided) return 'not_found';
-      if(p.do_not_contact) return 'closed';
-      if(p.user_id || p.state!=='open' || ['hired','rejected'].includes(p.flow_step)) return 'closed';
-      let step='';
-      if(b.action==='screen' && p.flow_step==='resume') {
-        const ai=(await c.query(`SELECT ar.id FROM hire_ai_reviews ar WHERE ar.pipeline_id=$1 AND ar.result->>'kind' IS DISTINCT FROM 'screen'
-          AND EXISTS(SELECT 1 FROM hire_resumes r WHERE r.applicant_id=$2)
-          AND NOT EXISTS(SELECT 1 FROM hire_resumes r WHERE r.applicant_id=$2 AND r.created_at>ar.created_at)
-          AND NOT EXISTS(SELECT 1 FROM hire_applicant_profile pr WHERE pr.applicant_id=$2 AND pr.updated_at>ar.created_at)
-          ORDER BY ar.id DESC LIMIT 1`,[id,p.applicant_id])).rows[0];
-        if(!ai) return 'approval_ai_required';
-        step='phone';
-      } else if(b.action==='call' && p.flow_step==='resume') {
-        step='phone';
-      } else if((b.action==='phone' && p.flow_step==='phone') || (b.action==='call_result' && p.flow_step==='resume')) {
-        if(!note) return 'reason_required';
-        if ((await c.query("SELECT 1 FROM hire_interviews WHERE pipeline_id=$1 AND status='planned'",[id])).rows.length) return 'interview_pending';
-        await c.query('UPDATE hire_pipeline SET phone_summary=$2 WHERE id=$1',[id,note]);
-        step='interview';
-      } else if(b.action==='start' && p.flow_step==='approved') {
-        const date=String(b.start_date??'');
-        if(!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0,10)!==date || date<tzDate()) return 'invalid';
-        await c.query('UPDATE hire_pipeline SET start_date=$2 WHERE id=$1',[id,date]);
-        await c.query(`INSERT INTO notifications(user_id,kind,title,body,link)
-          SELECT u.id,'hire','Ishga chiqish / Выход сотрудника',$1,'#/team/hire?tab=ready' FROM users u
-          WHERE u.active AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='admin')`,[`#${id} · ${date}`]);
-        step='ready';
-      } else if(b.action==='reject' && ['resume','phone','interview'].includes(p.flow_step)) {
-        if(!note) return 'reason_required';
-        step='rejected';
-        await c.query(`UPDATE hire_interviews SET status='cancelled' WHERE pipeline_id=$1 AND status='planned'`,[id]);
-      } else return 'stale';
-      await setHireStep(c,id,step,me.id,note);
-      return null;
-    });
-    return result ? reply.code(result==='not_found'?404:409).send({error:result}) : {ok:true};
+    try {
+      const result=await tx(async c=>{
+        const p=(await c.query(`SELECT p.*,v.guided,v.state,a.do_not_contact FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id
+          JOIN hire_applicants a ON a.id=p.applicant_id
+          WHERE p.id=$1 FOR UPDATE OF p`,[id])).rows[0];
+        if(!p?.guided) return 'not_found';
+        if(p.do_not_contact) return 'closed';
+        if(p.user_id || p.state!=='open' || ['hired','rejected'].includes(p.flow_step)) return 'closed';
+        await transition(c,id,String(b.action??''),me.id,{note,input:{start_date:b.start_date},today:tzDate(),via:'action'});
+        return null;
+      });
+      return result ? reply.code(result==='not_found'?404:409).send({error:result}) : {ok:true};
+    } catch(e) {
+      if(e instanceof FlowError) return reply.code(e.status).send({error:e.code});
+      throw e;
+    }
   });
 }

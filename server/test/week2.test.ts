@@ -201,7 +201,8 @@ test('S6: CSP, X-Frame-Options, HSTS: интерфейс — строгая по
   assert.match(page['content-security-policy'], /script-src 'self'(;|$)/, 'интерфейс не разрешает встроенные скрипты');
   assert.doesNotMatch(page['content-security-policy'], /script-src[^;]*unsafe-inline/);
   assert.doesNotMatch(page['content-security-policy'], /unsafe-eval/);
-  assert.match(page['content-security-policy'], /frame-src https:\/\/www\.youtube-nocookie\.com https:\/\/player\.vimeo\.com/);
+  // 'self' — resume files open in a frame inside the vacancy view (2fff7d1)
+  assert.match(page['content-security-policy'], /frame-src 'self' https:\/\/www\.youtube-nocookie\.com https:\/\/player\.vimeo\.com(;|$)/);
   assert.equal(sh.securityHeaders('/api/me', true)['content-security-policy'], undefined);
   assert.equal(sh.securityHeaders('/api/me', true)['x-frame-options'], 'DENY');
   assert.match(sh.securityHeaders('/assist', true)['content-security-policy'], /script-src 'self' 'unsafe-inline'/);

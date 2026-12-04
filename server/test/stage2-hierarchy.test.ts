@@ -85,7 +85,11 @@ test('A4: прямой руководитель — из структуры: р�
 
 test('J3: заявку на выходной получают руководители по цепочке, а не все руководители компании', async () => {
   await pool.query('DELETE FROM notifications');
-  const day = new Date(Date.now() + 9 * 86_400_000).toISOString().slice(0, 10);
+  // ~9 days ahead, but not on the worker's regular day off (otherwise the request is refused as already_off and the test depends on today's weekday)
+  const off: number[] = (await pool.query('SELECT days_off FROM users WHERE id=$1', [worker])).rows[0].days_off;
+  let t = Date.now() + 9 * 86_400_000;
+  while (off.includes(new Date(t).getUTCDay() || 7)) t += 86_400_000;
+  const day = new Date(t).toISOString().slice(0, 10);
   assert.equal((await send(await login('w1'), 'POST', '/api/schedule/off', { day })).statusCode, 200);
   const to = (await pool.query(`SELECT user_id FROM notifications WHERE kind='dayoff'`)).rows.map((r) => r.user_id);
   assert.ok(to.includes(boss), 'свой руководитель получил');
