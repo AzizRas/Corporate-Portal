@@ -403,6 +403,13 @@ export async function hireRoutes(app: FastifyInstance) {
     return result.rowCount ? { ok:true } : err(reply,404,'not_found');
   });
 
+  // the priority flag: HR puts a vacancy at the top of the list and takes it off again
+  app.post('/api/hire/vacancies/:id/priority', R_ONLY, async (req, reply) => {
+    const id = Number((req.params as any).id), on = !!(req.body as any)?.on;
+    const r = (await q(`UPDATE hire_vacancies SET priority_at=CASE WHEN $2 THEN COALESCE(priority_at, now()) END WHERE id=$1 RETURNING id,priority_at`, [id, on])).rows[0];
+    if (!r) return err(reply, 404, 'not_found');
+    return r;
+  });
   app.get('/api/hire/vacancies', R_OR_H, async (req) => {
     const u = req.user!, st = String((req.query as any).state ?? '');
     let rows = (await q('SELECT * FROM hire_vacancies ORDER BY created_at DESC,id DESC')).rows;
