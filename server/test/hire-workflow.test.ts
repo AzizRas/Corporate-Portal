@@ -586,3 +586,15 @@ test('«Мои заявки»: edit and withdraw a waiting request; ask to reope
  assert.deepEqual(left, { v: 0, r: 0, p: 0, a: 1, asks: 0 });
  assert.equal((await call(hr, 'DELETE', `/api/hire/vacancies/${vid}`)).statusCode, 404);
 });
+
+test('the priority flag: HR puts a vacancy on top and takes it off; a head cannot', async () => {
+ const v = (await call(hr, 'POST', '/api/hire/vacancies', { title: 'Priority one', quota: 1, guided: true, hiring_manager_id: headid, description: 'Incoming calls, CRM, Russian and Uzbek' })).json().vacancy;
+ assert.equal((await call(head, 'POST', `/api/hire/vacancies/${v.id}/priority`, { on: true })).statusCode, 403);
+ const on = await call(hr, 'POST', `/api/hire/vacancies/${v.id}/priority`, { on: true });
+ assert.equal(on.statusCode, 200, on.body); assert.ok(on.json().priority_at);
+ const again = await call(hr, 'POST', `/api/hire/vacancies/${v.id}/priority`, { on: true });
+ assert.equal(again.json().priority_at, on.json().priority_at, 'flagging twice keeps its place');
+ assert.ok((await call(hr, 'GET', '/api/hire/vacancies')).json().vacancies.find((x: any) => x.id === v.id).priority_at);
+ assert.equal((await call(hr, 'POST', `/api/hire/vacancies/${v.id}/priority`, { on: false })).json().priority_at, null);
+ assert.equal((await call(hr, 'POST', '/api/hire/vacancies/999999/priority', { on: true })).statusCode, 404);
+});
