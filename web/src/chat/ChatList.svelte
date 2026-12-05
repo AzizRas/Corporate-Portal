@@ -11,7 +11,7 @@
   import { plainText } from './rich';
   import ChatAva from './ChatAva.svelte';
   import { sysText } from './sys';
-  import { confirmBox } from '../lib/dialog.svelte';
+  import { confirmBox, alertBox } from '../lib/dialog.svelte';
 
   let { channels, channel, people, drafts, folders, leftChats = [], compact = false, onnew, onchanged, oneditfolders, onremove, onreturn }: {
     channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; folders: any[]; leftChats?: any[]; compact?: boolean;
@@ -74,6 +74,13 @@
   const toFolder = (c: any, f: any) => act(() => api.put(`/api/chat/folders/${f.id}`, { ...f, channels: f.channels.includes(c.id) ? f.channels.filter((x: string) => x !== c.id) : [...f.channels, c.id] }));
 
   let q = $state(''), showArch = $state(false), opening = $state(0);
+  // ряд «Архив», как в Telegram: развёрнут, свёрнут в тонкую строку или убран в кнопку рядом с папками
+  const ARCH_KEY = 'chat-arch-mode';
+  let archMode: 'full' | 'collapsed' | 'menu' = $state((() => { try { const v = localStorage.getItem(ARCH_KEY); return v === 'collapsed' || v === 'menu' ? v : 'full'; } catch { return 'full'; } })());
+  let archMenu: { x: number; y: number } | null = $state(null);
+  function setArchMode(v: typeof archMode) { archMode = v; archMenu = null; try { localStorage.setItem(ARCH_KEY, v); } catch { /* приватный режим */ } }
+  const openArchMenu = (e: MouseEvent) => { e.preventDefault(); archMenu = { x: Math.min(e.clientX, window.innerWidth - 260), y: Math.min(e.clientY, window.innerHeight - 200) }; };
+  async function archHelp() { archMenu = null; await alertBox(wt('ch_arch_help'), { title: wt('ch_archive') }); }
   const me = $derived(app.user?.id);
   const label = (c: any) => (app.lang === 'uz' ? c.name_uz : c.name_ru) || c.name_ru;
   const byId = $derived(new Map(people.map((p) => [p.id, p])));
@@ -245,6 +252,7 @@
       {/each}
     </div>
     {#if fCanR}<button type="button" class="cl-farr r" tabindex="-1" aria-label="&gt;" onclick={() => fScrollBy(1)}><Icon name="chev" inline /></button>{/if}
+    {#if archMode === 'menu' && arch.length}<button type="button" class="cl-fedit" title={wt('ch_archive')} aria-label={wt('ch_archive')} onclick={() => (showArch = true)} oncontextmenu={openArchMenu}><Icon name="archive" inline />{#if archN}<i class="cl-adot"></i>{/if}</button>{/if}
     <button type="button" class="cl-fedit" title={wt('ch_folders')} aria-label={wt('ch_folders')} onclick={() => oneditfolders()}><Icon name="gear" inline /></button>
     </div>
   {/if}
@@ -282,9 +290,11 @@
     {:else if showArch}
       {#each arch as c (c.id)}{@render row(c)}{/each}
     {:else}
-      {#if arch.length && !folder}
+      {#if arch.length && !folder && archMode === 'collapsed'}
+        <button type="button" class="cl-archmini" onclick={() => (showArch = true)} oncontextmenu={openArchMenu}><Icon name="archive" inline /><span>{wt('ch_archive')}</span>{#if archN}<em class="cl-n quiet">{archN > 999 ? '999+' : archN}</em>{/if}</button>
+      {:else if arch.length && !folder && archMode === 'full'}
         <!-- архив сверху, как в Telegram: имена чатов в превью, серый счётчик -->
-        <button type="button" class="cl-row cl-archrow" title={compact ? wt('ch_archive') : undefined} onclick={() => (showArch = true)}>
+        <button type="button" class="cl-row cl-archrow" title={compact ? wt('ch_archive') : undefined} onclick={() => (showArch = true)} oncontextmenu={openArchMenu}>
           <span class="cl-ava"><span class="cl-ph arch"><Icon name="archive" /></span>{#if compact && archN}<em class="cl-cn quiet">{archN > 99 ? '99+' : archN}</em>{/if}</span>
           <span class="cl-col">
             <span class="cl-r1"><span class="cl-nm">{wt('ch_archive')}</span></span>
@@ -311,7 +321,17 @@
     {/if}
   </div>
 </aside>
-<svelte:window onkeydown={(e) => { if (e.key !== 'Escape') return; if (menu) { menu = null; e.stopPropagation(); } else if (showArch && !document.querySelector('[aria-modal="true"], dialog[open]')) { showArch = false; e.stopPropagation(); } }} />
+{#if archMenu}
+  <div class="cl-menu-back" role="presentation" onclick={() => (archMenu = null)} oncontextmenu={(e) => { e.preventDefault(); archMenu = null; }}></div>
+  <div class="cl-menu" role="menu" style:left="{archMenu.x}px" style:top="{archMenu.y}px">
+    {#if archMode === 'collapsed'}<button type="button" role="menuitem" onclick={() => setArchMode('full')}><Icon name="chev" inline />{wt('ch_arch_expand')}</button>
+    {:else if archMode === 'full'}<button type="button" role="menuitem" onclick={() => setArchMode('collapsed')}><Icon name="arrow-down" inline />{wt('ch_arch_collapse')}</button>{/if}
+    {#if archMode === 'menu'}<button type="button" role="menuitem" onclick={() => setArchMode('full')}><Icon name="back" inline />{wt('ch_arch_to_list')}</button>
+    {:else}<button type="button" role="menuitem" onclick={() => setArchMode('menu')}><Icon name="archive" inline />{wt('ch_arch_to_menu')}</button>{/if}
+    <button type="button" role="menuitem" onclick={archHelp}><Icon name="help" inline />{wt('ch_arch_how')}</button>
+  </div>
+{/if}
+<svelte:window onkeydown={(e) => { if (e.key !== 'Escape') return; if (archMenu) { archMenu = null; e.stopPropagation(); } else if (menu) { menu = null; e.stopPropagation(); } else if (showArch && !document.querySelector('[aria-modal="true"], dialog[open]')) { showArch = false; e.stopPropagation(); } }} />
 {#if menu}
   {@const c = menu.c}
   <div class="cl-menu-back" role="presentation" onclick={() => (menu = null)} oncontextmenu={(e) => { e.preventDefault(); menu = null; }}></div>
@@ -404,6 +424,11 @@
   .cl-farr-b:hover { background: var(--card-2); }
   .cl-ph.arch { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--muted) 45%, var(--card-2)); color: #fff; font-size: 20px; }
   .cl-archrow .cl-nm { font-weight: 600; }
+  .cl-archmini { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 14px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; border-radius: 10px; }
+  .cl-archmini:hover { background: var(--card-2); }
+  .cl-archmini em { margin-left: auto; }
+  .cl-fedit { position: relative; }
+  .cl-adot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
   .cl-fedit { flex: none; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 6px 8px; border-radius: 8px; }
   .cl-fedit:hover { background: var(--card-2); color: var(--text); }
   .cl-pin { color: var(--muted); display: inline-grid; transform: rotate(45deg); }

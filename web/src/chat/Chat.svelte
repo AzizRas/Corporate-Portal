@@ -22,6 +22,7 @@
   import { parseRich, plainText, toggleMark, type RichNode } from './rich';
   import ForwardDialog from './ForwardDialog.svelte';
   import FwdOptions from './FwdOptions.svelte';
+  import SendMedia from './SendMedia.svelte';
   import VoicePlayer from './VoicePlayer.svelte';
   import LinkPreview from './LinkPreview.svelte';
   import ChatMedia from './ChatMedia.svelte';
@@ -151,7 +152,19 @@
   const archived = $derived(!!cur?.archived);
   // в канале пишут владелец и админы, подписчики — только комментарии
   // канал как в Telegram: посты слева, без аватаров и имён (подпись автора — если включена в настройках)
+  // меню целиком в окне: если снизу не помещается — поднимаем (как в Telegram, пункты не обрезаются)
+  function fitMenu(el: HTMLElement) {
+    const fit = () => {
+      const r = el.getBoundingClientRect(), H = window.innerHeight;
+      if (r.bottom > H - 8) el.style.top = `${Math.max(8, H - r.height - 8)}px`;
+    };
+    requestAnimationFrame(fit);
+    const ro = new ResizeObserver(fit); ro.observe(el);
+    return { destroy: () => ro.disconnect() };
+  }
   const isChan = $derived(cur?.kind === 'channel');
+  // «Избранное» как в Telegram: пересланное лежит слева, от имени и с аватаром исходного автора
+  const sf = (m: any) => cur?.kind === 'saved' && !!m.fwd_from;
   const isAdminHere = $derived(cur?.role === 'owner' || cur?.role === 'admin');
   // канал: пишут только админы; группа: участникам — если администраторы не запретили (права группы)
   const canPostHere = $derived(cur?.kind === 'channel' ? isAdminHere : cur?.kind === 'group' ? isAdminHere || cur?.perms?.send_messages !== false : true);
@@ -183,7 +196,7 @@
   });
 
   const scroll = async (smooth = false) => { await tick(); box?.scrollTo({ top: box.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }); };
-  const isImg = (f: any) => /^image\//.test(f?.mime ?? '');
+  const isImg = (f: any) => /^image\//.test(f?.mime ?? '') && !f?.as_doc;
   const filesOf = (m: any): any[] => m.files ?? (m.file ? [m.file] : []);
   async function openGallery(items: { url: string; name: string; message_id?: number }[], i: number) {
     gallery = { items, i };
@@ -600,10 +613,29 @@
     const room = MAX_FILES - pending.length;
     const add = [...list].slice(0, Math.max(0, room)).map((file) => ({ file, url: /^image\//.test(file.type) ? URL.createObjectURL(file) : null }));
     if ([...list].length > room) err = wt('ch_max_files', { n: MAX_FILES });
-    if (add.length) { pending = [...pending, ...add]; ta?.focus(); }
+    if (add.length) pending = [...pending, ...add];
   }
   function removePending(i: number) { const x = pending[i]; if (x?.url) URL.revokeObjectURL(x.url); pending = pending.filter((_, k) => k !== i); }
   function clearPending() { for (const x of pending) if (x.url) URL.revokeObjectURL(x.url); pending = []; }
+  // окно отправки вложений (как в Telegram): одним альбомом или по одному, фото как файлы, подпись
+  async function sendMedia(o: { caption: string; group: boolean; asDoc: boolean }) {
+    if (uploading || !pending.length) return;
+    const list = [...pending], rt = replyTo?.id;
+    const mk = (files: typeof list, cap: string) => {
+      const fd = new FormData(); fd.append('body', cap);
+      if (rt) fd.append('reply_to', String(rt));
+      if (o.asDoc) fd.append('as_doc', '1');
+      for (const x of files) fd.append('file', x.file, x.file.name);
+      return fd;
+    };
+    let ok = true;
+    if (o.group || list.length === 1) ok = await doUpload(mk(list, o.caption), false);
+    else for (let i = 0; i < list.length && ok; i++) ok = await doUpload(mk([list[i]], i === 0 ? o.caption : ''), false);
+    if (ok) { clearPending(); text = ''; if (ta) ta.style.height = '44px'; ta?.focus(); }
+  }
+  // скрепка: щелчок — выбрать любые файлы; наведение — меню «Фото или видео», «Документ», «Опрос»
+  let mediaIn: HTMLInputElement | undefined = $state(), clipT: ReturnType<typeof setTimeout> | null = null;
+  const clipHover = (on: boolean) => { if (clipT) clearTimeout(clipT); clipT = setTimeout(() => (clipMenu = on), on ? 250 : 400); };
   function onPaste(e: ClipboardEvent) {
     const files = [...(e.clipboardData?.items ?? [])].filter((it) => it.kind === 'file').map((it) => it.getAsFile()).filter((f): f is File => !!f);
     if (files.length) { e.preventDefault(); addFiles(files); }
@@ -786,7 +818,7 @@
   }
   const forwardable = (m: any) => !m.system;
   // пересылка как в Telegram: выбранный чат открывается, пересылаемое ждёт над полем ввода; нажатие на плашку — параметры
-  type FwdDraft = { to: string; ids: number[]; hide: boolean; items: { author: string; text: string }[] };
+  type FwdDraft = { to: string; ids: number[]; hide: boolean; items: { author: string; text: string; thumb?: number }[] };
   let fwdDraft: FwdDraft | null = $state(null), fwdOpts = $state(false), fwdChange = $state(false);
   const fwdHere = $derived(fwdDraft && fwdDraft.to === channel ? fwdDraft : null);
   const fwdText = (m: any) => String(m.body ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
@@ -795,7 +827,7 @@
     if (fwdChange && fwdDraft) fwdDraft = { ...fwdDraft, to };
     else {
       const ids = fwdIds ?? [];
-      fwdDraft = { to, ids, hide: false, items: msgs.filter((m) => ids.includes(m.id)).map((m) => ({ author: m.fwd_from ?? m.author, text: fwdText(m) })) };
+      fwdDraft = { to, ids, hide: false, items: msgs.filter((m) => ids.includes(m.id)).map((m) => ({ author: m.fwd_from ?? m.author, text: fwdText(m), thumb: filesOf(m).find(isImg)?.id })) };
     }
     fwdIds = null; sel = []; fwdChange = false; fwdOpts = false;
     if (to !== channel) go(`/chat/${encodeURIComponent(to)}`); else ta?.focus();
@@ -1070,13 +1102,15 @@
           {@const cont = prev && !prev.system && prev.user_id === m.user_id && dayKey(prev.created_at) === dayKey(m.created_at) && !m.reply_to}
           {@const next = msgs[i + 1]}
           {@const tail = !(next && !next.system && next.user_id === m.user_id && dayKey(next.created_at) === dayKey(m.created_at) && !next.reply_to)}
-          <div class="ch-m" class:me={mine(m) && !isChan} class:post={isChan} class:cont class:tail class:hit={hit === m.id} class:ctx-selected={sel.includes(m.id)} class:sending={m.sending} data-id={m.id} role="group" aria-label={wt('ch_message')}>
+          <div class="ch-m" class:me={mine(m) && !isChan && !sf(m)} class:post={isChan} class:sfwd={sf(m)} class:cont={cont && !sf(m)} class:tail={tail || sf(m)} class:hit={hit === m.id} class:ctx-selected={sel.includes(m.id)} class:sending={m.sending} data-id={m.id} role="group" aria-label={wt('ch_message')}>
             {#if selecting}<span class="ch-check" class:on={sel.includes(m.id)} aria-hidden="true">{#if sel.includes(m.id)}<Icon name="check" />{/if}</span>{/if}
             <!-- свои сообщения — без аватара; у собеседника аватар стоит у последнего сообщения серии, как в Telegram -->
-            {#if mine(m) || isChan}{:else if !tail}<span class="sp-av"></span>{:else if !m.former}<a class="ch-av" href="#/people/{m.user_id}?tab=profile" aria-label={m.author} onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: m.bday }} size={36} /></a>{:else}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: false }} size={36} />{/if}
+            {#if sf(m)}<span class="ch-av"><Avatar u={{ id: 0, name: m.fwd_from, avatar_v: 0 }} size={36} /></span>
+            {:else if mine(m) || isChan}{:else if !tail}<span class="sp-av"></span>{:else if !m.former}<a class="ch-av" href="#/people/{m.user_id}?tab=profile" aria-label={m.author} onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: m.bday }} size={36} /></a>{:else}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: false }} size={36} />{/if}
             <div class="ch-bub" class:sticker-bubble={!!m.sticker}>
               {#if !cont && !mine(m) && !isChan}<div class="ch-who">{#if m.former}{m.author}{:else}<a href="#/people/{m.user_id}?tab=profile" onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}>{m.author}</a>{/if}{#if m.former}<small class="former">{wt('ch_former')}</small>{:else if m.bday}<small>🎂 {st('c_birthday')}</small>{:else if m.status}<small>{m.status}</small>{/if}</div>{/if}
-              {#if m.fwd_from}<div class="ch-fwd">{wt('ch_fwd_from', { n: m.fwd_from })}</div>{/if}
+              {#if sf(m)}<div class="ch-who"><span>{m.fwd_from}</span></div>
+              {:else if m.fwd_from}<div class="ch-fwd">{wt('ch_fwd_from', { n: m.fwd_from })}</div>{/if}
               {#if m.reply_to && m.reply_author}
                 <button class="ch-quote" onclick={() => jump(m.reply_to)}><b>{m.reply_author}</b><span>{plainText(m.reply_body)}</span></button>
               {/if}
@@ -1101,7 +1135,7 @@
                   </div>
                 {/if}
                 {#each fs.filter((f) => !isImg(f)) as f (f.id)}
-                  {#if /^video\//.test(f.mime)}<video class="ch-video" src="/api/chat/file/{f.id}" controls preload="metadata"><track kind="captions" /></video>
+                  {#if /^video\//.test(f.mime) && !f.as_doc}<video class="ch-video" src="/api/chat/file/{f.id}" controls preload="metadata"><track kind="captions" /></video>
                   {:else if /^audio\//.test(f.mime)}<div class="ch-audio"><small>{f.name}</small><audio src="/api/chat/file/{f.id}" controls preload="none"></audio></div>
                   {:else}<a class="ch-file" href="/api/chat/file/{f.id}" download={f.name}>📎 <span><b>{f.name}</b><small>{sizeL(f.size)}</small></span></a>{/if}
                 {/each}
@@ -1157,6 +1191,7 @@
                 </button>
               {/if}
             </div>
+            {#if (isChan || sf(m)) && m.id > 0 && !selecting}<button type="button" class="ch-share" title={wt('ch_forward')} aria-label={wt('ch_forward')} onclick={() => (fwdIds = [m.id])}><Icon name="send" /></button>{/if}
 
             <!-- Действия по наведению: реакции, цитата, правка, удаление -->
             <div class="ch-acts">
@@ -1181,7 +1216,7 @@
     {/if}
     </div>
     {#if contextMessage}
-      <div class="ch-context-menu" role="menu" style={`left:${contextX}px;top:${contextY}px`}>
+      <div class="ch-context-menu" role="menu" style={`left:${contextX}px;top:${contextY}px`} use:fitMenu>
         <div class="ch-context-reactions">
           {#each EMOJIS as em}<button type="button" title={em} onclick={() => { react(contextMessage, em); contextMessageId = null; }}>{em}</button>{/each}
           <button type="button" class="ch-react-more" class:on={moreReacts} title={wt('ch_more_reacts')} aria-label={wt('ch_more_reacts')} aria-expanded={moreReacts} onclick={() => (moreReacts = !moreReacts)}><Icon name="chev" /></button>
@@ -1233,7 +1268,8 @@
         {#if fwdHere}
           <div class="rep ch-fwdbar">
             <button type="button" class="ch-fwdbar-b" title={wt('ch_fwd_options')} onclick={() => (fwdOpts = true)}>
-              <span class="ch-fwdbar-ic"><Icon name="send" /></span>
+              <span class="ch-fwdbar-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5l7 7-7 7M21 12H9a6 6 0 0 0-6 6v1" /></svg></span>
+              {#if fwdHere.items[0]?.thumb}<img class="ch-fwdbar-th" src="/api/chat/file/{fwdHere.items[0].thumb}" alt="" />{/if}
               <span class="ch-fwdbar-t">
                 <b>{fwdHere.hide ? wt('ch_fwd_hidden_name') : [...new Set(fwdHere.items.map((x) => x.author))].join(', ')}</b>
                 <small>{fwdHere.items.length === 1 ? fwdHere.items[0].text : wt('ch_fwd_msgs_n', { n: fwdHere.items.length })}</small>
@@ -1242,17 +1278,7 @@
             <button class="g-act" aria-label={wt('ch_fwd_cancel')} onclick={() => (fwdDraft = null)}>✕</button>
           </div>
         {/if}
-        {#if pending.length}
-          <div class="ch-pending">
-            {#each pending as x, i (x)}
-              <div class="ch-pend-item" class:img={!!x.url} title={x.file.name}>
-                {#if x.url}<img src={x.url} alt={x.file.name} />{:else}<span class="ch-pend-file"><Icon name="file" /><small>{x.file.name}</small><small>{sizeL(x.file.size)}</small></span>{/if}
-                <button type="button" class="ch-pend-x" aria-label={wt('ch_remove_file')} disabled={uploading} onclick={() => removePending(i)}><Icon name="close" /></button>
-              </div>
-            {/each}
-            <span class="ch-pend-note">{wt('ch_pending_n', { n: pending.length })}{pending.length > 1 ? ` · ${wt('ch_caption_hint')}` : ''}</span>
-          </div>
-        {/if}
+        {#if pending.length}<SendMedia items={pending} caption={text} busy={uploading} pct={uploadPct} onremove={removePending} onadd={() => fileIn?.click()} oncancel={clearPending} onsend={sendMedia} />{/if}
         {#if uploading}<div class="ch-progress" role="progressbar" aria-valuenow={uploadPct} aria-valuemin={0} aria-valuemax={100}><i style:width="{uploadPct}%"></i><span>{wt('ch_uploading')} {uploadPct}%</span></div>{/if}
         {#if mentionQ !== null && candidates.length}
           <div class="ch-pop">
@@ -1284,10 +1310,14 @@
         {:else}
         <div class="ch-in">
           <input type="file" class="sr" multiple bind:this={fileIn} onchange={attach} accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.mp3,.ogg,.wav,.mp4,.webm,.m4a" />
-          {#if mayHere('send_media') || mayHere('send_polls')}<button class="ch-ib ch-clip" type="button" title={wt('ch_attach')} aria-label={wt('ch_attach')} disabled={uploading} onclick={() => (clipMenu = !clipMenu)} aria-haspopup="menu" aria-expanded={clipMenu}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-2.8-2.8l7.8-7.8" /></svg></button>{/if}
+          <input type="file" class="sr" multiple bind:this={mediaIn} onchange={attach} accept=".jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" />
+          {#if mayHere('send_media') || mayHere('send_polls')}<button class="ch-ib ch-clip" type="button" title={wt('ch_attach')} aria-label={wt('ch_attach')} disabled={uploading}
+            onclick={() => { if (clipT) clearTimeout(clipT); if (mayHere('send_media')) { clipMenu = false; fileIn?.click(); } else clipMenu = !clipMenu; }}
+            onmouseenter={() => clipHover(true)} onmouseleave={() => clipHover(false)} aria-haspopup="menu" aria-expanded={clipMenu}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-2.8-2.8l7.8-7.8" /></svg></button>{/if}
           {#if clipMenu}
-            <div class="ch-popmenu ch-clipmenu" role="menu">
-              {#if mayHere('send_media')}<button type="button" role="menuitem" onclick={() => { clipMenu = false; fileIn?.click(); }}><Icon name="file" />{wt('ch_attach_file')}</button>{/if}
+            <div class="ch-popmenu ch-clipmenu" role="menu" tabindex="-1" onmouseenter={() => clipHover(true)} onmouseleave={() => clipHover(false)}>
+              {#if mayHere('send_media')}<button type="button" role="menuitem" onclick={() => { clipMenu = false; mediaIn?.click(); }}><Icon name="image" />{wt('ch_attach_media')}</button>
+              <button type="button" role="menuitem" onclick={() => { clipMenu = false; fileIn?.click(); }}><Icon name="file" />{wt('ch_attach_doc')}</button>{/if}
               {#if mayHere('send_polls')}<button type="button" role="menuitem" onclick={() => { clipMenu = false; pollNew = true; }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7" /></svg>{wt('ch_poll_new')}</button>{/if}
             </div>
           {/if}
