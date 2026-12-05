@@ -708,6 +708,11 @@ test('«База кандидатов»: every head sees it; the unit\'s head ar
   await pool.query('UPDATE hire_applicants SET user_id=$2 WHERE id=$1', [hired, op2id]);
   assert.ok(await inBase(otherHead, hired), 'hired from outside: still in the base');
   assert.equal((await call(otherHead, 'GET', `/api/hire/applicants/${hired}`)).statusCode, 200, 'and opens');
+  // an older hire: the account linked to the candidate only, opened after the resume
+  const old = (await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Hired', last_name: 'Earlier' })).json().applicant.id;
+  await pool.query(`UPDATE hire_applicants SET user_id=$2, created_at=(SELECT created_at FROM users WHERE id=$2) - interval '1 day' WHERE id=$1`, [old, op2id]);
+  assert.ok(await inBase(otherHead, old), 'an older hire is still in the base');
+  assert.equal((await call(otherHead, 'GET', `/api/hire/applicants/${old}`)).statusCode, 200);
   const inside = (await pool.query(`INSERT INTO hire_applicants(first_name,last_name,user_id,name_key) VALUES('Inside','Applicant',$1,'inside applicant') RETURNING id`, [headid])).rows[0].id;
   assert.ok(!(await inBase(otherHead, inside)), 'an employee applying inside is not in heads\' base');
   assert.ok(await inBase(hr, inside));
