@@ -15,6 +15,7 @@
   import ChatList from './ChatList.svelte';
   import ChatInfo from './ChatInfo.svelte';
   import ChatAva from './ChatAva.svelte';
+  import JoinDialog from './JoinDialog.svelte';
   import { stickerSvg, REACTIONS, QUICK_REACTIONS } from './stickers';
   import { parseRich, plainText, toggleMark, type RichNode } from './rich';
   import ForwardDialog from './ForwardDialog.svelte';
@@ -34,7 +35,7 @@
   import { canRecord, startRecording, uploadWithProgress, type Recording } from './recorder';
   import './chat.css';
 
-  let { channel }: { channel: string | null } = $props();
+  let { channel, join = null }: { channel: string | null; join?: string | null } = $props();
   let channels: any[] = $state([]), msgs: any[] = $state([]), people: any[] = $state([]), members: any[] = $state([]);
   let text = $state(''), box: HTMLElement | undefined = $state(), ta: HTMLTextAreaElement | undefined = $state(), fileIn: HTMLInputElement | undefined = $state();
   let err = $state(''), replyTo: any = $state(null), picked: { id: number; name: string }[] = $state([]);
@@ -138,7 +139,7 @@
   };
   $effect(() => {
     if (!loaded || !channels.length || cur) return;
-    if (!channel) { if (!narrow) go(`/chat/${encodeURIComponent(firstChat().id)}`); return; }
+    if (!channel) { if (!narrow && !join) go(`/chat/${encodeURIComponent(firstChat().id)}`); return; }
     if (retried !== channel) { retried = channel; loadChannels(); return; }
     go(narrow ? '/chat' : `/chat/${encodeURIComponent(firstChat().id)}`);
   });
@@ -229,6 +230,7 @@
     // комментарии канала живут в своей панели, в ленте меняется только счётчик у поста
     if (ev.thread_id) { if (threadFor === ev.thread_id) threadBump++; return; }
     if (ev.type === 'settings') { void loadChannels(); return; }
+    if (ev.type === 'requests') return;
     if (ev.type === 'del_msg') { msgs = msgs.filter((m) => m.id !== ev.messageId); if (threadFor) threadBump++; return; }
     if (ev.refetch) { void refetch(ev.messageId, ev.type); return; }
     if (ev.type === 'read') { readers = readers.map((r) => (r.user_id === ev.userId ? { ...r, last_id: Math.max(r.last_id, ev.lastId) } : r)); return; }
@@ -291,7 +293,7 @@
       shownCh = channel;
     });
     last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; panel = 'none'; sq = ''; results = []; msgs = []; readers = [];
-    typers = {}; unreadFrom = 0; newBelow = 0; atBottom = true; hasMore = false; sel = []; selMode = false; pinIdx = 0; delAsk = null; fwdIds = null; untrack(() => { clearPending(); cancelVoice(); }); mediaTab = null;
+    showInfo = false; infoUser = null; typers = {}; unreadFrom = 0; newBelow = 0; atBottom = true; hasMore = false; sel = []; selMode = false; pinIdx = 0; delAsk = null; fwdIds = null; untrack(() => { clearPending(); cancelVoice(); }); mediaTab = null;
     pinsOpen = false; pinAsk = null; emojiOpen = false; pins = []; threadFor = null; scheduled = []; sendMenu = null; clipMenu = false;
     void loadScheduled();
     text = channel ? untrack(() => drafts[channel!] ?? '') : '';
@@ -812,13 +814,29 @@
   // голосовые чата по порядку — очередь общего плеера
   const voiceItem = (m: any): VoiceItem => ({ id: m.file.id, msgId: m.id, channel: channel!, author: m.author, at: m.created_at, duration_ms: m.file.duration_ms, waveform: m.file.waveform });
   const voiceQueue = () => msgs.filter((m) => m.file?.voice).map(voiceItem);
+  // переход к дате: первое сообщение выбранного дня
+  let dateIn: HTMLInputElement | undefined = $state();
+  async function jumpDate(d: string) {
+    if (!d || !channel) return;
+    try {
+      const r = await api.get(`/api/chat/${encodeURIComponent(channel)}/date?d=${d}`);
+      if (r.id) { await jump(r.id); panel = 'none'; }
+    } catch { err = st('c_err'); }
+  }
+  const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date());
   async function search() {
     const t = sq.trim();
     results = t.length < 2 ? [] : (await api.get(`/api/chat/${encodeURIComponent(channel)}/search?q=${encodeURIComponent(t)}`)).messages;
   }
   async function jump(id: number) {
-    // сообщение раньше загруженного — догружаем историю, пока не найдём
-    for (let i = 0; i < 15 && !msgs.some((m) => m.id === id) && hasMore && msgs.length && msgs[0].id > id; i++) await older();
+    // сообщение раньше загруженного — догружаем историю до него одним запросом
+    if (channel && msgs.length && msgs[0].id > id && hasMore && !msgs.some((m) => m.id === id)) {
+      const ch = channel;
+      try {
+        const r = await api.get(`/api/chat/${encodeURIComponent(ch)}?before=${msgs[0].id}&from=${id}`);
+        if (ch === channel) { msgs = [...r.messages, ...msgs]; hasMore = r.has_more; }
+      } catch { /* остаётся как было */ }
+    }
     await tick();
     const el = box?.querySelector(`[data-id="${id}"]`) as HTMLElement | null;
     if (el) { panel = 'none'; await tick(); (box?.querySelector(`[data-id="${id}"]`) as HTMLElement)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); hit = id; setTimeout(() => (hit = 0), 1600); }
@@ -920,7 +938,9 @@
     {/if}
 
     {#if panel === 'search'}
-      <div class="ch-panel"><input placeholder={wt('ch_search_ph')} bind:value={sq} oninput={search} />
+      <div class="ch-panel"><div class="ch-srow"><input placeholder={wt('ch_search_ph')} bind:value={sq} oninput={search} />
+        <button type="button" class="ch-ib" title={wt('ch_jump_date')} aria-label={wt('ch_jump_date')} onclick={() => { try { dateIn?.showPicker(); } catch { dateIn?.focus(); } }}><Icon name="calendar" /></button>
+        <input type="date" class="ch-datein" bind:this={dateIn} max={today()} onchange={(e) => jumpDate(e.currentTarget.value)} aria-label={wt('ch_jump_date')} /></div>
         <div class="ch-res">{#each results as m (m.id)}<button onclick={() => jump(m.id)}><b>{m.author}</b> <span class="muted xs">{fmtDate(m.created_at)} {fmtTime(m.created_at)}</span><br />{plainText(m.body) || `📎 ${m.file?.name ?? ''}`}</button>{:else}{#if sq.trim().length >= 2}<p class="muted small">{wt('ch_none_found')}</p>{/if}{/each}</div></div>
     {/if}
     <VoiceBar onopen={(id, ch) => { if (ch === channel) void jump(id); else go(`/chat/${encodeURIComponent(ch)}?message=${id}`); }} />
@@ -1198,6 +1218,7 @@
 {#if folderEdit !== undefined}<FolderEditor {folders} {channels} start={folderEdit} onclose={() => (folderEdit = undefined)} ondone={() => { void loadFolders(); }} />{/if}
 {#if toast}<div class="ch-toast" role="status">{toast}</div>{/if}
 {#if showNew}<NewChat {people} onclose={() => (showNew = false)} ondone={loadChannels} />{/if}
+{#if join}<JoinDialog code={join} onclose={() => go('/chat')} onopen={async (ch) => { await loadChannels(); go(`/chat/${encodeURIComponent(ch)}`); }} />{/if}
 {#if showInfo && cur}<ChatInfo chan={cur} {people} userId={infoUser} onmedia={(t) => (mediaTab = t)} onclose={() => { showInfo = false; infoUser = null; }} onchange={async (leave) => { await loadChannels(); await loadMembers(); if (leave) { showInfo = false; go('/chat'); } }} />{/if}
 <dialog class="ch-image-dialog" bind:this={imageDialog} aria-label={gallery?.items[gallery.i]?.name ?? ''} onclose={() => (gallery = null)}
   onclick={(e) => { if (e.target === e.currentTarget) imageDialog?.close(); }}

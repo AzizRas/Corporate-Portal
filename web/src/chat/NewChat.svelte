@@ -27,7 +27,7 @@
   <div class="stack">
     <h2>{wt('ch_new')}</h2>
     {#if canGroup}<div class="tabs u-1169661"><button class:on={mode === 'dm'} onclick={() => (mode = 'dm')}>{wt('ch_new_dm')}</button><button class:on={mode === 'group'} onclick={() => (mode = 'group')}>{wt('ch_new_group')}</button><button class:on={mode === 'channel'} onclick={() => (mode = 'channel')}>{wt('ch_new_channel')}</button></div>{/if}
-    {#if mode !== 'dm'}<label class="f u-1169661">{wt('ch_name')}<input bind:value={name} maxlength="60" /></label>{/if}
+    {#if mode !== 'dm'}<label class="f u-1169661">{mode === 'channel' ? wt('ch_channel_name') : wt('ch_name')}<input bind:value={name} maxlength="60" /></label>{/if}
     {#if mode === 'channel'}<label class="f u-1169661">{wt('ch_about')}<input bind:value={about} maxlength="255" /></label><p class="muted xs">{wt('ch_channel_hint')}</p>{/if}
     <input placeholder={wt('ch_search_ppl')} bind:value={find} />
     <div class="np-list">

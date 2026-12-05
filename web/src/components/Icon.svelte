@@ -2,6 +2,8 @@
   let { name, inline = false }: { name: string; inline?: boolean } = $props();
   const P: Record<string, string> = {
     home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
+    copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+    calendar: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5',
     path: 'M3 17l6-6 4 4 8-8M15 7h6v6',
     pay: 'M3 7h18v12H3zM3 11h18M7 15h3',
     att: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
