@@ -9,6 +9,7 @@
   import { initials } from '../lib/format';
   import Avatar from '../components/Avatar.svelte';
   import Icon from '../components/Icon.svelte';
+  import { plainText } from './rich';
 
   let { channels, channel, people, drafts, onnew }: {
     channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; onnew: () => void;
@@ -47,7 +48,7 @@
     return n ? `${n.split(/\s+/)[0]}: ` : '';
   }
   function preview(c: any) {
-    const body = (c.last_body ?? '').replace(/\s+/g, ' ').trim();
+    const body = plainText(c.last_body ?? '').replace(/\s+/g, ' ').trim();
     switch (c.last_kind) {
       case 'photo': return body ? `${wt('ch_pv_photo')}, ${body}` : wt('ch_pv_photo');
       case 'file': return body || c.last_file || wt('ch_pv_file');

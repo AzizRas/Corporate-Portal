@@ -1,6 +1,14 @@
 // Встроенные стикеры: векторные, рисуются здесь, на сервере хранятся только коды (server/src/stickers.ts).
 export const STICKERS = ['smile', 'laugh', 'love', 'cool', 'wink', 'cry', 'angry', 'wow', 'sleep', 'think', 'party', 'shy', 'heart', 'fire', 'thumb', 'star'] as const;
-export const REACTIONS = ['👍', '❤️', '🔥', '😂', '👏', '🎉'] as const;
+// Реакции — набор как в Telegram; должен совпадать с server/src/chat-reactions.ts (это проверяет тест)
+export const REACTIONS = [
+  '👍', '👎', '❤️', '🔥', '🥰', '👏', '😁', '🤔', '🤯', '😱', '🤬', '😢', '🎉', '🤩', '🤮', '💩',
+  '🙏', '👌', '🕊', '🤡', '🥱', '🥴', '😍', '🐳', '❤️‍🔥', '🌚', '🌭', '💯', '🤣', '⚡', '🍌', '🏆',
+  '💔', '🤨', '😐', '🍓', '🍾', '💋', '🖕', '😈', '😴', '😭', '🤓', '👻', '👨‍💻', '👀', '🎃', '🙈',
+  '😇', '😨', '🤝', '✍️', '🤗', '🫡', '🎅', '🎄', '☃️', '💅', '🤪', '🗿', '🆒', '💘', '🙉', '🦄',
+  '😘', '💊', '🙊', '😎', '👾', '🤷‍♂️', '🤷', '🤷‍♀️', '😡', '😂'
+] as const;
+export const QUICK_REACTIONS = ['👍', '❤️', '🔥', '😂', '👏', '🫡'] as const;
 
 const dot = (x: number, y: number, r = 5) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#4a2a10"/>`;
 const arcEye = (x: number) => `<path d="M${x - 8} 46 Q${x} 35 ${x + 8} 46" fill="none" stroke="#4a2a10" stroke-width="4" stroke-linecap="round"/>`;
