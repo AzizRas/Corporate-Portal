@@ -29,6 +29,8 @@ export const dispatchScheduledChat = () => dispatchScheduledRef?.();
 chatBus.setMaxListeners(1000);
 
 const MSG_SELECT = `SELECT m.id,m.channel,m.body,m.created_at,m.edited_at,m.user_id,m.reply_to,m.mentions,m.system,m.sticker,m.fwd_from,m.thread_id,m.silent,
+       m.fwd_channel,m.fwd_msg_id,m.fwd_user_id,(SELECT avatar_v FROM users fu WHERE fu.id=m.fwd_user_id) AS fwd_avatar_v,
+       (SELECT json_build_object('kind',fc.kind,'name',fc.name,'photo_v',fc.photo_v) FROM chats fc WHERE fc.channel=m.fwd_channel) AS fwd_chat,
        (SELECT count(*) FROM chat_messages t WHERE t.thread_id=m.id)::int AS comments,
        (SELECT json_build_object('question',p.question,'options',p.options,'multiple',p.multiple,'anonymous',p.anonymous,'correct',p.correct,'closed',p.closed,
                'votes',(SELECT COALESCE(json_agg(json_build_object('o',v.option,'u',v.user_id)),'[]'::json) FROM chat_poll_votes v WHERE v.message_id=p.message_id))
@@ -208,7 +210,7 @@ export async function chatRoutes(app: FastifyInstance) {
   });
 
   type FileRec = { name: string; mime: string; size: number; path: string; data?: Buffer | null; voice?: boolean; duration_ms?: number | null; waveform?: string | null; as_doc?: boolean };
-  type PostFields = { body: string; reply_to?: number; mentions?: number[]; sticker?: any; fwd_from?: string; client_id?: string; thread_id?: number; silent?: boolean;
+  type PostFields = { body: string; reply_to?: number; mentions?: number[]; sticker?: any; fwd_from?: string; fwd?: { channel: string; msg: number; user: number | null }; client_id?: string; thread_id?: number; silent?: boolean;
     poll?: { question: string; options: string[]; multiple: boolean; anonymous: boolean; correct: number | null }; moderated?: boolean };
   async function post(req: any, reply: any, ch: string, fields: PostFields, fileArg?: FileRec | FileRec[]) {
     const files = !fileArg ? [] : Array.isArray(fileArg) ? fileArg : [fileArg];
@@ -273,7 +275,7 @@ export async function chatRoutes(app: FastifyInstance) {
     // служебный текст — только у стикера (для поиска и старых клиентов); файл без подписи остаётся без текста
     const finalBody = body || (!sticker ? '' : fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : '🎨 [Стикер]');
     const silent = !!fields.silent;
-    const id = Number((await q('INSERT INTO chat_messages(channel,user_id,body,reply_to,mentions,sticker,fwd_from,thread_id,silent) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id', [ch, u.id, finalBody, replyTo, mentions, sticker, fields.fwd_from?.slice(0, 80) ?? null, threadId, silent])).rows[0].id);
+    const id = Number((await q('INSERT INTO chat_messages(channel,user_id,body,reply_to,mentions,sticker,fwd_from,thread_id,silent,fwd_channel,fwd_msg_id,fwd_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id', [ch, u.id, finalBody, replyTo, mentions, sticker, fields.fwd_from?.slice(0, 80) ?? null, threadId, silent, fields.fwd?.channel ?? null, fields.fwd?.msg ?? null, fields.fwd?.user ?? null])).rows[0].id);
     if (fields.poll) await q('INSERT INTO chat_polls(message_id,question,options,multiple,anonymous,correct) VALUES($1,$2,$3,$4,$5,$6)',
       [id, fields.poll.question, JSON.stringify(fields.poll.options), fields.poll.multiple, fields.poll.anonymous, fields.poll.correct]);
     for (const f of files) await q('INSERT INTO chat_files(message_id,name,mime,size,path,data,voice,duration_ms,waveform,as_doc) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
@@ -556,8 +558,8 @@ export async function chatRoutes(app: FastifyInstance) {
     const u = req.user as AuthUser;
     ids = [...new Set(ids.map(Number).filter((x) => Number.isInteger(x) && x > 0))].slice(0, 100);
     if (!ids.length || !to) return err(reply, 400, 'invalid');
-    const rows = (await q(`SELECT m.id,m.channel,m.body,m.sticker,m.fwd_from,u.name AS author
-                             FROM chat_messages m JOIN users u ON u.id=m.user_id
+    const rows = (await q(`SELECT m.id,m.channel,m.user_id,m.body,m.sticker,m.fwd_from,m.fwd_channel,m.fwd_msg_id,m.fwd_user_id,u.name AS author,c.kind AS src_kind,c.name AS src_name
+                             FROM chat_messages m JOIN users u ON u.id=m.user_id LEFT JOIN chats c ON c.channel=m.channel
                             WHERE m.id = ANY($1::bigint[]) AND m.system IS NULL ORDER BY m.id`, [ids])).rows;
     const filesOf = new Map<number, FileRec[]>();
     for (const f of (await q(`SELECT message_id,name,mime,size,path,data,voice,duration_ms,waveform,as_doc FROM chat_files WHERE message_id = ANY($1::bigint[]) ORDER BY id`, [ids])).rows)
@@ -570,7 +572,11 @@ export async function chatRoutes(app: FastifyInstance) {
     for (const m of rows) {
       const file = filesOf.get(Number(m.id));
       // у стикера-сообщения тело служебное («[Стикер]»): пересылаем сам стикер
-      const r = await post(req, reply, to, { body: m.sticker ? '' : m.body ?? '', sticker: readSticker(m.sticker) ?? undefined, fwd_from: hide ? undefined : m.fwd_from ?? m.author }, file);
+      // откуда переслано: у уже пересланного — его исходник; пост канала подписан именем канала, как в Telegram
+      const origin = m.fwd_from ? (m.fwd_channel ? { channel: m.fwd_channel, msg: Number(m.fwd_msg_id), user: m.fwd_user_id } : undefined)
+        : { channel: m.channel as string, msg: Number(m.id), user: m.src_kind === 'channel' ? null : m.user_id as number };
+      const from = m.fwd_from ?? (m.src_kind === 'channel' && m.src_name ? m.src_name : m.author);
+      const r = await post(req, reply, to, { body: m.sticker ? '' : m.body ?? '', sticker: readSticker(m.sticker) ?? undefined, fwd_from: hide ? undefined : from, fwd: hide ? undefined : origin }, file);
       if (reply.sent) return r;
       out.push(r.id);
     }
@@ -777,14 +783,32 @@ export async function chatRoutes(app: FastifyInstance) {
     const ch = (req.params as any).ch, u = req.user!;
     const c = await chatAccess(u, ch);
     if (!c || c.kind !== 'saved') return err(reply, 404, 'not_found');
-    const r = await q(`SELECT x.src, x.n, x.at, x.body, u.id AS user_id, u.avatar_v FROM (
-        SELECT COALESCE(m.fwd_from,'') AS src, count(*)::int AS n, max(m.created_at) AS at, (array_agg(COALESCE(NULLIF(m.body,''), f.name, '') ORDER BY m.id DESC))[1] AS body
-          FROM chat_messages m LEFT JOIN LATERAL (SELECT name FROM chat_files cf WHERE cf.message_id=m.id ORDER BY cf.id LIMIT 1) f ON true
+    // группа: канал (пост канала), человек (исходный автор), старые пересылки без источника — по имени, «Мои заметки» — своё
+    const r = await q(`SELECT x.key, x.n, x.at, x.body, x.who, x.fwd_from, x.fwd_channel, x.fwd_user_id,
+                              fu.name AS user_name, fu.avatar_v, fc.name AS chat_name, fc.photo_v, fc.kind AS chat_kind FROM (
+        SELECT k.key, count(*)::int AS n, max(m.created_at) AS at,
+               (array_agg(COALESCE(NULLIF(m.body,''), f.name, '') ORDER BY m.id DESC))[1] AS body,
+               (array_agg(m.fwd_from ORDER BY m.id DESC))[1] AS who,
+               (array_agg(m.fwd_from ORDER BY m.id DESC))[1] AS fwd_from,
+               (array_agg(m.fwd_channel ORDER BY m.id DESC))[1] AS fwd_channel,
+               (array_agg(m.fwd_user_id ORDER BY m.id DESC))[1] AS fwd_user_id
+          FROM chat_messages m
+          LEFT JOIN chats oc ON oc.channel=m.fwd_channel
+          CROSS JOIN LATERAL (SELECT CASE WHEN oc.kind='channel' THEN 'c:'||m.fwd_channel WHEN m.fwd_user_id IS NOT NULL THEN 'u:'||m.fwd_user_id
+                                          WHEN m.fwd_from IS NOT NULL THEN 'n:'||m.fwd_from ELSE '' END AS key) k
+          LEFT JOIN LATERAL (SELECT name FROM chat_files cf WHERE cf.message_id=m.id ORDER BY cf.id LIMIT 1) f ON true
          WHERE m.channel=$1 AND m.system IS NULL AND m.thread_id IS NULL AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$2)
-         GROUP BY 1) x
-      LEFT JOIN LATERAL (SELECT id, avatar_v FROM users WHERE name=x.src AND x.src<>'' ORDER BY active DESC, id LIMIT 1) u ON true
-      ORDER BY (x.src='') DESC, x.at DESC LIMIT 200`, [ch, u.id]);
-    return { sources: r.rows.map((x) => ({ src: x.src, n: x.n, at: x.at, body: String(x.body ?? '').slice(0, 140), user_id: x.user_id ?? null, avatar_v: x.avatar_v ?? 0 })) };
+         GROUP BY k.key) x
+      LEFT JOIN users fu ON x.key LIKE 'u:%' AND fu.id=x.fwd_user_id
+      LEFT JOIN chats fc ON x.key LIKE 'c:%' AND fc.channel=x.fwd_channel
+      ORDER BY (x.key='') DESC, x.at DESC LIMIT 200`, [ch, u.id]);
+    return { sources: r.rows.map((x) => ({
+      key: x.key, n: x.n, at: x.at, body: String(x.body ?? '').slice(0, 140),
+      kind: x.key === '' ? 'notes' : x.key.startsWith('c:') ? 'chat' : 'user',
+      label: x.key.startsWith('c:') ? (x.chat_name ?? x.fwd_from) : x.key.startsWith('u:') ? (x.user_name ?? x.fwd_from) : x.fwd_from ?? '',
+      who: x.who ?? null, user_id: x.key.startsWith('u:') ? x.fwd_user_id : null, avatar_v: x.avatar_v ?? 0,
+      chat: x.key.startsWith('c:') ? { id: x.fwd_channel, kind: x.chat_kind ?? 'channel', name_ru: x.chat_name ?? x.fwd_from, photo_v: x.photo_v ?? 0 } : null
+    })) };
   });
   app.post('/api/chat/:ch/archive-me', auth, async (req, reply) => {
     const ch = (req.params as any).ch, u = req.user!;

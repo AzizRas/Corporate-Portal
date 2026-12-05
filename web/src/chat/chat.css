@@ -447,3 +447,7 @@
 /* фильтр «Избранного» по источнику */
 .ch-srcbar { display: flex; align-items: center; gap: 10px; padding: 6px 14px; border-bottom: 1px solid var(--border); background: var(--card); }
 .ch-srcbar small { color: var(--muted); margin-left: auto; }
+
+.ch-share-go { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+button.ch-fwd.link { border: 0; background: none; padding: 0; font: inherit; text-align: left; cursor: pointer; display: block; }
+button.ch-fwd.link:hover { text-decoration: underline; }
