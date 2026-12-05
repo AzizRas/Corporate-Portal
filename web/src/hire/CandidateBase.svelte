@@ -1,8 +1,8 @@
 <script lang="ts">
   // «База кандидатов»: every resume ever uploaded — closed and deleted vacancies included — searchable by name, contacts
   // and the resume's own text, filtered by unit / vacancy / status. HR and every head see it.
-  // The head of the candidate's unit archives them or moves them to the trash (30 days, restorable); HR asks that head.
-  // A head proposes a candidate for their vacancy; HR takes them in. A candidate under no unit is HR's to handle.
+  // The head of the candidate's unit archives them or moves them to the trash (30 days, restorable); HR and other heads ask that head.
+  // A head proposes a candidate for their vacancy; HR takes them in. A candidate under no unit is handled by HR and by any head.
   import { api, ApiError } from '../lib/api';
   import { app } from '../lib/state.svelte';
   import { confirmBox } from '../lib/dialog.svelte';
@@ -63,6 +63,11 @@
   const tint = (n: number) => PAL[n % PAL.length];
   const initials = (c: Cand) => ((c.first_name ?? '').slice(0, 1) + (c.last_name ?? '').slice(0, 1)).toUpperCase() || '·';
   const purgeDay = (d: string) => fmtD(new Date(Date.parse(d) + 30 * 864e5).toISOString());
+  // the whole row opens the candidate; its own buttons, links and menu keep their clicks
+  function rowClick(e: MouseEvent, c: Cand) {
+    if ((e.target as HTMLElement).closest('a,button,details,input,select,label') || getSelection()?.toString()) return;
+    location.hash = `#/team/hire?tab=candidates&applicant=${c.id}`;
+  }
   const openVacs = $derived(vacancies.filter((v: any) => v.state === 'open'));
 
   async function star(c: Cand) {
@@ -168,11 +173,12 @@
         {@const st = STATUS[c.status] ?? STATUS.none}
         {@const res = c.resumes?.[0]}
         {@const where = [...(c.vacancies ?? []).map((v) => ({ k: `v${v.id}`, t: vacLabel(v), gone: false })), ...(c.gone ?? []).map((g, i) => ({ k: `g${i}`, t: g.title, gone: true }))]}
-        <article class="row-c" class:dnc={c.do_not_contact}>
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -- the name link is the keyboard way in -->
+        <article class="row-c" class:dnc={c.do_not_contact} onclick={(e) => rowClick(e, c)}>
+          <button class="star" class:on={c.starred} aria-pressed={c.starred} onclick={() => star(c)} title={c.starred ? tr('Belgini olish', 'Снять отметку') : tr('Qiziq — belgilash', 'Интересен — отметить')}>{c.starred ? '★' : '☆'}</button>
           <span class="ava" style:background={tint(c.id)}>{initials(c)}{#if res && res.photo !== false && !String(res.mime ?? '').startsWith('image/')}<img src={`/api/hire/resumes/${res.id}/photo`} alt="" loading="lazy" onerror={(e) => { (e.currentTarget as HTMLImageElement).hidden = true; }} />{/if}</span>
           <div class="who">
-            <div class="nm"><a href={`#/team/hire?tab=candidates&applicant=${c.id}`}>{name(c)}</a>
-              <button class="star" class:on={c.starred} aria-pressed={c.starred} onclick={() => star(c)} title={c.starred ? tr('Belgini olish', 'Снять отметку') : tr('Qiziq — belgilash', 'Интересен — отметить')}>{c.starred ? '★' : '☆'}</button></div>
+            <div class="nm"><a href={`#/team/hire?tab=candidates&applicant=${c.id}`}>{name(c)}</a></div>
             <small>{[c.position, c.company, c.phone].filter(Boolean).join(' · ') || tr('Lavozim ko‘rsatilmagan', 'Должность не указана')}</small>
           </div>
           <div class="where">
@@ -188,9 +194,9 @@
               {#if c.manage || hr}<button class="btn sm" onclick={() => act(c, 'restore')}>{tr('Tiklash', 'Восстановить')}</button>{/if}
             {:else}
               {#if hr && view === 'active' && !c.do_not_contact && openVacs.length}<button class="btn sm" onclick={() => open('attach', c)}>{tr('Vakansiyaga', 'В вакансию')}</button>
-              {:else if !hr && view === 'active'}<button class="btn sm" onclick={() => open('propose', c)}>{tr('Taklif qilish', 'Предложить')}</button>{/if}
+              {:else if !hr && view === 'active' && !c.do_not_contact}<button class="btn sm" onclick={() => open('propose', c)}>{tr('Taklif qilish', 'Предложить')}</button>{/if}
               {@const dnc = hr && view === 'active' && c.status === 'reserve' && !c.do_not_contact && c.vacancies?.some((v) => v.bucket === 'reserve')}
-              {#if c.manage || (hr && c.units.length) || dnc}
+              {#if c.manage || c.units.length || dnc}
                 <details class="menu">
                   <summary class="ib" aria-label={tr('Yana', 'Ещё')} title={tr('Yana', 'Ещё')}>⋯</summary>
                   <div class="pop" role="menu" onclick={(e) => (e.currentTarget.closest('details') as HTMLDetailsElement).open = false} onkeydown={() => {}} tabindex="-1">
@@ -199,7 +205,7 @@
                       {#if view === 'archive'}<button role="menuitem" onclick={() => act(c, 'unarchive')}>{tr('Arxivdan qaytarish', 'Вернуть из архива')}</button>
                       {:else}<button role="menuitem" onclick={() => act(c, 'archive')}>{tr('Arxivga olish', 'В архив')}</button>{/if}
                       <button role="menuitem" class="bad" disabled={c.in_process} title={c.in_process ? tr('Nomzod jarayonda', 'Кандидат в процессе') : ''} onclick={() => act(c, 'trash')}>{tr('Savatga o‘tkazish', 'Удалить в корзину')}</button>
-                    {:else if hr && c.units.length}
+                    {:else if c.units.length}
                       <button role="menuitem" onclick={() => open('archive', c)}>{tr('Arxivlashni so‘rash', 'Попросить в архив')}</button>
                       <button role="menuitem" class="bad" onclick={() => open('delete', c)}>{tr('O‘chirishni so‘rash', 'Попросить удалить')}</button>
                     {/if}
@@ -258,20 +264,20 @@
   .filters input, .filters select { min-height: 40px; padding-block: .4rem; }
   .star-filter { border: 1px solid var(--border); background: var(--card); color: var(--muted); border-radius: 10px; padding: 0 .8rem; font: inherit; font-size: .88rem; cursor: pointer; }
   .star-filter.on { color: var(--warn, #d97706); border-color: currentColor; }
-  .table { display: grid; grid-template-columns: calc(40px + .75rem) minmax(200px, 2fr) minmax(140px, 1.2fr) auto auto auto; column-gap: .9rem; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+  .table { display: grid; grid-template-columns: calc(22px + .5rem) 40px minmax(200px, 2fr) minmax(140px, 1.2fr) auto auto auto; column-gap: .9rem; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
   /* subgrid: колонки одинаковые во всех строках, сколько бы кнопок ни было */
   .row-c { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; column-gap: .9rem; align-items: center;
-    padding: .5rem 0; border-top: 1px solid var(--border); font-size: .9rem; }   /* поля по краям — в колонках: у subgrid padding съедает промежуток */
+    padding: .5rem 0; border-top: 1px solid var(--border); font-size: .9rem; cursor: pointer; }   /* поля по краям — в колонках: у subgrid padding съедает промежуток */
   .row-c:first-child { border-top: 0; }
   .row-c:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); }
   .row-c.dnc { opacity: .6; }
-  .ava { margin-left: .75rem; position: relative; width: 40px; height: 40px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; font-size: .8rem; font-weight: 700; color: #10131a; }
+  .ava { position: relative; width: 40px; height: 40px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; font-size: .8rem; font-weight: 700; color: #10131a; }
   .ava img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 25%; }
   .who { min-width: 0; }
   .nm { display: flex; align-items: center; gap: .3rem; min-width: 0; }
   .nm a { font-weight: 600; color: var(--text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .nm a:hover { color: var(--accent); }
-  .star { border: 0; background: none; font-size: 15px; color: var(--muted); cursor: pointer; padding: 0 .15rem; line-height: 1; opacity: .55; }
+  .row-c:hover .nm a { color: var(--accent); }
+  .star { margin-left: .5rem; width: 22px; height: 32px; border: 0; background: none; font-size: 17px; color: var(--muted); cursor: pointer; padding: 0; line-height: 1; opacity: .55; }
   .row-c:hover .star, .star.on { opacity: 1; }
   .star.on { color: var(--warn, #d97706); }
   .who small { display: block; color: var(--muted); font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -297,7 +303,7 @@
   .grow { flex: 1; min-width: 200px; }
   .more { align-self: center; }
   @media (max-width: 900px) {
-    .table { grid-template-columns: calc(40px + .75rem) 1fr auto; }
+    .table { grid-template-columns: calc(22px + .5rem) 40px 1fr auto; }
     .row-c > .where, .row-c > .date, .row-c > .st { display: none; }
   }
 </style>

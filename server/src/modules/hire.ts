@@ -1069,7 +1069,7 @@ export async function hireRoutes(app: FastifyInstance) {
   // ===================== «База кандидатов» =====================
   // Every resume ever uploaded, closed and deleted vacancies included; HR and every head see it (not employees applying inside).
   // The head of a unit the candidate is filed under archives them or moves them to the trash (restorable for 30 days);
-  // HR asks that head. A candidate filed under no unit is HR's to handle.
+  // HR and other heads ask that head. A candidate filed under no unit is handled by HR and by any head.
   const IN_PROCESS = `(a.user_id IS NOT NULL OR EXISTS(SELECT 1 FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id JOIN hire_statuses s ON s.id=p.status_id
       WHERE p.applicant_id=a.id AND (p.user_id IS NOT NULL OR p.flow_step='hired' OR s.type='hired'
         OR (v.state<>'closed' AND (p.flow_step IN ('interview','decision','approved','ready') OR (NOT v.guided AND s.type IN ('interview','offer'))))
@@ -1091,7 +1091,7 @@ export async function hireRoutes(app: FastifyInstance) {
   }
   async function baseManages(u: AuthUser, aid: number) {
     const nodes = (await q('SELECT DISTINCT node_id FROM hire_applicant_units WHERE applicant_id=$1', [aid])).rows.map((r) => r.node_id as number);
-    return nodes.length ? nodes.some((n) => u.branch_nodes.includes(n)) : u.roles.includes('hr') || u.roles.includes('recruiter');
+    return nodes.length ? nodes.some((n) => u.branch_nodes.includes(n)) : true;   // under no unit: HR and every head (the routes are HR-or-head only)
   }
   const baseHr = (u: AuthUser) => u.roles.includes('hr') || u.roles.includes('recruiter');
 
@@ -1100,7 +1100,7 @@ export async function hireRoutes(app: FastifyInstance) {
     const view = ['archive', 'trash'].includes(qs.view) ? qs.view : 'active';
     const where = ['NOT a.anonymized'], args: unknown[] = [u.id];
     where.push(view === 'trash' ? 'a.deleted_at IS NOT NULL' : view === 'archive' ? 'a.deleted_at IS NULL AND a.archived_at IS NOT NULL' : 'a.deleted_at IS NULL AND a.archived_at IS NULL');
-    if (!hr) where.push('a.user_id IS NULL', 'NOT a.do_not_contact');
+    if (!hr) where.push('a.user_id IS NULL');   // employees applying inside stay out of their heads' sight
     if (qs.q) {
       // name / phone / e-mail / position / company — and the resume's own text («python», «1С», «английский»)
       const raw = S(qs.q, 80), digits = raw.replace(/\D/g, '');
@@ -1137,7 +1137,7 @@ export async function hireRoutes(app: FastifyInstance) {
       candidates: rows.map(({ total, ...r }) => {
         const ids: number[] = r.node_ids ?? [];
         return { ...stripContacts(r, cal.hmContacts, u), units: ids.map((id) => ({ id, name: pathName(nodes, id) })),
-          manage: ids.length ? ids.some((id) => u.branch_nodes.includes(id)) : hr };
+          manage: ids.length ? ids.some((id) => u.branch_nodes.includes(id)) : true };
       }),
     };
   });
@@ -1188,14 +1188,13 @@ export async function hireRoutes(app: FastifyInstance) {
       }
       to = await hrPeople(vacancyId, u.id);
     } else {
-      if (!baseHr(u)) return err(reply, 403, 'forbidden');
       if (text.length < 3) return err(reply, 400, 'invalid');
       to = (await unitHeads(id)).filter((x) => x !== u.id);
-      if (!to.length) return err(reply, 409, 'no_head');       // under no unit (or no head there): HR handles it directly
+      if (!to.length) return err(reply, 409, 'no_head');       // under no unit (or no head there): whoever asks handles it directly
     }
     if ((await q(`SELECT 1 FROM hire_applicant_asks WHERE applicant_id=$1 AND kind=$2 AND by_id=$3 AND done_at IS NULL`, [id, kind, u.id])).rows.length) return err(reply, 409, 'already_asked');
     const row = (await q(`INSERT INTO hire_applicant_asks(applicant_id,kind,by_id,vacancy_id,text) VALUES($1,$2,$3,$4,$5) RETURNING *`, [id, kind, u.id, vacancyId, text])).rows[0];
-    const title = kind === 'propose' ? `Руководитель предлагает кандидата: ${name}` : kind === 'delete' ? `HR просит удалить кандидата: ${name}` : `HR просит архивировать кандидата: ${name}`;
+    const title = kind === 'propose' ? `Руководитель предлагает кандидата: ${name}` : kind === 'delete' ? `Просят удалить кандидата: ${name}` : `Просят архивировать кандидата: ${name}`;
     await notify(to, 'hire', title, `${u.name}${text ? ': ' + S(text, 300) : ''}`, '#/team/hire?tab=candidates');
     return { ask: row };
   });

@@ -662,6 +662,10 @@ test('«База кандидатов»: every head sees it; the unit\'s head ar
   assert.equal((await call(hr, 'POST', `/api/hire/base/${c1}/ask`, { kind: 'delete', text: 'Again' })).statusCode, 409);
   assert.ok((await call(head, 'GET', '/api/hire/base-asks')).json().asks.some((k: any) => k.id === ask.json().ask.id), 'the head sees what HR asks');
   assert.ok(!(await call(otherHead, 'GET', '/api/hire/base-asks')).json().asks.some((k: any) => k.id === ask.json().ask.id));
+  // another head asks the unit's head too
+  const ask2 = await call(otherHead, 'POST', `/api/hire/base/${c1}/ask`, { kind: 'archive', text: 'Seen him twice already' });
+  assert.equal(ask2.statusCode, 200, ask2.body);
+  assert.ok((await call(head, 'GET', '/api/hire/base-asks')).json().asks.some((k: any) => k.id === ask2.json().ask.id), 'the head sees what another head asks');
   assert.equal((await call(head, 'POST', `/api/hire/base/${c1}/trash`, {})).statusCode, 200);
   assert.ok(!(await find(head)), 'gone from the base'); assert.ok(await find(head, 'view=trash'), 'in the trash');
   assert.ok((await call(hr, 'GET', '/api/hire/base-asks')).json().asks.find((k: any) => k.id === ask.json().ask.id).done_at, 'HR\'s ask is done');
@@ -686,9 +690,16 @@ test('«База кандидатов»: every head sees it; the unit\'s head ar
   assert.equal((await call(otherHead, 'POST', `/api/hire/base/${c2}/ask`, { kind: 'propose', vacancy_id: v.id })).statusCode, 400, 'not their vacancy');
   await call(hr, 'POST', `/api/hire/vacancies/${v.id}/applicants`, { applicant_id: c2 });
   assert.equal((await pool.query('SELECT outcome FROM hire_applicant_asks WHERE id=$1', [pr.json().ask.id])).rows[0].outcome, 'done');
-  // a candidate under no unit is HR's to handle; asking a head makes no sense there
+  // a candidate under no unit is handled by HR and by any head; asking a head makes no sense there
   const c3 = (await call(hr, 'POST', '/api/hire/applicants', { first_name: 'No', last_name: 'Unit' })).json().applicant.id;
   assert.equal((await call(hr, 'POST', `/api/hire/base/${c3}/ask`, { kind: 'archive', text: 'Old one' })).statusCode, 409);
+  assert.equal((await (async () => (await call(otherHead, 'GET', '/api/hire/base')).json().candidates.find((c: any) => c.id === c3))()).manage, true, 'any head manages it');
+  assert.equal((await call(otherHead, 'POST', `/api/hire/base/${c3}/archive`, {})).statusCode, 200);
+  assert.equal((await call(otherHead, 'POST', `/api/hire/base/${c3}/unarchive`, {})).statusCode, 200);
+  // a candidate HR marked «не связываться» stays visible to heads, marked
+  await pool.query('UPDATE hire_applicants SET do_not_contact=true WHERE id=$1', [c3]);
+  assert.equal((await (async () => (await call(head, 'GET', '/api/hire/base')).json().candidates.find((c: any) => c.id === c3))()).do_not_contact, true);
+  await pool.query('UPDATE hire_applicants SET do_not_contact=false WHERE id=$1', [c3]);
   assert.equal((await call(hr, 'POST', `/api/hire/base/${c3}/trash`, {})).statusCode, 200);
   // the trash empties after 30 days; HR cannot delete outright any more
   assert.equal((await call(hr, 'DELETE', `/api/hire/applicants/${c2}`)).statusCode, 403);
