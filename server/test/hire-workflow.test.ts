@@ -718,6 +718,17 @@ test('«База кандидатов»: every head sees it; the unit\'s head ar
   assert.ok(await inBase(hr, inside));
   await pool.query('DELETE FROM hire_applicants WHERE id=$1', [inside]);
   assert.equal((await call(hr, 'POST', `/api/hire/base/${c3}/trash`, {})).statusCode, 200);
+  // «Удалить навсегда»: only from the trash; the unit's head or HR, not another head
+  const c4 = (await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Purge', last_name: 'Me', node_id: nodeid })).json().applicant.id;
+  assert.equal((await call(head, 'POST', `/api/hire/base/${c4}/purge`, {})).statusCode, 409, 'not from the base');
+  assert.equal((await call(head, 'POST', `/api/hire/base/${c4}/trash`, {})).statusCode, 200);
+  assert.equal((await call(otherHead, 'POST', `/api/hire/base/${c4}/purge`, {})).statusCode, 403);
+  const purged = await call(head, 'POST', `/api/hire/base/${c4}/purge`, {});
+  assert.equal(purged.statusCode, 200, purged.body);
+  assert.equal((await pool.query('SELECT count(*)::int n FROM hire_applicants WHERE id=$1', [c4])).rows[0].n, 0, 'gone for good');
+  const c5 = (await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Purge', last_name: 'ByHr', node_id: nodeid })).json().applicant.id;
+  await call(head, 'POST', `/api/hire/base/${c5}/trash`, {});
+  assert.equal((await call(hr, 'POST', `/api/hire/base/${c5}/purge`, {})).statusCode, 200, 'HR empties the trash too');
   // the trash empties after 30 days; HR cannot delete outright any more
   assert.equal((await call(hr, 'DELETE', `/api/hire/applicants/${c2}`)).statusCode, 403);
   await pool.query(`UPDATE hire_applicants SET deleted_at=now()-interval '31 days' WHERE id=$1`, [c3]);
