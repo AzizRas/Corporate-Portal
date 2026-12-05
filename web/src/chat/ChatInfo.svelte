@@ -10,12 +10,13 @@
   import Avatar from '../components/Avatar.svelte';
   import Icon from '../components/Icon.svelte';
   import ChatAva from './ChatAva.svelte';
+  import Invites from './Invites.svelte';
 
   let { chan, people, userId = null, onclose, onchange, onmedia }: {
     chan: any; people: any[]; userId?: number | null; onclose: () => void; onchange: (leave?: boolean) => void; onmedia?: (type: string) => void;
   } = $props();
 
-  type View = 'info' | 'edit' | 'perms' | 'admins' | 'add' | 'user';
+  type View = 'info' | 'edit' | 'perms' | 'admins' | 'add' | 'user' | 'invites';
   // чью карточку показываем: автора сообщения, собеседника в личном чате или участника из списка
   let who: number | null = $state(untrack(() => userId ?? (chan.kind === 'dm' ? chan.peer?.id ?? null : null)));
   let view = $state<View>(untrack(() => (who ? 'user' : 'info')));
@@ -102,12 +103,12 @@
   const home = $derived(chan.kind === 'dm' || (!!userId && !isRoom) ? 'user' : 'info');
   const canBack = $derived(view !== home);
   function back() {
-    if (view === 'perms' || view === 'admins') { view = 'edit'; return; }
+    if (view === 'perms' || view === 'admins' || view === 'invites') { view = 'edit'; return; }
     if (view === 'user') { who = null; view = 'info'; return; }
     view = 'info'; find = '';
   }
   const title = $derived(view === 'user' ? wt('ch_user_info') : view === 'edit' ? (isChannel ? wt('ch_edit_channel') : wt('ch_edit_group'))
-    : view === 'perms' ? wt('ch_permissions') : view === 'admins' ? wt('ch_admins') : view === 'add' ? wt('ch_add')
+    : view === 'perms' ? wt('ch_permissions') : view === 'admins' ? wt('ch_admins') : view === 'add' ? wt('ch_add') : view === 'invites' ? wt('ch_invites')
     : isChannel ? wt('ch_channel_info') : chan.kind === 'saved' ? label(chan) : wt('ch_chat_info'));
 </script>
 
@@ -171,9 +172,10 @@
         <div class="ci-acts">
           <button type="button" class="ci-act" disabled={busy} onclick={toggleMute}><Icon name={chan.muted ? 'bell' : 'mute'} /><small>{chan.muted ? wt('ch_unmute') : wt('ch_mute')}</small></button>
           {#if canAdd && !chan.archived}<button type="button" class="ci-act" onclick={() => { view = 'add'; find = ''; picked = []; }}><Icon name="user-plus" /><small>{wt('ch_add')}</small></button>{/if}
-          {#if isRoom}<button type="button" class="ci-act danger" disabled={busy} onclick={leave}><Icon name="logout" /><small>{wt('ch_leave')}</small></button>{/if}
+          {#if isRoom}<button type="button" class="ci-act danger" disabled={busy} onclick={leave}><Icon name="logout" /><small>{isChannel ? wt('ch_leave_channel') : wt('ch_leave')}</small></button>{/if}
         </div>
       {/if}
+      {#if admin && data.requests}<button type="button" class="ci-row link ci-reqbar" onclick={() => (view = 'invites')}><Icon name="user-plus" /><span><b>{wt('ch_requests_n', { n: data.requests })}</b></span><Icon name="chev" /></button>{/if}
       {#if data.about}<div class="ci-rows"><div class="ci-row"><Icon name="info" /><span><b class="pre">{data.about}</b><small>{wt('ch_about')}</small></span></div></div>{/if}
       {#if !isRoom && chan.kind !== 'saved'}<p class="ci-note">{wt('ch_virtual')}</p>{/if}
       <div class="ci-sec">
@@ -227,6 +229,7 @@
             <label class="ci-row"><Icon name="user" /><span><b>{wt('ch_sign_posts')}</b><small>{wt('ch_sign_hint')}</small></span><input type="checkbox" class="ci-sw" checked={data.settings.sign_posts} disabled={busy} onchange={(e) => setOpt({ sign_posts: e.currentTarget.checked })} /></label>
             <label class="ci-row"><Icon name="chat" /><span><b>{wt('ch_comments')}</b><small>{wt('ch_comments_hint')}</small></span><input type="checkbox" class="ci-sw" checked={data.settings.comments} disabled={busy} onchange={(e) => setOpt({ comments: e.currentTarget.checked })} /></label>
           {/if}
+          <button type="button" class="ci-row link" onclick={() => (view = 'invites')}><Icon name="link" /><span><b>{wt('ch_invites')}</b>{#if data.requests}<small class="ci-req">{wt('ch_requests_n', { n: data.requests })}</small>{/if}</span><Icon name="chev" /></button>
           <button type="button" class="ci-row link" onclick={() => (view = 'admins')}><Icon name="id-card" /><span><b>{wt('ch_admins')}</b></span><em>{data.members.filter((m: any) => m.role !== 'member').length}</em><Icon name="chev" /></button>
           <div class="ci-row"><Icon name="lock" /><span><b>{isChannel ? wt('ch_channel_type') : wt('ch_group_type')}</b><small>{wt('ch_private')} · {wt('ch_invite_only')}</small></span></div>
         </div>
@@ -261,6 +264,9 @@
           {/each}
         </div>
       {/if}
+
+    {:else if view === 'invites'}
+      <Invites {chan} onchange={() => { void load(); }} />
 
     {:else if view === 'add'}
       <input type="search" placeholder={wt('ch_search_ppl')} bind:value={find} />
@@ -311,6 +317,8 @@
   .ci-row small { font-size: 12.5px; color: var(--muted); }
   .ci-row em { font-style: normal; color: var(--muted); font-size: 13.5px; }
   .ci-row select { width: auto; font-size: 13px; padding: 4px 6px; }
+  .ci-req { color: var(--accent-ink, var(--accent)) !important; }
+  .ci-reqbar { background: color-mix(in srgb, var(--accent) 14%, var(--card-2)); border-radius: 12px; }
   .ci-role { color: var(--accent-ink, var(--accent)) !important; font-size: 12px !important; }
   .ci-mem { position: relative; display: flex; align-items: center; gap: 4px; }
   .ci-mem > .ci-row { flex: 1; }

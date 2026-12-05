@@ -380,3 +380,7 @@
 .ch-toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 95; background: var(--text); color: var(--card); padding: 9px 16px; border-radius: 10px; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.3); }
 .ch-m { touch-action: pan-y; }
 .ch-m.swipe-ready .ch-bub { box-shadow: 0 0 0 2px var(--accent); }
+
+.ch-srow { display: flex; align-items: center; gap: 6px; position: relative; }
+.ch-srow > input:first-child { flex: 1; min-width: 0; }
+.ch-datein { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }

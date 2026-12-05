@@ -62,6 +62,30 @@
   const dmPeers = $derived(new Set(channels.filter((c) => c.kind === 'dm').map((c) => c.peer?.id)));
   const foundPeople = $derived(needle.length < 2 ? [] : people.filter((p) => p.id !== me && !dmPeers.has(p.id) && p.name.toLowerCase().includes(needle)).slice(0, 12));
 
+  // сообщения во всех чатах: запрос с задержкой, устаревшие ответы отбрасываются; можно сузить по датам
+  let hits: any[] = $state([]), hitsMore = $state(false), hitsBusy = $state(false), dFrom = $state(''), dTo = $state(''), showDates = $state(false);
+  let seq = 0;
+  async function findMsgs(more = false) {
+    const t = needle, my = ++seq;
+    if (t.length < 2) { hits = []; hitsMore = false; return; }
+    hitsBusy = true;
+    try {
+      const qs = new URLSearchParams({ q: t });
+      if (dFrom) qs.set('from', dFrom); if (dTo) qs.set('to', dTo);
+      if (more && hits.length) qs.set('before', String(hits[hits.length - 1].id));
+      const r = await api.get(`/api/chat/search?${qs}`);
+      if (my !== seq) return;
+      hits = more ? [...hits, ...r.messages] : r.messages; hitsMore = r.more;
+    } catch { if (my === seq) hits = more ? hits : []; }
+    finally { if (my === seq) hitsBusy = false; }
+  }
+  $effect(() => { void needle; void dFrom; void dTo; const t = setTimeout(() => findMsgs(), 280); return () => clearTimeout(t); });
+  function hitText(m: any) {
+    const body = plainText(m.body ?? '');
+    if (!body) return m.file?.name ?? (m.poll ? wt('ch_pv_poll') : '');
+    const i = body.toLowerCase().indexOf(needle);
+    return i > 40 ? '…' + body.slice(i - 30) : body;
+  }
   const dayKey = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(d);
   function when(iso: string | null) {
     if (!iso) return '';
@@ -165,7 +189,24 @@
           </button>
         {/each}
       {/if}
-      {#if !found.length && !foundPeople.length}<p class="cl-empty">{wt('ch_none_found')}</p>{/if}
+      {#if needle.length >= 2}
+        <div class="cl-mhead"><h4>{wt('ch_found_msgs')}</h4>
+          <button type="button" class="cl-dbtn" class:on={showDates || dFrom || dTo} title={wt('ch_by_date')} aria-label={wt('ch_by_date')} onclick={() => (showDates = !showDates)}><Icon name="calendar" inline /></button></div>
+        {#if showDates}
+          <div class="cl-dates"><label>{wt('ch_date_from')}<input type="date" bind:value={dFrom} max={dTo || undefined} /></label><label>{wt('ch_date_to')}<input type="date" bind:value={dTo} min={dFrom || undefined} /></label>
+            {#if dFrom || dTo}<button type="button" class="cl-dclear" onclick={() => { dFrom = ''; dTo = ''; }}>{wt('ch_reset')}</button>{/if}</div>
+        {/if}
+        {#each hits as m (m.id)}
+          <button type="button" class="cl-row" class:on={m.chat.id === channel} onclick={() => go(`/chat/${encodeURIComponent(m.chat.id)}?message=${m.id}`)}>
+            <span class="cl-ava"><ChatAva chan={m.chat} /></span>
+            <span class="cl-col"><span class="cl-r1"><span class="cl-nm">{label(m.chat)}</span><span class="cl-at">{when(m.created_at)}</span></span>
+              <span class="cl-r2"><span class="cl-pv">{#if m.chat.kind !== 'dm' || m.user_id === me}<b class="cl-who">{m.user_id === me ? wt('ch_you_short') : m.author}:</b>&nbsp;{/if}{hitText(m)}</span></span></span>
+          </button>
+        {/each}
+        {#if hitsMore}<button type="button" class="cl-more" disabled={hitsBusy} onclick={() => findMsgs(true)}>{wt('ch_show_more')}</button>{/if}
+        {#if !hits.length && !hitsBusy}<p class="cl-empty small">{wt('ch_no_msgs_found')}</p>{/if}
+      {/if}
+      {#if !found.length && !foundPeople.length && needle.length < 2}<p class="cl-empty">{wt('ch_none_found')}</p>{/if}
     {:else}
       {#each sorted as c (c.id)}{@render row(c)}{:else}<p class="cl-empty">{folder ? wt('ch_folder_empty') : wt('ch_no_chats')}</p>{/each}
       {#if arch.length && !folder}
@@ -204,6 +245,14 @@
   .cl-row.on { background: var(--accent); color: #fff; }
   .cl-row.on .cl-pv, .cl-row.on time, .cl-row.on .cl-who, .cl-row.on .cl-mute, .cl-row.on .cl-draft { color: inherit; opacity: .9; }
   .cl-row.on .cl-n, .cl-row.on .cl-at { background: #fff; color: var(--accent); }
+  .cl-mhead { display: flex; align-items: center; justify-content: space-between; padding-right: 8px; }
+  .cl-dbtn { border: 0; background: none; color: var(--muted); font-size: 17px; cursor: pointer; padding: 4px 6px; border-radius: 8px; }
+  .cl-dbtn.on, .cl-dbtn:hover { color: var(--accent); background: var(--card-2); }
+  .cl-dates { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 12px 8px; align-items: flex-end; }
+  .cl-dates label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); flex: 1; min-width: 120px; }
+  .cl-dates input { font-size: 13px; padding: 5px 8px; }
+  .cl-dclear, .cl-more { border: 0; background: none; color: var(--accent-ink, var(--accent)); font: inherit; font-size: 13px; cursor: pointer; padding: 6px 12px; }
+  .cl-more { width: 100%; }
   .cl-ava { flex: none; width: 46px; height: 46px; display: grid; place-items: center; }
   .cl-ph { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 16px; background: linear-gradient(160deg, hsl(var(--h, 210) 70% 62%), hsl(var(--h, 210) 60% 48%)); }
   .cl-ph.chan { background: var(--grad); font-size: 20px; }

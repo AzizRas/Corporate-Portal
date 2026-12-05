@@ -83,7 +83,8 @@
     {:else if closed}<div class="card"><p class="muted">{app.lang === 'uz' ? 'Bu bo‘lim sizga ochiq emas' : 'Раздел недоступен для вашего подразделения'}</p><a href="#/">{t('nav_home')}</a></div>
     {:else if head === 'chat'}
       <!-- #/chat без номера — список: первый чат с непрочитанным, иначе первый в списке (Общий заранее не открывается и не помечается прочитанным); /chat/<номер>/info — панель «Информация» -->
-      <Lazy load={chatLoader} channel={parts[1] ? dec(parts[1]) : null} info={parts[2] === 'info'} />
+      {#if parts[1] === 'join'}<Lazy load={chatLoader} channel={null} join={dec(parts[2] ?? '')} />
+      {:else}<Lazy load={chatLoader} channel={parts[1] ? dec(parts[1]) : null} info={parts[2] === 'info'} />{/if}
     {:else if head === 'home'}<Home />
     {:else if head === 'inbox'}<Lazy load={tasksLoader} title="inbox" />
     {:else if head === 'requests'}<Lazy load={requestsLoader} />
