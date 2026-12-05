@@ -1,4 +1,5 @@
 <script lang="ts">
+  import './c18n';
   import { confirmBox, deferDelete } from '../lib/dialog.svelte';
   import { onMount, tick, untrack } from 'svelte';
   import { ApiError, api } from '../lib/api';
