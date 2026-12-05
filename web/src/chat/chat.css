@@ -1,5 +1,5 @@
 /* Стили мессенджера в дизайне Telegram Web / Desktop */
-.ch { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 14px; height: calc(100vh - 90px); min-height: 460px; }
+.ch { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 14px; height: calc(100vh - 90px); min-height: 460px; }
 .ch-side { padding: 12px; display: flex; flex-direction: column; gap: 4px; overflow: auto; background: var(--card); border-radius: 18px; border: 1px solid var(--border); }
 .ch-side h4 { margin: 8px 8px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .ch-ch { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; color: var(--muted); text-decoration: none; transition: background .15s ease, color .15s ease; position: relative; }
@@ -145,16 +145,13 @@
 .ch-pop button { display: flex; gap: 10px; align-items: center; width: 100%; border: 0; background: none; color: inherit; padding: 8px 10px; border-radius: 12px; cursor: pointer; text-align: left; }
 .ch-pop button:hover, .ch-pop button.on { background: var(--card-2); }
 .ch-st { color: var(--muted); font-size: 12px; }
-.ch-tabs { display: none; }
 .main:has(.ci) .ch { height: calc(100vh - 176px); }
 
 @media (max-width: 880px) {
   .ch { grid-template-columns: 1fr; height: calc(100vh - 190px); min-height: 380px; }
-  .ch-side { display: none; }
-  .ch-tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 10px; margin-bottom: 8px; }
-  .ch-tabs a { white-space: nowrap; padding: 8px 14px; border-radius: 99px; border: 1px solid var(--border); background: var(--chip); color: var(--text); font-weight: 600; font-size: 13px; text-decoration: none; display: flex; gap: 6px; align-items: center; }
-  .ch-tabs a.on { background: var(--chip-on-bg); color: var(--chip-on-ink); }
-  .ch-tabs em { font-style: normal; background: var(--grad); color: #fff; border-radius: 9px; min-width: 18px; height: 18px; display: grid; place-items: center; font-size: 10px; padding: 0 4px; }
+  /* телефон: как в Telegram — либо список чатов, либо открытый чат с кнопкой «назад» */
+  .ch.has-chat > aside { display: none; }
+  .ch:not(.has-chat) > .ch-main { display: none; }
   .ch-m { max-width: 90%; }
   .ch-acts { display: none; top: auto; bottom: -14px; }
   .ch-m:focus-within .ch-acts, .ch-m:focus .ch-acts { display: flex; }
@@ -204,3 +201,36 @@
 .ch-stickers-import { display: flex; gap: 8px; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--border); }
 .ch-stickers-import input { flex: 1; font-size: 12px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--card-2); color: inherit; }
 
+
+/* ---- фаза 1: список, «печатает…», черта «Непрочитанные», кнопка «вниз», ссылки ---- */
+.ch-back { display: none; margin-left: -8px; }
+@media (max-width: 880px) { .ch-back { display: grid; } }
+.ch-listwrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ch-listwrap > .ch-list { flex: 1; min-height: 0; }
+.ch-loading { align-self: center; font-size: 12px; color: var(--muted); padding: 4px 12px; }
+.ch-unread { align-self: stretch; text-align: center; font-size: 12px; font-weight: 600; color: var(--accent-ink, var(--accent)); background: color-mix(in srgb, var(--accent) 12%, transparent); padding: 4px 0; margin: 10px -22px 4px; }
+.ch-down { position: absolute; right: 18px; bottom: 14px; z-index: 4; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--border); background: var(--card); color: var(--muted); display: grid; place-items: center; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
+.ch-down:hover { color: var(--text); }
+.ch-down svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transform: rotate(90deg); }
+.ch-down em { position: absolute; top: -8px; left: 50%; transform: translateX(-50%); font-style: normal; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+.ch-typing { color: var(--accent-ink, var(--accent)); display: flex; align-items: center; gap: 2px; }
+.ch-dots { display: inline-flex; gap: 2px; margin-left: 2px; }
+.ch-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: ch-dot 1.2s infinite ease-in-out; }
+.ch-dots i:nth-child(2) { animation-delay: .2s; }
+.ch-dots i:nth-child(3) { animation-delay: .4s; }
+@keyframes ch-dot { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-2px); } }
+.ch-body a.ch-link { color: var(--accent-ink, var(--accent)); text-decoration: underline; text-underline-offset: 2px; word-break: break-all; }
+.ch-send-i { display: none; }
+.ch-send-i svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; }
+@media (max-width: 880px) {
+  .ch-send { width: 44px; height: 44px; padding: 0; border-radius: 50%; display: grid; place-items: center; flex: none; }
+  .ch-send-t { display: none; }
+  .ch-send-i { display: block; }
+  .ch-form { padding: 8px 10px; }
+  .ch-form > p.muted.xs { font-size: 10.5px; margin: 0; }
+  .ch-in { gap: 4px; }
+}
+@media (max-width: 880px) {
+  .ch-head { gap: 4px; padding: 8px 10px; }
+  .ch-title, .ch-title-button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+}
