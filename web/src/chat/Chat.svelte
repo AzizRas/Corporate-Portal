@@ -17,6 +17,7 @@
   import ChatAva from './ChatAva.svelte';
   import JoinDialog from './JoinDialog.svelte';
   import RemoveChat from './RemoveChat.svelte';
+  import { sysText as sysTextOf } from './sys';
   import { stickerSvg, REACTIONS, QUICK_REACTIONS } from './stickers';
   import { parseRich, plainText, toggleMark, type RichNode } from './rich';
   import ForwardDialog from './ForwardDialog.svelte';
@@ -103,6 +104,18 @@
     const r = await api.get(`/api/chat/${encodeURIComponent(ch)}/scheduled`).catch(() => ({ items: [] }));
     if (ch === channel) scheduled = r.items;
   }
+  // ширина списка чатов тянется мышью (как в Telegram); совсем узко — остаются только аватары; двойной щелчок — как было
+  let listW = $state(Number(localStorage.getItem('chat-list-w')) || 340), resizing = $state(false);
+  function startResize(e: PointerEvent) {
+    if (narrow || e.button !== 0) return;
+    e.preventDefault();
+    const x0 = e.clientX, w0 = listW;
+    resizing = true;
+    const move = (ev: PointerEvent) => { const w = w0 + ev.clientX - x0; listW = w < 190 ? 76 : Math.min(560, Math.max(260, w)); };
+    const up = () => { resizing = false; window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); try { localStorage.setItem('chat-list-w', String(listW)); } catch { /* приватный режим */ } };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  }
+  function resetResize() { listW = 340; try { localStorage.setItem('chat-list-w', '340'); } catch { /* приватный режим */ } }
   // удалить чат / покинуть группу: диалог, «Покинутые» (создатель может вернуться) и кнопка «Вернуть» сразу после выхода
   let removeAsk: any = $state(null), leftChats: any[] = $state([]), undoLeft: { id: string; name: string } | null = $state(null);
   const loadLeft = () => api.get('/api/chat/left').then((r) => (leftChats = r.chats)).catch(() => {});
@@ -136,6 +149,8 @@
   const byId = $derived(new Map(people.map((p) => [p.id, p])));
   const archived = $derived(!!cur?.archived);
   // в канале пишут владелец и админы, подписчики — только комментарии
+  // канал как в Telegram: посты слева, без аватаров и имён (подпись автора — если включена в настройках)
+  const isChan = $derived(cur?.kind === 'channel');
   const isAdminHere = $derived(cur?.role === 'owner' || cur?.role === 'admin');
   // канал: пишут только админы; группа: участникам — если администраторы не запретили (права группы)
   const canPostHere = $derived(cur?.kind === 'channel' ? isAdminHere : cur?.kind === 'group' ? isAdminHere || cur?.perms?.send_messages !== false : true);
@@ -911,7 +926,7 @@
   }
   const rich = (m: any): RichNode[] => parseRich(String(m.body ?? ''), (m.mentions ?? []).map((id: number) => byId.get(id)?.name).filter(Boolean).map((n: string) => '@' + n.replace(/\s+/g, ' ')));
   const unread = (id: string) => notif.chat[id]?.n ?? 0;
-  const sysText = (s: any) => wt(`ch_sys_${s.type}${(s.type === 'left' || s.type === 'returned') && cur?.kind === 'channel' ? '_channel' : ''}`, { a: s.actor ?? '', n: s.name ?? '', names: (s.names ?? []).join(', ') });
+  const sysText = (s: any) => sysTextOf(s, cur?.kind);
   const sizeL = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
   const readN = (m: any) => readers.filter((r) => r.last_id >= m.id).length;
   const readBy = (m: any) => members.filter((member) => member.id !== app.user?.id && readers.some((r) => r.user_id === member.id && r.last_id >= m.id));
@@ -955,8 +970,9 @@
   const EMOJIS = QUICK_REACTIONS;
 </script>
 
-<div class="ch" class:has-chat={!!channel}>
-  <ChatList {channels} {channel} {people} {drafts} {folders} {leftChats} onremove={(c) => (removeAsk = c)} onreturn={returnTo} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
+<div class="ch" class:has-chat={!!channel} class:resizing style:--cl-w="{listW}px">
+  <ChatList {channels} {channel} {people} {drafts} {folders} {leftChats} compact={listW < 200 && !narrow} onremove={(c) => (removeAsk = c)} onreturn={returnTo} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
+  <div class="ch-resize" role="separator" aria-orientation="vertical" aria-label={wt('ch_resize')} title={wt('ch_resize')} onpointerdown={startResize} ondblclick={resetResize}></div>
   <section class="ch-main" class:selecting class:drag={dragDepth > 0} ondragenter={onDragEnter} ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} aria-label={cur ? label(cur) : ''}>
     {#if !channel}
       <div class="ch-pickone"><span>{wt('ch_pick_chat')}</span></div>
@@ -1033,12 +1049,12 @@
           {@const cont = prev && !prev.system && prev.user_id === m.user_id && dayKey(prev.created_at) === dayKey(m.created_at) && !m.reply_to}
           {@const next = msgs[i + 1]}
           {@const tail = !(next && !next.system && next.user_id === m.user_id && dayKey(next.created_at) === dayKey(m.created_at) && !next.reply_to)}
-          <div class="ch-m" class:me={mine(m)} class:cont class:tail class:hit={hit === m.id} class:ctx-selected={sel.includes(m.id)} class:sending={m.sending} data-id={m.id} role="group" aria-label={wt('ch_message')}>
+          <div class="ch-m" class:me={mine(m) && !isChan} class:post={isChan} class:cont class:tail class:hit={hit === m.id} class:ctx-selected={sel.includes(m.id)} class:sending={m.sending} data-id={m.id} role="group" aria-label={wt('ch_message')}>
             {#if selecting}<span class="ch-check" class:on={sel.includes(m.id)} aria-hidden="true">{#if sel.includes(m.id)}<Icon name="check" />{/if}</span>{/if}
             <!-- свои сообщения — без аватара; у собеседника аватар стоит у последнего сообщения серии, как в Telegram -->
-            {#if mine(m)}{:else if !tail}<span class="sp-av"></span>{:else if !m.former}<a class="ch-av" href="#/people/{m.user_id}?tab=profile" aria-label={m.author} onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: m.bday }} size={36} /></a>{:else}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: false }} size={36} />{/if}
+            {#if mine(m) || isChan}{:else if !tail}<span class="sp-av"></span>{:else if !m.former}<a class="ch-av" href="#/people/{m.user_id}?tab=profile" aria-label={m.author} onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: m.bday }} size={36} /></a>{:else}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: false }} size={36} />{/if}
             <div class="ch-bub" class:sticker-bubble={!!m.sticker}>
-              {#if !cont && !mine(m)}<div class="ch-who">{#if m.former}{m.author}{:else}<a href="#/people/{m.user_id}?tab=profile" onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}>{m.author}</a>{/if}{#if m.former}<small class="former">{wt('ch_former')}</small>{:else if m.bday}<small>🎂 {st('c_birthday')}</small>{:else if m.status}<small>{m.status}</small>{/if}</div>{/if}
+              {#if !cont && !mine(m) && !isChan}<div class="ch-who">{#if m.former}{m.author}{:else}<a href="#/people/{m.user_id}?tab=profile" onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}>{m.author}</a>{/if}{#if m.former}<small class="former">{wt('ch_former')}</small>{:else if m.bday}<small>🎂 {st('c_birthday')}</small>{:else if m.status}<small>{m.status}</small>{/if}</div>{/if}
               {#if m.fwd_from}<div class="ch-fwd">{wt('ch_fwd_from', { n: m.fwd_from })}</div>{/if}
               {#if m.reply_to && m.reply_author}
                 <button class="ch-quote" onclick={() => jump(m.reply_to)}><b>{m.reply_author}</b><span>{plainText(m.reply_body)}</span></button>
@@ -1080,6 +1096,7 @@
               <!-- Время, пометка edit и галочки внутри пузыря в стиле Telegram -->
               <div class="ch-meta">
                 {#if m.pinned}<span class="ch-meta-pin" title={m.pinned_me ? wt('ch_pin_mine') : wt('ch_pinned_msg')}><Icon name="pin" /></span>{/if}
+                {#if isChan && cur?.sign_posts}<span class="ch-sign">{m.author}</span>{/if}
                 {#if m.edited_at}<span class="ch-edited">{wt('ch_edited')}</span>{/if}
                 <span>{fmtTime(m.created_at)}</span>
                 {#if m.sending}<span class="ch-clock" title={wt('ch_sending')}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" /></svg></span>

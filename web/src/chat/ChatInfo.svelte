@@ -36,6 +36,8 @@
     err = '';
     try {
       data = await api.get(`/api/chat/${enc}/members`);
+      // у общих каналов и «Избранного» счётчики медиа берём отдельно
+      if (!data.media) data = { ...data, media: (await api.get(`/api/chat/${enc}/media-counts`)).media };
       if (who) user = await api.get(`/api/chat/user/${who}`);
     } catch { err = wt('ch_err'); }
   }
@@ -49,11 +51,17 @@
     catch (e) { err = e instanceof ApiError && e.code === 'pin_limit' ? wt('ch_pin_limit') : wt('ch_err'); }
     finally { busy = false; }
   }
+  // как в Telegram: «102 фото», «28 видео», «117 файлов», «1 аудиофайл», «122 ссылки», «3 голосовых сообщения»
   const media = $derived([
-    ['image', 'ch_photos', data?.media?.photos, 'photo'], ['video', 'ch_videos', data?.media?.videos, 'video'],
-    ['file', 'ch_files', data?.media?.files, 'file'], ['mute', 'ch_voices', data?.media?.voice, 'voice'],
-    ['bell', 'ch_audio', data?.media?.audio, 'audio'], ['link', 'ch_links', data?.media?.links, 'link']
+    ['image', 'photo', data?.media?.photos, 'photo'], ['video', 'video', data?.media?.videos, 'video'],
+    ['file', 'file', data?.media?.files, 'file'], ['audio', 'audio', data?.media?.audio, 'audio'],
+    ['link', 'link', data?.media?.links, 'link'], ['mic', 'voice', data?.media?.voice, 'voice']
   ].filter((x) => Number(x[2] ?? 0) > 0) as [string, string, number, string][]);
+  const plural = new Intl.PluralRules('ru');
+  const cnt = (k: string, n: number) => {
+    const f = plural.select(n);
+    return wt(`ch_n_${k}_${f === 'one' ? 'one' : f === 'few' ? 'few' : 'many'}`, { n });
+  };
   const members = $derived((data?.members ?? []).filter((m: any) => !find || m.name.toLowerCase().includes(find.toLowerCase())));
   const ids = $derived(new Set<number>((data?.members ?? []).map((m: any) => m.id)));
   const candidates = $derived(people.filter((p) => !ids.has(p.id) && p.id !== app.user!.id && (!find || p.name.toLowerCase().includes(find.toLowerCase()))).slice(0, 60));
@@ -113,9 +121,9 @@
     : isChannel ? wt('ch_channel_info') : chan.kind === 'saved' ? label(chan) : wt('ch_chat_info'));
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === 'Escape') { if (canBack) back(); else onclose(); } }} />
+<svelte:window onkeydown={(e) => { if (e.key === 'Escape') { if (memberMenu != null) memberMenu = null; else if (canBack) back(); else onclose(); } }} />
 <div class="ci-back" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onclose(); }}>
-  <div class="ci" role="dialog" aria-modal="true" aria-label={title}>
+  <div class="cinfo" role="dialog" aria-modal="true" aria-label={title}>
     <header class="ci-head">
       {#if canBack}<button type="button" class="ch-ib" aria-label={wt('ch_back')} onclick={back}><Icon name="back" /></button>{/if}
       <h3>{title}</h3>
@@ -151,7 +159,7 @@
         {/if}
         {#if isPeer}
           <div class="ci-sec">
-            {#each media as [ic, key, n, type] (key)}<button type="button" class="ci-row link" onclick={() => onmedia?.(type)}><Icon name={ic} /><span><b>{wt(key)}</b></span><em>{n}</em></button>{/each}
+            {#each media as [ic, key, n, type] (key)}<button type="button" class="ci-row link" onclick={() => onmedia?.(type)}><Icon name={ic} /><span><b>{cnt(key, n)}</b></span></button>{/each}
             {#if !media.length}<button type="button" class="ci-row link" onclick={() => onmedia?.('photo')}><Icon name="image" /><span><b>{wt('ch_media_title')}</b></span></button>{/if}
           </div>
         {/if}
@@ -180,7 +188,7 @@
       {#if data.about}<div class="ci-rows"><div class="ci-row"><Icon name="info" /><span><b class="pre">{data.about}</b><small>{wt('ch_about')}</small></span></div></div>{/if}
       {#if !isRoom && chan.kind !== 'saved'}<p class="ci-note">{wt('ch_virtual')}</p>{/if}
       <div class="ci-sec">
-        {#each media as [ic, key, n, type] (key)}<button type="button" class="ci-row link" onclick={() => onmedia?.(type)}><Icon name={ic} /><span><b>{wt(key)}</b></span><em>{n}</em></button>{/each}
+        {#each media as [ic, key, n, type] (key)}<button type="button" class="ci-row link" onclick={() => onmedia?.(type)}><Icon name={ic} /><span><b>{cnt(key, n)}</b></span></button>{/each}
         {#if !media.length}<button type="button" class="ci-row link" onclick={() => onmedia?.('photo')}><Icon name="image" /><span><b>{wt('ch_media_title')}</b></span></button>{/if}
       </div>
       {#if isRoom}
@@ -287,7 +295,7 @@
 
 <style>
   .ci-back { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.45); display: grid; place-items: center; padding: 16px; }
-  .ci { width: min(440px, 100%); max-height: min(760px, 94vh); display: flex; flex-direction: column; background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,.45); overflow: hidden; }
+  .cinfo { width: min(440px, 100%); max-height: min(760px, 94vh); display: flex; flex-direction: column; background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,.45); overflow: hidden; }
   .ci-head { display: flex; align-items: center; gap: 6px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--border); }
   .ci-head h3 { flex: 1; margin: 0; font-size: 16.5px; }
   .ci-head .ch-ib svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }

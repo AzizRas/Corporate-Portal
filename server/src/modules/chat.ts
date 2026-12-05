@@ -139,7 +139,7 @@ export async function chatRoutes(app: FastifyInstance) {
   /* ----- список чатов ----- */
   app.get('/api/chat/channels', auth, async (req) => {
     const list = await channelsFor(req.user!);
-    const last = (await q(`SELECT DISTINCT ON (m.channel) m.channel,m.created_at AS at,m.user_id,m.body,m.sticker,m.system IS NOT NULL AS sys,EXISTS (SELECT 1 FROM chat_polls cp WHERE cp.message_id=m.id) AS poll,f.mime AS file_mime,f.name AS file_name,f.voice,
+    const last = (await q(`SELECT DISTINCT ON (m.channel) m.channel,m.created_at AS at,m.user_id,m.body,m.sticker,m.system IS NOT NULL AS sys,m.system AS sysdata,EXISTS (SELECT 1 FROM chat_polls cp WHERE cp.message_id=m.id) AS poll,f.mime AS file_mime,f.name AS file_name,f.voice,
                                   (SELECT count(*) FROM chat_files cf WHERE cf.message_id=m.id)::int AS file_n
                              FROM chat_messages m LEFT JOIN LATERAL (SELECT * FROM chat_files cf WHERE cf.message_id=m.id ORDER BY cf.id LIMIT 1) f ON true
                             WHERE m.channel = ANY($1::text[]) AND m.thread_id IS NULL AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$2) ORDER BY m.channel,m.id DESC`, [list.map((c) => c.id), req.user!.id])).rows;
@@ -150,7 +150,7 @@ export async function chatRoutes(app: FastifyInstance) {
       : r.file_mime ? (/^image\//.test(r.file_mime) ? 'photo' : /^video\//.test(r.file_mime) ? 'video' : /^audio\//.test(r.file_mime) ? 'audio' : 'file') : 'text');
     return { channels: list.map((c) => {
       const r = at.get(c.id);
-      return { ...c, last_at: r?.at ?? null, last_body: r?.sticker ? '🖼 Стикер' : r?.body ?? null, last_user_id: r?.user_id ?? null, last_kind: kind(r), last_file: r?.file_name ?? null, last_files: r?.file_n ?? 0, pinned_pos: pinnedChats.get(c.id) ?? null };
+      return { ...c, last_at: r?.at ?? null, last_body: r?.sticker ? '🖼 Стикер' : r?.body ?? null, last_user_id: r?.user_id ?? null, last_kind: kind(r), last_system: r?.sys ? r.sysdata : null, last_file: r?.file_name ?? null, last_files: r?.file_n ?? 0, pinned_pos: pinnedChats.get(c.id) ?? null };
     }) };
   });
 

@@ -10,10 +10,11 @@
   import Icon from '../components/Icon.svelte';
   import { plainText } from './rich';
   import ChatAva from './ChatAva.svelte';
+  import { sysText } from './sys';
   import { confirmBox } from '../lib/dialog.svelte';
 
-  let { channels, channel, people, drafts, folders, leftChats = [], onnew, onchanged, oneditfolders, onremove, onreturn }: {
-    channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; folders: any[]; leftChats?: any[];
+  let { channels, channel, people, drafts, folders, leftChats = [], compact = false, onnew, onchanged, oneditfolders, onremove, onreturn }: {
+    channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; folders: any[]; leftChats?: any[]; compact?: boolean;
     onnew: () => void; onchanged: () => void; oneditfolders: (f?: any) => void; onremove?: (c: any) => void; onreturn?: (id: string) => void;
   } = $props();
   // стандартные папки подписываются на языке интерфейса, пока их не переименовали
@@ -162,7 +163,7 @@
       case 'album': return body ? `${wt('ch_pv_album', { n: c.last_files })}, ${body}` : wt('ch_pv_album', { n: c.last_files });
       case 'video': return body ? `${wt('ch_pv_video')}, ${body}` : wt('ch_pv_video');
       case 'audio': return body || c.last_file || wt('ch_pv_audio');
-      case 'system': return body || wt('ch_pv_event');
+      case 'system': return c.last_system ? sysText(c.last_system, c.kind) : body || wt('ch_pv_event');
       case 'poll': return `${wt('ch_pv_poll')}: ${body}`;
       case 'text': return body;
       default: return wt('ch_pv_empty');
@@ -186,7 +187,7 @@
   {@const draft = c.id !== channel ? drafts[c.id]?.trim() : ''}
   <a class="cl-row" class:on={c.id === channel} href={href(c)} onclick={() => (q = '')}
     oncontextmenu={(e) => { e.preventDefault(); openMenu(e, c); }} ontouchstart={(e) => touchStart(e, c)} ontouchend={touchEnd} ontouchmove={() => press && clearTimeout(press)}>
-    <span class="cl-ava"><ChatAva chan={c} /></span>
+    <span class="cl-ava" title={compact ? label(c) : undefined}><ChatAva chan={c} />{#if compact && unread(c.id)}<em class="cl-cn" class:quiet={c.muted}>{unread(c.id) > 99 ? '99+' : unread(c.id)}</em>{/if}</span>
     <span class="cl-col">
       <span class="cl-r1">
         {#if c.kind === 'group'}<Icon name="users" inline />{:else if c.kind === 'channel'}<Icon name="megaphone" inline />{/if}
@@ -205,7 +206,7 @@
   </a>
 {/snippet}
 
-<aside class="cl">
+<aside class="cl" class:compact>
   <div class="cl-top">
     <label class="cl-search">
       <Icon name="search" inline />
@@ -285,6 +286,7 @@
     {/if}
   </div>
 </aside>
+<svelte:window onkeydown={(e) => { if (e.key === 'Escape' && menu) { menu = null; e.stopPropagation(); } }} />
 {#if menu}
   {@const c = menu.c}
   <div class="cl-menu-back" role="presentation" onclick={() => (menu = null)} oncontextmenu={(e) => { e.preventDefault(); menu = null; }}></div>
@@ -329,6 +331,13 @@
   .cl-sub-arr { margin-left: auto; opacity: .6; }
   .cl-sub { padding-left: 14px; border-left: 2px solid var(--border); margin: 0 0 4px 12px; }
   .cl-ck { width: 16px; display: inline-grid; color: var(--accent); }
+  /* узкий список, как в Telegram: только аватары с числом непрочитанных */
+  .cl.compact .cl-search, .cl.compact .cl-fbar, .cl.compact .cl-col, .cl.compact h4, .cl.compact .cl-arch > span:not(.cl-ph), .cl.compact .cl-arch small, .cl.compact .cl-empty, .cl.compact .cl-leftrow .btn { display: none; }
+  .cl.compact .cl-top { justify-content: center; padding: 10px 4px 8px; }
+  .cl.compact .cl-row { justify-content: center; padding-left: 0; padding-right: 0; }
+  .cl.compact .cl-ava { position: relative; }
+  .cl-cn { position: absolute; right: -4px; bottom: -2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; font-style: normal; font-weight: 700; display: grid; place-items: center; border: 2px solid var(--card); }
+  .cl-cn.quiet { background: var(--muted); }
   .cl-dot { min-width: 12px !important; width: 12px; height: 12px; padding: 0 !important; }
   .cl-leftrow { cursor: default; }
   .cl-menu button.danger { color: #ef4444; }
