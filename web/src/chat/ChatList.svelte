@@ -33,7 +33,20 @@
     if (f.exclude_read && !(notif.chat[c.id]?.n ?? 0) && !marked(c.id)) return false;
     return f.channels.includes(c.id) || f.kinds.includes(kindOf(c));
   };
-  const folderUnread = (f: any) => channels.filter((c) => !c.archived && !c.muted && inFolder(f, c) && (notif.chat[c.id]?.n ?? 0) > 0).length;
+  // личный архив (как в Telegram) и чаты, архивированные администратором, живут в разделе «Архив»
+  const isArch = (c: any) => !!(c.archived || c.in_archive);
+  // счётчик на вкладке папки: сколько непрочитанных сообщений; серый, если все они из заглушённых чатов
+  const tabUnread = (f: any) => {
+    let n = 0, active = false;
+    for (const c of channels) {
+      if (isArch(c) || !inFolder(f, c)) continue;
+      const k = (notif.chat[c.id]?.n ?? 0) || (marked(c.id) ? 1 : 0);
+      if (k) { n += k; if (!c.muted) active = true; }
+    }
+    return { n, active };
+  };
+  const allU = $derived(tabUnread(null));
+  const big = (n: number) => (n > 999 ? `${Math.floor(n / 1000)}K` : String(n));
   // меню ряда: правая кнопка мыши или долгое нажатие
   let menu: { c: any; x: number; y: number } | null = $state(null);
   let press: ReturnType<typeof setTimeout> | null = null, pressed = false;
@@ -57,6 +70,7 @@
     if (!(await confirmBox(wt('ch_clear_q'), { ok: wt('ch_clear'), danger: true }))) return;
     await act(() => api.post(`/api/chat/${encodeURIComponent(c.id)}/clear`));
   }
+  const archChat = (c: any, on: boolean) => act(() => api.post(`/api/chat/${encodeURIComponent(c.id)}/archive-me`, { archived: on }));
   const toFolder = (c: any, f: any) => act(() => api.put(`/api/chat/folders/${f.id}`, { ...f, channels: f.channels.includes(c.id) ? f.channels.filter((x: string) => x !== c.id) : [...f.channels, c.id] }));
 
   let q = $state(''), showArch = $state(false), opening = $state(0);
@@ -70,9 +84,12 @@
   const hasDraft = (c: any) => !!drafts[c.id]?.trim();
   const listed = (c: any) => c.kind !== 'dm' || !!c.last_at || c.id === channel || hasDraft(c) || c.pinned_pos != null;
   const ts2 = (c: any) => ts(c) || (hasDraft(c) ? Date.now() : 0);
-  const sorted = $derived([...channels].filter((c) => !c.archived && inFolder(folder, c) && listed(c)).sort((a, b) =>
+  const sorted = $derived([...channels].filter((c) => !isArch(c) && inFolder(folder, c) && listed(c)).sort((a, b) =>
     (a.pinned_pos ?? 1e9) - (b.pinned_pos ?? 1e9) || ts2(b) - ts2(a)));
-  const arch = $derived(channels.filter((c) => c.archived).sort((a, b) => ts(b) - ts(a)));
+  const arch = $derived(channels.filter(isArch).sort((a, b) => (a.pinned_pos ?? 1e9) - (b.pinned_pos ?? 1e9) || ts(b) - ts(a)));
+  const archN = $derived(arch.reduce((s, c) => s + ((notif.chat[c.id]?.n ?? 0) || (marked(c.id) ? 1 : 0)), 0));
+  // открытый чат ушёл из архива (пришло сообщение) — раздел закрывается сам, когда пустеет
+  $effect(() => { if (showArch && !arch.length) showArch = false; });
   const needle = $derived(q.trim().toLowerCase());
   const found = $derived(needle ? channels.filter((c) => label(c).toLowerCase().includes(needle)) : []);
   // люди, с которыми ещё нет личного чата, — можно начать переписку прямо из поиска
@@ -215,14 +232,16 @@
     </label>
     <button type="button" class="cl-new" title={wt('ch_new')} aria-label={wt('ch_new')} onclick={onnew}>+</button>
   </div>
-  {#if folders.length && !needle}
+  {#if showArch && !needle}
+    <div class="cl-archhead"><button type="button" class="cl-farr-b" aria-label={wt('ch_back')} onclick={() => (showArch = false)}><Icon name="back" inline /></button><b>{wt('ch_archive')}</b></div>
+  {:else if folders.length && !needle}
     <div class="cl-fbar">
     {#if fCanL}<button type="button" class="cl-farr l" tabindex="-1" aria-label="&lt;" onclick={() => fScrollBy(-1)}><Icon name="back" inline /></button>{/if}
     <div class="cl-folders" role="tablist" tabindex="-1" bind:this={fBox} onscroll={fUpd} onpointerdown={fDown} onclickcapture={fClick}>
-      <button type="button" role="tab" aria-selected={!folder} class:on={!folder} onclick={() => (folderId = 0)}>{wt('ch_all_chats')}</button>
+      <button type="button" role="tab" aria-selected={!folder} class:on={!folder} onclick={() => (folderId = 0)}>{wt('ch_all_chats')}{#if allU.n}<em class="fb" class:quiet={!allU.active}>{big(allU.n)}</em>{/if}</button>
       {#each folders as f (f.id)}
-        {@const n = folderUnread(f)}
-        <button type="button" role="tab" aria-selected={folder?.id === f.id} class:on={folder?.id === f.id} onclick={() => (folderId = f.id)} oncontextmenu={(e) => { e.preventDefault(); oneditfolders(f); }}>{fname(f)}{#if n}<em>{n}</em>{/if}</button>
+        {@const u = tabUnread(f)}
+        <button type="button" role="tab" aria-selected={folder?.id === f.id} class:on={folder?.id === f.id} onclick={() => (folderId = f.id)} oncontextmenu={(e) => { e.preventDefault(); oneditfolders(f); }}>{fname(f)}{#if u.n}<em class="fb" class:quiet={!u.active}>{big(u.n)}</em>{/if}</button>
       {/each}
     </div>
     {#if fCanR}<button type="button" class="cl-farr r" tabindex="-1" aria-label="&gt;" onclick={() => fScrollBy(1)}><Icon name="chev" inline /></button>{/if}
@@ -260,14 +279,20 @@
         {#if !hits.length && !hitsBusy}<p class="cl-empty small">{wt('ch_no_msgs_found')}</p>{/if}
       {/if}
       {#if !found.length && !foundPeople.length && needle.length < 2}<p class="cl-empty">{wt('ch_none_found')}</p>{/if}
+    {:else if showArch}
+      {#each arch as c (c.id)}{@render row(c)}{/each}
     {:else}
-      {#each sorted as c (c.id)}{@render row(c)}{:else}<p class="cl-empty">{folder ? wt('ch_folder_empty') : wt('ch_no_chats')}</p>{/each}
       {#if arch.length && !folder}
-        <button type="button" class="cl-arch" aria-expanded={showArch} onclick={() => (showArch = !showArch)}>
-          <span class="cl-ph chan"><Icon name="archive" inline /></span><span>{wt('ch_archive')}</span><small>{arch.length}</small>
+        <!-- архив сверху, как в Telegram: имена чатов в превью, серый счётчик -->
+        <button type="button" class="cl-row cl-archrow" title={compact ? wt('ch_archive') : undefined} onclick={() => (showArch = true)}>
+          <span class="cl-ava"><span class="cl-ph arch"><Icon name="archive" /></span>{#if compact && archN}<em class="cl-cn quiet">{archN > 99 ? '99+' : archN}</em>{/if}</span>
+          <span class="cl-col">
+            <span class="cl-r1"><span class="cl-nm">{wt('ch_archive')}</span></span>
+            <span class="cl-r2"><span class="cl-pv">{arch.slice(0, 6).map(label).join(', ')}</span>{#if archN}<em class="cl-n quiet">{archN > 999 ? '999+' : archN}</em>{/if}</span>
+          </span>
         </button>
-        {#if showArch}{#each arch as c (c.id)}{@render row(c)}{/each}{/if}
       {/if}
+      {#each sorted as c (c.id)}{@render row(c)}{:else}<p class="cl-empty">{folder ? wt('ch_folder_empty') : wt('ch_no_chats')}</p>{/each}
       {#if leftChats.length && !folder}
         <!-- свои группы и каналы, из которых вышли: создатель может вернуться с правами владельца -->
         <button type="button" class="cl-arch" aria-expanded={showLeft} onclick={() => (showLeft = !showLeft)}>
@@ -286,7 +311,7 @@
     {/if}
   </div>
 </aside>
-<svelte:window onkeydown={(e) => { if (e.key === 'Escape' && menu) { menu = null; e.stopPropagation(); } }} />
+<svelte:window onkeydown={(e) => { if (e.key !== 'Escape') return; if (menu) { menu = null; e.stopPropagation(); } else if (showArch && !document.querySelector('[aria-modal="true"], dialog[open]')) { showArch = false; e.stopPropagation(); } }} />
 {#if menu}
   {@const c = menu.c}
   <div class="cl-menu-back" role="presentation" onclick={() => (menu = null)} oncontextmenu={(e) => { e.preventDefault(); menu = null; }}></div>
@@ -299,6 +324,7 @@
       {#if folderSub}<div class="cl-sub">{#each folders as f (f.id)}<button type="button" role="menuitemcheckbox" aria-checked={f.channels.includes(c.id)} onclick={() => toFolder(c, f)}><span class="cl-ck">{#if f.channels.includes(c.id)}<Icon name="check" inline />{/if}</span>{fname(f)}</button>{/each}</div>{/if}
     {/if}
     <button type="button" role="menuitem" onclick={() => { menu = null; oneditfolders(); }}><Icon name="gear" inline />{wt('ch_folders')}</button>
+    {#if !c.archived}<button type="button" role="menuitem" onclick={() => archChat(c, !c.in_archive)}><Icon name="archive" inline />{c.in_archive ? wt('ch_unarchive_chat') : wt('ch_archive_chat')}</button>{/if}
     {#if c.kind !== 'saved'}<button type="button" role="menuitem" onclick={() => clearChat(c)}><Icon name="archive" inline />{wt('ch_clear')}</button>{/if}
     {#if c.kind === 'dm' || c.kind === 'saved'}<button type="button" role="menuitem" class="danger" onclick={() => { onremove?.(c); menu = null; }}><Icon name="close" inline />{c.kind === 'saved' ? wt('ch_clear') : wt('ch_delete_chat')}</button>
     {:else if c.kind === 'group' || c.kind === 'channel'}<button type="button" role="menuitem" class="danger" onclick={() => { onremove?.(c); menu = null; }}><Icon name="logout" inline />{c.role === 'owner' ? (c.kind === 'channel' ? wt('ch_leave_or_delete_channel') : wt('ch_leave_or_delete_group')) : c.kind === 'channel' ? wt('ch_leave_channel') : wt('ch_leave')}</button>{/if}
@@ -371,6 +397,13 @@
   .cl-folders button.on { color: var(--accent-ink, var(--accent)); border-bottom-color: var(--accent); border-radius: 10px 10px 0 0; }
   .cl-folders button:hover { background: var(--card-2); }
   .cl-folders em { min-width: 18px; height: 18px; font-size: 11px; padding: 0 5px; }
+  .cl-folders em.fb { display: inline-grid; place-items: center; border-radius: 9px; background: var(--accent); color: #fff; font-style: normal; font-weight: 700; }
+  .cl-folders em.fb.quiet { background: color-mix(in srgb, var(--muted) 70%, var(--card)); }
+  .cl-archhead { display: flex; align-items: center; gap: 8px; padding: 2px 10px 8px; border-bottom: 1px solid var(--border); font-size: 15px; }
+  .cl-farr-b { border: 0; background: none; color: var(--text); cursor: pointer; padding: 6px; border-radius: 8px; display: grid; place-items: center; font-size: 16px; }
+  .cl-farr-b:hover { background: var(--card-2); }
+  .cl-ph.arch { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--muted) 45%, var(--card-2)); color: #fff; font-size: 20px; }
+  .cl-archrow .cl-nm { font-weight: 600; }
   .cl-fedit { flex: none; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 6px 8px; border-radius: 8px; }
   .cl-fedit:hover { background: var(--card-2); color: var(--text); }
   .cl-pin { color: var(--muted); display: inline-grid; transform: rotate(45deg); }

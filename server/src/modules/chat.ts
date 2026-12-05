@@ -145,12 +145,15 @@ export async function chatRoutes(app: FastifyInstance) {
                             WHERE m.channel = ANY($1::text[]) AND m.thread_id IS NULL AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$2) ORDER BY m.channel,m.id DESC`, [list.map((c) => c.id), req.user!.id])).rows;
     const at = new Map(last.map((r) => [r.channel, r]));
     const pinnedChats = new Map((await q('SELECT channel,pos FROM chat_pinned_chats WHERE user_id=$1', [req.user!.id])).rows.map((r) => [r.channel as string, Number(r.pos)]));
+    const archivedAt = new Map((await q('SELECT channel,at FROM chat_user_archive WHERE user_id=$1', [req.user!.id])).rows.map((r) => [r.channel as string, new Date(r.at).getTime()]));
     // last_kind — чем было последнее сообщение, чтобы список чатов подписал его как в Telegram («Фото», «Файл», «Стикер»)
     const kind = (r: any) => (!r ? null : r.sticker ? 'sticker' : r.sys ? 'system' : r.poll ? 'poll' : r.voice ? 'voice' : r.file_n > 1 ? 'album'
       : r.file_mime ? (/^image\//.test(r.file_mime) ? 'photo' : /^video\//.test(r.file_mime) ? 'video' : /^audio\//.test(r.file_mime) ? 'audio' : 'file') : 'text');
     return { channels: list.map((c) => {
-      const r = at.get(c.id);
-      return { ...c, last_at: r?.at ?? null, last_body: r?.sticker ? '🖼 Стикер' : r?.body ?? null, last_user_id: r?.user_id ?? null, last_kind: kind(r), last_system: r?.sys ? r.sysdata : null, last_file: r?.file_name ?? null, last_files: r?.file_n ?? 0, pinned_pos: pinnedChats.get(c.id) ?? null };
+      const r = at.get(c.id), a = archivedAt.get(c.id);
+      // личный архив: новое сообщение после архивации возвращает незаглушённый чат в основной список
+      const in_archive = a != null && (c.muted || !r || new Date(r.at).getTime() <= a || r.user_id === req.user!.id);
+      return { ...c, in_archive, last_at: r?.at ?? null, last_body: r?.sticker ? '🖼 Стикер' : r?.body ?? null, last_user_id: r?.user_id ?? null, last_kind: kind(r), last_system: r?.sys ? r.sysdata : null, last_file: r?.file_name ?? null, last_files: r?.file_n ?? 0, pinned_pos: pinnedChats.get(c.id) ?? null };
     }) };
   });
 
@@ -549,7 +552,7 @@ export async function chatRoutes(app: FastifyInstance) {
   }
 
   /* Пересылка: одно или несколько сообщений (текст, стикер, файл) в другой доступный чат; порядок сохраняется */
-  async function forward(req: any, reply: any, ids: number[], to: string) {
+  async function forward(req: any, reply: any, ids: number[], to: string, hide = false) {
     const u = req.user as AuthUser;
     ids = [...new Set(ids.map(Number).filter((x) => Number.isInteger(x) && x > 0))].slice(0, 100);
     if (!ids.length || !to) return err(reply, 400, 'invalid');
@@ -567,7 +570,7 @@ export async function chatRoutes(app: FastifyInstance) {
     for (const m of rows) {
       const file = filesOf.get(Number(m.id));
       // у стикера-сообщения тело служебное («[Стикер]»): пересылаем сам стикер
-      const r = await post(req, reply, to, { body: m.sticker ? '' : m.body ?? '', sticker: readSticker(m.sticker) ?? undefined, fwd_from: m.fwd_from ?? m.author }, file);
+      const r = await post(req, reply, to, { body: m.sticker ? '' : m.body ?? '', sticker: readSticker(m.sticker) ?? undefined, fwd_from: hide ? undefined : m.fwd_from ?? m.author }, file);
       if (reply.sent) return r;
       out.push(r.id);
     }
@@ -576,8 +579,8 @@ export async function chatRoutes(app: FastifyInstance) {
   app.post('/api/chat/message/:id/forward', auth, async (req, reply) =>
     forward(req, reply, [Number((req.params as any).id)], String((req.body as any)?.to ?? '')));
   app.post('/api/chat/forward', auth, async (req, reply) => {
-    const b = (req.body ?? {}) as { ids?: number[]; to?: string };
-    return forward(req, reply, Array.isArray(b.ids) ? b.ids : [], String(b.to ?? ''));
+    const b = (req.body ?? {}) as { ids?: number[]; to?: string; hide_sender?: boolean };
+    return forward(req, reply, Array.isArray(b.ids) ? b.ids : [], String(b.to ?? ''), !!b.hide_sender);
   });
   app.post('/api/chat/:ch/typing', auth, async (req, reply) => {
     const ch = (req.params as any).ch, user = req.user!;
@@ -769,6 +772,17 @@ export async function chatRoutes(app: FastifyInstance) {
     return { ok: true };
   });
   // «Пометить как непрочитанное»: чат получает метку в списке, пока его снова не откроют
+  app.post('/api/chat/:ch/archive-me', auth, async (req, reply) => {
+    const ch = (req.params as any).ch, u = req.user!;
+    if (!(await chatAccess(u, ch))) return err(reply, 403, 'forbidden');
+    const on = (req.body as any)?.archived !== false;
+    if (on) {
+      await q('INSERT INTO chat_user_archive(user_id,channel) VALUES($1,$2) ON CONFLICT (user_id,channel) DO UPDATE SET at=now()', [u.id, ch]);
+      // в архиве чат не закреплён в основном списке
+      await q('DELETE FROM chat_pinned_chats WHERE user_id=$1 AND channel=$2', [u.id, ch]);
+    } else await q('DELETE FROM chat_user_archive WHERE user_id=$1 AND channel=$2', [u.id, ch]);
+    return { ok: true, archived: on };
+  });
   app.post('/api/chat/:ch/unread', auth, async (req, reply) => {
     const ch = (req.params as any).ch;
     if (!(await chatAccess(req.user!, ch))) return err(reply, 403, 'forbidden');

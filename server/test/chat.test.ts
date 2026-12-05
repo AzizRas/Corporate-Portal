@@ -257,7 +257,7 @@ test('Закрепление и модерация в общих каналах:
   assert.equal((await send(sv, 'DELETE', `/api/chat/message/${m}`)).statusCode, 403, 'супервайзер чужое не удаляет, только закрепляет');
 });
 
-test('Настройки уведомлений: объявления и упоминания можно отключить, тихие часы, отключённый чат считает только упоминания', async () => {
+test('Настройки уведомлений: объявления и упоминания можно отключить, тихие часы, в общий счётчик отключённого чата идут только упоминания', async () => {
   const sv = await login('rustam'), op2 = await login('op2'), dil = await login('dilnoza');
   const i2 = await uid('op2');
   assert.equal((await send(op2, 'PUT', '/api/me/notify-prefs', { quiet_from: '22:00' })).statusCode, 400, 'тихие часы — парой');
@@ -273,10 +273,13 @@ test('Настройки уведомлений: объявления и упо�
   await get(op2, '/api/notify');
   await send(dil, 'POST', '/api/chat/general', { body: 'просто сообщение' });
   const n1 = (await get(op2, '/api/notify')).json();
-  assert.ok(!n1.chat.general, 'отключённый чат не считает обычные сообщения');
+  // как в Telegram: в списке у заглушённого чата число есть (серое), но в общий счётчик обычные сообщения не идут
+  assert.equal(n1.chat.general.muted, true); const base1 = n1.chat.general.n; assert.ok(base1 >= 1);
+  const total1 = n1.chat_total;
   await send(dil, 'POST', '/api/chat/general', { body: '@Мадина важно', mentions: [i2] });
   const n2 = (await get(op2, '/api/notify')).json();
-  assert.equal(n2.chat.general.n, 1); assert.equal(n2.chat.general.muted, true);
+  assert.equal(n2.chat.general.n, base1 + 1); assert.equal(n2.chat.general.mentions, 1); assert.equal(n2.chat.general.muted, true);
+  assert.equal(n2.chat_total, total1 + 1, 'в общий счётчик заглушённого чата идут только упоминания');
   assert.equal((await chans(op2)).find((c) => c.id === 'general').muted, true);
   await send(op2, 'PUT', '/api/chat/general/mute', { muted: false });
   assert.equal((await chans(op2)).find((c) => c.id === 'general').muted, false);

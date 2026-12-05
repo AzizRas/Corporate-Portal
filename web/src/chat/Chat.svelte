@@ -21,6 +21,7 @@
   import { stickerSvg, REACTIONS, QUICK_REACTIONS } from './stickers';
   import { parseRich, plainText, toggleMark, type RichNode } from './rich';
   import ForwardDialog from './ForwardDialog.svelte';
+  import FwdOptions from './FwdOptions.svelte';
   import VoicePlayer from './VoicePlayer.svelte';
   import LinkPreview from './LinkPreview.svelte';
   import ChatMedia from './ChatMedia.svelte';
@@ -513,13 +514,14 @@
       if (clipMenu) { clipMenu = false; stopEsc(e); return; }
       if (sendMenu) { sendMenu = null; stopEsc(e); return; }
       // окна и меню со своим Esc (сведения, медиа, пересылка, удаление, галерея, меню чата, эмодзи, подтверждения) закрываются сами
-      if (document.querySelector('dialog[open], [aria-modal="true"], [role="menu"], .ch-read-pop, .ep, .tr-layer')) return;
+      if (document.querySelector('dialog[open], [aria-modal="true"], [role="menu"], .ch-read-pop, .ep, .tr-layer, .cl-archhead')) return;
       if (threadFor) { threadFor = null; stopEsc(e); return; }
       if (pinsOpen) { pinsOpen = false; stopEsc(e); return; }
       if (recording) { cancelVoice(); stopEsc(e); return; }
       if (mentionQ !== null || editingMsg) return; // их гасит поле ввода
       if (sel.length || selMode) { sel = []; selMode = false; stopEsc(e); return; }
       if (replyTo) { replyTo = null; stopEsc(e); return; }
+      if (fwdHere) { fwdDraft = null; stopEsc(e); return; }
       if (panel !== 'none') { panel = 'none'; sq = ''; results = []; stopEsc(e); return; }
       const t = e.target as HTMLElement | null;
       if (t && t !== ta && t.closest('input, textarea, select, [contenteditable="true"]')) return; // поиск по списку и прочие поля
@@ -662,6 +664,8 @@
     sending = true; err = ''; sendMenu = null;
     try {
       await submitMessage(opts);
+      // как в Telegram: сначала уходит набранный текст, за ним — пересылаемые сообщения
+      if (fwdHere && !editingMsg && !opts.send_at) await sendForward();
     } finally { sending = false; }
   }
 
@@ -781,9 +785,26 @@
     });
   }
   const forwardable = (m: any) => !m.system;
+  // пересылка как в Telegram: выбранный чат открывается, пересылаемое ждёт над полем ввода; нажатие на плашку — параметры
+  type FwdDraft = { to: string; ids: number[]; hide: boolean; items: { author: string; text: string }[] };
+  let fwdDraft: FwdDraft | null = $state(null), fwdOpts = $state(false), fwdChange = $state(false);
+  const fwdHere = $derived(fwdDraft && fwdDraft.to === channel ? fwdDraft : null);
+  const fwdText = (m: any) => String(m.body ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
+    || (m.sticker ? wt('ch_pv_sticker') : m.poll ? wt('ch_pv_poll') : m.files?.length > 1 ? wt('ch_pv_album', { n: m.files.length }) : m.file?.name || wt('ch_pv_file'));
   function forwardDone(to: string) {
-    fwdIds = null; sel = [];
-    if (to !== channel) go(`/chat/${encodeURIComponent(to)}`); else void poll();
+    if (fwdChange && fwdDraft) fwdDraft = { ...fwdDraft, to };
+    else {
+      const ids = fwdIds ?? [];
+      fwdDraft = { to, ids, hide: false, items: msgs.filter((m) => ids.includes(m.id)).map((m) => ({ author: m.fwd_from ?? m.author, text: fwdText(m) })) };
+    }
+    fwdIds = null; sel = []; fwdChange = false; fwdOpts = false;
+    if (to !== channel) go(`/chat/${encodeURIComponent(to)}`); else ta?.focus();
+  }
+  async function sendForward() {
+    const f = fwdHere; if (!f) return;
+    fwdDraft = null;
+    try { await api.post('/api/chat/forward', { ids: f.ids, to: f.to, hide_sender: f.hide }); unreadFrom = 0; await poll(); void scroll(true); }
+    catch (error) { err = sendError(error); fwdDraft = f; }
   }
   async function copySelected() {
     const list = msgs.filter((m) => sel.includes(m.id) && !m.system);
@@ -1209,6 +1230,18 @@
             <button class="g-act" onclick={() => (replyTo = null)}>✕</button>
           </div>
         {/if}
+        {#if fwdHere}
+          <div class="rep ch-fwdbar">
+            <button type="button" class="ch-fwdbar-b" title={wt('ch_fwd_options')} onclick={() => (fwdOpts = true)}>
+              <span class="ch-fwdbar-ic"><Icon name="send" /></span>
+              <span class="ch-fwdbar-t">
+                <b>{fwdHere.hide ? wt('ch_fwd_hidden_name') : [...new Set(fwdHere.items.map((x) => x.author))].join(', ')}</b>
+                <small>{fwdHere.items.length === 1 ? fwdHere.items[0].text : wt('ch_fwd_msgs_n', { n: fwdHere.items.length })}</small>
+              </span>
+            </button>
+            <button class="g-act" aria-label={wt('ch_fwd_cancel')} onclick={() => (fwdDraft = null)}>✕</button>
+          </div>
+        {/if}
         {#if pending.length}
           <div class="ch-pending">
             {#each pending as x, i (x)}
@@ -1261,14 +1294,14 @@
           {#if scheduled.length}<button class="ch-ib ch-sched-btn" type="button" title={wt('ch_scheduled')} aria-label={wt('ch_scheduled')} onclick={() => (schedMode = 'list')}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4M12 13v3l2 1" /></svg><em>{scheduled.length}</em></button>{/if}
           <textarea bind:this={ta} bind:value={text} placeholder={cur?.kind === 'channel' ? wt('ch_broadcast_ph') : st('c_ph')} maxlength="4096" rows="1" oninput={onInput} onkeydown={onKey} onpaste={onPaste}></textarea>
           <button class="ch-ib ch-emoji-btn" class:on={emojiOpen} type="button" title={wt('ch_emoji')} aria-label={wt('ch_emoji')} onclick={() => (emojiOpen = !emojiOpen)}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01" /></svg></button>
-          {#if !editingMsg && !text.trim() && !pending.length && canRecord()}
+          {#if !editingMsg && !text.trim() && !pending.length && !fwdHere && canRecord()}
             <button class="ch-mic" type="button" title={wt('ch_voice')} aria-label={wt('ch_voice')} disabled={uploading} onclick={startVoice}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
             </button>
           {:else}
           <button class="btn grad ch-send" onclick={() => send()} oncontextmenu={(e) => { e.preventDefault(); openSendMenu(e); }}
             ontouchstart={(e) => { sendPressed = false; const t = e.touches[0]; sendPress = setTimeout(() => { sendPressed = true; openSendMenu(t); }, 450); }}
-            ontouchend={(e) => { if (sendPress) clearTimeout(sendPress); if (sendPressed) { e.preventDefault(); sendPressed = false; } }} disabled={sending || uploading || (!text.trim() && !pending.length)} aria-label={st('c_send')}>
+            ontouchend={(e) => { if (sendPress) clearTimeout(sendPress); if (sendPressed) { e.preventDefault(); sendPressed = false; } }} disabled={sending || uploading || (!text.trim() && !pending.length && !fwdHere)} aria-label={st('c_send')}>
             {#if editingMsg}✓{:else}<span class="ch-send-t">{st('c_send')}</span><span class="ch-send-i"><Icon name="send" /></span>{/if}
           </button>
           {/if}
@@ -1336,7 +1369,11 @@
     </div>
   </div>
 {/if}
-{#if fwdIds}<ForwardDialog {channels} ids={fwdIds} onclose={() => (fwdIds = null)} ondone={forwardDone} />{/if}
+{#if fwdIds}<ForwardDialog {channels} ids={fwdIds} onclose={() => { fwdIds = null; fwdChange = false; }} ondone={forwardDone} />{/if}
+{#if fwdOpts && fwdHere}<FwdOptions items={fwdHere.items} hide={fwdHere.hide} onclose={() => (fwdOpts = false)}
+  onsave={(h) => { if (fwdDraft) fwdDraft = { ...fwdDraft, hide: h }; fwdOpts = false; ta?.focus(); }}
+  onchange={() => { fwdOpts = false; fwdChange = true; fwdIds = fwdHere!.ids; }}
+  oncancel={() => { fwdDraft = null; fwdOpts = false; }} />{/if}
 {#if delAsk}
   <div class="ch-dlgwrap" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) delAsk = null; }}>
     <div class="ch-dlg" role="dialog" aria-modal="true" aria-label={wt('ch_del_title', { n: delAsk.ids.length })}>
