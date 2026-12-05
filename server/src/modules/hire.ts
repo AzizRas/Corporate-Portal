@@ -20,6 +20,7 @@ import { aiDraftVacancy, aiExtractProfile, aiReviewCandidate } from '../hire-ai.
 import { AiUnavailable, aiStatus } from '../ai.js';
 import { HireInvalidResponse, HireProviderFailure, hireAvailability, type HireFailure } from '../hire-provider.js';
 import { onJob } from '../jobs.js';
+import { purgeApplicantTrash } from '../hire-trash.js';
 
 const TR: Record<string, string> = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya', ў: 'o', қ: 'q', ғ: 'g', ҳ: 'h' };
 const translit = (s: string) => String(s || '').toLowerCase().replace(/[а-яёўқғҳ]/g, (c) => TR[c] ?? c);
@@ -1158,10 +1159,17 @@ export async function hireRoutes(app: FastifyInstance) {
   // archive / trash / restore: the unit's head (HR only for a candidate under no unit; HR may also take one back from the trash)
   app.post('/api/hire/base/:id/:act', R_OR_H, async (req, reply) => {
     const u = req.user!, p = req.params as any, id = Number(p.id), act = String(p.act);
-    if (!['archive', 'unarchive', 'trash', 'restore'].includes(act)) return err(reply, 404, 'not_found');
+    if (!['archive', 'unarchive', 'trash', 'restore', 'purge'].includes(act)) return err(reply, 404, 'not_found');
     const a = (await q('SELECT id,first_name,last_name,deleted_at,archived_at FROM hire_applicants WHERE id=$1 AND NOT anonymized', [id])).rows[0];
     if (!a || !(await appVisible(u, id))) return err(reply, 404, 'not_found');
-    if (!(await baseManages(u, id)) && !(act === 'restore' && baseHr(u))) return err(reply, 403, 'ask_head');
+    if (!(await baseManages(u, id)) && !((act === 'restore' || act === 'purge') && baseHr(u))) return err(reply, 403, 'ask_head');
+    // «Удалить навсегда»: only from the trash, with the resume files; never one who was hired
+    if (act === 'purge') {
+      if (!a.deleted_at) return err(reply, 409, 'not_in_trash');
+      if (!(await purgeApplicantTrash(0, id))) return err(reply, 409, 'already_hired');
+      await audit(req, 'hire_base_purge', `${id} ${a.first_name} ${a.last_name}`.trim());
+      return { ok: true };
+    }
     if (act === 'trash') {
       if ((await q(`SELECT ${IN_PROCESS} AS busy FROM hire_applicants a WHERE a.id=$1`, [id])).rows[0].busy) return err(reply, 409, 'in_process');
       await q('UPDATE hire_applicants SET deleted_at=now(),deleted_by=$2 WHERE id=$1', [id, u.id]);

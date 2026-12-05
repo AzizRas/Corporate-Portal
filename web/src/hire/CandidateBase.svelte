@@ -84,13 +84,15 @@
     c.starred = !c.starred;
     try { await api.post(`/api/hire/base/${c.id}/star`, { on: c.starred }); } catch (x) { c.starred = !c.starred; toast(errText(x), true); }
   }
-  async function act(c: Cand, a: 'archive' | 'unarchive' | 'trash' | 'restore') {
+  async function act(c: Cand, a: 'archive' | 'unarchive' | 'trash' | 'restore' | 'purge') {
     if (a === 'trash' && !await confirmBox(tr(`${name(c)} savatga o‘tkazilsinmi? 30 kun ichida tiklash mumkin, keyin nomzod va rezyumelari butunlay o‘chadi.`,
       `Переместить ${name(c)} в корзину? 30 дней его можно восстановить, потом кандидат и резюме удалятся навсегда.`))) return;
+    if (a === 'purge' && !await confirmBox(tr(`${name(c)} butunlay o‘chirilsinmi? Nomzod, rezyumelari va tarixi qaytarib bo‘lmaydigan qilib o‘chadi.`,
+      `Удалить ${name(c)} навсегда? Кандидат, его резюме и история удалятся без возможности восстановления.`))) return;
     try {
       await api.post(`/api/hire/base/${c.id}/${a}`, {});
-      toast({ archive: tr('Arxivga olindi.', 'В архиве.'), unarchive: tr('Arxivdan qaytarildi.', 'Возвращён из архива.'), trash: tr('Savatga o‘tkazildi.', 'В корзине.'), restore: tr('Tiklandi.', 'Восстановлен.') }[a]);
-    } catch (x) { toast(x instanceof ApiError && x.code === 'in_process' ? tr('Nomzod jarayonda (suhbat, qaror yoki ishga qabul) — avval jarayonni yakunlang.', 'Кандидат в процессе (собеседование, решение или выход) — сначала завершите процесс.') : errText(x), true); }
+      toast({ archive: tr('Arxivga olindi.', 'В архиве.'), unarchive: tr('Arxivdan qaytarildi.', 'Возвращён из архива.'), trash: tr('Savatga o‘tkazildi.', 'В корзине.'), restore: tr('Tiklandi.', 'Восстановлен.'), purge: tr('Butunlay o‘chirildi.', 'Удалён навсегда.') }[a]);
+    } catch (x) { toast(x instanceof ApiError && x.code === 'already_hired' ? tr('Nomzod xodim sifatida rasmiylashtirilgan — uni o‘chirib bo‘lmaydi.', 'Кандидат оформлен сотрудником — удалить его нельзя.') : x instanceof ApiError && x.code === 'in_process' ? tr('Nomzod jarayonda (suhbat, qaror yoki ishga qabul) — avval jarayonni yakunlang.', 'Кандидат в процессе (собеседование, решение или выход) — сначала завершите процесс.') : errText(x), true); }
     await load(false, true);
   }
   function open(kind: 'propose' | 'attach' | 'archive' | 'delete' | 'dnc', c: Cand) { dialog = { kind, c }; dText = ''; dVac = kind === 'attach' || kind === 'propose' ? (openVacs[0]?.id ?? 0) : 0; }
@@ -202,7 +204,8 @@
           <div class="acts">
             {#if res}<a class="ib ext" href={`/api/hire/resumes/${res.id}/file`} target="_blank" rel="noopener" title={`${tr('Rezyume', 'Резюме')}: ${res.filename}`} aria-label={`${tr('Rezyume', 'Резюме')}: ${res.filename}`}>{ext(res.filename)}</a>{/if}
             {#if view === 'trash'}
-              {#if c.manage || hr}<button class="btn sm" onclick={() => act(c, 'restore')}>{tr('Tiklash', 'Восстановить')}</button>{/if}
+              {#if c.manage || hr}<button class="btn sm" onclick={() => act(c, 'restore')}>{tr('Tiklash', 'Восстановить')}</button>
+                <button class="btn sm danger" onclick={() => act(c, 'purge')}>{tr('Butunlay o‘chirish', 'Удалить навсегда')}</button>{/if}
             {:else}
               {#if hr && view === 'active' && !c.do_not_contact && openVacs.length}<button class="btn sm" onclick={() => open('attach', c)}>{tr('Vakansiyaga', 'В вакансию')}</button>
               {:else if !hr && view === 'active' && !c.do_not_contact}<button class="btn sm" onclick={() => open('propose', c)}>{tr('Taklif qilish', 'Предложить')}</button>{/if}
