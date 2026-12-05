@@ -5,6 +5,7 @@ import { q, tx } from '../db.js';
 import { getSetting, setSetting, tzDate } from '../settings.js';
 import { config } from '../config.js';
 import { notify } from '../notify.js';
+import { wallToUtc } from './hire.js';
 
 const access = { preHandler: requireRole('hr','head') };
 const hr = { preHandler: requireRole('hr') };
@@ -210,6 +211,11 @@ export async function hireWorkflowRoutes(app: FastifyInstance) {
   app.post('/api/hire/workflow/:id/action',hr,async(req,reply)=>{
     const b = (req.body ?? {}) as any, id=Number((req.params as any).id), me=req.user!;
     const note=typeof b.note==='string' ? b.note.trim().slice(0,4000) : '';
+    // the board's move to «Собеседование» books the meeting in the same step: date and time, place or link, the head if asked
+    const iv=b.interview && typeof b.interview==='object' ? b.interview : null;
+    const ivStart=iv ? wallToUtc(iv.starts_local) : null;
+    if(iv && (!ivStart || ivStart.getTime()<=Date.now() || (iv.link && !/^https?:\/\//i.test(String(iv.link))))) return reply.code(400).send({error:'invalid',field:'interview'});
+    let booked:{people:number[]}|null=null;
     try {
       const result=await tx(async c=>{
         const p=(await c.query(`SELECT p.*,v.guided,v.state,a.do_not_contact FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id
@@ -219,10 +225,23 @@ export async function hireWorkflowRoutes(app: FastifyInstance) {
         if(p.do_not_contact) return 'closed';
         if(p.user_id || p.state!=='open' || ['hired','rejected'].includes(p.flow_step)) return 'closed';
         const to=await transition(c,id,String(b.action??''),me.id,{note,input:{start_date:b.start_date,reason_id:b.reason_id},today:tzDate(),via:'action'});
+        if(iv && to==='interview'){
+          const kind=iv.kind==='online' ? 'online' : 'office', dur=Math.max(5,Math.min(600,Number(iv.duration_min)||60));
+          const head=iv.with_head ? (await c.query(`SELECT v.hiring_manager_id AS id FROM hire_vacancies v JOIN users u ON u.id=v.hiring_manager_id AND u.active
+            WHERE v.id=$1 AND v.hiring_manager_id<>$2`,[p.vacancy_id,me.id])).rows[0]?.id : null;
+          const people=[me.id,...(head ? [head as number] : [])];
+          const ivId=(await c.query(`INSERT INTO hire_interviews(pipeline_id,starts_at,duration_min,place,link,note,created_by,kind) VALUES($1,$2,$3,$4,$5,'',$6,$7) RETURNING id`,
+            [id,ivStart,dur,String(iv.place??'').slice(0,200),String(iv.link??'').slice(0,300),me.id,kind])).rows[0].id;
+          for(const uid of people) await c.query('INSERT INTO hire_interview_people(interview_id,user_id) VALUES($1,$2)',[ivId,uid]);
+          booked={people};
+        }
         const log=(await c.query('SELECT max(id) AS id FROM hire_flow_log WHERE pipeline_id=$1',[id])).rows[0].id;
         return {log_id:log, undo:undoable(p.flow_step,to) ? UNDO_SECONDS : 0};
       });
-      return typeof result==='string' ? reply.code(result==='not_found'?404:409).send({error:result}) : {ok:true,...result};
+      if(typeof result==='string') return reply.code(result==='not_found'?404:409).send({error:result});
+      const others=(booked as {people:number[]}|null)?.people.filter(x=>x!==me.id) ?? [];
+      if(others.length) await notify(others,'hire','Suhbat belgilandi / Назначена встреча',String(iv.starts_local).replace('T',' '),'#/team/hire?tab=interviews');
+      return {ok:true,...result,interview:!!booked};
     } catch(e) {
       if(e instanceof FlowError) return reply.code(e.status).send({error:e.code});
       throw e;

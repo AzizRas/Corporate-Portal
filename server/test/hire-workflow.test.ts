@@ -198,6 +198,19 @@ test('HR opens a vacancy at once and tells the head; a head request is approved 
  const withHead = await call(hr, 'POST', `/api/hire/pipeline/${dp}/interviews`, { starts_local: '2031-06-03T11:00', people: [headid], kind: 'final' });
  assert.equal(withHead.statusCode, 200, 'HR can invite the deciding head: ' + withHead.body);
 
+ // the board's move to «Собеседование» books the meeting in the same step; a bad date moves nothing
+ const bc = (await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Board Meet', email: 'board-meet@example.test' })).json().applicant.id;
+ const bp = (await call(hr, 'POST', `/api/hire/vacancies/${direct}/applicants`, { applicant_id: bc })).json().pipeline.id;
+ const past = await call(hr, 'POST', `/api/hire/workflow/${bp}/action`, { action: 'call_result', note: 'Ok', interview: { starts_local: '2020-01-01T10:00' } });
+ assert.equal(past.statusCode, 400);
+ assert.equal((await pool.query('SELECT flow_step FROM hire_pipeline WHERE id=$1', [bp])).rows[0].flow_step, 'resume', 'not moved');
+ const booked = await call(hr, 'POST', `/api/hire/workflow/${bp}/action`, { action: 'call_result', note: 'Ready', interview: { starts_local: '2031-07-01T10:00', kind: 'office', place: 'Room 3', duration_min: 45, with_head: true } });
+ assert.equal(booked.statusCode, 200, booked.body); assert.equal(booked.json().interview, true);
+ const iv = (await pool.query(`SELECT i.id,i.place,i.duration_min,i.status,array_agg(ip.user_id ORDER BY ip.user_id) AS people FROM hire_interviews i
+   JOIN hire_interview_people ip ON ip.interview_id=i.id WHERE i.pipeline_id=$1 GROUP BY i.id`, [bp])).rows;
+ assert.equal(iv.length, 1); assert.equal(iv[0].place, 'Room 3'); assert.equal(iv[0].duration_min, 45); assert.equal(iv[0].status, 'planned');
+ assert.deepEqual(iv[0].people, [hrid, headid].sort((x, y) => x - y), 'HR and the vacancy head');
+
  const candidate = await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Queue Tester', email: 'test-queue@example.test' });
  const assigned = await call(hr, 'POST', `/api/hire/vacancies/${opened.vacancy_id}/applicants`, { applicant_id: candidate.json().applicant.id });
  assert.equal(assigned.statusCode, 200, assigned.body);
