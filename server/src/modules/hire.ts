@@ -817,6 +817,31 @@ export async function hireRoutes(app: FastifyInstance) {
     await q('DELETE FROM hire_vacancy_members WHERE vacancy_id=$1 AND user_id=$2', [Number(p.id), Number(p.uid)]);
     return { ok: true };
   });
+  // «Убрать из вакансии»: HR takes a candidate off one vacancy; the candidate stays in «База кандидатов» (still filed under the
+  // vacancy's unit, with what they applied for), planned meetings and pending decisions go with the pipeline. Never one who was hired.
+  app.delete('/api/hire/pipeline/:id', R_ONLY, async (req, reply) => {
+    const u = req.user!, id = Number((req.params as any).id), reason = S((req.query as any)?.reason ?? (req.body as any)?.reason, 1000);
+    if (!Number.isSafeInteger(id) || id < 1) return err(reply, 400, 'invalid');
+    const r = await tx(async (c) => {
+      const p = (await c.query(`SELECT p.*,v.title,v.hiring_manager_id,s.type AS stype FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id
+        LEFT JOIN hire_statuses s ON s.id=p.status_id WHERE p.id=$1 FOR UPDATE OF p`, [id])).rows[0];
+      if (!p) return { error: 'not_found' as const };
+      if (p.user_id || ['ready', 'hired'].includes(p.flow_step) || p.stype === 'hired') return { error: 'already_hired' as const };
+      const heads = (await c.query(`SELECT DISTINCT reviewer_id FROM hire_approvals WHERE pipeline_id=$1 AND status='pending'`, [id])).rows.map((x) => x.reviewer_id as number);
+      const people = (await c.query(`SELECT DISTINCT ip.user_id FROM hire_interviews i JOIN hire_interview_people ip ON ip.interview_id=i.id
+        WHERE i.pipeline_id=$1 AND i.status='planned' AND i.starts_at > now()`, [id])).rows.map((x) => x.user_id as number);
+      await c.query(`UPDATE hire_applicant_units SET vacancy_id=NULL, vacancy_title=$3 WHERE applicant_id=$1 AND vacancy_id=$2`, [p.applicant_id, p.vacancy_id, p.title]);
+      await c.query('DELETE FROM hire_pipeline WHERE id=$1', [id]);
+      await c.query("INSERT INTO hire_logs(applicant_id,kind,body,author_id) VALUES($1,'note',$2,$3)",
+        [p.applicant_id, `Убран из вакансии «${p.title}»${reason ? `: ${reason}` : ''}`, u.id]);
+      const a = (await c.query('SELECT first_name,last_name FROM hire_applicants WHERE id=$1', [p.applicant_id])).rows[0];
+      return { told: [...new Set([...heads, ...people])].filter((x) => x !== u.id), title: p.title as string, name: `${a.first_name} ${a.last_name}`.trim() };
+    });
+    if ('error' in r) return err(reply, r.error === 'not_found' ? 404 : 409, r.error!);
+    if (r.told.length) await notify(r.told, 'hire', `Кандидат убран из вакансии: ${r.name}`, `«${r.title}» · ${u.name}${reason ? ': ' + reason : ''}`, '#/team/hire?tab=vacancies');
+    await audit(req, 'hire_pipeline_remove', `${id}`);
+    return { ok: true };
+  });
   // подбор среди сотрудников: тех, кто нацелен на эту должность, с готовностью из «Моего пути»
   app.get('/api/hire/vacancies/:id/matches', R_ONLY, async (req, reply) => {
     const v = await vacRow(Number((req.params as any).id));
