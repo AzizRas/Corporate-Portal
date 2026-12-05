@@ -211,6 +211,21 @@ test('HR opens a vacancy at once and tells the head; a head request is approved 
  assert.equal(iv.length, 1); assert.equal(iv[0].place, 'Room 3'); assert.equal(iv[0].duration_min, 45); assert.equal(iv[0].status, 'planned');
  assert.deepEqual(iv[0].people, [hrid, headid].sort((x, y) => x - y), 'HR and the vacancy head');
 
+ // «Убрать из вакансии»: HR only; the candidate stays in the base with the vacancy remembered; meetings go; can be added back
+ const rc = (await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Take Off', email: 'take-off@example.test' })).json().applicant.id;
+ const rp = (await call(hr, 'POST', `/api/hire/vacancies/${direct}/applicants`, { applicant_id: rc })).json().pipeline.id;
+ await call(hr, 'POST', `/api/hire/workflow/${rp}/action`, { action: 'call_result', note: 'Ok', interview: { starts_local: '2031-08-01T10:00', with_head: true } });
+ assert.equal((await call(head, 'DELETE', `/api/hire/pipeline/${rp}`)).statusCode, 403, 'not a head');
+ const off = await call(hr, 'DELETE', `/api/hire/pipeline/${rp}?reason=${encodeURIComponent('Wrong vacancy')}`);
+ assert.equal(off.statusCode, 200, off.body);
+ assert.equal((await pool.query('SELECT count(*)::int n FROM hire_pipeline WHERE id=$1', [rp])).rows[0].n, 0);
+ assert.equal((await pool.query('SELECT count(*)::int n FROM hire_applicants WHERE id=$1 AND deleted_at IS NULL', [rc])).rows[0].n, 1, 'still in the base');
+ assert.ok((await pool.query(`SELECT 1 FROM hire_logs WHERE applicant_id=$1 AND body LIKE 'Убран из вакансии%Wrong vacancy'`, [rc])).rows.length, 'history keeps why');
+ assert.equal((await call(hr, 'POST', `/api/hire/vacancies/${direct}/applicants`, { applicant_id: rc })).statusCode, 200, 'can be added back');
+ const hp2 = (await pool.query('SELECT id FROM hire_pipeline WHERE applicant_id=$1', [rc])).rows[0].id;
+ await pool.query(`UPDATE hire_pipeline SET flow_step='hired' WHERE id=$1`, [hp2]);
+ assert.equal((await call(hr, 'DELETE', `/api/hire/pipeline/${hp2}`)).statusCode, 409, 'a hired one stays');
+
  const candidate = await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Queue Tester', email: 'test-queue@example.test' });
  const assigned = await call(hr, 'POST', `/api/hire/vacancies/${opened.vacancy_id}/applicants`, { applicant_id: candidate.json().applicant.id });
  assert.equal(assigned.statusCode, 200, assigned.body);

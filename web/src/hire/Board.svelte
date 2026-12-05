@@ -87,7 +87,7 @@
   }
   load();
   // live: reload on any hiring change unless a form is open here (it would lose what is typed); the 30 s timer catches up after
-  const idle = () => !panel && !reject && !gm && !sub && !lateNote && !adding && !matches && !closing && !ask;
+  const idle = () => !panel && !removing && !reject && !gm && !sub && !lateNote && !adding && !matches && !closing && !ask;
   onHireChange(() => { if (idle()) void load(); });
   const timer = setInterval(() => { if (idle()) load(); }, 30000);
   onDestroy(() => { aiDestroyed = true; clearInterval(timer); });
@@ -319,6 +319,22 @@
     if (e.clientX < r.left + zone) boardEl!.scrollLeft -= 18;
     else if (e.clientX > r.right - zone) boardEl!.scrollLeft += 18;
   }
+  // «Убрать из вакансии»: the candidate leaves this vacancy and stays in «База кандидатов»; hired ones cannot be taken off
+  let removing: any = $state(null), remReason = $state(''), remBusy = $state(false);
+  const canRemove = (c: any) => canMove && hrUser && !c.user_id && !['ready', 'hired'].includes(c.flow_step) && stOf(c.col)?.type !== 'hired';
+  function askRemove(c: any) { panel = null; removing = c; remReason = ''; }
+  async function removeCand(e: Event) {
+    e.preventDefault(); if (!removing || remBusy) return; remBusy = true;
+    const c = removing;
+    try {
+      await api.del(`/api/hire/pipeline/${c.id}${remReason.trim() ? `?reason=${encodeURIComponent(remReason.trim())}` : ""}`);
+      removing = null; if (sel === c.id) sel = 0;
+      toast(uz() ? `${fullName(c)} vakansiyadan olib tashlandi — nomzodlar bazasida qoldi.` : `${fullName(c)} убран из вакансии — остался в базе кандидатов.`);
+    } catch (x) {
+      toast(x instanceof ApiError && x.code === 'already_hired' ? (uz() ? 'Nomzod ishga qabul qilingan — uni olib tashlab bo‘lmaydi.' : 'Кандидат уже принят — убрать его нельзя.') : errText(x), true);
+    } finally { remBusy = false; }
+    await load();
+  }
   function openPanel(c: any) { panel = c; panelTo = c.col; panelNote = ''; }
   function applyPanel() {
     const c = panel, to = panelTo, note = panelNote;
@@ -460,6 +476,7 @@
           <div class="row wrap u-33fcd4c">
             <a class="btn sm" href={immersive ? `#/team/hire?tab=candidates&applicant=${cur.applicant_id}` : `#/hire/a/${cur.applicant_id}`}>{ht('vProfile')}</a>
             {#each det?.resumes ?? [] as r (r.id)}<a class="btn sm" href={`/api/hire/resumes/${r.id}/file`} download>{ht('vResumeFile')} · {r.filename.slice(0, 24)}</a>{/each}
+            {#if canRemove(cur)}<button class="btn sm danger" onclick={() => askRemove(cur)}>{uz() ? 'Vakansiyadan olib tashlash' : 'Убрать из вакансии'}</button>{/if}
           </div>
           {#if det?.resumes?.length}
             <details class="resume-files" open>
@@ -484,6 +501,8 @@
           <h3 class="colh">{hn(s)}<b>{cardsOf(s.id).length}</b></h3>
           <div class="cards">
           {#each cardsOf(s.id) as c (c.id)}
+            <div class="kwrap">
+            {#if canRemove(c)}<button class="kx" title={uz() ? 'Vakansiyadan olib tashlash' : 'Убрать из вакансии'} aria-label={`${uz() ? 'Vakansiyadan olib tashlash' : 'Убрать из вакансии'}: ${fullName(c)}`} onclick={() => askRemove(c)}>×</button>{/if}
             <button class="kc" class:mine={awaitsMe(c)} draggable={canMove} ondragstart={(e) => e.dataTransfer?.setData('text/plain', `${c.id}:${c.col}`)} onclick={() => cardClick(c)}>
               <span class="who"><span class="ava sm" style:background={tint(c.applicant_id)}>{initials(c)}{#if photoUrl(c)}<img class="avatar-photo" src={photoUrl(c)} alt="" onerror={(e) => { (e.currentTarget as HTMLImageElement).remove(); }} />{/if}</span><b>{fullName(c)}</b></span>
               {#if c.position}<span class="muted small">{c.position}</span>{/if}
@@ -492,6 +511,7 @@
               {#if awaitsMe(c)}<span class="chip mine-chip">{uz() ? 'Sizning qaroringiz' : 'Ваше решение'}</span>{/if}
               {#if c.late}<span class="late2">{ht('hLate', { n: c.late })}</span>{/if}
             </button>
+            </div>
           {:else}<p class="muted small empty">{ht('hEmptyCol')}</p>{/each}
           </div>
         </section>
@@ -523,6 +543,17 @@
   </Modal>
 {/if}
 
+{#if removing}
+  <Modal onclose={() => (removing = null)}>
+    <form class="stack" onsubmit={removeCand}>
+      <h2>{uz() ? 'Vakansiyadan olib tashlash' : 'Убрать из вакансии'}: {fullName(removing)}</h2>
+      <p class="muted">{uz() ? `Nomzod «${d.vacancy.title}» vakansiyasidan chiqadi, lekin nomzodlar bazasida qoladi — keyin boshqa vakansiyaga qo‘shish mumkin. Belgilangan uchrashuvlar va rahbar qarori bekor bo‘ladi.` : `Кандидат уйдёт из вакансии «${d.vacancy.title}», но останется в базе кандидатов — его можно будет добавить в другую вакансию. Назначенные встречи и решение руководителя отменятся.`}</p>
+      <label class="f">{uz() ? 'Sabab (ixtiyoriy)' : 'Причина (необязательно)'}<input bind:value={remReason} maxlength="1000" /></label>
+      <div class="row u-455f8cc"><button type="button" class="btn" onclick={() => (removing = null)}>{ht('hCancel')}</button><button class="btn danger" disabled={remBusy}>{uz() ? 'Olib tashlash' : 'Убрать'}</button></div>
+    </form>
+  </Modal>
+{/if}
+
 {#if panel}
   <Modal onclose={() => (panel = null)}>
     <div class="stack">
@@ -536,6 +567,7 @@
       <div class="row wrap u-455f8cc">
         <button class="btn" onclick={() => (panel = null)}>{ht('hCancel')}</button>
         <a class="btn" href={immersive ? `#/team/hire?tab=candidates&applicant=${panel.applicant_id}` : `#/hire/a/${panel.applicant_id}`} onclick={() => (panel = null)}>{ht('hOpen')}</a>
+        {#if canRemove(panel)}<button class="btn danger" onclick={() => askRemove(panel)}>{uz() ? 'Vakansiyadan olib tashlash' : 'Убрать из вакансии'}</button>{/if}
         {#if canMove}<button class="btn grad" onclick={applyPanel}>{ht('hMove')}</button>{/if}
       </div>
     </div>
@@ -723,6 +755,12 @@
   .colh b { margin-left: auto; font-size: 12px; color: var(--muted); }
   .kc { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; text-align: left; font: inherit; color: var(--text); cursor: grab; width: 100%; flex: none; }
   .kc:hover { border-color: var(--accent); }
+  .kwrap { position: relative; flex: none; }
+  .kx { position: absolute; top: 6px; right: 6px; z-index: 1; width: 24px; height: 24px; border-radius: 7px; border: 1px solid var(--border); background: var(--card-2); color: var(--muted);
+    font-size: 16px; line-height: 1; cursor: pointer; opacity: 0; transition: opacity .12s; }
+  .kwrap:hover .kx, .kx:focus-visible { opacity: 1; }
+  .kx:hover { color: var(--bad); border-color: var(--bad); }
+  @media (hover: none) { .kx { opacity: 1; } }
   .kc.mine { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   .mine-chip { color: var(--accent); border-color: currentColor; }
   .head-sum { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; align-items: center; margin: .5rem 0; }
