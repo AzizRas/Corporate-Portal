@@ -210,6 +210,13 @@ test('HR opens a vacancy at once and tells the head; a head request is approved 
    JOIN hire_interview_people ip ON ip.interview_id=i.id WHERE i.pipeline_id=$1 GROUP BY i.id`, [bp])).rows;
  assert.equal(iv.length, 1); assert.equal(iv[0].place, 'Room 3'); assert.equal(iv[0].duration_min, 45); assert.equal(iv[0].status, 'planned');
  assert.deepEqual(iv[0].people, [hrid, headid].sort((x, y) => x - y), 'HR and the vacancy head');
+ // from the board straight to «Решение руководителя»: the interview outcome goes in the same form and marks the meeting held
+ assert.equal((await call(hr, 'POST', `/api/hire/pipeline/${bp}/approval`, { reviewer_id: headid, summary: 'Strong', kind: 'hire' })).statusCode, 409, 'no outcome yet');
+ const sent = await call(hr, 'POST', `/api/hire/pipeline/${bp}/approval`, { reviewer_id: headid, summary: 'Strong', kind: 'hire', interview_outcome: 'Knows SQL, calm, good answers' });
+ assert.equal(sent.statusCode, 200, sent.body);
+ assert.equal((await pool.query('SELECT flow_step FROM hire_pipeline WHERE id=$1', [bp])).rows[0].flow_step, 'decision');
+ assert.deepEqual((await pool.query('SELECT status,outcome FROM hire_interviews WHERE pipeline_id=$1', [bp])).rows, [{ status: 'done', outcome: 'Knows SQL, calm, good answers' }]);
+ assert.equal(sent.json().approval.snapshot.interviews[0].outcome, 'Knows SQL, calm, good answers', 'the head sees it');
 
  // «Убрать из вакансии»: HR only; the candidate stays in the base with the vacancy remembered; meetings go; can be added back
  const rc = (await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Take Off', email: 'take-off@example.test' })).json().applicant.id;
