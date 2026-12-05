@@ -12,8 +12,8 @@
   import ChatAva from './ChatAva.svelte';
   import Invites from './Invites.svelte';
 
-  let { chan, people, userId = null, onclose, onchange, onmedia, onleave }: {
-    chan: any; people: any[]; userId?: number | null; onclose: () => void; onchange: (leave?: boolean) => void; onmedia?: (type: string) => void; onleave?: () => void;
+  let { chan, people, userId = null, onclose, onchange, onmedia, onleave, onsource }: {
+    chan: any; people: any[]; userId?: number | null; onclose: () => void; onchange: (leave?: boolean) => void; onmedia?: (type: string) => void; onleave?: () => void; onsource?: (src: string) => void;
   } = $props();
 
   type View = 'info' | 'edit' | 'perms' | 'admins' | 'add' | 'user' | 'invites';
@@ -32,6 +32,15 @@
   const label = (c: any) => (app.lang === 'uz' ? c.name_uz : c.name_ru) || c.name_ru;
   const presence = (m: any) => (m?.online ? wt('ch_online') : presenceText(m?.last_active_at, !!m?.recently, app.lang));
 
+  // «Избранное», как в Telegram: «N чатов» и список, от кого сохранены сообщения
+  let sources: any[] = $state([]);
+  const srcDate = (iso: string) => {
+    const d = new Date(iso), now = new Date(), loc = app.lang === 'uz' ? 'uz' : 'ru';
+    const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(loc, { timeZone: 'Asia/Tashkent', ...o }).format(d);
+    if (d.toDateString() === now.toDateString()) return f({ hour: '2-digit', minute: '2-digit' });
+    if ((now.getTime() - d.getTime()) / 86_400_000 < 6) return f({ weekday: 'short' });
+    return f({ day: '2-digit', month: '2-digit', year: 'numeric' });
+  };
   async function load() {
     err = '';
     try {
@@ -39,6 +48,7 @@
       // у общих каналов и «Избранного» счётчики медиа берём отдельно
       if (!data.media) data = { ...data, media: (await api.get(`/api/chat/${enc}/media-counts`)).media };
       if (who) user = await api.get(`/api/chat/user/${who}`);
+      if (chan.kind === 'saved') sources = (await api.get(`/api/chat/${enc}/saved-sources`)).sources;
     } catch { err = wt('ch_err'); }
   }
   void load();
@@ -178,7 +188,7 @@
       <div class="ci-top">
         <ChatAva {chan} size={96} />
         <h2>{label(chan)}</h2>
-        <p class="ci-sub">{#if isChannel}{wt('ch_subscribers_n', { n: data.count })}{:else if chan.kind === 'group'}{wt('ch_members_n', { n: data.count })} · {wt('ch_online_n', { n: data.online })}{:else if chan.kind === 'saved'}{wt('ch_saved_sub')}{:else}{wt('ch_members_n', { n: data.count })}{/if}</p>
+        <p class="ci-sub">{#if isChannel}{wt('ch_subscribers_n', { n: data.count })}{:else if chan.kind === 'group'}{wt('ch_members_n', { n: data.count })} · {wt('ch_online_n', { n: data.online })}{:else if chan.kind === 'saved'}{sources.length ? wt('ch_saved_chats_n', { n: sources.length }) : wt('ch_saved_sub')}{:else}{wt('ch_members_n', { n: data.count })}{/if}</p>
       </div>
       {#if chan.kind !== 'saved'}
         <div class="ci-acts">
@@ -194,6 +204,19 @@
         {#each media as [ic, key, n, type] (key)}<button type="button" class="ci-row link" onclick={() => onmedia?.(type)}><Icon name={ic} /><span><b>{cnt(key, n)}</b></span></button>{/each}
         {#if !media.length}<button type="button" class="ci-row link" onclick={() => onmedia?.('photo')}><Icon name="image" /><span><b>{wt('ch_media_title')}</b></span></button>{/if}
       </div>
+      {#if chan.kind === 'saved' && sources.length}
+        <div class="ci-sec ci-srcs">
+          {#each sources as x (x.src)}
+            <button type="button" class="ci-src" onclick={() => onsource?.(x.src)}>
+              {#if x.src}<Avatar u={{ id: x.user_id ?? 0, name: x.src, avatar_v: x.avatar_v }} size={46} />{:else}<span class="ci-src-me"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h4" /></svg></span>{/if}
+              <span class="ci-src-c">
+                <span class="ci-src-r1"><b>{x.src || wt('ch_my_notes')}</b><time>{srcDate(x.at)}</time></span>
+                <span class="ci-src-r2">{#if x.src}<em>{x.src.split(/\s+/)[0]}:</em>&nbsp;{/if}{x.body || wt('ch_pv_file')}</span>
+              </span>
+            </button>
+          {/each}
+        </div>
+      {/if}
       {#if isRoom}
         <div class="ci-memhead">
           <b>{isChannel && !admin ? wt('ch_admins') : isChannel ? wt('ch_subscribers_n', { n: data.count }) : wt('ch_members_n', { n: data.count })}</b>
@@ -307,6 +330,17 @@
   .ci-top { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 20px 0 4px; text-align: center; }
   .ci-top h2 { margin: 6px 0 0; font-size: 21px; }
   .ci-sub { margin: 0; color: var(--muted); font-size: 13.5px; }
+  .ci-srcs { padding: 4px; }
+  .ci-src { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: 12px; cursor: pointer; }
+  .ci-src:hover { background: var(--card-2); }
+  .ci-src-me { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(135deg, #5ab0ff, #3a7bfd); color: #fff; font-size: 20px; flex: none; }
+  .ci-src-me svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .ci-src-c { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .ci-src-r1 { display: flex; gap: 8px; align-items: baseline; }
+  .ci-src-r1 b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+  .ci-src-r1 time { color: var(--muted); font-size: 12.5px; flex: none; }
+  .ci-src-r2 { color: var(--muted); font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ci-src-r2 em { font-style: normal; color: var(--accent-ink, var(--accent)); }
   .ci-sub.online, .cinfo small.online, .cinfo .ci-row small.online { color: var(--accent-ink, var(--accent)); }
   .ci-acts { display: flex; justify-content: center; gap: 8px; }
   .ci-act { flex: 1; max-width: 110px; display: grid; justify-items: center; gap: 4px; padding: 10px 6px; border: 0; border-radius: 12px; background: var(--card-2); color: var(--accent-ink, var(--accent)); font: inherit; cursor: pointer; text-decoration: none; }

@@ -165,6 +165,10 @@
   const isChan = $derived(cur?.kind === 'channel');
   // «Избранное» как в Telegram: пересланное лежит слева, от имени и с аватаром исходного автора
   const sf = (m: any) => cur?.kind === 'saved' && !!m.fwd_from;
+  // фильтр «Избранного» по источнику (из сведений): только свои заметки или сохранённое от одного человека
+  let savedSrc: string | null = $state(null);
+  $effect(() => { channel; savedSrc = null; });
+  const shownMsgs = $derived(savedSrc == null || cur?.kind !== 'saved' ? msgs : msgs.filter((m) => !m.system && (m.fwd_from ?? '') === savedSrc));
   const isAdminHere = $derived(cur?.role === 'owner' || cur?.role === 'admin');
   // канал: пишут только админы; группа: участникам — если администраторы не запретили (права группы)
   const canPostHere = $derived(cur?.kind === 'channel' ? isAdminHere : cur?.kind === 'group' ? isAdminHere || cur?.perms?.send_messages !== false : true);
@@ -535,6 +539,7 @@
       if (sel.length || selMode) { sel = []; selMode = false; stopEsc(e); return; }
       if (replyTo) { replyTo = null; stopEsc(e); return; }
       if (fwdHere) { fwdDraft = null; stopEsc(e); return; }
+      if (savedSrc != null) { savedSrc = null; stopEsc(e); return; }
       if (panel !== 'none') { panel = 'none'; sq = ''; results = []; stopEsc(e); return; }
       const t = e.target as HTMLElement | null;
       if (t && t !== ta && t.closest('input, textarea, select, [contenteditable="true"]')) return; // поиск по списку и прочие поля
@@ -1090,17 +1095,20 @@
     {#if pinsOpen}<PinsPanel {pins} canAll={canPinAll} onclose={() => (pinsOpen = false)} onjump={(id) => { pinsOpen = false; void jump(id); }} onunpin={(m) => unpin(m)} onclear={unpinAll} />{/if}
 
     <div class="ch-listwrap">
+    {#if savedSrc != null && cur?.kind === 'saved'}
+      <div class="ch-srcbar"><button type="button" class="ch-ib" aria-label={wt('ch_back')} onclick={() => (savedSrc = null)}><Icon name="back" /></button><b>{savedSrc || wt('ch_my_notes')}</b><small>{wt('ch_saved_from_n', { n: shownMsgs.length })}</small></div>
+    {/if}
     <div class="ch-list" bind:this={box} onscroll={onListScroll}>
       {#if loadingOlder}<div class="ch-loading">{wt('ch_loading')}</div>{/if}
-      {#each msgs as m, i (m.id)}
-        {@const prev = msgs[i - 1]}
+      {#each shownMsgs as m, i (m.id)}
+        {@const prev = shownMsgs[i - 1]}
         {#if unreadFrom === m.id}<div class="ch-unread">{wt('ch_unread_line')}</div>{/if}
         {#if !prev || dayKey(prev.created_at) !== dayKey(m.created_at)}<div class="ch-day">{dayKey(m.created_at) === todayKey() ? st('c_today') : fmtDate(m.created_at)}</div>{/if}
         {#if m.system}
           <div class="ch-sys">{sysText(m.system)}</div>
         {:else}
           {@const cont = prev && !prev.system && prev.user_id === m.user_id && dayKey(prev.created_at) === dayKey(m.created_at) && !m.reply_to}
-          {@const next = msgs[i + 1]}
+          {@const next = shownMsgs[i + 1]}
           {@const tail = !(next && !next.system && next.user_id === m.user_id && dayKey(next.created_at) === dayKey(m.created_at) && !next.reply_to)}
           <div class="ch-m" class:me={mine(m) && !isChan && !sf(m)} class:post={isChan} class:sfwd={sf(m)} class:cont={cont && !sf(m)} class:tail={tail || sf(m)} class:hit={hit === m.id} class:ctx-selected={sel.includes(m.id)} class:sending={m.sending} data-id={m.id} role="group" aria-label={wt('ch_message')}>
             {#if selecting}<span class="ch-check" class:on={sel.includes(m.id)} aria-hidden="true">{#if sel.includes(m.id)}<Icon name="check" />{/if}</span>{/if}
@@ -1361,7 +1369,7 @@
 {#if removeAsk}<RemoveChat chan={removeAsk} onclose={() => (removeAsk = null)} ondone={(r) => removeDone(removeAsk, r)} />{/if}
 {#if showNew}<NewChat {people} onclose={() => (showNew = false)} ondone={loadChannels} />{/if}
 {#if join}<JoinDialog code={join} onclose={() => go('/chat')} onopen={async (ch) => { await loadChannels(); go(`/chat/${encodeURIComponent(ch)}`); }} />{/if}
-{#if showInfo && cur}<ChatInfo chan={cur} {people} userId={infoUser} onleave={() => { showInfo = false; removeAsk = cur; }} onmedia={(t) => (mediaTab = t)} onclose={() => { showInfo = false; infoUser = null; }} onchange={async (leave) => { await loadChannels(); await loadMembers(); if (leave) { showInfo = false; go('/chat'); } }} />{/if}
+{#if showInfo && cur}<ChatInfo chan={cur} {people} userId={infoUser} onsource={(src) => { showInfo = false; savedSrc = src; void scroll(true); }} onleave={() => { showInfo = false; removeAsk = cur; }} onmedia={(t) => (mediaTab = t)} onclose={() => { showInfo = false; infoUser = null; }} onchange={async (leave) => { await loadChannels(); await loadMembers(); if (leave) { showInfo = false; go('/chat'); } }} />{/if}
 <dialog class="ch-image-dialog" bind:this={imageDialog} aria-label={gallery?.items[gallery.i]?.name ?? ''} onclose={() => (gallery = null)}
   onclick={(e) => { if (e.target === e.currentTarget) imageDialog?.close(); }}
   onkeydown={(e) => { if (e.key === 'ArrowLeft') galleryStep(-1); else if (e.key === 'ArrowRight') galleryStep(1); }}>
