@@ -6,10 +6,10 @@
   import { st } from '../lib/s18n';
   import { wt } from '../lib/w18n';
   import { notif } from '../lib/notify.svelte';
-  import { initials } from '../lib/format';
   import Avatar from '../components/Avatar.svelte';
   import Icon from '../components/Icon.svelte';
   import { plainText } from './rich';
+  import ChatAva from './ChatAva.svelte';
 
   let { channels, channel, people, drafts, folders, onnew, onchanged, oneditfolders }: {
     channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; folders: any[];
@@ -114,12 +114,7 @@
   {@const draft = c.id !== channel ? drafts[c.id]?.trim() : ''}
   <a class="cl-row" class:on={c.id === channel} href={href(c)} onclick={() => (q = '')}
     oncontextmenu={(e) => { e.preventDefault(); openMenu(e, c); }} ontouchstart={(e) => touchStart(e, c)} ontouchend={touchEnd} ontouchmove={() => press && clearTimeout(press)}>
-    <span class="cl-ava">
-      {#if c.kind === 'saved'}<span class="cl-ph saved"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z" /></svg></span>
-      {:else if c.kind === 'dm' && c.peer}<Avatar u={{ id: c.peer.id, name: c.peer.name ?? label(c), avatar_v: c.peer.avatar_v }} size={46} />
-      {:else if c.kind === 'group' || c.kind === 'channel'}<span class="cl-ph" style:--h={(c.id.length * 47 + label(c).length * 13) % 360}>{initials(label(c))}</span>
-      {:else}<span class="cl-ph chan"><Icon name={c.kind === 'company' ? 'megaphone' : c.kind === 'ext' ? 'link' : 'building'} inline /></span>{/if}
-    </span>
+    <span class="cl-ava"><ChatAva chan={c} /></span>
     <span class="cl-col">
       <span class="cl-r1">
         {#if c.kind === 'group'}<Icon name="users" inline />{:else if c.kind === 'channel'}<Icon name="megaphone" inline />{/if}
@@ -237,8 +232,6 @@
   .cl-fedit { margin-left: auto; }
   .cl-pin { color: var(--muted); display: inline-grid; transform: rotate(45deg); }
   .cl-row.on .cl-pin { color: inherit; }
-  .cl-ph.saved { background: linear-gradient(160deg, #4fb3ff, #2a84e0); }
-  .cl-ph.saved svg { width: 22px; height: 22px; fill: #fff; }
   .cl-err { margin: 0 10px 6px; font-size: 12.5px; color: #e5484d; }
   .cl-menu-back { position: fixed; inset: 0; z-index: 70; }
   .cl-menu { position: fixed; z-index: 71; min-width: 220px; padding: 6px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 14px 40px rgba(0,0,0,.35); display: flex; flex-direction: column; }

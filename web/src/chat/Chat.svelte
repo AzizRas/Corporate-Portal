@@ -14,6 +14,7 @@
   import NewChat from './NewChat.svelte';
   import ChatList from './ChatList.svelte';
   import ChatInfo from './ChatInfo.svelte';
+  import ChatAva from './ChatAva.svelte';
   import { stickerSvg, REACTIONS, QUICK_REACTIONS } from './stickers';
   import { parseRich, plainText, toggleMark, type RichNode } from './rich';
   import ForwardDialog from './ForwardDialog.svelte';
@@ -49,6 +50,7 @@
   let mentionQ: string | null = $state(null), mIdx = $state(0), hit = $state(0);
   let readers: { user_id: number; last_id: number }[] = $state([]), hasMore = $state(false), canMod = $state(false), pins: any[] = $state([]);
   let panel = $state<'none' | 'search'>('none'), sq = $state(''), results: any[] = $state([]);
+  let infoUser: number | null = $state(null);
   let showNew = $state(false), showInfo = $state(false), uploading = $state(false), loaded = $state(false);
   // просмотр фото: все картинки чата (или раздела «Медиа») по кругу, стрелками
   let gallery: { items: { url: string; name: string; message_id?: number }[]; i: number } | null = $state(null), imageDialog: HTMLDialogElement | undefined = $state();
@@ -114,7 +116,10 @@
   const byId = $derived(new Map(people.map((p) => [p.id, p])));
   const archived = $derived(!!cur?.archived);
   // в канале пишут владелец и админы, подписчики — только комментарии
-  const canPostHere = $derived(cur?.kind !== 'channel' || cur?.role === 'owner' || cur?.role === 'admin');
+  const isAdminHere = $derived(cur?.role === 'owner' || cur?.role === 'admin');
+  // канал: пишут только админы; группа: участникам — если администраторы не запретили (права группы)
+  const canPostHere = $derived(cur?.kind === 'channel' ? isAdminHere : cur?.kind === 'group' ? isAdminHere || cur?.perms?.send_messages !== false : true);
+  const mayHere = (p: string) => cur?.kind !== 'group' || isAdminHere || cur?.perms?.[p] !== false;
   const peerGone = $derived(cur?.kind === 'dm' && cur.peer && !cur.peer.active);
   const dmPeer = $derived(members.find((m) => m.id !== app.user?.id));
   const onlineMembers = $derived(members.filter((m) => m.online).length);
@@ -223,6 +228,7 @@
     if (ev.channel && ev.channel !== channel) return;
     // комментарии канала живут в своей панели, в ленте меняется только счётчик у поста
     if (ev.thread_id) { if (threadFor === ev.thread_id) threadBump++; return; }
+    if (ev.type === 'settings') { void loadChannels(); return; }
     if (ev.type === 'del_msg') { msgs = msgs.filter((m) => m.id !== ev.messageId); if (threadFor) threadBump++; return; }
     if (ev.refetch) { void refetch(ev.messageId, ev.type); return; }
     if (ev.type === 'read') { readers = readers.map((r) => (r.user_id === ev.userId ? { ...r, last_id: Math.max(r.last_id, ev.lastId) } : r)); return; }
@@ -411,20 +417,33 @@
     document.addEventListener('visibilitychange', onVis);
     // выделение рамкой: зажать на сообщении и вести вверх или вниз — отмечаются все сообщения по пути, как в Telegram
     let drag: { start: number; y: number; add: boolean; base: number[]; moved: boolean } | null = null, swallow = false;
+    // строка сообщения под курсором по вертикали: тянуть можно и сбоку от пузыря, и по пустому месту ленты
+    const rowAtY = (y: number): number => {
+      if (!box) return 0;
+      let best = 0, dist = Infinity;
+      for (const el of box.querySelectorAll<HTMLElement>('.ch-m[data-id]')) {
+        const r = el.getBoundingClientRect(), id = Number(el.dataset.id);
+        if (!(id > 0) || r.height === 0) continue;
+        if (y >= r.top && y <= r.bottom) return id;
+        const d = y < r.top ? r.top - y : y - r.bottom;
+        if (d < dist) { dist = d; best = id; }
+      }
+      return dist < 24 ? best : 0;
+    };
     const onDown = (e: MouseEvent) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || e.detail > 1) return;
       const t = e.target as HTMLElement | null;
-      if (!t || !box?.contains(t) || t.closest('a,button,input,textarea,video,audio,.ch-spoiler,.vp,.ch-acts')) return;
-      const row = t.closest<HTMLElement>('.ch-m[data-id]'); const id = row ? Number(row.dataset.id) : 0;
+      if (!t || !box?.contains(t) || t.closest('a,button,input,textarea,select,video,audio,img,.ch-spoiler,.vp,.ch-acts,.ch-reacts,.poll')) return;
+      const id = Number(t.closest<HTMLElement>('.ch-m[data-id]')?.dataset.id ?? 0) || rowAtY(e.clientY);
       if (!id || id < 0) return;
       drag = { start: id, y: e.clientY, add: !sel.includes(id), base: [...sel], moved: false };
     };
     const onMove = (e: MouseEvent) => {
       if (!drag || !(e.buttons & 1)) { drag = null; return; }
-      const row = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest<HTMLElement>('.ch-m[data-id]');
-      const id = row ? Number(row.dataset.id) : 0;
-      if (!drag.moved && (!id || id === drag.start || Math.abs(e.clientY - drag.y) < 10)) return;
-      drag.moved = true;
+      const id = rowAtY(e.clientY);
+      // внутри одного сообщения — обычное выделение текста; ушли на соседнее — режим выбора сообщений
+      if (!drag.moved && (!id || id === drag.start || Math.abs(e.clientY - drag.y) < 8)) return;
+      if (!drag.moved) { drag.moved = true; box?.classList.add('ch-dragsel'); }
       window.getSelection()?.removeAllRanges();
       e.preventDefault();
       if (box) { const r = box.getBoundingClientRect(); if (e.clientY < r.top + 40) box.scrollTop -= 14; else if (e.clientY > r.bottom - 40) box.scrollTop += 14; }
@@ -435,7 +454,8 @@
       const range = ids.slice(Math.min(a, b), Math.max(a, b) + 1);
       sel = drag.add ? [...new Set([...drag.base, ...range])] : drag.base.filter((x) => !range.includes(x));
     };
-    const onUp = () => { if (drag?.moved) swallow = true; drag = null; };
+    // гасим только щелчок, который браузер шлёт сразу за отпусканием кнопки, а не следующий настоящий
+    const onUp = () => { if (drag?.moved) { swallow = true; setTimeout(() => (swallow = false), 0); box?.classList.remove('ch-dragsel'); } drag = null; };
     const onClickCapture = (e: MouseEvent) => { if (swallow) { swallow = false; e.stopPropagation(); e.preventDefault(); } };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('mousemove', onMove);
@@ -634,6 +654,10 @@
     if (!(error instanceof ApiError)) return fallback;
     const uz = app.lang === 'uz';
     if (error.code === 'moderation_unavailable') return uz ? 'Xabarni tekshirib bo‘lmadi. Matn saqlandi.' : 'Проверка сообщения не завершилась. Текст сохранён.';
+    if (error.code === 'slow_mode') return wt('ch_slow_wait', { n: error.body?.wait ?? '' });
+    if (error.code === 'no_rights' || error.code === 'no_rights_stickers' || error.code === 'no_rights_polls') return wt('ch_no_rights');
+    if (error.code === 'no_rights_media') return wt('ch_no_rights_media');
+    if (error.code === 'comments_off') return wt('ch_comments_off');
     if (error.code === 'moderation_attachment') return uz ? 'Bu fayl yoki stikerni tekshirib bo‘lmaydi.' : 'Этот файл или стикер нельзя проверить.';
     if (error.code !== 'moderation') return fallback;
     const reasons: Record<string, string> = uz
@@ -876,25 +900,21 @@
     {:else}
     <div class="ch-head">
       <button class="ch-ib ch-back" type="button" title={wt('ch_back')} aria-label={wt('ch_back')} onclick={() => go('/chat')}><Icon name="back" /></button>
-      <div style="flex: 1; min-width: 0;">
-        <h3 class="ch-title">
-          {#if cur?.kind === 'dm'}
-            <button type="button" class="ch-title-button row" onclick={() => (showInfo = true)} aria-label={label(cur)}>
-              <Avatar u={{ id: cur.peer?.id, name: cur.peer?.name ?? label(cur), avatar_v: cur.peer?.avatar_v, bday: false }} size={32} />
-              {label(cur)}
-            </button>
-          {:else if cur?.kind === 'group' || cur?.kind === 'channel'}<button type="button" class="ch-title-button" onclick={() => (showInfo = true)}>{cur ? label(cur) : ''}</button>
-          {:else}{cur ? label(cur) : ''}{/if}
-        </h3>
-        {#if typingText}<div class="ch-subtitle ch-typing" class:ch-sub-dm={cur?.kind === 'dm'}>{typingText}<span class="ch-dots"><i></i><i></i><i></i></span></div>
-        {:else if cur?.kind === 'channel'}<div class="ch-subtitle">{wt('ch_subscribers_n', { n: members.length })}</div>
-        {:else if cur?.kind === 'saved'}<div class="ch-subtitle">{wt('ch_saved_sub')}</div>
-        {:else if cur?.kind === 'group'}<div class="ch-subtitle">{wt('ch_members_n', { n: members.length })} · {wt('ch_online_n', { n: onlineMembers })}</div>
-        {:else if cur?.kind === 'dm' && dmPeer}<div class="ch-subtitle" class:ch-online={dmPeer.online}>{presenceLabel(dmPeer)}</div>{/if}
-      </div>
+      <button type="button" class="ch-who-btn" onclick={() => (showInfo = true)} aria-label={cur ? label(cur) : ''}>
+        {#if cur?.kind === 'dm'}<Avatar u={{ id: cur.peer?.id, name: cur.peer?.name ?? label(cur), avatar_v: cur.peer?.avatar_v, bday: false }} size={40} />
+        {:else if cur}<ChatAva chan={cur} size={40} />{/if}
+        <span class="ch-who-txt">
+          <h3 class="ch-title">{cur ? label(cur) : ''}</h3>
+          {#if typingText}<span class="ch-subtitle ch-typing">{typingText}<span class="ch-dots"><i></i><i></i><i></i></span></span>
+          {:else if cur?.kind === 'channel'}<span class="ch-subtitle">{wt('ch_subscribers_n', { n: members.length })}</span>
+          {:else if cur?.kind === 'saved'}<span class="ch-subtitle">{wt('ch_saved_sub')}</span>
+          {:else if cur?.kind === 'group'}<span class="ch-subtitle">{wt('ch_members_n', { n: members.length })} · {wt('ch_online_n', { n: onlineMembers })}</span>
+          {:else if cur?.kind === 'dm' && dmPeer}<span class="ch-subtitle" class:ch-online={dmPeer.online}>{presenceLabel(dmPeer)}</span>
+          {:else if cur}<span class="ch-subtitle">{wt('ch_members_n', { n: members.length })}</span>{/if}
+        </span>
+      </button>
       {#if cur?.muted}<span class="ch-muted-ic" title={wt('ch_muted_forever')}><Icon name="mute" /></span>{/if}
       <button class="ch-ib" title={wt('ch_search')} aria-label={wt('ch_search')} onclick={() => (panel = panel === 'search' ? 'none' : 'search')}><Icon name="search" /></button>
-      <button class="ch-ib ch-info-btn" title={cur?.kind === 'dm' ? wt('ch_view_profile') : wt('ch_chat_info')} aria-label={wt('ch_chat_info')} onclick={() => (showInfo = !showInfo)}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M15 4v16" /></svg></button>
       <ChatMenu {cur} hasPins={pins.length > 0} onact={menuAct} />
     </div>
     {/if}
@@ -937,9 +957,9 @@
           {@const cont = prev && !prev.system && prev.user_id === m.user_id && dayKey(prev.created_at) === dayKey(m.created_at) && !m.reply_to}
           <div class="ch-m" class:me={mine(m)} class:cont class:hit={hit === m.id} class:ctx-selected={sel.includes(m.id)} class:sending={m.sending} data-id={m.id} role="group" aria-label={wt('ch_message')}>
             {#if selecting}<span class="ch-check" class:on={sel.includes(m.id)} aria-hidden="true">{#if sel.includes(m.id)}<Icon name="check" />{/if}</span>{/if}
-            {#if cont}<span class="sp-av"></span>{:else if !m.former}<a href="#/people/{m.user_id}?tab=profile" aria-label={m.author}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: m.bday }} size={36} /></a>{:else}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: false }} size={36} />{/if}
+            {#if cont}<span class="sp-av"></span>{:else if !m.former}<a href="#/people/{m.user_id}?tab=profile" aria-label={m.author} onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: m.bday }} size={36} /></a>{:else}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: false }} size={36} />{/if}
             <div class="ch-bub" class:sticker-bubble={!!m.sticker}>
-              {#if !cont && !mine(m)}<div class="ch-who">{#if m.former}{m.author}{:else}<a href="#/people/{m.user_id}?tab=profile">{m.author}</a>{/if}{#if m.former}<small class="former">{wt('ch_former')}</small>{:else if m.bday}<small>🎂 {st('c_birthday')}</small>{:else if m.status}<small>{m.status}</small>{/if}</div>{/if}
+              {#if !cont && !mine(m)}<div class="ch-who">{#if m.former}{m.author}{:else}<a href="#/people/{m.user_id}?tab=profile" onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}>{m.author}</a>{/if}{#if m.former}<small class="former">{wt('ch_former')}</small>{:else if m.bday}<small>🎂 {st('c_birthday')}</small>{:else if m.status}<small>{m.status}</small>{/if}</div>{/if}
               {#if m.fwd_from}<div class="ch-fwd">{wt('ch_fwd_from', { n: m.fwd_from })}</div>{/if}
               {#if m.reply_to && m.reply_author}
                 <button class="ch-quote" onclick={() => jump(m.reply_to)}><b>{m.reply_author}</b><span>{plainText(m.reply_body)}</span></button>
@@ -1013,7 +1033,7 @@
                   {/each}
                 </div>
               {/if}
-              {#if cur?.kind === 'channel' && m.id > 0}
+              {#if cur?.kind === 'channel' && m.id > 0 && cur?.comments !== false}
                 <button type="button" class="ch-comments" onclick={() => (threadFor = m.id)}>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12z" /></svg>
                   <span>{m.comments ? wt('ch_comments_n', { n: m.comments }) : wt('ch_leave_comment')}</span><Icon name="chev" />
@@ -1077,6 +1097,7 @@
       {#if err}<div class="alert">{err}</div>{/if}
       {#if archived}<p class="muted small">{wt('ch_archived_note')}</p>
       {:else if peerGone}<p class="muted small">{wt('ch_gone_note')}</p>
+      {:else if !canPostHere && cur?.kind === 'group'}<p class="muted small">{wt('ch_no_rights')}</p>
       {:else if !canPostHere}
         <button type="button" class="ch-subbar" onclick={() => mute(!cur?.muted)}>{cur?.muted ? wt('ch_unmute') : wt('ch_mute')}</button>
       {:else}
@@ -1113,7 +1134,7 @@
             {/each}
           </div>
         {/if}
-        {#if emojiOpen}<EmojiPanel onemoji={insertEmoji} onsticker={sendSticker} onclose={() => (emojiOpen = false)} />{/if}
+        {#if emojiOpen}<EmojiPanel onemoji={insertEmoji} onsticker={mayHere('send_stickers') ? sendSticker : undefined} onclose={() => (emojiOpen = false)} />{/if}
         {#if hasSel && !editingMsg?.sticker}
           <div class="ch-fmt" role="toolbar" aria-label={wt('ch_format')}>
             <button type="button" title="Ctrl+B" onmousedown={(e) => { e.preventDefault(); mark('**'); }}><b>B</b></button>
@@ -1134,11 +1155,11 @@
         {:else}
         <div class="ch-in">
           <input type="file" class="sr" multiple bind:this={fileIn} onchange={attach} accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.mp3,.ogg,.wav,.mp4,.webm,.m4a" />
-          <button class="ch-ib ch-clip" type="button" title={wt('ch_attach')} aria-label={wt('ch_attach')} disabled={uploading} onclick={() => (clipMenu = !clipMenu)} aria-haspopup="menu" aria-expanded={clipMenu}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-2.8-2.8l7.8-7.8" /></svg></button>
+          {#if mayHere('send_media') || mayHere('send_polls')}<button class="ch-ib ch-clip" type="button" title={wt('ch_attach')} aria-label={wt('ch_attach')} disabled={uploading} onclick={() => (clipMenu = !clipMenu)} aria-haspopup="menu" aria-expanded={clipMenu}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-2.8-2.8l7.8-7.8" /></svg></button>{/if}
           {#if clipMenu}
             <div class="ch-popmenu ch-clipmenu" role="menu">
-              <button type="button" role="menuitem" onclick={() => { clipMenu = false; fileIn?.click(); }}><Icon name="file" />{wt('ch_attach_file')}</button>
-              <button type="button" role="menuitem" onclick={() => { clipMenu = false; pollNew = true; }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7" /></svg>{wt('ch_poll_new')}</button>
+              {#if mayHere('send_media')}<button type="button" role="menuitem" onclick={() => { clipMenu = false; fileIn?.click(); }}><Icon name="file" />{wt('ch_attach_file')}</button>{/if}
+              {#if mayHere('send_polls')}<button type="button" role="menuitem" onclick={() => { clipMenu = false; pollNew = true; }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7" /></svg>{wt('ch_poll_new')}</button>{/if}
             </div>
           {/if}
           {#if scheduled.length}<button class="ch-ib ch-sched-btn" type="button" title={wt('ch_scheduled')} aria-label={wt('ch_scheduled')} onclick={() => (schedMode = 'list')}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4M12 13v3l2 1" /></svg><em>{scheduled.length}</em></button>{/if}
@@ -1177,7 +1198,7 @@
 {#if folderEdit !== undefined}<FolderEditor {folders} {channels} start={folderEdit} onclose={() => (folderEdit = undefined)} ondone={() => { void loadFolders(); }} />{/if}
 {#if toast}<div class="ch-toast" role="status">{toast}</div>{/if}
 {#if showNew}<NewChat {people} onclose={() => (showNew = false)} ondone={loadChannels} />{/if}
-{#if showInfo && cur}<ChatInfo chan={cur} {people} onmedia={(t) => (mediaTab = t)} onclose={() => (showInfo = false)} onchange={async (leave) => { await loadChannels(); await loadMembers(); if (leave) { showInfo = false; go('/chat'); } }} />{/if}
+{#if showInfo && cur}<ChatInfo chan={cur} {people} userId={infoUser} onmedia={(t) => (mediaTab = t)} onclose={() => { showInfo = false; infoUser = null; }} onchange={async (leave) => { await loadChannels(); await loadMembers(); if (leave) { showInfo = false; go('/chat'); } }} />{/if}
 <dialog class="ch-image-dialog" bind:this={imageDialog} aria-label={gallery?.items[gallery.i]?.name ?? ''} onclose={() => (gallery = null)}
   onclick={(e) => { if (e.target === e.currentTarget) imageDialog?.close(); }}
   onkeydown={(e) => { if (e.key === 'ArrowLeft') galleryStep(-1); else if (e.key === 'ArrowRight') galleryStep(1); }}>

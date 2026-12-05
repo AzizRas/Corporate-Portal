@@ -1,197 +1,339 @@
 <script lang="ts">
-  import { api } from '../lib/api';
-  import { app } from '../lib/state.svelte';
+  // Сведения о чате, как в Telegram: карточка человека (личный чат или автор сообщения), группа и канал
+  // (фото, описание, участники, медиа) с полными настройками, «Избранное» и общие каналы компании.
+  import { untrack } from 'svelte';
+  import { api, ApiError } from '../lib/api';
+  import { app, go } from '../lib/state.svelte';
   import { wt } from '../lib/w18n';
-  import Modal from '../components/Modal.svelte';
+  import { confirmBox } from '../lib/dialog.svelte';
+  import { presenceText } from '../lib/presence';
   import Avatar from '../components/Avatar.svelte';
   import Icon from '../components/Icon.svelte';
-  import { presenceText } from '../lib/presence';
+  import ChatAva from './ChatAva.svelte';
 
-  let { chan, people, onclose, onchange, onmedia }: { chan: any; people: any[]; onclose: () => void; onchange: (leave?: boolean) => void; onmedia?: (type: string) => void } = $props();
-  let data: any = $state(null), err = $state(''), find = $state(''), adding = $state(false), picked: number[] = $state([]), name = $state(''), busy = $state(false);
-  let view = $state<'info' | 'settings'>('info'), searchOpen = $state(false), moreOpen = $state(false);
-  const mine = $derived(chan.role as string | undefined);
-  const canManage = $derived(mine === 'owner' || mine === 'admin');
-  const isGroup = $derived(chan.kind === 'group' || chan.kind === 'channel');
-  const load = async () => { data = await api.get(`/api/chat/${encodeURIComponent(chan.id)}/members`); };
-  load();
-  const run = async (fn: () => Promise<any>, leave = false) => { busy = true; err = ''; try { await fn(); await load(); await onchange(leave); if (leave) onclose(); } catch { err = wt('ch_err'); } finally { busy = false; } };
-  const ids = $derived(new Set<number>((data?.members ?? []).map((m: any) => m.id)));
-  const candidates = $derived(people.filter((p) => !ids.has(p.id) && p.id !== app.user!.id && (!find || p.name.toLowerCase().includes(find.toLowerCase()))).slice(0, 40));
-  const roleL = (r: string) => wt(`ch_role_${r}`);
+  let { chan, people, userId = null, onclose, onchange, onmedia }: {
+    chan: any; people: any[]; userId?: number | null; onclose: () => void; onchange: (leave?: boolean) => void; onmedia?: (type: string) => void;
+  } = $props();
+
+  type View = 'info' | 'edit' | 'perms' | 'admins' | 'add' | 'user';
+  // чью карточку показываем: автора сообщения, собеседника в личном чате или участника из списка
+  let who: number | null = $state(untrack(() => userId ?? (chan.kind === 'dm' ? chan.peer?.id ?? null : null)));
+  let view = $state<View>(untrack(() => (who ? 'user' : 'info')));
+  let data: any = $state(null), user: any = $state(null), err = $state(''), busy = $state(false), find = $state(''), picked: number[] = $state([]);
+  let name = $state(''), about = $state(''), memberMenu: number | null = $state(null), fileIn: HTMLInputElement | undefined = $state();
   const enc = $derived(encodeURIComponent(chan.id));
-  const presenceLabel = (m: any) => m?.online ? wt('ch_online') : presenceText(m?.last_active_at, !!m?.recently, app.lang);
-  const media = $derived([
-    ['▧', 'ch_photos', Number(data?.media?.photos ?? 0), 'photo'], ['▷', 'ch_videos', Number(data?.media?.videos ?? 0), 'video'],
-    ['▤', 'ch_files', Number(data?.media?.files ?? 0), 'file'], ['◉', 'ch_voices', Number(data?.media?.voice ?? 0), 'voice'],
-    ['♫', 'ch_audio', Number(data?.media?.audio ?? 0), 'audio'], ['↗', 'ch_links', Number(data?.media?.links ?? 0), 'link'],
-    ['☻', 'ch_stickers', Number(data?.media?.stickers ?? 0), ''],
-  ].filter((x) => (x[2] as number) > 0));
-  const rename = () => run(() => api.patch(`/api/chat/${enc}`, { name }));
-  const toggleMute = () => run(() => api.put(`/api/chat/${enc}/mute`, { muted: !chan.muted }));
-  const toggleArchive = () => run(() => api.post(`/api/chat/${enc}/archive`, { archived: !chan.archived }));
+  const isRoom = $derived(chan.kind === 'group' || chan.kind === 'channel');
+  const isChannel = $derived(chan.kind === 'channel');
+  const mine = $derived(chan.role as string | undefined);
+  const admin = $derived(!!data?.can_manage);
+  const canInfo = $derived(isRoom && (admin || (chan.kind === 'group' && !!data?.settings?.perms?.change_info)));
+  const canAdd = $derived(isRoom && (admin || (chan.kind === 'group' && !!data?.settings?.perms?.add_members)));
+  const label = (c: any) => (app.lang === 'uz' ? c.name_uz : c.name_ru) || c.name_ru;
+  const presence = (m: any) => (m?.online ? wt('ch_online') : presenceText(m?.last_active_at, !!m?.recently, app.lang));
+
+  async function load() {
+    err = '';
+    try {
+      data = await api.get(`/api/chat/${enc}/members`);
+      if (who) user = await api.get(`/api/chat/user/${who}`);
+    } catch { err = wt('ch_err'); }
+  }
+  void load();
   $effect(() => { name = chan.name_ru; });
+  $effect(() => { about = data?.about ?? ''; });
+
+  async function run(fn: () => Promise<unknown>, after?: () => void) {
+    busy = true; err = '';
+    try { await fn(); await load(); onchange(); after?.(); }
+    catch (e) { err = e instanceof ApiError && e.code === 'pin_limit' ? wt('ch_pin_limit') : wt('ch_err'); }
+    finally { busy = false; }
+  }
+  const media = $derived([
+    ['image', 'ch_photos', data?.media?.photos, 'photo'], ['video', 'ch_videos', data?.media?.videos, 'video'],
+    ['file', 'ch_files', data?.media?.files, 'file'], ['mute', 'ch_voices', data?.media?.voice, 'voice'],
+    ['bell', 'ch_audio', data?.media?.audio, 'audio'], ['link', 'ch_links', data?.media?.links, 'link']
+  ].filter((x) => Number(x[2] ?? 0) > 0) as [string, string, number, string][]);
+  const members = $derived((data?.members ?? []).filter((m: any) => !find || m.name.toLowerCase().includes(find.toLowerCase())));
+  const ids = $derived(new Set<number>((data?.members ?? []).map((m: any) => m.id)));
+  const candidates = $derived(people.filter((p) => !ids.has(p.id) && p.id !== app.user!.id && (!find || p.name.toLowerCase().includes(find.toLowerCase()))).slice(0, 60));
+  const PERMS: [string, string][] = [['send_messages', 'ch_perm_send'], ['send_media', 'ch_perm_media'], ['send_stickers', 'ch_perm_stickers'], ['send_polls', 'ch_perm_polls'],
+    ['add_members', 'ch_perm_add'], ['pin_messages', 'ch_perm_pin'], ['change_info', 'ch_perm_info']];
+  const SLOW: [number, string][] = [[0, 'ch_slow_off'], [10, '10 s'], [30, '30 s'], [60, '1 m'], [300, '5 m'], [900, '15 m'], [3600, '1 h']];
+  const slowL = (v: string) => (v.startsWith('ch_') ? wt(v) : v.replace(' s', ` ${wt('ch_sec')}`).replace(' m', ` ${wt('ch_min')}`).replace(' h', ` ${wt('ch_hour')}`));
+
+  const toggleMute = () => run(() => api.put(`/api/chat/${enc}/mute`, { muted: !chan.muted }));
+  const saveInfo = () => run(() => api.patch(`/api/chat/${enc}`, { name: name.trim(), about }), () => (view = 'info'));
+  const setPerm = (k: string, v: boolean) => run(() => api.patch(`/api/chat/${enc}`, { perms: { [k]: v } }));
+  const setOpt = (o: Record<string, unknown>) => run(() => api.patch(`/api/chat/${enc}`, o));
+  async function upload(e: Event) {
+    const input = e.currentTarget as HTMLInputElement, f = input.files?.[0]; input.value = '';
+    if (!f) return;
+    const fd = new FormData(); fd.append('file', f, f.name);
+    await run(async () => { const r = await fetch(`/api/chat/${enc}/photo`, { method: 'POST', body: fd, credentials: 'same-origin' }); if (!r.ok) throw new Error(String(r.status)); });
+  }
+  const removePhoto = () => run(() => api.del(`/api/chat/${enc}/photo`));
+  async function leave() {
+    if (!(await confirmBox(isChannel ? wt('ch_leave_channel_q') : wt('ch_leave_q'), { ok: wt('ch_leave'), danger: true }))) return;
+    await run(() => api.post(`/api/chat/${enc}/leave`), () => { onchange(true); onclose(); });
+  }
+  async function del() {
+    if (!(await confirmBox(isChannel ? wt('ch_delete_channel_q') : wt('ch_delete_group_q'), { ok: wt('ch_delete'), danger: true }))) return;
+    await run(() => api.del(`/api/chat/${enc}`), () => { onchange(true); onclose(); });
+  }
+  const toggleArchive = () => run(() => api.post(`/api/chat/${enc}/archive`, { archived: !chan.archived }));
+  const setRole = (m: any, role: string) => run(() => api.post(`/api/chat/${enc}/role`, { user_id: m.id, role }));
+  async function removeMember(m: any) {
+    if (!(await confirmBox(wt('ch_remove_q', { n: m.name }), { ok: wt('ch_remove'), danger: true }))) return;
+    await run(() => api.del(`/api/chat/${enc}/members/${m.id}`));
+  }
+  async function transfer(m: any) {
+    if (!(await confirmBox(wt('ch_transfer_q', { n: m.name }), { ok: wt('ch_transfer'), danger: true }))) return;
+    await run(() => api.post(`/api/chat/${enc}/transfer`, { user_id: m.id }));
+  }
+  const addPicked = () => run(async () => { await api.post(`/api/chat/${enc}/members`, { user_ids: picked }); picked = []; }, () => (view = 'info'));
+  async function writeTo(id: number) {
+    try { const r = await api.post('/api/chat/dm', { user_id: id }); onclose(); go(`/chat/${encodeURIComponent(r.channel)}`); } catch { err = wt('ch_err'); }
+  }
+  function openUser(id: number) {
+    memberMenu = null; who = id; view = 'user'; user = null;
+    void api.get(`/api/chat/user/${id}`).then((r) => (user = r)).catch(() => (err = wt('ch_err')));
+  }
+  // в личном чате карточка собеседника — главный экран; в группе к ней приходят из списка участников
+  const home = $derived(chan.kind === 'dm' || (!!userId && !isRoom) ? 'user' : 'info');
+  const canBack = $derived(view !== home);
+  function back() {
+    if (view === 'perms' || view === 'admins') { view = 'edit'; return; }
+    if (view === 'user') { who = null; view = 'info'; return; }
+    view = 'info'; find = '';
+  }
+  const title = $derived(view === 'user' ? wt('ch_user_info') : view === 'edit' ? (isChannel ? wt('ch_edit_channel') : wt('ch_edit_group'))
+    : view === 'perms' ? wt('ch_permissions') : view === 'admins' ? wt('ch_admins') : view === 'add' ? wt('ch_add')
+    : isChannel ? wt('ch_channel_info') : chan.kind === 'saved' ? label(chan) : wt('ch_chat_info'));
 </script>
 
-<Modal onclose={onclose} wide={isGroup}>
-  {#if !data}<div class="group-loading"><span class="spin"></span></div>
-  {:else if isGroup}
-    {#if view === 'info'}
-      <section class="group-info">
-        <header class="group-top">
-          <button class="group-close" aria-label={wt('ch_close')} onclick={onclose}>×</button>
-          <div class="group-avatar">♧</div>
-          <h2>{chan.name_ru}</h2>
-          <p class="muted">{chan.kind === 'channel' ? wt('ch_subscribers_n', { n: data.count }) : `${wt('ch_members_n', { n: data.count })} · ${wt('ch_online_n', { n: data.online })}`}</p>
-          {#if data.about}<p class="group-about">{data.about}</p>{/if}
-        </header>
+<svelte:window onkeydown={(e) => { if (e.key === 'Escape') { if (canBack) back(); else onclose(); } }} />
+<div class="ci-back" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onclose(); }}>
+  <div class="ci" role="dialog" aria-modal="true" aria-label={title}>
+    <header class="ci-head">
+      {#if canBack}<button type="button" class="ch-ib" aria-label={wt('ch_back')} onclick={back}><Icon name="back" /></button>{/if}
+      <h3>{title}</h3>
+      {#if view === 'info' && canInfo}<button type="button" class="ch-ib" title={wt('ch_manage')} aria-label={wt('ch_manage')} onclick={() => (view = 'edit')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4" /></svg></button>{/if}
+      <button type="button" class="ch-ib" aria-label={wt('ch_close')} onclick={onclose}><Icon name="close" /></button>
+    </header>
 
-        <div class="group-quick-actions">
-          <button class="group-action" disabled={busy} onclick={toggleMute}><Icon name={chan.muted ? 'bell' : 'mute'} inline /><small>{chan.muted ? wt('ch_unmute') : wt('ch_mute')}</small></button>
-          {#if canManage}<button class="group-action" onclick={() => { view = 'settings'; moreOpen = false; }}><span>⚙</span><small>{wt('ch_manage')}</small></button>{/if}
-          <button class="group-action" disabled={busy} onclick={() => run(() => api.post(`/api/chat/${enc}/leave`), true)}><span>↪</span><small>{wt('ch_leave')}</small></button>
-          <button class="group-action" aria-expanded={moreOpen} onclick={() => moreOpen = !moreOpen}><span>•••</span><small>{wt('ch_more')}</small></button>
+    <div class="ci-body">
+    {#if view === 'user'}
+      {#if !user}<div class="ci-load"><span class="spin"></span></div>
+      {:else}
+        {@const p = user.user}
+        {@const isPeer = chan.kind === 'dm' && chan.peer?.id === p.id}
+        <div class="ci-top">
+          <Avatar u={{ id: p.id, name: p.name, avatar_v: p.avatar_v }} size={96} />
+          <h2>{p.name}</h2>
+          <p class="ci-sub" class:online={p.online}>{p.id === app.user?.id ? wt('ch_you') : presence(p)}</p>
         </div>
-        {#if moreOpen}<div class="group-more"><button class="btn sm" disabled={busy || !(mine === 'owner' || app.user!.roles.includes('admin'))} onclick={toggleArchive}>{chan.archived ? wt('ch_unarchive') : wt('ch_archive_do')}</button></div>{/if}
-
-        <section class="group-media">
-          {#if media.length}
-            {#each media as item (item[1])}
-              {#if item[3] && onmedia}<button type="button" class="media-row media-open" onclick={() => onmedia(item[3] as string)}><span class="media-icon">{item[0]}</span><span>{wt(item[1] as string)}</span><b>{item[2]}</b></button>
-              {:else}<div class="media-row"><span class="media-icon">{item[0]}</span><span>{wt(item[1] as string)}</span><b>{item[2]}</b></div>{/if}
-            {/each}
-          {:else}<p class="muted small">{wt('ch_media_empty')}</p>{/if}
-        </section>
-
-        <section class="group-members">
-          <div class="members-head">
-            <span class="members-icon">♧</span><b>{wt('ch_members_n', { n: data.count })}</b>
-            <button class="icon-action" aria-label={wt('ch_search')} onclick={() => searchOpen = !searchOpen}>⌕</button>
-            {#if canManage && !chan.archived}<button class="icon-action" aria-label={wt('ch_add')} onclick={() => { adding = !adding; searchOpen = adding; picked = []; }}>＋</button>{/if}
+        <div class="ci-acts">
+          {#if !isPeer && p.id !== app.user?.id}<button type="button" class="ci-act" onclick={() => writeTo(p.id)}><Icon name="chat" /><small>{wt('ch_write')}</small></button>{/if}
+          {#if isPeer}<button type="button" class="ci-act" disabled={busy} onclick={toggleMute}><Icon name={chan.muted ? 'bell' : 'mute'} /><small>{chan.muted ? wt('ch_unmute') : wt('ch_mute')}</small></button>{/if}
+          <button type="button" class="ci-act" onclick={() => { onclose(); go(`/people/${p.id}?tab=profile`); }}><Icon name="user" /><small>{wt('ch_open_profile')}</small></button>
+          {#if p.phone}<a class="ci-act" href="tel:{p.phone}"><Icon name="phone" /><small>{wt('ch_call')}</small></a>{/if}
+        </div>
+        {#if p.phone || p.position || p.dept_ru || p.status || p.birthday}
+          <div class="ci-rows">
+            {#if p.phone}<div class="ci-row"><Icon name="phone" /><span><b>{p.phone}</b><small>{wt('ch_phone')}</small></span></div>{/if}
+            {#if p.position}<div class="ci-row"><Icon name="briefcase" /><span><b>{p.position}</b><small>{wt('ch_position')}</small></span></div>{/if}
+            {#if p.dept_ru}<div class="ci-row"><Icon name="building" /><span><b>{app.lang === 'uz' ? p.dept_uz || p.dept_ru : p.dept_ru}</b><small>{wt('ch_dept')}</small></span></div>{/if}
+            {#if p.status}<div class="ci-row"><Icon name="info" /><span><b>{p.status}</b><small>{wt('ch_status')}</small></span></div>{/if}
+            {#if p.birthday}<div class="ci-row"><Icon name="cake" /><span><b>{p.birthday}</b><small>{wt('ch_birthday')}</small></span></div>{/if}
           </div>
-          {#if searchOpen}<input class="member-search" type="search" placeholder={wt('ch_search_ppl')} bind:value={find} />{/if}
-          <div class="mi-list">
-            {#each data.members.filter((m: any) => !find || m.name.toLowerCase().includes(find.toLowerCase())) as m (m.id)}
-              <div class="mi-row">
-                <a class="member-profile-link" href={`#/people/${m.id}?tab=profile`}>
-                  <Avatar u={{ ...m, bday: false }} size={42} />
-                  <span class="member-main"><b>{m.name}</b><span class="member-presence" class:online={m.online}>{presenceLabel(m)}</span></span>
-                </a>
-                {#if m.role !== 'member'}<span class="role-tag">{roleL(m.role)}</span>{/if}
-                {#if mine === 'owner' && m.role !== 'owner'}<button class="member-manage" disabled={busy} title={m.role === 'admin' ? wt('ch_make_member') : wt('ch_make_admin')} onclick={() => run(() => api.post(`/api/chat/${enc}/role`, { user_id: m.id, role: m.role === 'admin' ? 'member' : 'admin' }))}>{m.role === 'admin' ? '−' : '⋮'}</button>{/if}
-                {#if canManage && m.role !== 'owner' && m.id !== app.user!.id && !(m.role === 'admin' && mine !== 'owner')}<button class="member-remove" disabled={busy} title={wt('ch_remove')} onclick={() => run(() => api.del(`/api/chat/${enc}/members/${m.id}`))}>×</button>{/if}
-              </div>
-            {/each}
+        {/if}
+        {#if isPeer}
+          <div class="ci-sec">
+            {#each media as [ic, key, n, type] (key)}<button type="button" class="ci-row link" onclick={() => onmedia?.(type)}><Icon name={ic} /><span><b>{wt(key)}</b></span><em>{n}</em></button>{/each}
+            {#if !media.length}<button type="button" class="ci-row link" onclick={() => onmedia?.('photo')}><Icon name="image" /><span><b>{wt('ch_media_title')}</b></span></button>{/if}
           </div>
-          {#if adding && canManage && !chan.archived}
-            <div class="add-members">
-              <h3>{wt('ch_add')}</h3>
-              <div class="mi-list add-list">{#each candidates as p (p.id)}
-                <button class="mi-row mi-pick" class:on={picked.includes(p.id)} onclick={() => picked = picked.includes(p.id) ? picked.filter((x) => x !== p.id) : [...picked, p.id]}>
-                  <Avatar u={{ ...p, bday: false }} size={34} /><span class="member-main"><b>{p.name}</b><span class="muted xs">{p.position}</span></span><span>{picked.includes(p.id) ? '✓' : ''}</span>
-                </button>
-              {/each}</div>
-              <button class="btn grad sm" disabled={busy || !picked.length} onclick={() => run(async () => { await api.post(`/api/chat/${enc}/members`, { user_ids: picked }); picked = []; adding = false; })}>{wt('ch_do_add')} ({picked.length})</button>
+        {/if}
+        {#if user.common.length}
+          <h4>{wt('ch_common_groups', { n: user.common.length })}</h4>
+          <div class="ci-sec">{#each user.common as g (g.id)}<button type="button" class="ci-row link" onclick={() => { onclose(); go(`/chat/${encodeURIComponent(g.id)}`); }}><ChatAva chan={{ ...g, name_ru: g.name }} size={36} /><span><b>{g.name}</b><small>{g.kind === 'channel' ? wt('ch_k_channel') : wt('ch_k_group')}</small></span></button>{/each}</div>
+        {/if}
+      {/if}
+
+    {:else if !data}<div class="ci-load"><span class="spin"></span></div>
+
+    {:else if view === 'info'}
+      <div class="ci-top">
+        <ChatAva {chan} size={96} />
+        <h2>{label(chan)}</h2>
+        <p class="ci-sub">{#if isChannel}{wt('ch_subscribers_n', { n: data.count })}{:else if chan.kind === 'group'}{wt('ch_members_n', { n: data.count })} · {wt('ch_online_n', { n: data.online })}{:else if chan.kind === 'saved'}{wt('ch_saved_sub')}{:else}{wt('ch_members_n', { n: data.count })}{/if}</p>
+      </div>
+      {#if chan.kind !== 'saved'}
+        <div class="ci-acts">
+          <button type="button" class="ci-act" disabled={busy} onclick={toggleMute}><Icon name={chan.muted ? 'bell' : 'mute'} /><small>{chan.muted ? wt('ch_unmute') : wt('ch_mute')}</small></button>
+          {#if canAdd && !chan.archived}<button type="button" class="ci-act" onclick={() => { view = 'add'; find = ''; picked = []; }}><Icon name="user-plus" /><small>{wt('ch_add')}</small></button>{/if}
+          {#if isRoom}<button type="button" class="ci-act danger" disabled={busy} onclick={leave}><Icon name="logout" /><small>{wt('ch_leave')}</small></button>{/if}
+        </div>
+      {/if}
+      {#if data.about}<div class="ci-rows"><div class="ci-row"><Icon name="info" /><span><b class="pre">{data.about}</b><small>{wt('ch_about')}</small></span></div></div>{/if}
+      {#if !isRoom && chan.kind !== 'saved'}<p class="ci-note">{wt('ch_virtual')}</p>{/if}
+      <div class="ci-sec">
+        {#each media as [ic, key, n, type] (key)}<button type="button" class="ci-row link" onclick={() => onmedia?.(type)}><Icon name={ic} /><span><b>{wt(key)}</b></span><em>{n}</em></button>{/each}
+        {#if !media.length}<button type="button" class="ci-row link" onclick={() => onmedia?.('photo')}><Icon name="image" /><span><b>{wt('ch_media_title')}</b></span></button>{/if}
+      </div>
+      {#if isRoom}
+        <div class="ci-memhead">
+          <b>{isChannel && !admin ? wt('ch_admins') : isChannel ? wt('ch_subscribers_n', { n: data.count }) : wt('ch_members_n', { n: data.count })}</b>
+          <input type="search" placeholder={wt('ch_search_ppl')} bind:value={find} />
+        </div>
+        <div class="ci-sec">
+          {#each members as m (m.id)}
+            <div class="ci-mem">
+              <button type="button" class="ci-row link" onclick={() => openUser(m.id)}>
+                <Avatar u={{ ...m, bday: false }} size={40} />
+                <span><b>{m.name}{m.id === app.user?.id ? ` (${wt('ch_you')})` : ''}</b><small class:online={m.online}>{presence(m)}</small></span>
+                {#if m.role !== 'member'}<em class="ci-role">{wt(`ch_role_${m.role}`)}</em>{/if}
+              </button>
+              {#if admin && m.id !== app.user?.id && m.role !== 'owner' && !(m.role === 'admin' && mine !== 'owner')}
+                <button type="button" class="ch-ib" aria-label={wt('ch_more')} onclick={() => (memberMenu = memberMenu === m.id ? null : m.id)}><Icon name="dots-v" /></button>
+                {#if memberMenu === m.id}
+                  <div class="ci-pop" role="menu">
+                    {#if mine === 'owner'}<button type="button" role="menuitem" onclick={() => { memberMenu = null; void setRole(m, m.role === 'admin' ? 'member' : 'admin'); }}>{m.role === 'admin' ? wt('ch_make_member') : wt('ch_make_admin')}</button>{/if}
+                    {#if mine === 'owner'}<button type="button" role="menuitem" onclick={() => { memberMenu = null; void transfer(m); }}>{wt('ch_transfer')}</button>{/if}
+                    <button type="button" role="menuitem" class="danger" onclick={() => { memberMenu = null; void removeMember(m); }}>{isChannel ? wt('ch_remove_sub') : wt('ch_remove')}</button>
+                  </div>
+                {/if}
+              {/if}
             </div>
+          {/each}
+        </div>
+      {/if}
+
+    {:else if view === 'edit'}
+      <div class="ci-top">
+        <button type="button" class="ci-photo" disabled={busy} title={wt('ch_set_photo')} onclick={() => fileIn?.click()}><ChatAva {chan} size={96} /><span><Icon name="image" /></span></button>
+        <input type="file" class="sr" accept="image/png,image/jpeg,image/webp,image/gif" bind:this={fileIn} onchange={upload} />
+        {#if chan.photo_v}<button type="button" class="ci-link" disabled={busy} onclick={removePhoto}>{wt('ch_remove_photo')}</button>{/if}
+      </div>
+      <label class="f">{isChannel ? wt('ch_channel_name') : wt('ch_name')}<input bind:value={name} maxlength="60" /></label>
+      <label class="f">{wt('ch_about')}<textarea bind:value={about} maxlength="255" rows="3"></textarea></label>
+      <button type="button" class="btn grad" disabled={busy || !name.trim() || (name === chan.name_ru && about === (data.about ?? ''))} onclick={saveInfo}>{wt('ch_save')}</button>
+      {#if admin}
+        <div class="ci-sec">
+          {#if chan.kind === 'group'}
+            <button type="button" class="ci-row link" onclick={() => (view = 'perms')}><Icon name="lock" /><span><b>{wt('ch_permissions')}</b><small>{PERMS.filter(([k]) => data.settings.perms[k]).length}/{PERMS.length}</small></span><Icon name="chev" /></button>
+            <label class="ci-row"><Icon name="hourglass" /><span><b>{wt('ch_slow_mode')}</b><small>{wt('ch_slow_hint')}</small></span>
+              <select value={data.settings.slow_mode} disabled={busy} onchange={(e) => setOpt({ slow_mode: Number(e.currentTarget.value) })}>{#each SLOW as [v, l] (v)}<option value={v}>{slowL(l)}</option>{/each}</select></label>
+          {:else}
+            <label class="ci-row"><Icon name="user" /><span><b>{wt('ch_sign_posts')}</b><small>{wt('ch_sign_hint')}</small></span><input type="checkbox" class="ci-sw" checked={data.settings.sign_posts} disabled={busy} onchange={(e) => setOpt({ sign_posts: e.currentTarget.checked })} /></label>
+            <label class="ci-row"><Icon name="chat" /><span><b>{wt('ch_comments')}</b><small>{wt('ch_comments_hint')}</small></span><input type="checkbox" class="ci-sw" checked={data.settings.comments} disabled={busy} onchange={(e) => setOpt({ comments: e.currentTarget.checked })} /></label>
           {/if}
-        </section>
-      </section>
-    {:else}
-      <section class="group-settings">
-        <div class="settings-heading"><button class="btn sm" onclick={() => view = 'info'}>← {wt('ch_back')}</button><h2>{wt('ch_manage')}</h2><button class="group-close inline" aria-label={wt('ch_close')} onclick={onclose}>×</button></div>
-        <div class="setting-block">
-          <label class="f">{wt('ch_name')}<input bind:value={name} maxlength="60" /></label>
-          <button class="btn grad" disabled={busy || !name.trim() || name === chan.name_ru} onclick={rename}>{wt('ch_save')}</button>
+          <button type="button" class="ci-row link" onclick={() => (view = 'admins')}><Icon name="id-card" /><span><b>{wt('ch_admins')}</b></span><em>{data.members.filter((m: any) => m.role !== 'member').length}</em><Icon name="chev" /></button>
+          <div class="ci-row"><Icon name="lock" /><span><b>{isChannel ? wt('ch_channel_type') : wt('ch_group_type')}</b><small>{wt('ch_private')} · {wt('ch_invite_only')}</small></span></div>
         </div>
-        <div class="setting-row"><span>◉</span><div><b>{wt('ch_group_type')}</b><small>{wt('ch_private')} · {wt('ch_invite_only')}</small></div><strong>{wt('ch_private')}</strong></div>
-        <h3 class="settings-section-title">{wt('ch_permissions')}</h3>
-        <div class="setting-row"><span>✓</span><div><b>{wt('ch_perm_send')}</b><small>{wt('ch_everyone')}</small></div><strong class="perm-on">✓</strong></div>
-        <div class="setting-row"><span>＋</span><div><b>{wt('ch_perm_add')}</b><small>{wt('ch_admins_only')}</small></div><strong><Icon name="lock" inline /></strong></div>
-        <div class="setting-row"><span>⌑</span><div><b>{wt('ch_perm_pin')}</b><small>{wt('ch_admins_only')}</small></div><strong><Icon name="lock" inline /></strong></div>
-        <div class="setting-row"><span>✎</span><div><b>{wt('ch_perm_info')}</b><small>{wt('ch_admins_only')}</small></div><strong><Icon name="lock" inline /></strong></div>
-        <div class="settings-links">
-          <button onclick={() => view = 'info'}><span>♙</span><b>{wt('ch_admins')}</b><em>{data.members.filter((m: any) => m.role === 'owner' || m.role === 'admin').length}</em></button>
-          <button onclick={() => view = 'info'}><span>♧</span><b>{wt('ch_members')}</b><em>{data.count}</em></button>
+        <div class="ci-sec">
+          {#if mine === 'owner' || app.user!.roles.includes('admin')}<button type="button" class="ci-row link" disabled={busy} onclick={toggleArchive}><Icon name="archive" /><span><b>{chan.archived ? wt('ch_unarchive') : wt('ch_archive_do')}</b></span></button>{/if}
+          {#if mine === 'owner'}<button type="button" class="ci-row link danger" disabled={busy} onclick={del}><Icon name="close" /><span><b>{isChannel ? wt('ch_delete_channel') : wt('ch_delete_group')}</b></span></button>{/if}
         </div>
-        {#if mine === 'owner' || app.user!.roles.includes('admin')}<button class="btn" disabled={busy} onclick={toggleArchive}>{chan.archived ? wt('ch_unarchive') : wt('ch_archive_do')}</button>{/if}
-      </section>
+      {/if}
+
+    {:else if view === 'perms'}
+      <p class="ci-note">{wt('ch_perms_hint')}</p>
+      <div class="ci-sec">
+        {#each PERMS as [k, key] (k)}
+          <label class="ci-row"><span><b>{wt(key)}</b></span><input type="checkbox" class="ci-sw" checked={!!data.settings.perms[k]} disabled={busy} onchange={(e) => setPerm(k, e.currentTarget.checked)} /></label>
+        {/each}
+      </div>
+
+    {:else if view === 'admins'}
+      <p class="ci-note">{wt('ch_admins_hint')}</p>
+      <div class="ci-sec">
+        {#each data.members.filter((m: any) => m.role !== 'member') as m (m.id)}
+          <div class="ci-mem"><div class="ci-row"><Avatar u={{ ...m, bday: false }} size={40} /><span><b>{m.name}</b><small>{wt(`ch_role_${m.role}`)}</small></span></div>
+            {#if mine === 'owner' && m.role === 'admin'}<button type="button" class="btn sm" disabled={busy} onclick={() => setRole(m, 'member')}>{wt('ch_make_member')}</button>{/if}</div>
+        {/each}
+      </div>
+      {#if mine === 'owner'}
+        <h4>{wt('ch_make_admin')}</h4>
+        <input type="search" placeholder={wt('ch_search_ppl')} bind:value={find} />
+        <div class="ci-sec">
+          {#each data.members.filter((m: any) => m.role === 'member' && (!find || m.name.toLowerCase().includes(find.toLowerCase()))).slice(0, 50) as m (m.id)}
+            <button type="button" class="ci-row link" disabled={busy} onclick={() => setRole(m, 'admin')}><Avatar u={{ ...m, bday: false }} size={36} /><span><b>{m.name}</b></span><Icon name="user-plus" /></button>
+          {/each}
+        </div>
+      {/if}
+
+    {:else if view === 'add'}
+      <input type="search" placeholder={wt('ch_search_ppl')} bind:value={find} />
+      <div class="ci-sec ci-pick">
+        {#each candidates as p (p.id)}
+          <button type="button" class="ci-row link" class:on={picked.includes(p.id)} onclick={() => (picked = picked.includes(p.id) ? picked.filter((x) => x !== p.id) : [...picked, p.id])}>
+            <Avatar u={{ ...p, bday: false }} size={36} /><span><b>{p.name}</b><small>{p.position ?? ''}</small></span><i class="ci-ck">{#if picked.includes(p.id)}<Icon name="check" />{/if}</i>
+          </button>
+        {/each}
+      </div>
+      <button type="button" class="btn grad" disabled={busy || !picked.length} onclick={addPicked}>{wt('ch_do_add')} ({picked.length})</button>
     {/if}
-  {:else if data.virtual}
-    <div class="stack"><h2>{chan.kind === 'dm' ? chan.name_ru : (app.lang === 'uz' && chan.name_uz ? chan.name_uz : chan.name_ru)}</h2><p class="muted">{wt('ch_members_n', { n: data.count })}</p><p class="muted small">{wt('ch_virtual')}</p><div class="row u-455f8cc">{#if onmedia}<button class="btn" onclick={() => onmedia('photo')}>{wt('ch_media_title')}</button>{/if}<button class="btn" onclick={onclose}>{wt('ch_close')}</button></div></div>
-  {:else}
-    <div class="stack">
-      <h2>{chan.name_ru}</h2>
-      <p class="muted small">{wt('ch_dm_info')}</p>
-      <p class="muted small">{presenceLabel(data.members.find((m: any) => m.id !== app.user?.id) ?? {})}</p>
-      <div class="mi-list">{#each data.members as m (m.id)}
-        <div class="mi-row"><Avatar u={{ ...m, bday: false }} size={38} /><span class="member-main">{#if m.id !== app.user?.id}<a href={`#/people/${m.id}?tab=profile`}><b>{m.name}</b></a>{:else}<b>{m.name}</b>{/if}<span class="muted xs">{m.position}</span><span class="member-presence" class:online={m.online}>{presenceLabel(m)}</span></span></div>
-      {/each}</div>
-      <div class="row u-455f8cc">{#if onmedia}<button class="btn" onclick={() => onmedia('photo')}>{wt('ch_media_title')}</button>{/if}<button class="btn" onclick={onclose}>{wt('ch_close')}</button></div>
+    {#if err}<div class="alert">{err}</div>{/if}
     </div>
-  {/if}
-  {#if err}<div class="alert group-error">{err}</div>{/if}
-</Modal>
+  </div>
+</div>
 
 <style>
-  .group-info { margin: -26px; color: var(--text); }
-  .group-top { position: relative; display: grid; justify-items: center; padding: 28px 24px 18px; background: var(--card-2); text-align: center; border-radius: 16px 16px 0 0; }
-  .group-top h2 { margin: 12px 0 2px; font-size: 22px; }
-  .group-top p { margin: 0; }
-  .group-about { margin-top: 8px !important; font-size: 14px; white-space: pre-wrap; max-width: 420px; }
-  .group-avatar { width: 76px; height: 76px; display: grid; place-items: center; border-radius: 50%; color: white; font-size: 34px; font-weight: 700; background: linear-gradient(145deg, #537fe2, #28469a); }
-  .group-close { position: absolute; right: 14px; top: 12px; width: 36px; height: 36px; border: 0; border-radius: 50%; color: var(--muted); background: transparent; font-size: 28px; cursor: pointer; }
-  .group-close:hover, .icon-action:hover { background: var(--card); color: var(--text); }
-  .group-quick-actions { display: flex; justify-content: center; gap: 10px; padding: 2px 20px 18px; background: var(--card-2); }
-  .group-action { width: min(120px, 25%); min-height: 64px; display: grid; align-content: center; justify-items: center; gap: 5px; border: 0; border-radius: 12px; background: var(--card); color: inherit; cursor: pointer; }
-  .group-action span { font-size: 20px; }
-  .group-action small { font-size: 12px; }
-  .group-more { display: flex; justify-content: flex-end; padding: 10px 20px; border-bottom: 8px solid var(--card-2); }
-  .group-media { padding: 10px 22px 14px; border-bottom: 8px solid var(--card-2); }
-  .media-row { display: grid; grid-template-columns: 36px 1fr auto; align-items: center; gap: 10px; padding: 8px 2px; }
-  .media-icon, .members-icon { color: var(--muted); font-size: 22px; text-align: center; }
-  .media-row b { color: var(--muted); font-weight: 500; }
-  .media-open { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 10px; }
-  .media-open:hover { background: var(--card-2); }
-  .group-media p { margin: 4px 0; }
-  .members-head { display: flex; align-items: center; gap: 12px; padding: 14px 22px; }
-  .members-head b { text-transform: uppercase; font-size: 13px; letter-spacing: .02em; flex: 1; }
-  .icon-action { width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 25px; cursor: pointer; }
-  .member-search { margin: 0 20px 10px; width: calc(100% - 40px); }
-  .mi-list { display: flex; flex-direction: column; gap: 2px; max-height: 38vh; overflow-y: auto; padding: 0 20px 16px; }
-  .mi-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px; border-radius: 12px; flex-wrap: wrap; }
-  .member-profile-link { display:flex; align-items:center; gap:12px; flex:1; min-width:0; color:inherit; text-decoration:none; border-radius:10px; }
-  .member-profile-link:hover .member-main b { color:var(--accent); }
-  .member-main { flex: 1; min-width: 100px; display: flex; flex-direction: column; gap: 3px; }
-  .member-presence { color: var(--muted); font-size: 12px; }
-  .member-presence.online { color: #10b981; }
-  .role-tag { color: var(--accent); font-size: 12px; }
-  .member-manage, .member-remove { border: 0; border-radius: 50%; width: 30px; height: 30px; background: transparent; color: var(--muted); cursor: pointer; font-size: 20px; }
-  .member-remove { color: var(--bad); }
-  .mi-pick { width: 100%; border: 0; background: transparent; color: inherit; cursor: pointer; text-align: left; }
-  .mi-pick:hover, .mi-pick.on { background: var(--card-2); }
-  .add-members { padding: 8px 20px 20px; }
-  .add-members h3 { margin: 0 0 10px; font-size: 15px; }
-  .add-list { max-height: 28vh; padding: 0 0 10px; }
-  .group-settings { display: flex; flex-direction: column; gap: 10px; }
-  .settings-heading { display: flex; align-items: center; gap: 12px; }
-  .settings-heading h2 { margin: 0; flex: 1; }
-  .group-close.inline { position: static; flex: none; }
-  .setting-block { display: flex; align-items: end; gap: 10px; padding: 14px; border-radius: 14px; background: var(--card-2); }
-  .setting-block .f { flex: 1; }
-  .setting-row { display: flex; align-items: center; gap: 14px; padding: 13px 14px; border-radius: 12px; background: var(--card-2); }
-  .setting-row > span { width: 24px; color: var(--muted); font-size: 20px; text-align: center; }
-  .setting-row div { flex: 1; display: flex; flex-direction: column; gap: 3px; }
-  .setting-row small { color: var(--muted); }
-  .setting-row strong { color: var(--muted); font-size: 13px; }
-  .setting-row .perm-on { color: var(--good); }
-  .settings-section-title { margin: 14px 0 2px; font-size: 13px; text-transform: uppercase; color: var(--muted); letter-spacing: .04em; }
-  .settings-links { overflow: hidden; margin: 8px 0; border-radius: 14px; background: var(--card-2); }
-  .settings-links button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px; border: 0; border-bottom: 1px solid var(--border); background: transparent; color: inherit; text-align: left; cursor: pointer; }
-  .settings-links button:last-child { border-bottom: 0; }
-  .settings-links span { color: var(--muted); font-size: 20px; }
-  .settings-links b { flex: 1; font-weight: 500; }
-  .settings-links em { color: var(--muted); font-style: normal; }
-  .group-loading { display: grid; place-items: center; min-height: 160px; }
-  .group-error { position: sticky; bottom: 0; }
-  @media (max-width: 600px) { .group-info { margin: -26px; } .group-action { width: 25%; } .group-quick-actions { gap: 6px; padding-inline: 12px; } }
+  .ci-back { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.45); display: grid; place-items: center; padding: 16px; }
+  .ci { width: min(440px, 100%); max-height: min(760px, 94vh); display: flex; flex-direction: column; background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,.45); overflow: hidden; }
+  .ci-head { display: flex; align-items: center; gap: 6px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--border); }
+  .ci-head h3 { flex: 1; margin: 0; font-size: 16.5px; }
+  .ci-head .ch-ib svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .ci-body { overflow-y: auto; padding: 0 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .ci-load { display: grid; place-items: center; padding: 50px; }
+  .ci-top { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 20px 0 4px; text-align: center; }
+  .ci-top h2 { margin: 6px 0 0; font-size: 21px; }
+  .ci-sub { margin: 0; color: var(--muted); font-size: 13.5px; }
+  .ci-sub.online, small.online { color: #10b981; }
+  .ci-acts { display: flex; justify-content: center; gap: 8px; }
+  .ci-act { flex: 1; max-width: 110px; display: grid; justify-items: center; gap: 4px; padding: 10px 6px; border: 0; border-radius: 12px; background: var(--card-2); color: var(--accent-ink, var(--accent)); font: inherit; cursor: pointer; text-decoration: none; }
+  .ci-act:hover { background: color-mix(in srgb, var(--accent) 12%, var(--card-2)); text-decoration: none; }
+  .ci-act.danger { color: #ef4444; }
+  .ci-act small { font-size: 12px; font-weight: 600; }
+  .ci-act :global(svg), .ci-row :global(svg) { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .ci-rows, .ci-sec { display: flex; flex-direction: column; background: var(--card-2); border-radius: 12px; padding: 4px; }
+  .ci-row { display: flex; align-items: center; gap: 14px; padding: 9px 10px; border: 0; border-radius: 9px; background: none; color: inherit; font: inherit; text-align: left; width: 100%; min-width: 0; }
+  .ci-row > :global(svg) { color: var(--muted); }
+  .ci-row.link { cursor: pointer; }
+  .ci-row.link:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+  .ci-row.danger, .ci-row.danger > :global(svg) { color: #ef4444; }
+  .ci-row.on { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .ci-row > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .ci-row b::first-letter { text-transform: uppercase; }
+  .ci-row b { display: block; white-space: nowrap; font-weight: 500; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; }
+  .ci-row b.pre { white-space: pre-wrap; }
+  .ci-row b.pre::first-letter { text-transform: none; }
+  .ci-row small { font-size: 12.5px; color: var(--muted); }
+  .ci-row em { font-style: normal; color: var(--muted); font-size: 13.5px; }
+  .ci-row select { width: auto; font-size: 13px; padding: 4px 6px; }
+  .ci-role { color: var(--accent-ink, var(--accent)) !important; font-size: 12px !important; }
+  .ci-mem { position: relative; display: flex; align-items: center; gap: 4px; }
+  .ci-mem > .ci-row { flex: 1; }
+  .ci-pop { position: absolute; right: 8px; top: 100%; z-index: 5; min-width: 200px; padding: 6px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 30px rgba(0,0,0,.35); display: flex; flex-direction: column; }
+  .ci-pop button { border: 0; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; padding: 8px 10px; border-radius: 7px; cursor: pointer; }
+  .ci-pop button:hover { background: var(--card-2); }
+  .ci-pop button.danger { color: #ef4444; }
+  .ci-memhead { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+  .ci-memhead b { flex: none; font-size: 14px; }
+  .ci-memhead input { flex: 1; min-width: 0; font-size: 13px; }
+  .ci-note { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+  h4 { margin: 6px 0 0; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .ci-photo { position: relative; border: 0; padding: 0; background: none; border-radius: 50%; cursor: pointer; }
+  .ci-photo > span { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 50%; background: rgba(0,0,0,.35); color: #fff; opacity: 0; transition: opacity .15s; }
+  .ci-photo:hover > span { opacity: 1; }
+  .ci-photo :global(svg) { width: 26px; height: 26px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+  .ci-link { border: 0; background: none; color: #ef4444; font: inherit; font-size: 13px; cursor: pointer; }
+  .ci-sw { appearance: none; width: 38px; height: 22px; border-radius: 11px; background: color-mix(in srgb, var(--muted) 45%, transparent); position: relative; cursor: pointer; flex: none; transition: background .15s; }
+  .ci-sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .ci-sw:checked { background: var(--accent); }
+  .ci-sw:checked::after { transform: translateX(16px); }
+  .ci-pick { max-height: 360px; overflow-y: auto; }
+  .ci-ck { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--muted); display: grid; place-items: center; flex: none; }
+  .ci-row.on .ci-ck { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .ci-ck :global(svg) { width: 14px !important; height: 14px !important; stroke-width: 3 !important; }
 </style>
