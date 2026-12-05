@@ -356,3 +356,24 @@
 .ch-chk { display: flex; align-items: center; gap: 10px; font-size: 14px; margin: 4px 0 14px; cursor: pointer; }
 .ch-chk input { width: 18px; height: 18px; accent-color: var(--accent); }
 .ch-modal-acts { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* --- этап 4: комментарии канала, полоса подписчика, меню отправки и скрепки, отложенные, свайп-ответ --- */
+.ch-comments { display: flex; align-items: center; gap: 8px; width: calc(100% + 24px); margin: 8px -12px -8px; padding: 9px 12px; border: 0; border-top: 1px solid color-mix(in srgb, var(--text) 10%, transparent); background: none; color: var(--accent-ink, var(--accent)); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; border-radius: 0 0 16px 16px; text-align: left; }
+.ch-comments:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.ch-comments span { flex: 1; }
+.ch-comments svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linejoin: round; }
+.ch-subbar { width: 100%; padding: 13px; border: 0; border-radius: 12px; background: var(--card-2); color: var(--accent-ink, var(--accent)); font: inherit; font-weight: 700; font-size: 14px; text-transform: uppercase; letter-spacing: .03em; cursor: pointer; }
+.ch-subbar:hover { background: color-mix(in srgb, var(--accent) 12%, var(--card-2)); }
+.ch-menu-back { position: fixed; inset: 0; z-index: 70; }
+.ch-popmenu { position: absolute; z-index: 71; min-width: 220px; padding: 6px; background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 14px 40px rgba(0,0,0,.35); display: flex; flex-direction: column; }
+.ch-popmenu button { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.ch-popmenu button:hover { background: var(--card-2); }
+.ch-popmenu svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); flex: none; }
+.ch-sendmenu { position: fixed; }
+.ch-clipmenu { left: 0; bottom: calc(100% + 6px); }
+.ch-in { position: relative; }
+.ch-sched-btn { position: relative; color: var(--accent-ink, var(--accent)); }
+.ch-sched-btn em { position: absolute; top: 0; right: 0; min-width: 15px; height: 15px; border-radius: 8px; font-size: 10px; font-style: normal; font-weight: 700; display: grid; place-items: center; background: var(--accent); color: #fff; padding: 0 3px; }
+.ch-toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 95; background: var(--text); color: var(--card); padding: 9px 16px; border-radius: 10px; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.3); }
+.ch-m { touch-action: pan-y; }
+.ch-m.swipe-ready .ch-bub { box-shadow: 0 0 0 2px var(--accent); }

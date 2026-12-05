@@ -482,7 +482,8 @@ test('Лента и чат: посты, лайки, комментарии, об
   assert.equal((await send(buh, 'DELETE', `/api/feed/${post.id}`)).statusCode, 403);
   assert.equal((await send(sv, 'POST', `/api/feed/${post.id}/pin`)).json().pinned, true);
   // чат
-  const ch = (await get(dil, '/api/chat/channels')).json().channels.map((c: any) => c.id);
+  // «Избранное» (личный чат каждого) не входит в список общих каналов
+  const ch = (await get(dil, '/api/chat/channels')).json().channels.filter((c: any) => c.kind !== 'saved').map((c: any) => c.id);
   assert.deepEqual(ch, ['general', 'dept:call']);
   assert.ok((await get(hr, '/api/chat/channels')).json().channels.length >= 5, 'HR видит все отделы');
   assert.equal((await send(dil, 'POST', '/api/chat/dept:call', { body: 'Всем привет' })).statusCode, 200);

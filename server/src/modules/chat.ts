@@ -9,9 +9,10 @@ import { q, tx } from '../db.js';
 import { pushTo } from '../push.js';
 import { checkChatText, strictChatModeration } from '../chat-moderation.js';
 import { STICKERS } from '../stickers.js';
-import { audit, hasRole, requireAuth, type AuthUser } from '../auth.js';
+import { audit, hasRole, loadUserById, requireAuth, type AuthUser } from '../auth.js';
 import { bdaySql, notify } from '../notify.js';
-import { channelsFor, chatAccess, dmChannel, type Channel } from '../chat-core.js';
+import { channelsFor, chatAccess, dmChannel, isRoom, type Channel } from '../chat-core.js';
+import { every } from '../jobs.js';
 import { externalRootOf, orgHooks, orgNodes, subtreeIds } from '../org-core.js';
 
 const ALLOWED_EXT = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'zip', 'mp3', 'ogg', 'wav', 'mp4', 'webm', 'm4a']);
@@ -22,9 +23,16 @@ const MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', pn
 
 import { EventEmitter } from 'node:events';
 export const chatBus = new EventEmitter();
+let dispatchScheduledRef: (() => Promise<void>) | null = null;
+/** Отправить созревшие отложенные сообщения сейчас (для тестов и ручного запуска). */
+export const dispatchScheduledChat = () => dispatchScheduledRef?.();
 chatBus.setMaxListeners(1000);
 
-const MSG_SELECT = `SELECT m.id,m.body,m.created_at,m.edited_at,m.user_id,m.reply_to,m.mentions,m.system,m.sticker,m.fwd_from,(m.pinned_at IS NOT NULL) AS pinned,m.pinned_at AS pinned_at_ts,
+const MSG_SELECT = `SELECT m.id,m.body,m.created_at,m.edited_at,m.user_id,m.reply_to,m.mentions,m.system,m.sticker,m.fwd_from,m.thread_id,m.silent,
+       (SELECT count(*) FROM chat_messages t WHERE t.thread_id=m.id)::int AS comments,
+       (SELECT json_build_object('question',p.question,'options',p.options,'multiple',p.multiple,'anonymous',p.anonymous,'correct',p.correct,'closed',p.closed,
+               'votes',(SELECT COALESCE(json_agg(json_build_object('o',v.option,'u',v.user_id)),'[]'::json) FROM chat_poll_votes v WHERE v.message_id=p.message_id))
+          FROM chat_polls p WHERE p.message_id=m.id) AS poll,(m.pinned_at IS NOT NULL) AS pinned,m.pinned_at AS pinned_at_ts,
        u.name AS author,u.avatar_v,u.status,u.position AS author_position,NOT u.active AS former,${bdaySql('u')} AS bday,
        rp.body AS reply_body, ru.name AS reply_author,
        CASE WHEN f.id IS NULL THEN NULL ELSE json_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size,'voice',f.voice,'duration_ms',f.duration_ms,'waveform',f.waveform) END AS file,
@@ -47,8 +55,22 @@ function readSticker(value: unknown) {
   if (typeof value !== 'string' || !value.startsWith('{')) return value;
   try { return JSON.parse(value); } catch { return null; }
 }
+/** Опрос глазами читателя: число голосов по вариантам, свой выбор; кто голосовал — только в открытом опросе; ответ викторины — после своего голоса или закрытия */
+function pollFor(p: any, viewerId: number) {
+  if (!p) return null;
+  const votes: { o: number; u: number }[] = p.votes ?? [];
+  const mine = votes.filter((v) => v.u === viewerId).map((v) => v.o);
+  const counts = (p.options as string[]).map((_, i) => votes.filter((v) => v.o === i).length);
+  const voters = new Set(votes.map((v) => v.u)).size;
+  return {
+    question: p.question, options: p.options, multiple: p.multiple, anonymous: p.anonymous, closed: p.closed, quiz: p.correct != null,
+    counts, voters, mine, correct: p.correct != null && (mine.length || p.closed) ? p.correct : null,
+    by: p.anonymous ? null : (p.options as string[]).map((_, i) => votes.filter((v) => v.o === i).map((v) => v.u))
+  };
+}
 const shape = (m: any, viewerId: number) => ({
   ...m,
+  poll: pollFor(m.poll, viewerId),
   sticker: readSticker(m.sticker),
   reactions: (m.reactions ?? []).map(({ users, ...reaction }: any) => ({ ...reaction, has_mine: users.includes(viewerId) })),
   reply_body: m.reply_body ? String(m.reply_body).slice(0, 140) : null
@@ -74,10 +96,12 @@ let hooked = false;
 const typing = new Map<string, Map<number, ReturnType<typeof setTimeout>>>();
 const chatChanged = (ch: string) => chatBus.emit('change', ch);
 /** Событие в поток чата вместе с самим сообщением: клиенту не нужно перезапрашивать историю (реакции — с id людей, has_mine он считает сам) */
-async function emitMsg(type: 'new_msg' | 'edit_msg' | 'reaction' | 'pin', ch: string, id: number, extra: Record<string, unknown> = {}) {
+async function emitMsg(type: 'new_msg' | 'edit_msg' | 'reaction' | 'pin' | 'poll', ch: string, id: number, extra: Record<string, unknown> = {}) {
   const row = (await q(`${MSG_SELECT} WHERE m.id=$1`, [id])).rows[0];
   if (!row) return;
-  chatBus.emit(`chat:${ch}`, { type, channel: ch, messageId: id, message: { ...row, sticker: readSticker(row.sticker), reply_body: row.reply_body ? String(row.reply_body).slice(0, 140) : null }, ...extra });
+  // опрос у каждого свой (свой голос, анонимность) — клиент сам дочитает сообщение по id
+  if (row.poll) { chatBus.emit(`chat:${ch}`, { type, channel: ch, messageId: id, thread_id: row.thread_id, refetch: true, ...extra }); return; }
+  chatBus.emit(`chat:${ch}`, { type, channel: ch, messageId: id, thread_id: row.thread_id, message: { ...row, sticker: readSticker(row.sticker), reply_body: row.reply_body ? String(row.reply_body).slice(0, 140) : null }, ...extra });
 }
 
 export async function chatRoutes(app: FastifyInstance) {
@@ -106,22 +130,25 @@ export async function chatRoutes(app: FastifyInstance) {
   };
   const isStaff = (u: AuthUser) => hasRole(u, 'admin', 'hr');
   /** Закреплять и удалять чужое: владелец/админ группы; в общих каналах — руководители, HR и админ. */
-  const canModerate = (u: AuthUser, c: Channel) => (c.kind === 'group' ? c.role === 'owner' || c.role === 'admin' : c.kind === 'dm' ? false : hasRole(u, 'manager', 'head', 'hr', 'editor'));
+  const canModerate = (u: AuthUser, c: Channel) => (isRoom(c) ? c.role === 'owner' || c.role === 'admin' : c.kind === 'saved' ? true : c.kind === 'dm' ? false : hasRole(u, 'manager', 'head', 'hr', 'editor'));
+  /** Писать в ленту: в канале — только владелец и администраторы (как в Telegram), подписчики пишут комментарии */
+  const canPost = (u: AuthUser, c: Channel) => c.kind !== 'channel' || canModerate(u, c);
 
   /* ----- список чатов ----- */
   app.get('/api/chat/channels', auth, async (req) => {
     const list = await channelsFor(req.user!);
-    const last = (await q(`SELECT DISTINCT ON (m.channel) m.channel,m.created_at AS at,m.user_id,m.body,m.sticker,m.system IS NOT NULL AS sys,f.mime AS file_mime,f.name AS file_name,f.voice,
+    const last = (await q(`SELECT DISTINCT ON (m.channel) m.channel,m.created_at AS at,m.user_id,m.body,m.sticker,m.system IS NOT NULL AS sys,EXISTS (SELECT 1 FROM chat_polls cp WHERE cp.message_id=m.id) AS poll,f.mime AS file_mime,f.name AS file_name,f.voice,
                                   (SELECT count(*) FROM chat_files cf WHERE cf.message_id=m.id)::int AS file_n
                              FROM chat_messages m LEFT JOIN LATERAL (SELECT * FROM chat_files cf WHERE cf.message_id=m.id ORDER BY cf.id LIMIT 1) f ON true
-                            WHERE m.channel = ANY($1::text[]) AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$2) ORDER BY m.channel,m.id DESC`, [list.map((c) => c.id), req.user!.id])).rows;
+                            WHERE m.channel = ANY($1::text[]) AND m.thread_id IS NULL AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$2) ORDER BY m.channel,m.id DESC`, [list.map((c) => c.id), req.user!.id])).rows;
     const at = new Map(last.map((r) => [r.channel, r]));
+    const pinnedChats = new Map((await q('SELECT channel,pos FROM chat_pinned_chats WHERE user_id=$1', [req.user!.id])).rows.map((r) => [r.channel as string, Number(r.pos)]));
     // last_kind — чем было последнее сообщение, чтобы список чатов подписал его как в Telegram («Фото», «Файл», «Стикер»)
-    const kind = (r: any) => (!r ? null : r.sticker ? 'sticker' : r.sys ? 'system' : r.voice ? 'voice' : r.file_n > 1 ? 'album'
+    const kind = (r: any) => (!r ? null : r.sticker ? 'sticker' : r.sys ? 'system' : r.poll ? 'poll' : r.voice ? 'voice' : r.file_n > 1 ? 'album'
       : r.file_mime ? (/^image\//.test(r.file_mime) ? 'photo' : /^video\//.test(r.file_mime) ? 'video' : /^audio\//.test(r.file_mime) ? 'audio' : 'file') : 'text');
     return { channels: list.map((c) => {
       const r = at.get(c.id);
-      return { ...c, last_at: r?.at ?? null, last_body: r?.sticker ? '🖼 Стикер' : r?.body ?? null, last_user_id: r?.user_id ?? null, last_kind: kind(r), last_file: r?.file_name ?? null, last_files: r?.file_n ?? 0 };
+      return { ...c, last_at: r?.at ?? null, last_body: r?.sticker ? '🖼 Стикер' : r?.body ?? null, last_user_id: r?.user_id ?? null, last_kind: kind(r), last_file: r?.file_name ?? null, last_files: r?.file_n ?? 0, pinned_pos: pinnedChats.get(c.id) ?? null };
     }) };
   });
 
@@ -133,8 +160,8 @@ export async function chatRoutes(app: FastifyInstance) {
     const after = Number((req.query as any).after) || 0, before = Number((req.query as any).before) || 0;
     const limit = Math.min(Number((req.query as any).limit) || 100, 200);
     const r = before
-      ? await q(`SELECT * FROM (${MSG_SELECT} WHERE m.channel=$1 AND m.id<$2 AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$4) ORDER BY m.id DESC LIMIT $3) x ORDER BY id`, [ch, before, limit + 1, u.id])
-      : await q(`SELECT * FROM (${MSG_SELECT} WHERE m.channel=$1 AND m.id>$2 AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$4) ORDER BY m.id DESC LIMIT $3) x ORDER BY id`, [ch, after, limit + (after ? 0 : 1), u.id]);
+      ? await q(`SELECT * FROM (${MSG_SELECT} WHERE m.channel=$1 AND m.thread_id IS NULL AND m.id<$2 AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$4) ORDER BY m.id DESC LIMIT $3) x ORDER BY id`, [ch, before, limit + 1, u.id])
+      : await q(`SELECT * FROM (${MSG_SELECT} WHERE m.channel=$1 AND m.thread_id IS NULL AND m.id>$2 AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$4) ORDER BY m.id DESC LIMIT $3) x ORDER BY id`, [ch, after, limit + (after ? 0 : 1), u.id]);
     let rows = r.rows;
     const more = !after && rows.length > limit;
     if (more) rows = rows.slice(1);
@@ -151,11 +178,11 @@ export async function chatRoutes(app: FastifyInstance) {
     const now = Date.now();
     const since = Number((req.query as any).since);
     const updated = after && Number.isFinite(since) && since > 0
-      ? (await q(`${MSG_SELECT} WHERE m.channel=$1 AND m.id<=$2 AND m.touched_at>=to_timestamp($3::double precision / 1000) ORDER BY m.touched_at DESC LIMIT 200`, [ch, after, since])).rows.map((m) => shape(m, u.id))
+      ? (await q(`${MSG_SELECT} WHERE m.channel=$1 AND m.thread_id IS NULL AND m.id<=$2 AND m.touched_at>=to_timestamp($3::double precision / 1000) ORDER BY m.touched_at DESC LIMIT 200`, [ch, after, since])).rows.map((m) => shape(m, u.id))
       : [];
     const activeTyping = [...(typing.get(ch)?.keys() ?? [])].filter((id) => id !== u.id);
     const peer = c.peer ? { online: typing.get(ch)?.has(c.peer.id) ?? false } : null;
-    return { messages: msgs, updated, now, last_read: lastRead, typing: activeTyping, peer, has_more: more, readers, channel: c, can_moderate: canModerate(u, c) };
+    return { messages: msgs, updated, now, last_read: lastRead, typing: activeTyping, peer, has_more: more, readers, channel: c, can_moderate: canModerate(u, c), can_post: canPost(u, c) };
   });
 
   app.get('/api/chat/message/:id/readers', auth, async (req, reply) => {
@@ -172,7 +199,9 @@ export async function chatRoutes(app: FastifyInstance) {
   });
 
   type FileRec = { name: string; mime: string; size: number; path: string; data?: Buffer | null; voice?: boolean; duration_ms?: number | null; waveform?: string | null };
-  async function post(req: any, reply: any, ch: string, fields: { body: string; reply_to?: number; mentions?: number[]; sticker?: any; fwd_from?: string }, fileArg?: FileRec | FileRec[]) {
+  type PostFields = { body: string; reply_to?: number; mentions?: number[]; sticker?: any; fwd_from?: string; client_id?: string; thread_id?: number; silent?: boolean;
+    poll?: { question: string; options: string[]; multiple: boolean; anonymous: boolean; correct: number | null }; moderated?: boolean };
+  async function post(req: any, reply: any, ch: string, fields: PostFields, fileArg?: FileRec | FileRec[]) {
     const files = !fileArg ? [] : Array.isArray(fileArg) ? fileArg : [fileArg];
     const file = files[0];
     const u = req.user as AuthUser;
@@ -180,6 +209,13 @@ export async function chatRoutes(app: FastifyInstance) {
     if (!c) return err(reply, 403, 'forbidden');
     if (c.archived) return err(reply, 409, 'archived');
     if (c.kind === 'dm' && c.peer && !c.peer.active) return err(reply, 409, 'peer_gone');
+    // комментарий — к посту канала верхнего уровня; без него в канал пишут только админы
+    let threadId: number | null = null;
+    if (fields.thread_id) {
+      const t = (await q('SELECT id FROM chat_messages WHERE id=$1 AND channel=$2 AND thread_id IS NULL AND system IS NULL', [Number(fields.thread_id), ch])).rows[0];
+      if (!t || c.kind !== 'channel') return err(reply, 400, 'no_thread');
+      threadId = Number(t.id);
+    } else if (!canPost(u, c)) return err(reply, 403, 'channel_readonly');
     const body = fields.body.trim().slice(0, 4096);
     if (strictChatModeration() && fields.sticker && !STICKERS.some((code) => code === fields.sticker)) {
       return err(reply, 415, 'moderation_attachment');
@@ -197,39 +233,215 @@ export async function chatRoutes(app: FastifyInstance) {
     } else if (fields.sticker && typeof fields.sticker === 'object') {
       sticker = JSON.stringify(fields.sticker);
     }
-    if (!body && !file && !sticker) return err(reply, 400, 'empty');
-    const blocked = await moderationError(reply, body);
-    if (blocked) return;
+    if (!body && !file && !sticker && !fields.poll) return err(reply, 400, 'empty');
+    // «Избранное» видит только сам человек — проверку текста не делаем; отложенное уже проверено при постановке
+    if (c.kind !== 'saved' && !fields.moderated) {
+      const blocked = await moderationError(reply, fields.poll ? [body, ...fields.poll.options].join('\n') : body);
+      if (blocked) return;
+    }
     let replyTo: number | null = null, replyOwner: number | null = null;
     if (fields.reply_to) {
-      const rp = (await q('SELECT id,user_id FROM chat_messages WHERE id=$1 AND channel=$2', [Number(fields.reply_to), ch])).rows[0];
+      const rp = (await q('SELECT id,user_id FROM chat_messages WHERE id=$1 AND channel=$2 AND thread_id IS NOT DISTINCT FROM $3', [Number(fields.reply_to), ch, threadId])).rows[0];
       if (rp) { replyTo = rp.id; replyOwner = rp.user_id; }
     }
     const asked = Array.isArray(fields.mentions) ? [...new Set(fields.mentions.map(Number).filter(Boolean))].slice(0, 10) : [];
     let mentions = asked.length ? (await q('SELECT id FROM users WHERE active AND id = ANY($1::int[]) AND id<>$2', [asked, u.id])).rows.map((x) => x.id as number) : [];
-    if ((c.kind === 'dm' || c.kind === 'group') && mentions.length) {
+    if ((c.kind === 'dm' || isRoom(c)) && mentions.length) {
       const mem = new Set((await q('SELECT user_id FROM chat_members WHERE channel=$1 AND left_at IS NULL', [ch])).rows.map((r) => r.user_id as number));
       mentions = mentions.filter((id) => mem.has(id));
     }
     // служебный текст — только у стикера (для поиска и старых клиентов); файл без подписи остаётся без текста
     const finalBody = body || (!sticker ? '' : fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : '🎨 [Стикер]');
-    const id = Number((await q('INSERT INTO chat_messages(channel,user_id,body,reply_to,mentions,sticker,fwd_from) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id', [ch, u.id, finalBody, replyTo, mentions, sticker, fields.fwd_from?.slice(0, 80) ?? null])).rows[0].id);
+    const silent = !!fields.silent;
+    const id = Number((await q('INSERT INTO chat_messages(channel,user_id,body,reply_to,mentions,sticker,fwd_from,thread_id,silent) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id', [ch, u.id, finalBody, replyTo, mentions, sticker, fields.fwd_from?.slice(0, 80) ?? null, threadId, silent])).rows[0].id);
+    if (fields.poll) await q('INSERT INTO chat_polls(message_id,question,options,multiple,anonymous,correct) VALUES($1,$2,$3,$4,$5,$6)',
+      [id, fields.poll.question, JSON.stringify(fields.poll.options), fields.poll.multiple, fields.poll.anonymous, fields.poll.correct]);
     for (const f of files) await q('INSERT INTO chat_files(message_id,name,mime,size,path,data,voice,duration_ms,waveform) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
       [id, f.name, f.mime, f.size, f.path, f.data ?? null, !!f.voice, f.duration_ms ?? null, f.waveform ?? null]);
-    await markRead(u.id, ch, id);
-    const link = `#/chat/${encodeURIComponent(ch)}`, preview = (body || (fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : file?.voice ? '🎤 Голосовое сообщение' : files.length > 1 ? `📎 Файлы: ${files.length}` : `📎 ${file?.name ?? ''}`)).slice(0, 160);
-    await notify(mentions, 'mention', `@ ${u.name}`, preview, link);
-    if (replyOwner && replyOwner !== u.id && !mentions.includes(replyOwner)) await notify([replyOwner], 'reply', `↩ ${u.name}`, preview, link);
+    if (!threadId) await markRead(u.id, ch, id);
+    const link = `#/chat/${encodeURIComponent(ch)}${threadId ? `?message=${threadId}` : ''}`, preview = (fields.poll ? `📊 ${fields.poll.question}` : body || (fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : file?.voice ? '🎤 Голосовое сообщение' : files.length > 1 ? `📎 Файлы: ${files.length}` : `📎 ${file?.name ?? ''}`)).slice(0, 160);
+    await notify(mentions, 'mention', `@ ${u.name}`, preview, link, { silent });
+    if (replyOwner && replyOwner !== u.id && !mentions.includes(replyOwner)) await notify([replyOwner], 'reply', `↩ ${u.name}`, preview, link, { silent });
     if (c.kind === 'dm' && c.peer && c.peer.id !== replyOwner && !mentions.includes(c.peer.id)) {
-      void pushTo([c.peer.id], { title: u.name, body: preview, url: `/${link}` }, { kind: 'chat', channel: ch });
+      void pushTo([c.peer.id], { title: u.name, body: preview, url: `/${link}`, silent }, { kind: 'chat', channel: ch });
     }
-    chatChanged(ch);
-    await emitMsg('new_msg', ch, id, { client_id: typeof (fields as any).client_id === 'string' ? (fields as any).client_id.slice(0, 40) : undefined });
+    if (threadId) await emitMsg('edit_msg', ch, threadId);   // у поста вырос счётчик комментариев
+    else chatChanged(ch);
+    await emitMsg('new_msg', ch, id, { client_id: typeof fields.client_id === 'string' ? fields.client_id.slice(0, 40) : undefined });
     return { ok: true, id };
   }
   app.post('/api/chat/:ch', auth, async (req, reply) => {
-    const b = (req.body ?? {}) as { body?: string; reply_to?: number; mentions?: number[]; sticker?: any; fwd_from?: string };
-    return post(req, reply, (req.params as any).ch, { body: String(b.body ?? ''), reply_to: b.reply_to, mentions: b.mentions, sticker: b.sticker, client_id: (b as any).client_id } as any);
+    const b = (req.body ?? {}) as { body?: string; reply_to?: number; mentions?: number[]; sticker?: any; client_id?: string; thread_id?: number; silent?: boolean; send_at?: string };
+    const ch = (req.params as any).ch;
+    if (b.send_at) return schedule(req, reply, ch, b);
+    return post(req, reply, ch, { body: String(b.body ?? ''), reply_to: b.reply_to, mentions: b.mentions, sticker: b.sticker, client_id: b.client_id, thread_id: b.thread_id, silent: !!b.silent });
+  });
+
+  /* ----- отложенные сообщения: проверяются при постановке, уходят в назначенное время (проверка раз в 15 с) ----- */
+  async function schedule(req: any, reply: any, ch: string, b: { body?: string; reply_to?: number; mentions?: number[]; silent?: boolean; send_at?: string }) {
+    const u = req.user as AuthUser, c = await chatAccess(u, ch);
+    if (!c) return err(reply, 403, 'forbidden');
+    if (c.archived) return err(reply, 409, 'archived');
+    if (!canPost(u, c)) return err(reply, 403, 'channel_readonly');
+    const at = new Date(String(b.send_at));
+    if (Number.isNaN(at.getTime()) || at.getTime() < Date.now() + 30_000 || at.getTime() > Date.now() + 366 * 86400_000) return err(reply, 400, 'bad_time');
+    const body = String(b.body ?? '').trim().slice(0, 4096);
+    if (!body) return err(reply, 400, 'empty');
+    if (c.kind !== 'saved' && (await moderationError(reply, body))) return;
+    if ((await q('SELECT count(*)::int n FROM chat_scheduled WHERE user_id=$1', [u.id])).rows[0].n >= 100) return err(reply, 409, 'too_many');
+    const mentions = Array.isArray(b.mentions) ? b.mentions.map(Number).filter(Boolean).slice(0, 10) : [];
+    const r = await q('INSERT INTO chat_scheduled(user_id,channel,body,reply_to,mentions,silent,send_at) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,send_at',
+      [u.id, ch, body, Number(b.reply_to) || null, mentions, !!b.silent, at]);
+    return { ok: true, scheduled: true, id: Number(r.rows[0].id), send_at: r.rows[0].send_at };
+  }
+  app.get('/api/chat/:ch/scheduled', auth, async (req, reply) => {
+    const ch = (req.params as any).ch;
+    if (!(await chatAccess(req.user!, ch))) return err(reply, 403, 'forbidden');
+    return { items: (await q('SELECT id,body,reply_to,silent,send_at FROM chat_scheduled WHERE user_id=$1 AND channel=$2 ORDER BY send_at', [req.user!.id, ch])).rows.map((r) => ({ ...r, id: Number(r.id) })) };
+  });
+  app.delete('/api/chat/scheduled/:id', auth, async (req) => {
+    await q('DELETE FROM chat_scheduled WHERE id=$1 AND user_id=$2', [Number((req.params as any).id), req.user!.id]);
+    return { ok: true };
+  });
+  app.patch('/api/chat/scheduled/:id', auth, async (req, reply) => {
+    const at = new Date(String((req.body as any)?.send_at));
+    if (Number.isNaN(at.getTime()) || at.getTime() < Date.now() + 30_000) return err(reply, 400, 'bad_time');
+    const r = await q('UPDATE chat_scheduled SET send_at=$3 WHERE id=$1 AND user_id=$2', [Number((req.params as any).id), req.user!.id, at]);
+    return r.rowCount ? { ok: true } : err(reply, 404, 'not_found');
+  });
+  app.post('/api/chat/scheduled/:id/send', auth, async (req, reply) => {
+    const r = (await q('DELETE FROM chat_scheduled WHERE id=$1 AND user_id=$2 RETURNING *', [Number((req.params as any).id), req.user!.id])).rows[0];
+    if (!r) return err(reply, 404, 'not_found');
+    return post(req, reply, r.channel, { body: r.body, reply_to: r.reply_to ? Number(r.reply_to) : undefined, mentions: r.mentions, silent: r.silent, moderated: true });
+  });
+  /** Отправить всё, чему пришло время. Человек мог потерять доступ (уволен, вышел из группы) — такое сообщение просто пропадает. */
+  async function dispatchScheduled() {
+    for (;;) {
+      const r = (await q(`DELETE FROM chat_scheduled WHERE id = (SELECT id FROM chat_scheduled WHERE send_at <= now() ORDER BY send_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *`)).rows[0];
+      if (!r) return;
+      const user = await loadUserById(r.user_id);
+      if (!user) continue;
+      const fake = { user }, sink = { code: () => sink, send: () => sink };
+      await post(fake, sink, r.channel, { body: r.body, reply_to: r.reply_to ? Number(r.reply_to) : undefined, mentions: r.mentions, silent: r.silent, moderated: true }).catch((e) => console.error('[chat-scheduled]', e));
+    }
+  }
+  dispatchScheduledRef = dispatchScheduled;
+  every('chat-scheduled', 15_000, dispatchScheduled, 5_000);
+
+  /* ----- опросы (как в Telegram): анонимный или открытый, один или несколько ответов, викторина ----- */
+  app.post('/api/chat/:ch/poll', auth, async (req, reply) => {
+    const b = (req.body ?? {}) as any;
+    const question = String(b.question ?? '').trim().slice(0, 300);
+    const options = (Array.isArray(b.options) ? b.options : []).map((x: unknown) => String(x ?? '').trim().slice(0, 100)).filter(Boolean).slice(0, 10);
+    if (!question || options.length < 2 || new Set(options).size !== options.length) return err(reply, 400, 'invalid');
+    const quiz = b.correct != null && b.correct !== '';
+    const correct = quiz ? Number(b.correct) : null;
+    if (quiz && !(Number.isInteger(correct) && correct! >= 0 && correct! < options.length)) return err(reply, 400, 'invalid');
+    return post(req, reply, (req.params as any).ch, { body: question, client_id: b.client_id, silent: !!b.silent, thread_id: b.thread_id,
+      poll: { question, options, multiple: !quiz && !!b.multiple, anonymous: b.anonymous !== false, correct } });
+  });
+  async function pollMsg(req: any, reply: any) {
+    const id = Number((req.params as any).id), u = req.user as AuthUser;
+    const m = (await q('SELECT m.channel,m.user_id,p.* FROM chat_polls p JOIN chat_messages m ON m.id=p.message_id WHERE p.message_id=$1', [id])).rows[0];
+    if (!m) { err(reply, 404, 'not_found'); return null; }
+    const c = await chatAccess(u, m.channel);
+    if (!c) { err(reply, 403, 'forbidden'); return null; }
+    return { id, m, c, u };
+  }
+  // голос: options = выбранные варианты; пустой список — отозвать голос (в викторине нельзя)
+  app.post('/api/chat/message/:id/vote', auth, async (req, reply) => {
+    const x = await pollMsg(req, reply); if (!x) return;
+    const { id, m, u } = x;
+    if (m.closed) return err(reply, 409, 'closed');
+    const n = (m.options as string[]).length;
+    const picked = [...new Set(((req.body as any)?.options ?? []).map(Number))].filter((o: any) => Number.isInteger(o) && o >= 0 && o < n) as number[];
+    if (!m.multiple && picked.length > 1) return err(reply, 400, 'invalid');
+    const had = (await q('SELECT 1 FROM chat_poll_votes WHERE message_id=$1 AND user_id=$2', [id, u.id])).rowCount;
+    if (m.correct != null && had) return err(reply, 409, 'already_voted');
+    await tx(async (cl) => {
+      await cl.query('DELETE FROM chat_poll_votes WHERE message_id=$1 AND user_id=$2', [id, u.id]);
+      for (const o of picked) await cl.query('INSERT INTO chat_poll_votes(message_id,user_id,option) VALUES($1,$2,$3)', [id, u.id, o]);
+      await cl.query('UPDATE chat_messages SET touched_at=now() WHERE id=$1', [id]);
+    });
+    await emitMsg('poll', m.channel, id);
+    return { ok: true, message: await oneMessage(id, u.id) };
+  });
+  app.post('/api/chat/message/:id/poll-close', auth, async (req, reply) => {
+    const x = await pollMsg(req, reply); if (!x) return;
+    const { id, m, c, u } = x;
+    if (m.user_id !== u.id && !canModerate(u, c)) return err(reply, 403, 'forbidden');
+    await q('UPDATE chat_polls SET closed=true WHERE message_id=$1', [id]);
+    await q('UPDATE chat_messages SET touched_at=now() WHERE id=$1', [id]);
+    await emitMsg('poll', m.channel, id);
+    return { ok: true, message: await oneMessage(id, u.id) };
+  });
+  // голоса открытого опроса: кто за что
+  const oneMessage = async (id: number, uid: number) => { const r = (await q(`${MSG_SELECT} WHERE m.id=$1`, [id])).rows[0]; return r ? shape(r, uid) : null; };
+  app.get('/api/chat/message/:id', auth, async (req, reply) => {
+    const id = Number((req.params as any).id), u = req.user!;
+    const ch = (await q('SELECT channel FROM chat_messages WHERE id=$1', [id])).rows[0]?.channel;
+    if (!ch || !(await chatAccess(u, ch))) return err(reply, 404, 'not_found');
+    if ((await q('SELECT 1 FROM chat_hidden WHERE user_id=$1 AND message_id=$2', [u.id, id])).rowCount) return err(reply, 404, 'not_found');
+    return { message: await oneMessage(id, u.id) };
+  });
+
+  /* ----- комментарии к посту канала ----- */
+  app.get('/api/chat/message/:id/comments', auth, async (req, reply) => {
+    const id = Number((req.params as any).id), u = req.user!;
+    const ch = (await q('SELECT channel FROM chat_messages WHERE id=$1 AND thread_id IS NULL', [id])).rows[0]?.channel;
+    const c = ch ? await chatAccess(u, ch) : null;
+    if (!c) return err(reply, 404, 'not_found');
+    const rows = (await q(`SELECT * FROM (${MSG_SELECT} WHERE m.thread_id=$1 AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$2) ORDER BY m.id DESC LIMIT 300) x ORDER BY id`, [id, u.id])).rows;
+    return { post: await oneMessage(id, u.id), comments: rows.map((m) => shape(m, u.id)), can_moderate: canModerate(u, c) };
+  });
+
+  /* ----- закреплённые чаты (до 5, свой порядок) и папки ----- */
+  app.put('/api/chat/:ch/pin-chat', auth, async (req, reply) => {
+    const ch = (req.params as any).ch, u = req.user!;
+    if (!(await chatAccess(u, ch))) return err(reply, 403, 'forbidden');
+    if ((req.body as any)?.pinned === false) { await q('DELETE FROM chat_pinned_chats WHERE user_id=$1 AND channel=$2', [u.id, ch]); return { ok: true, pinned: false }; }
+    const n = (await q('SELECT count(*)::int n FROM chat_pinned_chats WHERE user_id=$1 AND channel<>$2', [u.id, ch])).rows[0].n;
+    if (n >= 5) return err(reply, 409, 'pin_limit');
+    await q(`INSERT INTO chat_pinned_chats(user_id,channel,pos) VALUES($1,$2,(SELECT COALESCE(min(pos),1)-1 FROM chat_pinned_chats WHERE user_id=$1)) ON CONFLICT DO NOTHING`, [u.id, ch]);
+    return { ok: true, pinned: true };
+  });
+  app.put('/api/chat/pinned-order', auth, async (req) => {
+    const list = (Array.isArray((req.body as any)?.channels) ? (req.body as any).channels : []).map(String).slice(0, 5);
+    for (const [i, ch] of list.entries()) await q('UPDATE chat_pinned_chats SET pos=$3 WHERE user_id=$1 AND channel=$2', [req.user!.id, ch, i]);
+    return { ok: true };
+  });
+  const FOLDER_KINDS = new Set(['dm', 'group', 'channel', 'company']);
+  const folderIn = (b: any) => ({
+    name: String(b?.name ?? '').trim().slice(0, 24),
+    kinds: (Array.isArray(b?.kinds) ? b.kinds : []).map(String).filter((k: string) => FOLDER_KINDS.has(k)),
+    channels: (Array.isArray(b?.channels) ? b.channels : []).map(String).slice(0, 200),
+    exclude_muted: !!b?.exclude_muted, exclude_read: !!b?.exclude_read
+  });
+  app.get('/api/chat/folders', auth, async (req) => ({ folders: (await q('SELECT id,name,pos,kinds,channels,exclude_muted,exclude_read FROM chat_folders WHERE user_id=$1 ORDER BY pos,id', [req.user!.id])).rows }));
+  app.post('/api/chat/folders', auth, async (req, reply) => {
+    const f = folderIn(req.body);
+    if (!f.name || (!f.kinds.length && !f.channels.length)) return err(reply, 400, 'invalid');
+    if ((await q('SELECT count(*)::int n FROM chat_folders WHERE user_id=$1', [req.user!.id])).rows[0].n >= 10) return err(reply, 409, 'too_many');
+    const r = await q(`INSERT INTO chat_folders(user_id,name,pos,kinds,channels,exclude_muted,exclude_read)
+                       VALUES($1,$2,(SELECT COALESCE(max(pos),0)+1 FROM chat_folders WHERE user_id=$1),$3,$4,$5,$6) RETURNING id`,
+      [req.user!.id, f.name, f.kinds, f.channels, f.exclude_muted, f.exclude_read]);
+    return { ok: true, id: r.rows[0].id };
+  });
+  app.put('/api/chat/folders/:id', auth, async (req, reply) => {
+    const f = folderIn(req.body);
+    if (!f.name || (!f.kinds.length && !f.channels.length)) return err(reply, 400, 'invalid');
+    const r = await q('UPDATE chat_folders SET name=$3,kinds=$4,channels=$5,exclude_muted=$6,exclude_read=$7 WHERE id=$1 AND user_id=$2',
+      [Number((req.params as any).id), req.user!.id, f.name, f.kinds, f.channels, f.exclude_muted, f.exclude_read]);
+    return r.rowCount ? { ok: true } : err(reply, 404, 'not_found');
+  });
+  app.delete('/api/chat/folders/:id', auth, async (req) => {
+    await q('DELETE FROM chat_folders WHERE id=$1 AND user_id=$2', [Number((req.params as any).id), req.user!.id]);
+    return { ok: true };
+  });
+  app.put('/api/chat/folders-order', auth, async (req) => {
+    const ids = (Array.isArray((req.body as any)?.ids) ? (req.body as any).ids : []).map(Number).filter(Boolean).slice(0, 10);
+    for (const [i, id] of ids.entries()) await q('UPDATE chat_folders SET pos=$3 WHERE id=$1 AND user_id=$2', [id, req.user!.id, i]);
+    return { ok: true };
   });
 
   /* SSE поток для мгновенного получения сообщений (Real-Time) */
@@ -422,7 +634,7 @@ export async function chatRoutes(app: FastifyInstance) {
 
   // чужое удаляют владелец/админ группы; в общих каналах — только HR и админ (руководитель лишь закрепляет)
   const canDeleteAll = (u: AuthUser, m: { user_id: number }, c: Channel | null) =>
-    !!c && (m.user_id === u.id || (c.kind === 'group' && canModerate(u, c)) || (isStaff(u) && (c.kind === 'company' || c.kind === 'dept' || c.kind === 'ext')));
+    !!c && (m.user_id === u.id || (isRoom(c) && canModerate(u, c)) || (isStaff(u) && (c.kind === 'company' || c.kind === 'dept' || c.kind === 'ext')));
   async function removeMessages(req: any, ids: number[]) {
     const files = (await q(`SELECT DISTINCT path FROM chat_files WHERE message_id = ANY($1::bigint[])`, [ids])).rows.map((r) => r.path as string);
     const gone = (await q(`DELETE FROM chat_messages WHERE id = ANY($1::bigint[]) RETURNING id,channel`, [ids])).rows;
@@ -584,18 +796,18 @@ export async function chatRoutes(app: FastifyInstance) {
   });
 
   app.post('/api/chat/groups', auth, async (req, reply) => {
-    const u = req.user!, b = (req.body ?? {}) as { name?: string; member_ids?: number[] };
-    const name = String(b.name ?? '').trim().slice(0, 60);
+    const u = req.user!, b = (req.body ?? {}) as { name?: string; member_ids?: number[]; kind?: string; about?: string };
+    const name = String(b.name ?? '').trim().slice(0, 60), kind = b.kind === 'channel' ? 'channel' : 'group';
     if (u.external) return err(reply, 403, 'forbidden');
     if (!name) return err(reply, 400, 'invalid');
-    const ids = await reachable(u, Array.isArray(b.member_ids) ? b.member_ids.map(Number).filter(Boolean).slice(0, 100) : []);
+    const ids = await reachable(u, Array.isArray(b.member_ids) ? b.member_ids.map(Number).filter(Boolean).slice(0, kind === 'channel' ? 2000 : 100) : []);
     if (!ids.length) return err(reply, 400, 'no_members');
-    const ch = `g:${(await q(`SELECT nextval('chat_group_seq') AS n`)).rows[0].n}`;
-    await q(`INSERT INTO chats(channel,kind,name,owner_id) VALUES($1,'group',$2,$3)`, [ch, name, u.id]);
+    const ch = `${kind === 'channel' ? 'c' : 'g'}:${(await q(`SELECT nextval('chat_group_seq') AS n`)).rows[0].n}`;
+    await q(`INSERT INTO chats(channel,kind,name,owner_id,about) VALUES($1,$2,$3,$4,$5)`, [ch, kind, name, u.id, String(b.about ?? '').trim().slice(0, 255)]);
     await q(`INSERT INTO chat_members(channel,user_id,role) VALUES($1,$2,'owner')`, [ch, u.id]);
     for (const id of ids) await q(`INSERT INTO chat_members(channel,user_id) VALUES($1,$2)`, [ch, id]);
     await q(`INSERT INTO chat_reads(user_id,channel,last_id) SELECT x,$2,0 FROM unnest($1::int[]) x ON CONFLICT DO NOTHING`, [[u.id, ...ids], ch]);
-    await sysMsg(ch, u.id, { type: 'created', actor: u.name, name });
+    await sysMsg(ch, u.id, { type: kind === 'channel' ? 'created_channel' : 'created', actor: u.name, name });
     await notify(ids, 'chat', `👥 ${name}`, `${u.name}`, `#/chat/${encodeURIComponent(ch)}`);
     await audit(req, 'chat_group_create', ch, { name, members: ids.length });
     chatChanged(ch);
@@ -604,7 +816,7 @@ export async function chatRoutes(app: FastifyInstance) {
 
   const groupOf = async (req: any, reply: any, need: 'member' | 'admin' | 'owner' = 'member') => {
     const ch = (req.params as any).ch, c = await chatAccess(req.user, ch);
-    if (!c || c.kind !== 'group') { err(reply, c ? 400 : 403, c ? 'not_group' : 'forbidden'); return null; }
+    if (!c || !isRoom(c)) { err(reply, c ? 400 : 403, c ? 'not_group' : 'forbidden'); return null; }
     const rank = { member: 0, admin: 1, owner: 2 } as const;
     if (rank[c.role ?? 'member'] < rank[need]) { err(reply, 403, 'forbidden'); return null; }
     return c;
@@ -613,7 +825,7 @@ export async function chatRoutes(app: FastifyInstance) {
   app.get('/api/chat/:ch/members', auth, async (req, reply) => {
     const ch = (req.params as any).ch, c = await chatAccess(req.user!, ch);
     if (!c) return err(reply, 403, 'forbidden');
-    if (c.kind === 'dm' || c.kind === 'group') {
+    if (c.kind === 'dm' || isRoom(c)) {
       const r = await q(`SELECT u.id,u.name,u.position,u.avatar_v,NOT u.active AS former,m.role,
                                 (u.show_presence AND u.activity_at > now() - interval '2 minutes') AS online,
                                 NOT u.show_presence AS recently,
@@ -629,9 +841,11 @@ export async function chatRoutes(app: FastifyInstance) {
         count(*) FILTER (WHERE m.body ~* '(https?://|www\\.)')::int AS links,
         count(*) FILTER (WHERE m.sticker IS NOT NULL)::int AS stickers
         FROM chat_messages m LEFT JOIN chat_files f ON f.message_id=m.id
-        WHERE m.channel=$1 AND m.system IS NULL`, [ch])).rows[0];
-      return { virtual: false, role: c.role, count: r.rows.length, online: r.rows.filter((m) => m.online).length, members: r.rows, media };
+        WHERE m.channel=$1 AND m.system IS NULL AND m.thread_id IS NULL`, [ch])).rows[0];
+      const about = isRoom(c) ? (await q('SELECT about FROM chats WHERE channel=$1', [ch])).rows[0]?.about ?? '' : '';
+      return { virtual: false, about, role: c.role, count: r.rows.length, online: r.rows.filter((m) => m.online).length, members: r.rows, media };
     }
+    if (c.kind === 'saved') return { virtual: false, count: 1, members: [], media: null };
     // общий канал, отдел, внешнее подразделение: состав задаёт дерево компании
     let count: number;
     if (c.kind === 'company') count = (await q(`SELECT count(*)::int n FROM users WHERE active AND node_id NOT IN (SELECT id FROM org_nodes WHERE kind='external')`)).rows[0].n;
@@ -702,6 +916,8 @@ export async function chatRoutes(app: FastifyInstance) {
     const c = await groupOf(req, reply, 'admin'); if (!c) return;
     const name = String((req.body as any)?.name ?? '').trim().slice(0, 60);
     if (!name) return err(reply, 400, 'invalid');
+    if (typeof (req.body as any)?.about === 'string') await q('UPDATE chats SET about=$2 WHERE channel=$1', [c.id, (req.body as any).about.trim().slice(0, 255)]);
+    if (name === c.name_ru) return { ok: true };
     await q('UPDATE chats SET name=$2 WHERE channel=$1', [c.id, name]);
     await sysMsg(c.id, req.user!.id, { type: 'renamed', actor: req.user!.name, name });
     return { ok: true };
@@ -710,7 +926,7 @@ export async function chatRoutes(app: FastifyInstance) {
   app.post('/api/chat/:ch/archive', auth, async (req, reply) => {
     const ch = (req.params as any).ch, u = req.user!;
     const c = await chatAccess(u, ch);
-    const grp = (await q(`SELECT 1 FROM chats WHERE channel=$1 AND kind='group'`, [ch])).rows.length > 0;
+    const grp = (await q(`SELECT 1 FROM chats WHERE channel=$1 AND kind IN ('group','channel')`, [ch])).rows.length > 0;
     if (!grp || !((c?.role === 'owner') || hasRole(u, 'admin'))) return err(reply, grp ? 403 : 404, grp ? 'forbidden' : 'not_found');
     const archived = (req.body as any)?.archived !== false;
     await q('UPDATE chats SET archived=$2 WHERE channel=$1', [ch, archived]);
@@ -753,7 +969,7 @@ export async function chatRoutes(app: FastifyInstance) {
     orgHooks.membership.push(async (userId) => {
       const u = (await q('SELECT active FROM users WHERE id=$1', [userId])).rows[0];
       if (u && u.active) return;
-      for (const m of (await q(`SELECT m.channel FROM chat_members m JOIN chats c ON c.channel=m.channel AND c.kind='group' WHERE m.user_id=$1 AND m.left_at IS NULL`, [userId])).rows)
+      for (const m of (await q(`SELECT m.channel FROM chat_members m JOIN chats c ON c.channel=m.channel AND c.kind IN ('group','channel') WHERE m.user_id=$1 AND m.left_at IS NULL`, [userId])).rows)
         await leaveGroup(m.channel, userId, null, 'left');
     });
   }

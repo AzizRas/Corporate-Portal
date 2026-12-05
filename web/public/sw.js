@@ -40,7 +40,8 @@ self.addEventListener('push', (e) => {
     badge: '/badge-72.png',
     data: { url: d.url || '/#/' },
     tag: d.url || undefined,       // несколько сообщений из одного чата не копятся в шторке
-    renotify: !!d.url,
+    renotify: !!d.url && !d.silent,
+    silent: !!d.silent,          // «отправить без звука» из чата
   }));
 });
 

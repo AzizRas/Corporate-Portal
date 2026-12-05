@@ -6,7 +6,7 @@
   import Avatar from '../components/Avatar.svelte';
 
   let { people, onclose, ondone }: { people: any[]; onclose: () => void; ondone: () => void | Promise<unknown> } = $props();
-  let mode = $state<'dm' | 'group'>('dm'), find = $state(''), name = $state(''), chosen: number[] = $state([]), err = $state(''), busy = $state(false);
+  let mode = $state<'dm' | 'group' | 'channel'>('dm'), about = $state(''), find = $state(''), name = $state(''), chosen: number[] = $state([]), err = $state(''), busy = $state(false);
   const canGroup = $derived(!app.user?.external);
   const list = $derived(people.filter((p) => p.id !== app.user!.id && (!find || p.name.toLowerCase().includes(find.toLowerCase()) || (p.position ?? '').toLowerCase().includes(find.toLowerCase()))).slice(0, 60));
   const toggle = (id: number) => { chosen = chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]; };
@@ -18,7 +18,7 @@
   async function create() {
     if (!name.trim() || !chosen.length) return;
     busy = true; err = '';
-    try { const r = await api.post('/api/chat/groups', { name, member_ids: chosen }); await ondone(); onclose(); go(`/chat/${encodeURIComponent(r.channel)}`); }
+    try { const r = await api.post('/api/chat/groups', { name, member_ids: chosen, kind: mode, about }); await ondone(); onclose(); go(`/chat/${encodeURIComponent(r.channel)}`); }
     catch (e) { err = e instanceof ApiError ? wt('ch_err') : wt('ch_err'); } finally { busy = false; }
   }
 </script>
@@ -26,21 +26,22 @@
 <Modal {onclose}>
   <div class="stack">
     <h2>{wt('ch_new')}</h2>
-    {#if canGroup}<div class="tabs u-1169661"><button class:on={mode === 'dm'} onclick={() => (mode = 'dm')}>{wt('ch_new_dm')}</button><button class:on={mode === 'group'} onclick={() => (mode = 'group')}>{wt('ch_new_group')}</button></div>{/if}
-    {#if mode === 'group'}<label class="f u-1169661">{wt('ch_name')}<input bind:value={name} maxlength="60" /></label>{/if}
+    {#if canGroup}<div class="tabs u-1169661"><button class:on={mode === 'dm'} onclick={() => (mode = 'dm')}>{wt('ch_new_dm')}</button><button class:on={mode === 'group'} onclick={() => (mode = 'group')}>{wt('ch_new_group')}</button><button class:on={mode === 'channel'} onclick={() => (mode = 'channel')}>{wt('ch_new_channel')}</button></div>{/if}
+    {#if mode !== 'dm'}<label class="f u-1169661">{wt('ch_name')}<input bind:value={name} maxlength="60" /></label>{/if}
+    {#if mode === 'channel'}<label class="f u-1169661">{wt('ch_about')}<input bind:value={about} maxlength="255" /></label><p class="muted xs">{wt('ch_channel_hint')}</p>{/if}
     <input placeholder={wt('ch_search_ppl')} bind:value={find} />
     <div class="np-list">
       {#each list as p (p.id)}
-        <button class="np-row" class:on={mode === 'group' && chosen.includes(p.id)} onclick={() => (mode === 'dm' ? openDm(p.id) : toggle(p.id))} disabled={busy}>
+        <button class="np-row" class:on={mode !== 'dm' && chosen.includes(p.id)} onclick={() => (mode === 'dm' ? openDm(p.id) : toggle(p.id))} disabled={busy}>
           <Avatar u={{ ...p, bday: false }} size={34} /><span class="u-f657004"><b>{p.name}</b><span class="muted xs u-2a1b75c">{p.position}</span></span>
-          {#if mode === 'group'}<span class="np-ck">{chosen.includes(p.id) ? '✓' : ''}</span>{/if}
+          {#if mode !== 'dm'}<span class="np-ck">{chosen.includes(p.id) ? '✓' : ''}</span>{/if}
         </button>
       {/each}
     </div>
     {#if err}<div class="alert">{err}</div>{/if}
     <div class="row u-9990cea">
       <button class="btn" onclick={onclose}>{wt('ch_close')}</button>
-      {#if mode === 'group'}<button class="btn grad" onclick={create} disabled={busy || !name.trim() || !chosen.length}>{wt('ch_create')} ({chosen.length})</button>{/if}
+      {#if mode !== 'dm'}<button class="btn grad" onclick={create} disabled={busy || !name.trim() || !chosen.length}>{wt('ch_create')} ({chosen.length})</button>{/if}
     </div>
   </div>
 </Modal>

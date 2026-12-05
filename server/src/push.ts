@@ -27,13 +27,13 @@ export function inQuietHours(from: string | null, to: string | null, now = new D
 
 export interface PushOpts { kind: string; channel?: string }
 /** Шлёт уведомление подписанным устройствам сотрудников с учётом их настроек (тип, тихие часы, отключённый чат). Ошибки не пробрасывает. */
-export async function pushTo(userIds: number[], p: { title: string; body: string; url: string }, o: PushOpts): Promise<number> {
+export async function pushTo(userIds: number[], p: { title: string; body: string; url: string; silent?: boolean }, o: PushOpts): Promise<number> {
   if (!sender || !userIds.length) return 0;
   try {
     const rows = (await q(
       `SELECT s.id, s.endpoint, s.keys, p.chat, p.mentions, p.news, to_char(p.quiet_from,'HH24:MI') AS qf, to_char(p.quiet_to,'HH24:MI') AS qt, p.muted, p.mute_until
          FROM user_push_subs s LEFT JOIN notify_prefs p ON p.user_id=s.user_id WHERE s.user_id = ANY($1::int[])`, [[...new Set(userIds)]])).rows;
-    const payload = JSON.stringify({ title: p.title.slice(0, 80), body: p.body.slice(0, 160), url: p.url });
+    const payload = JSON.stringify({ title: p.title.slice(0, 80), body: p.body.slice(0, 160), url: p.url, silent: !!p.silent });
     let sent = 0;
     for (const r of rows) {
       if (r.chat === false && o.kind === 'chat') continue;
