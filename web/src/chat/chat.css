@@ -11,9 +11,12 @@
 .ch-head { padding: 14px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; background: var(--card); }
 .ch-head h3 { font-size: 17px; color: var(--text); font-weight: 700; }
 .ch-title { margin: 0; display: flex; align-items: center; gap: 8px; }
-.ch-title-button { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; font-weight: inherit; cursor: pointer; text-align: left; }
-.ch-title-button:hover { color: var(--accent); }
-.ch-subtitle { margin: 2px 0 0 40px; color: var(--muted); font-size: 12px; }
+.ch-who-btn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; border: 0; padding: 2px 6px 2px 2px; margin: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 10px; }
+.ch-who-btn:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.ch-who-txt { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ch-who-txt .ch-title { display: block; font-size: 15.5px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-subtitle { margin: 0; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-dragsel, .ch-dragsel * { user-select: none; cursor: default; }
 .ch-subtitle.ch-online { color: #10b981; }
 .ch-head .live-badge { font-size: 11px; color: #10b981; background: rgba(16, 185, 129, 0.12); padding: 2px 8px; border-radius: 99px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
 .ch-head .live-dot { width: 6px; height: 6px; border-radius: 50%; background: #10b981; animation: pulse 2s infinite; }
@@ -232,7 +235,7 @@
 }
 @media (max-width: 880px) {
   .ch-head { gap: 4px; padding: 8px 10px; }
-  .ch-title, .ch-title-button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .ch-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 }
 
 /* ---- фаза 2: выбор, пересылка, удаление, разметка, закреплённые, реакции ---- */

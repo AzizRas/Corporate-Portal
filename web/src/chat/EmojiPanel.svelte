@@ -3,7 +3,7 @@
   import { api } from '../lib/api';
   import { wt } from '../lib/w18n';
   import { EMOJI_GROUPS } from './stickers';
-  let { onemoji, onsticker, onclose }: { onemoji: (e: string) => void; onsticker: (s: any) => void; onclose: () => void } = $props();
+  let { onemoji, onsticker, onclose }: { onemoji: (e: string) => void; onsticker?: (s: any) => void; onclose: () => void } = $props();
   let tab = $state<'emoji' | 'stickers'>('emoji'), packs: any[] = $state([]), packIdx = $state(0), tgUrl = $state(''), tgBusy = $state(false), root: HTMLElement | undefined = $state();
   const RECENT_KEY = 'chat-recent-emoji';
   let recent: string[] = $state((() => { try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]'); } catch { return []; } })());
@@ -25,7 +25,7 @@
 <div class="ep" bind:this={root}>
   <div class="ep-tabs" role="tablist">
     <button type="button" role="tab" aria-selected={tab === 'emoji'} class:on={tab === 'emoji'} onclick={() => (tab = 'emoji')}>{wt('ch_emoji')}</button>
-    <button type="button" role="tab" aria-selected={tab === 'stickers'} class:on={tab === 'stickers'} onclick={() => (tab = 'stickers')}>{wt('ch_stickers_t')}</button>
+    {#if onsticker}<button type="button" role="tab" aria-selected={tab === 'stickers'} class:on={tab === 'stickers'} onclick={() => (tab = 'stickers')}>{wt('ch_stickers_t')}</button>{/if}
   </div>
   {#if tab === 'emoji'}
     <div class="ep-body">
@@ -34,7 +34,7 @@
     </div>
   {:else}
     <div class="ep-packs">{#each packs as p, i}<button type="button" class:on={packIdx === i} onclick={() => (packIdx = i)}>{p.title}</button>{/each}</div>
-    <div class="ep-body"><div class="ep-stk">{#each packs[packIdx]?.stickers ?? [] as s}<button type="button" title={s.emoji} onclick={() => onsticker(s)}><img src={s.file_path} alt={s.emoji} loading="lazy" /></button>{/each}</div></div>
+    <div class="ep-body"><div class="ep-stk">{#each packs[packIdx]?.stickers ?? [] as s}<button type="button" title={s.emoji} onclick={() => onsticker?.(s)}><img src={s.file_path} alt={s.emoji} loading="lazy" /></button>{/each}</div></div>
     <div class="ep-import"><input bind:value={tgUrl} placeholder="t.me/addstickers/…" onkeydown={(e) => { if (e.key === 'Enter') importTg(); }} /><button class="btn sm" disabled={tgBusy || !tgUrl.trim()} onclick={importTg}>{tgBusy ? '…' : wt('ch_add_pack')}</button></div>
   {/if}
 </div>

@@ -11,7 +11,7 @@ import { checkChatText, strictChatModeration } from '../chat-moderation.js';
 import { STICKERS } from '../stickers.js';
 import { audit, hasRole, loadUserById, requireAuth, type AuthUser } from '../auth.js';
 import { bdaySql, notify } from '../notify.js';
-import { channelsFor, chatAccess, dmChannel, isRoom, type Channel } from '../chat-core.js';
+import { channelsFor, chatAccess, dmChannel, DEFAULT_PERMS, isRoom, type Channel, type ChatPerms } from '../chat-core.js';
 import { every } from '../jobs.js';
 import { externalRootOf, orgHooks, orgNodes, subtreeIds } from '../org-core.js';
 
@@ -133,6 +133,8 @@ export async function chatRoutes(app: FastifyInstance) {
   const canModerate = (u: AuthUser, c: Channel) => (isRoom(c) ? c.role === 'owner' || c.role === 'admin' : c.kind === 'saved' ? true : c.kind === 'dm' ? false : hasRole(u, 'manager', 'head', 'hr', 'editor'));
   /** Писать в ленту: в канале — только владелец и администраторы (как в Telegram), подписчики пишут комментарии */
   const canPost = (u: AuthUser, c: Channel) => c.kind !== 'channel' || canModerate(u, c);
+  /** Право участника группы: админам и владельцу — всё, остальным — по настройкам группы */
+  const may = (u: AuthUser, c: Channel, p: keyof ChatPerms) => c.kind !== 'group' || canModerate(u, c) || !!(c.perms ?? DEFAULT_PERMS)[p];
 
   /* ----- список чатов ----- */
   app.get('/api/chat/channels', auth, async (req) => {
@@ -214,8 +216,19 @@ export async function chatRoutes(app: FastifyInstance) {
     if (fields.thread_id) {
       const t = (await q('SELECT id FROM chat_messages WHERE id=$1 AND channel=$2 AND thread_id IS NULL AND system IS NULL', [Number(fields.thread_id), ch])).rows[0];
       if (!t || c.kind !== 'channel') return err(reply, 400, 'no_thread');
+      if (c.comments === false) return err(reply, 403, 'comments_off');
       threadId = Number(t.id);
     } else if (!canPost(u, c)) return err(reply, 403, 'channel_readonly');
+    // права участников группы и медленный режим (админов не касаются)
+    if (!may(u, c, 'send_messages')) return err(reply, 403, 'no_rights');
+    if (files.length && !may(u, c, 'send_media')) return err(reply, 403, 'no_rights_media');
+    if (fields.sticker && !may(u, c, 'send_stickers')) return err(reply, 403, 'no_rights_stickers');
+    if (fields.poll && !may(u, c, 'send_polls')) return err(reply, 403, 'no_rights_polls');
+    if (c.kind === 'group' && (c.slow_mode ?? 0) > 0 && !canModerate(u, c)) {
+      const lastAt = (await q('SELECT created_at FROM chat_messages WHERE channel=$1 AND user_id=$2 AND system IS NULL ORDER BY id DESC LIMIT 1', [ch, u.id])).rows[0]?.created_at;
+      const wait = lastAt ? Math.ceil((new Date(lastAt).getTime() + c.slow_mode! * 1000 - Date.now()) / 1000) : 0;
+      if (wait > 0) return reply.code(429).send({ error: 'slow_mode', wait });
+    }
     const body = fields.body.trim().slice(0, 4096);
     if (strictChatModeration() && fields.sticker && !STICKERS.some((code) => code === fields.sticker)) {
       return err(reply, 415, 'moderation_attachment');
@@ -676,7 +689,7 @@ export async function chatRoutes(app: FastifyInstance) {
 
   /* ----- закреплённое и поиск по истории ----- */
   /* Закреплённое: scope=all — для всех (в личке — любой из двоих, в группе и каналах — с правом модерации), scope=me — только для себя */
-  const canPinAll = (u: AuthUser, c: Channel) => c.kind === 'dm' || canModerate(u, c);
+  const canPinAll = (u: AuthUser, c: Channel) => c.kind === 'dm' || canModerate(u, c) || (c.kind === 'group' && may(u, c, 'pin_messages'));
   app.post('/api/chat/message/:id/pin', auth, async (req, reply) => {
     const id = Number((req.params as any).id), u = req.user!, b = (req.body ?? {}) as { pinned?: boolean; scope?: string };
     const m = (await q('SELECT channel,pinned_at FROM chat_messages WHERE id=$1 AND system IS NULL', [id])).rows[0];
@@ -843,7 +856,11 @@ export async function chatRoutes(app: FastifyInstance) {
         FROM chat_messages m LEFT JOIN chat_files f ON f.message_id=m.id
         WHERE m.channel=$1 AND m.system IS NULL AND m.thread_id IS NULL`, [ch])).rows[0];
       const about = isRoom(c) ? (await q('SELECT about FROM chats WHERE channel=$1', [ch])).rows[0]?.about ?? '' : '';
-      return { virtual: false, about, role: c.role, count: r.rows.length, online: r.rows.filter((m) => m.online).length, members: r.rows, media };
+      const admin = canModerate(req.user!, c);
+      // в канале список подписчиков видят только администраторы (как в Telegram), остальным — только админы канала
+      const shown = c.kind === 'channel' && !admin ? r.rows.filter((m) => m.role !== 'member') : r.rows;
+      const settings = isRoom(c) ? { perms: c.perms, slow_mode: c.slow_mode, sign_posts: c.sign_posts, comments: c.comments, photo_v: c.photo_v } : null;
+      return { virtual: false, about, role: c.role, can_manage: admin, count: r.rows.length, online: r.rows.filter((m) => m.online).length, members: shown, media, settings };
     }
     if (c.kind === 'saved') return { virtual: false, count: 1, members: [], media: null };
     // общий канал, отдел, внешнее подразделение: состав задаёт дерево компании
@@ -855,7 +872,8 @@ export async function chatRoutes(app: FastifyInstance) {
   });
 
   app.post('/api/chat/:ch/members', auth, async (req, reply) => {
-    const c = await groupOf(req, reply, 'admin'); if (!c) return;
+    const c = await groupOf(req, reply); if (!c) return;
+    if (!canModerate(req.user!, c) && !(c.kind === 'group' && c.perms?.add_members)) return err(reply, 403, 'forbidden');
     if (c.archived) return err(reply, 409, 'archived');
     const u = req.user!, ch = c.id;
     const ids = await reachable(u, Array.isArray((req.body as any)?.user_ids) ? (req.body as any).user_ids.map(Number).filter(Boolean).slice(0, 100) : []);
@@ -912,15 +930,114 @@ export async function chatRoutes(app: FastifyInstance) {
     const r = await q(`UPDATE chat_members SET role=$3 WHERE channel=$1 AND user_id=$2 AND left_at IS NULL AND role<>'owner' RETURNING user_id`, [c.id, Number(b.user_id), b.role]);
     return r.rows.length ? { ok: true } : err(reply, 404, 'not_found');
   });
+  /* Настройки группы и канала: название и описание (админы или участники с правом), права, медленный режим, подпись и комментарии (админы) */
+  const SLOW = [0, 10, 30, 60, 300, 900, 3600];
   app.patch('/api/chat/:ch', auth, async (req, reply) => {
-    const c = await groupOf(req, reply, 'admin'); if (!c) return;
-    const name = String((req.body as any)?.name ?? '').trim().slice(0, 60);
-    if (!name) return err(reply, 400, 'invalid');
-    if (typeof (req.body as any)?.about === 'string') await q('UPDATE chats SET about=$2 WHERE channel=$1', [c.id, (req.body as any).about.trim().slice(0, 255)]);
-    if (name === c.name_ru) return { ok: true };
-    await q('UPDATE chats SET name=$2 WHERE channel=$1', [c.id, name]);
-    await sysMsg(c.id, req.user!.id, { type: 'renamed', actor: req.user!.name, name });
+    const c = await groupOf(req, reply); if (!c) return;
+    const u = req.user!, b = (req.body ?? {}) as any, admin = canModerate(u, c);
+    if (!admin && !(c.kind === 'group' && c.perms?.change_info)) return err(reply, 403, 'forbidden');
+    const adminOnly = ['perms', 'slow_mode', 'sign_posts', 'comments'].some((k) => k in b);
+    if (adminOnly && !admin) return err(reply, 403, 'forbidden');
+    if ('name' in b) {
+      const name = String(b.name ?? '').trim().slice(0, 60);
+      if (!name) return err(reply, 400, 'invalid');
+      if (name !== c.name_ru) {
+        await q('UPDATE chats SET name=$2 WHERE channel=$1', [c.id, name]);
+        await sysMsg(c.id, u.id, { type: 'renamed', actor: u.name, name });
+      }
+    }
+    if (typeof b.about === 'string') await q('UPDATE chats SET about=$2 WHERE channel=$1', [c.id, b.about.trim().slice(0, 255)]);
+    if (b.perms && typeof b.perms === 'object') {
+      const p: ChatPerms = { ...(c.perms ?? DEFAULT_PERMS) };
+      for (const k of Object.keys(DEFAULT_PERMS) as (keyof ChatPerms)[]) if (typeof b.perms[k] === 'boolean') p[k] = b.perms[k];
+      await q('UPDATE chats SET perms=$2 WHERE channel=$1', [c.id, JSON.stringify(p)]);
+    }
+    if ('slow_mode' in b) {
+      if (!SLOW.includes(Number(b.slow_mode))) return err(reply, 400, 'invalid');
+      await q('UPDATE chats SET slow_mode=$2 WHERE channel=$1', [c.id, Number(b.slow_mode)]);
+    }
+    if (typeof b.sign_posts === 'boolean') await q('UPDATE chats SET sign_posts=$2 WHERE channel=$1', [c.id, b.sign_posts]);
+    if (typeof b.comments === 'boolean') await q('UPDATE chats SET comments=$2 WHERE channel=$1', [c.id, b.comments]);
+    chatChanged(c.id);
+    chatBus.emit(`chat:${c.id}`, { type: 'settings', channel: c.id });
     return { ok: true };
+  });
+  // фото группы или канала: картинка до 2 МБ
+  app.post('/api/chat/:ch/photo', auth, async (req, reply) => {
+    const c = await groupOf(req, reply); if (!c) return;
+    if (!canModerate(req.user!, c) && !(c.kind === 'group' && c.perms?.change_info)) return err(reply, 403, 'forbidden');
+    if (!req.isMultipart()) return err(reply, 400, 'no_file');
+    const f = await req.file({ limits: { fileSize: 2 * 1024 * 1024 + 1 } });
+    if (!f) return err(reply, 400, 'no_file');
+    const buf = await f.toBuffer();
+    if (!IMAGE.test(f.mimetype) || buf.length > 2 * 1024 * 1024) return err(reply, 400, 'bad_type');
+    await q(`INSERT INTO chat_photos(channel,mime,data) VALUES($1,$2,$3) ON CONFLICT (channel) DO UPDATE SET mime=$2,data=$3`, [c.id, f.mimetype, buf]);
+    const v = (await q('UPDATE chats SET photo_v=photo_v+1 WHERE channel=$1 RETURNING photo_v', [c.id])).rows[0].photo_v;
+    await sysMsg(c.id, req.user!.id, { type: 'photo', actor: req.user!.name });
+    chatChanged(c.id);
+    return { ok: true, photo_v: v };
+  });
+  app.delete('/api/chat/:ch/photo', auth, async (req, reply) => {
+    const c = await groupOf(req, reply); if (!c) return;
+    if (!canModerate(req.user!, c) && !(c.kind === 'group' && c.perms?.change_info)) return err(reply, 403, 'forbidden');
+    await q('DELETE FROM chat_photos WHERE channel=$1', [c.id]);
+    await q('UPDATE chats SET photo_v=0 WHERE channel=$1', [c.id]);
+    chatChanged(c.id);
+    return { ok: true };
+  });
+  app.get('/api/chat/:ch/photo', auth, async (req, reply) => {
+    const ch = (req.params as any).ch;
+    if (!(await chatAccess(req.user!, ch))) return err(reply, 404, 'not_found');
+    const r = (await q('SELECT mime,data FROM chat_photos WHERE channel=$1', [ch])).rows[0];
+    if (!r) return err(reply, 404, 'not_found');
+    reply.header('content-type', r.mime).header('cache-control', 'private, max-age=86400');
+    return reply.send(r.data);
+  });
+  // передать владение: бывший владелец становится администратором
+  app.post('/api/chat/:ch/transfer', auth, async (req, reply) => {
+    const c = await groupOf(req, reply, 'owner'); if (!c) return;
+    const to = Number((req.body as any)?.user_id);
+    const t = (await q(`SELECT 1 FROM chat_members m JOIN users u ON u.id=m.user_id AND u.active WHERE m.channel=$1 AND m.user_id=$2 AND m.left_at IS NULL`, [c.id, to])).rowCount;
+    if (!t || to === req.user!.id) return err(reply, 400, 'invalid');
+    await tx(async (cl) => {
+      await cl.query(`UPDATE chat_members SET role='admin' WHERE channel=$1 AND user_id=$2`, [c.id, req.user!.id]);
+      await cl.query(`UPDATE chat_members SET role='owner' WHERE channel=$1 AND user_id=$2`, [c.id, to]);
+      await cl.query('UPDATE chats SET owner_id=$2 WHERE channel=$1', [c.id, to]);
+    });
+    await sysMsg(c.id, req.user!.id, { type: 'owner', actor: req.user!.name, names: await nameOf([to]) });
+    chatChanged(c.id);
+    return { ok: true };
+  });
+  // удалить группу или канал у всех (только владелец): участники выходят, переписка уходит в архив и больше никому не видна
+  app.delete('/api/chat/:ch', auth, async (req, reply) => {
+    const c = await groupOf(req, reply, 'owner'); if (!c) return;
+    await q('UPDATE chat_members SET left_at=now() WHERE channel=$1 AND left_at IS NULL', [c.id]);
+    await q('UPDATE chats SET archived=true WHERE channel=$1', [c.id]);
+    await q('DELETE FROM chat_pinned_chats WHERE channel=$1', [c.id]);
+    await audit(req, 'chat_delete', c.id);
+    chatChanged(c.id);
+    return { ok: true };
+  });
+
+  /* Карточка человека для чата (как профиль в Telegram): должность, отдел, телефон, день рождения, общие группы */
+  app.get('/api/chat/user/:id', auth, async (req, reply) => {
+    const u = req.user!, id = Number((req.params as any).id);
+    if (!Number.isInteger(id) || id < 1) return err(reply, 404, 'not_found');
+    if (id !== u.id && !(await reachable(u, [id])).length) return err(reply, 404, 'not_found');
+    const p = (await q(`SELECT u.id,u.name,u.position,u.phone,u.status,u.avatar_v,to_char(u.birthday,'DD.MM') AS birthday,
+                               d.name_ru AS dept_ru,d.name_uz AS dept_uz,
+                               (u.show_presence AND u.activity_at > now() - interval '2 minutes') AS online,
+                               NOT u.show_presence AS recently,
+                               CASE WHEN u.show_presence THEN date_trunc('minute',u.last_active_at) END AS last_active_at
+                          FROM users u LEFT JOIN departments d ON d.id=u.dept_id WHERE u.id=$1 AND u.active`, [id])).rows[0];
+    if (!p) return err(reply, 404, 'not_found');
+    const common = (await q(`SELECT c.channel AS id,c.kind,c.name,c.photo_v FROM chats c
+                               JOIN chat_members a ON a.channel=c.channel AND a.user_id=$1 AND a.left_at IS NULL
+                               JOIN chat_members b ON b.channel=c.channel AND b.user_id=$2 AND b.left_at IS NULL
+                              WHERE c.kind IN ('group','channel') AND NOT c.archived ORDER BY c.name LIMIT 50`, [u.id, id])).rows;
+    const dm = id === u.id ? null : dmChannel(u.id, id);
+    const hasDm = dm ? (await q('SELECT 1 FROM chat_members WHERE channel=$1 AND user_id=$2 AND left_at IS NULL', [dm, u.id])).rowCount! > 0 : false;
+    return { user: p, common, dm: hasDm ? dm : null };
   });
   // архив: владелец группы; админ портала может архивировать группу как модератор, не читая её
   app.post('/api/chat/:ch/archive', auth, async (req, reply) => {

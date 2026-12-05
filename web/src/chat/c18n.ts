@@ -54,6 +54,18 @@ const ru: Record<string, string> = {
   ch_sch_evening: 'Сегодня в 18:00', ch_sch_hour: 'Через час', ch_sch_morning: 'Завтра в 9:00', ch_sch_send_at: 'Отправить {t}', ch_send: 'Отправить', ch_send_now: 'Отправить сейчас',
   ch_send_silent: 'Отправить без звука', ch_silent_short: 'без звука', ch_subscribers_n: 'Подписчиков: {n}',
   ch_sys_created_channel: '{a} создал(а) канал «{n}»',
+  ch_perm_media: 'Отправлять фото, видео и файлы', ch_perm_stickers: 'Отправлять стикеры', ch_perm_polls: 'Создавать опросы', ch_slow_off: 'Выкл.',
+  ch_admins_hint: 'Администраторы могут менять сведения, права, закреплять и удалять сообщения, управлять участниками.', ch_birthday: 'День рождения', ch_call: 'Позвонить',
+  ch_channel_info: 'Информация о канале', ch_channel_name: 'Название канала', ch_channel_type: 'Тип канала', ch_comments_hint: 'Подписчики смогут обсуждать посты',
+  ch_delete_channel: 'Удалить канал', ch_delete_channel_q: 'Удалить канал для всех подписчиков? Это нельзя отменить.', ch_delete_group: 'Удалить группу',
+  ch_delete_group_q: 'Удалить группу для всех участников? Это нельзя отменить.', ch_dept: 'Отдел', ch_edit_channel: 'Изменить канал', ch_edit_group: 'Изменить группу',
+  ch_hour: 'ч', ch_min: 'мин', ch_sec: 'сек', ch_leave_channel_q: 'Покинуть канал?', ch_leave_q: 'Выйти из группы?', ch_open_profile: 'Профиль', ch_common_groups: 'Общие группы: {n}',
+  ch_perms_hint: 'Что могут делать участники группы. Администраторы могут всё.', ch_phone: 'Телефон', ch_position: 'Должность', ch_remove_photo: 'Удалить фото',
+  ch_remove_q: 'Исключить {n}?', ch_remove_sub: 'Удалить из канала', ch_set_photo: 'Выбрать фото', ch_sign_hint: 'Под постом будет имя автора', ch_sign_posts: 'Подписывать сообщения',
+  ch_slow_hint: 'Как часто участник может писать', ch_slow_mode: 'Медленный режим', ch_status: 'Статус', ch_transfer: 'Передать права владельца',
+  ch_transfer_q: 'Передать владение {n}? Вы останетесь администратором.', ch_user_info: 'Информация', ch_write: 'Написать', ch_you: 'вы',
+  ch_slow_wait: 'Медленный режим: следующее сообщение через {n} сек', ch_no_rights: 'Администраторы ограничили отправку сообщений', ch_no_rights_media: 'Отправка медиа ограничена администраторами',
+  ch_comments_off: 'Комментарии выключены', ch_sys_photo: '{a} обновил(а) фото', ch_sys_owner: '{a} передал(а) права владельца: {names}',
 };
 
 const uz: Record<string, string> = {
@@ -112,6 +124,18 @@ const uz: Record<string, string> = {
   ch_sch_evening: 'Bugun 18:00 da', ch_sch_hour: 'Bir soatdan keyin', ch_sch_morning: 'Ertaga 9:00 da', ch_sch_send_at: '{t} da yuborish', ch_send: 'Yuborish', ch_send_now: 'Hozir yuborish',
   ch_send_silent: 'Ovozsiz yuborish', ch_silent_short: 'ovozsiz', ch_subscribers_n: 'Obunachilar: {n}',
   ch_sys_created_channel: '{a} «{n}» kanalini yaratdi',
+  ch_perm_media: 'Rasm, video va fayl yuborish', ch_perm_stickers: 'Stiker yuborish', ch_perm_polls: 'So‘rovnoma yaratish', ch_slow_off: 'O‘chiq',
+  ch_admins_hint: 'Adminlar ma’lumot va ruxsatlarni o‘zgartiradi, xabarlarni qadaydi va o‘chiradi, a’zolarni boshqaradi.', ch_birthday: 'Tug‘ilgan kun', ch_call: 'Qo‘ng‘iroq',
+  ch_channel_info: 'Kanal haqida', ch_channel_name: 'Kanal nomi', ch_channel_type: 'Kanal turi', ch_comments_hint: 'Obunachilar postlarni muhokama qila oladi',
+  ch_delete_channel: 'Kanalni o‘chirish', ch_delete_channel_q: 'Kanal barcha obunachilar uchun o‘chirilsinmi? Buni qaytarib bo‘lmaydi.', ch_delete_group: 'Guruhni o‘chirish',
+  ch_delete_group_q: 'Guruh barcha a’zolar uchun o‘chirilsinmi? Buni qaytarib bo‘lmaydi.', ch_dept: 'Bo‘lim', ch_edit_channel: 'Kanalni tahrirlash', ch_edit_group: 'Guruhni tahrirlash',
+  ch_hour: 'soat', ch_min: 'daq', ch_sec: 'son', ch_leave_channel_q: 'Kanaldan chiqasizmi?', ch_leave_q: 'Guruhdan chiqasizmi?', ch_open_profile: 'Profil', ch_common_groups: 'Umumiy guruhlar: {n}',
+  ch_perms_hint: 'Guruh a’zolari nima qila oladi. Adminlar hammasini qila oladi.', ch_phone: 'Telefon', ch_position: 'Lavozim', ch_remove_photo: 'Rasmni o‘chirish',
+  ch_remove_q: '{n} chiqarilsinmi?', ch_remove_sub: 'Kanaldan chiqarish', ch_set_photo: 'Rasm tanlash', ch_sign_hint: 'Post ostida muallif ismi ko‘rinadi', ch_sign_posts: 'Xabarlarni imzolash',
+  ch_slow_hint: 'A’zo qanchalik tez-tez yoza oladi', ch_slow_mode: 'Sekin rejim', ch_status: 'Holat', ch_transfer: 'Egalikni topshirish',
+  ch_transfer_q: 'Egalik {n}ga topshirilsinmi? Siz admin bo‘lib qolasiz.', ch_user_info: 'Ma’lumot', ch_write: 'Yozish', ch_you: 'siz',
+  ch_slow_wait: 'Sekin rejim: keyingi xabar {n} soniyadan keyin', ch_no_rights: 'Adminlar xabar yuborishni cheklagan', ch_no_rights_media: 'Media yuborish adminlar tomonidan cheklangan',
+  ch_comments_off: 'Izohlar o‘chirilgan', ch_sys_photo: '{a} rasmni yangiladi', ch_sys_owner: '{a} egalikni topshirdi: {names}',
 };
 
 addWords(ru, uz);
