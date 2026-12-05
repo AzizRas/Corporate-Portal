@@ -24,7 +24,7 @@ import { EventEmitter } from 'node:events';
 export const chatBus = new EventEmitter();
 chatBus.setMaxListeners(1000);
 
-const MSG_SELECT = `SELECT m.id,m.body,m.created_at,m.edited_at,m.user_id,m.reply_to,m.mentions,m.system,m.sticker,m.fwd_from,(m.pinned_at IS NOT NULL) AS pinned,
+const MSG_SELECT = `SELECT m.id,m.body,m.created_at,m.edited_at,m.user_id,m.reply_to,m.mentions,m.system,m.sticker,m.fwd_from,(m.pinned_at IS NOT NULL) AS pinned,m.pinned_at AS pinned_at_ts,
        u.name AS author,u.avatar_v,u.status,u.position AS author_position,NOT u.active AS former,${bdaySql('u')} AS bday,
        rp.body AS reply_body, ru.name AS reply_author,
        CASE WHEN f.id IS NULL THEN NULL ELSE json_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size,'voice',f.voice,'duration_ms',f.duration_ms,'waveform',f.waveform) END AS file,
@@ -73,6 +73,12 @@ const markRead = async (uid: number, ch: string, id: number) => {
 let hooked = false;
 const typing = new Map<string, Map<number, ReturnType<typeof setTimeout>>>();
 const chatChanged = (ch: string) => chatBus.emit('change', ch);
+/** Событие в поток чата вместе с самим сообщением: клиенту не нужно перезапрашивать историю (реакции — с id людей, has_mine он считает сам) */
+async function emitMsg(type: 'new_msg' | 'edit_msg' | 'reaction' | 'pin', ch: string, id: number, extra: Record<string, unknown> = {}) {
+  const row = (await q(`${MSG_SELECT} WHERE m.id=$1`, [id])).rows[0];
+  if (!row) return;
+  chatBus.emit(`chat:${ch}`, { type, channel: ch, messageId: id, message: { ...row, sticker: readSticker(row.sticker), reply_body: row.reply_body ? String(row.reply_body).slice(0, 140) : null }, ...extra });
+}
 
 export async function chatRoutes(app: FastifyInstance) {
   const auth = { preHandler: requireAuth };
@@ -132,7 +138,8 @@ export async function chatRoutes(app: FastifyInstance) {
     let rows = r.rows;
     const more = !after && rows.length > limit;
     if (more) rows = rows.slice(1);
-    const msgs = rows.map((m) => shape(m, u.id));
+    const mine = new Set((await q(`SELECT p.message_id FROM chat_user_pins p JOIN chat_messages m ON m.id=p.message_id WHERE p.user_id=$1 AND m.channel=$2`, [u.id, ch])).rows.map((r) => Number(r.message_id)));
+    const msgs = rows.map((m) => { const x = shape(m, u.id); return mine.has(Number(x.id)) ? { ...x, pinned: true, pinned_me: true } : x; });
     // last_read — до какого сообщения читатель дочитал ДО этого открытия: по нему клиент ставит черту «Непрочитанные»
     const lastRead = !after && !before ? Number((await q('SELECT last_id FROM chat_reads WHERE user_id=$1 AND channel=$2', [u.id, ch])).rows[0]?.last_id ?? 0) : null;
     if (msgs.length && !before) await markRead(u.id, ch, msgs[msgs.length - 1].id);
@@ -217,12 +224,12 @@ export async function chatRoutes(app: FastifyInstance) {
       void pushTo([c.peer.id], { title: u.name, body: preview, url: `/${link}` }, { kind: 'chat', channel: ch });
     }
     chatChanged(ch);
-    chatBus.emit(`chat:${ch}`, { type: 'new_msg', channel: ch, messageId: id });
+    await emitMsg('new_msg', ch, id, { client_id: typeof (fields as any).client_id === 'string' ? (fields as any).client_id.slice(0, 40) : undefined });
     return { ok: true, id };
   }
   app.post('/api/chat/:ch', auth, async (req, reply) => {
     const b = (req.body ?? {}) as { body?: string; reply_to?: number; mentions?: number[]; sticker?: any; fwd_from?: string };
-    return post(req, reply, (req.params as any).ch, { body: String(b.body ?? ''), reply_to: b.reply_to, mentions: b.mentions, sticker: b.sticker });
+    return post(req, reply, (req.params as any).ch, { body: String(b.body ?? ''), reply_to: b.reply_to, mentions: b.mentions, sticker: b.sticker, client_id: (b as any).client_id } as any);
   });
 
   /* SSE поток для мгновенного получения сообщений (Real-Time) */
@@ -260,7 +267,7 @@ export async function chatRoutes(app: FastifyInstance) {
     const blocked = await moderationError(reply, newBody);
     if (blocked) return;
     await q('UPDATE chat_messages SET body=$2, edited_at=now(), touched_at=now() WHERE id=$1', [id, newBody]);
-    chatBus.emit(`chat:${m.channel}`, { type: 'edit_msg', channel: m.channel, messageId: id, body: newBody });
+    await emitMsg('edit_msg', m.channel, id);
     return { ok: true };
   }
 
@@ -285,7 +292,7 @@ export async function chatRoutes(app: FastifyInstance) {
       await client.query('UPDATE chat_messages SET touched_at=now() WHERE id=$1', [id]);
       return !removed.rowCount;
     });
-    chatBus.emit(`chat:${m.channel}`, { type: 'reaction', channel: m.channel, messageId: id });
+    await emitMsg('reaction', m.channel, id);
     return { ok: true, active: on, on };
   }
 
@@ -456,22 +463,67 @@ export async function chatRoutes(app: FastifyInstance) {
   });
 
   /* ----- закреплённое и поиск по истории ----- */
+  /* Закреплённое: scope=all — для всех (в личке — любой из двоих, в группе и каналах — с правом модерации), scope=me — только для себя */
+  const canPinAll = (u: AuthUser, c: Channel) => c.kind === 'dm' || canModerate(u, c);
   app.post('/api/chat/message/:id/pin', auth, async (req, reply) => {
-    const id = Number((req.params as any).id), u = req.user!;
+    const id = Number((req.params as any).id), u = req.user!, b = (req.body ?? {}) as { pinned?: boolean; scope?: string };
     const m = (await q('SELECT channel,pinned_at FROM chat_messages WHERE id=$1 AND system IS NULL', [id])).rows[0];
     if (!m) return err(reply, 404, 'not_found');
     const c = await chatAccess(u, m.channel);
     if (!c) return err(reply, 403, 'forbidden');
-    if (!(c.kind === 'dm' || canModerate(u, c))) return err(reply, 403, 'forbidden');
-    const pin = (req.body as any)?.pinned ?? !m.pinned_at;
-    await q('UPDATE chat_messages SET pinned_at=$2, pinned_by=$3 WHERE id=$1', [id, pin ? new Date() : null, pin ? u.id : null]);
-    return { ok: true, pinned: !!pin };
+    const mineRow = (await q('SELECT 1 FROM chat_user_pins WHERE user_id=$1 AND message_id=$2', [u.id, id])).rowCount;
+    // без scope — как раньше: переключить «для всех»; снять — то закрепление, что есть (своё снимается всегда)
+    const scope = b.scope === 'me' ? 'me' : b.scope === 'all' ? 'all' : (b.pinned === false && mineRow && !m.pinned_at ? 'me' : 'all');
+    if (scope === 'me') {
+      const pin = b.pinned ?? !mineRow;
+      if (pin) await q('INSERT INTO chat_user_pins(user_id,message_id) VALUES($1,$2) ON CONFLICT DO NOTHING', [u.id, id]);
+      else await q('DELETE FROM chat_user_pins WHERE user_id=$1 AND message_id=$2', [u.id, id]);
+      return { ok: true, pinned: !!pin, scope };
+    }
+    if (!canPinAll(u, c)) return err(reply, 403, 'forbidden');
+    const pin = b.pinned ?? !m.pinned_at;
+    await q('UPDATE chat_messages SET pinned_at=$2, pinned_by=$3, touched_at=now() WHERE id=$1', [id, pin ? new Date() : null, pin ? u.id : null]);
+    if (pin) await q('DELETE FROM chat_user_pins WHERE user_id=$1 AND message_id=$2', [u.id, id]);
+    await emitMsg('pin', m.channel, id);
+    return { ok: true, pinned: !!pin, scope };
   });
   app.get('/api/chat/:ch/pins', auth, async (req, reply) => {
-    const ch = (req.params as any).ch;
-    if (!(await chatAccess(req.user!, ch))) return err(reply, 403, 'forbidden');
-    return { messages: (await q(`${MSG_SELECT} WHERE m.channel=$1 AND m.pinned_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$2) ORDER BY m.pinned_at DESC LIMIT 50`, [ch, req.user!.id])).rows.map((m) => shape(m, req.user!.id)) };
+    const ch = (req.params as any).ch, u = req.user!;
+    const c = await chatAccess(u, ch);
+    if (!c) return err(reply, 403, 'forbidden');
+    const rows = (await q(`SELECT x.*, up.pinned_at AS my_pinned_at FROM (${MSG_SELECT} WHERE m.channel=$1
+                              AND (m.pinned_at IS NOT NULL OR EXISTS (SELECT 1 FROM chat_user_pins p WHERE p.message_id=m.id AND p.user_id=$2))
+                              AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$2)) x
+                            LEFT JOIN chat_user_pins up ON up.message_id=x.id AND up.user_id=$2
+                           ORDER BY GREATEST(x.pinned_at_ts, up.pinned_at) DESC NULLS LAST LIMIT 100`, [ch, u.id])).rows;
+    return { messages: rows.map((m) => ({ ...shape(m, u.id), scope: m.pinned ? 'all' : 'me' })), can_pin_all: canPinAll(u, c) };
   });
+  app.post('/api/chat/:ch/pins/clear', auth, async (req, reply) => {
+    const ch = (req.params as any).ch, u = req.user!;
+    const c = await chatAccess(u, ch);
+    if (!c) return err(reply, 403, 'forbidden');
+    await q(`DELETE FROM chat_user_pins p USING chat_messages m WHERE m.id=p.message_id AND p.user_id=$1 AND m.channel=$2`, [u.id, ch]);
+    if (canPinAll(u, c)) await q(`UPDATE chat_messages SET pinned_at=NULL, pinned_by=NULL, touched_at=now() WHERE channel=$1 AND pinned_at IS NOT NULL`, [ch]);
+    chatBus.emit(`chat:${ch}`, { type: 'pins', channel: ch });
+    return { ok: true };
+  });
+  /* Прочитано до сообщения — клиент шлёт сам, когда новое пришло потоком, без перезапроса истории */
+  app.post('/api/chat/:ch/read', auth, async (req, reply) => {
+    const ch = (req.params as any).ch, id = Number((req.body as any)?.last_id) || 0;
+    if (!(await chatAccess(req.user!, ch))) return err(reply, 403, 'forbidden');
+    const max = Number((await q('SELECT max(id) AS id FROM chat_messages WHERE channel=$1', [ch])).rows[0]?.id ?? 0);
+    if (id > 0) await markRead(req.user!.id, ch, Math.min(id, max));
+    return { ok: true };
+  });
+  /* Очистить историю у себя (как в Telegram «Clear history» без галочки «у всех») */
+  app.post('/api/chat/:ch/clear', auth, async (req, reply) => {
+    const ch = (req.params as any).ch, u = req.user!;
+    if (!(await chatAccess(u, ch))) return err(reply, 403, 'forbidden');
+    const r = await q(`INSERT INTO chat_hidden(user_id,message_id) SELECT $1,id FROM chat_messages WHERE channel=$2 ON CONFLICT DO NOTHING`, [u.id, ch]);
+    await q(`DELETE FROM chat_user_pins p USING chat_messages m WHERE m.id=p.message_id AND p.user_id=$1 AND m.channel=$2`, [u.id, ch]);
+    return { ok: true, hidden: r.rowCount };
+  });
+
   /* Медиа, файлы, голосовые и ссылки чата — для раздела «Информация» (как вкладки в Telegram); по 60, листание по before */
   app.get('/api/chat/:ch/media', auth, async (req, reply) => {
     const ch = (req.params as any).ch, u = req.user!, qs = req.query as any;
@@ -671,10 +723,15 @@ export async function chatRoutes(app: FastifyInstance) {
     const ch = (req.params as any).ch;
     if (!(await chatAccess(req.user!, ch))) return err(reply, 403, 'forbidden');
     const mute = (req.body as any)?.muted !== false;
-    await q(`INSERT INTO notify_prefs(user_id,muted) VALUES($1,$3::text[]) ON CONFLICT (user_id) DO UPDATE SET muted =
-             CASE WHEN $4 THEN (SELECT array_agg(DISTINCT x) FROM unnest(array_append(notify_prefs.muted,$2)) x) ELSE array_remove(notify_prefs.muted,$2) END`,
-      [req.user!.id, ch, mute ? [ch] : [], mute]);
-    return { ok: true, muted: mute };
+    // for_sec — на время (час, 8 часов, сутки, неделя…), без него — навсегда
+    const sec = Number((req.body as any)?.for_sec) || 0;
+    const until = mute && sec > 0 ? new Date(Date.now() + Math.min(sec, 366 * 86400) * 1000).toISOString() : null;
+    await q(`INSERT INTO notify_prefs(user_id,muted,mute_until) VALUES($1,$3::text[], CASE WHEN $5::text IS NULL THEN '{}'::jsonb ELSE jsonb_build_object($2::text,$5::text) END)
+             ON CONFLICT (user_id) DO UPDATE SET
+               muted = CASE WHEN $4 THEN (SELECT array_agg(DISTINCT x) FROM unnest(array_append(notify_prefs.muted,$2)) x) ELSE array_remove(notify_prefs.muted,$2) END,
+               mute_until = CASE WHEN $5::text IS NULL THEN notify_prefs.mute_until - $2::text ELSE notify_prefs.mute_until || jsonb_build_object($2::text,$5::text) END`,
+      [req.user!.id, ch, mute ? [ch] : [], mute, until]);
+    return { ok: true, muted: mute, until };
   });
   const PREFS = `SELECT chat,mentions,news,to_char(quiet_from,'HH24:MI') AS quiet_from,to_char(quiet_to,'HH24:MI') AS quiet_to,muted FROM notify_prefs WHERE user_id=$1`;
   const DEFAULT_PREFS = { chat: true, mentions: true, news: true, quiet_from: null, quiet_to: null, muted: [] as string[] };

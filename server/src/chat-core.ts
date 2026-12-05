@@ -6,18 +6,26 @@ import { externalRootOf, orgNodes } from './org-core.js';
 export type ChatKind = 'company' | 'dept' | 'ext' | 'dm' | 'group';
 export interface Channel {
   id: string; kind: ChatKind; name_ru: string; name_uz: string; archived: boolean;
-  role?: 'owner' | 'admin' | 'member'; peer?: { id: number; name: string; avatar_v: number; active: boolean }; muted: boolean;
+  role?: 'owner' | 'admin' | 'member'; peer?: { id: number; name: string; avatar_v: number; active: boolean }; muted: boolean; muted_until?: string | null;
 }
 export interface ChatUser { id: number; dept_id: number | null; node_id?: number | null; roles: string[]; external?: string[] | null }
 
 export const dmChannel = (a: number, b: number) => `dm:${Math.min(a, b)}:${Math.max(a, b)}`;
 
+/** Чат отключён: в списке muted и (нет срока или срок ещё не прошёл). Срок хранится в mute_until по каналу. */
+export function isMuted(prefs: { muted?: string[] | null; mute_until?: Record<string, string> | null } | null | undefined, ch: string): boolean {
+  if (!prefs?.muted?.includes(ch)) return false;
+  const until = prefs.mute_until?.[ch];
+  return !until || new Date(until).getTime() > Date.now();
+}
+export const mutedUntil = (prefs: { muted?: string[] | null; mute_until?: Record<string, string> | null } | null | undefined, ch: string): string | null =>
+  isMuted(prefs, ch) ? prefs?.mute_until?.[ch] ?? null : null;
+
 export async function channelsFor(u: ChatUser): Promise<Channel[]> {
   const out: Channel[] = [];
   const staff = u.roles.includes('admin') || u.roles.includes('hr');
-  const prefs = (await q('SELECT muted FROM notify_prefs WHERE user_id=$1', [u.id])).rows[0];
-  const muted = new Set<string>(prefs?.muted ?? []);
-  const push = (c: Omit<Channel, 'muted'>) => out.push({ ...c, muted: muted.has(c.id) });
+  const prefs = (await q('SELECT muted,mute_until FROM notify_prefs WHERE user_id=$1', [u.id])).rows[0];
+  const push = (c: Omit<Channel, 'muted'>) => out.push({ ...c, muted: isMuted(prefs, c.id), muted_until: mutedUntil(prefs, c.id) });
   if (!u.external) {
     push({ id: 'general', kind: 'company', name_ru: 'Общий', name_uz: 'Umumiy', archived: false });
     for (const d of (await q('SELECT id,code,name_ru,name_uz FROM departments ORDER BY id')).rows)

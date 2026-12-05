@@ -1,6 +1,5 @@
 // Тексты волн A–E: меню по группам, поиск, центр уведомлений, ЗП в профиле, структура, чат, ИИ, обучение портала. Узбекский — латиница (перевод проверить носителем).
 import { app } from './state.svelte';
-
 const ru: Record<string, string> = {
   // кнопка «Отпуска» на странице команды и оценки ответов ИИ (подписи меню — ниже: n2_*, hs_*, i2_*, m_*, ai_*, mt_*)
   i_leaves: 'Отпуска', af_helpful: 'Полезно', af_not: 'Не помогло', af_thanks: 'Спасибо за оценку',
@@ -25,28 +24,7 @@ const ru: Record<string, string> = {
   ck_panel: 'Откройте панель команды', ck_task: 'Поставьте задачу сотруднику', ck_assistant: 'Разберите ситуацию в «Школе руководителя»', ck_queue: 'Загляните во «Входящие»', ck_structure: 'Откройте структуру компании', ck_admin: 'Загляните в «Управление»', ck_editor: 'Попробуйте ИИ-редактор', ck_training: 'Откройте обучение',
   ts_title: 'Обучение порталу: где застревают', ts_started: 'начали', ts_done: 'прошли', ts_skipped: 'пропустили', ts_restarts: 'повторов', ts_reached: 'дошли', ts_skip_here: 'пропустили здесь', ts_pages: 'Какие разделы открывают', ts_misses: 'Вопросы «как сделать», на которые нет инструкции', ts_none: 'Данных пока нет', ts_users: 'Сотрудников', ts_pending: 'ещё не проходили',
   // чат
-  ch_company: 'Общие', ch_groups: 'Группы', ch_dms: 'Личные', ch_archive: 'Архив', ch_new: 'Новый чат', ch_new_dm: 'Личный', ch_new_group: 'Группа', ch_name: 'Название группы', ch_pick: 'Участники',
-  ch_search_ppl: 'Найти человека…', ch_create: 'Создать', ch_members: 'Участники', ch_pins: 'Закреплённое', ch_search: 'Поиск по чату', ch_search_ph: 'Найти в этом чате…', ch_mute: 'Не уведомлять', ch_unmute: 'Включить уведомления',
-  ch_leave: 'Выйти из группы', ch_archive_do: 'В архив', ch_unarchive: 'Из архива', ch_rename: 'Переименовать', ch_attach: 'Прикрепить файл', ch_file_err: 'Файл не принят (до 10 МБ; изображения, PDF, документы, архивы).',
-  ch_older: 'Показать ранее', ch_pin: 'Закрепить', ch_unpin: 'Открепить', ch_former: 'бывший сотрудник', ch_archived_note: 'Группа в архиве: можно только читать.', ch_gone_note: 'Сотрудник больше не работает в компании — писать ему нельзя.',
-  ch_role_owner: 'владелец', ch_role_admin: 'админ', ch_role_member: 'участник', ch_make_admin: 'Сделать админом', ch_make_member: 'Снять админа', ch_remove: 'Исключить', ch_add: 'Добавить участников', ch_do_add: 'Добавить',
-  ch_virtual: 'Состав задаёт структура компании: приём, перевод и увольнение обновляют его автоматически.', ch_no_chats: 'Для вас пока нет доступных чатов.', ch_read_n: 'Прочитали: {n}', ch_read: 'Прочитано', ch_none_found: 'Ничего не найдено',
-  ch_sys_created: '{a} создал(а) группу «{n}»', ch_sys_added: '{a} добавил(а): {names}', ch_sys_removed: '{a} исключил(а): {names}', ch_sys_left: '{names} вышел(ла) из группы', ch_sys_renamed: '{a} переименовал(а) группу: «{n}»', ch_members_n: 'участников: {n}',
-  ch_pv_photo: 'Фото', ch_pv_file: 'Файл', ch_pv_sticker: 'Стикер', ch_pv_event: 'Событие в чате', ch_pv_empty: 'Нет сообщений', ch_draft: 'Черновик', ch_mentions: 'Вас упомянули',
-  ch_list_search: 'Поиск', ch_found_chats: 'Чаты', ch_found_people: 'Люди', ch_typing: 'печатает', ch_typing_one: '{n} печатает', ch_typing_many: '{n} человека печатают',
-  ch_loading: 'Загрузка…', ch_unread_line: 'Непрочитанные сообщения', ch_to_bottom: 'Вниз', ch_edited: 'изм.', ch_edit: 'Редактировать', ch_editing: 'Редактирование', ch_paste: 'Вставка из буфера', ch_stickers_t: 'Стикеры', ch_message: 'Сообщение',
-  ch_msgs_n: 'Сообщения ({n})', ch_selected_n: 'Выбрано: {n}', ch_copy: 'Копировать', ch_forward: 'Переслать', ch_delete: 'Удалить', ch_select: 'Выбрать', ch_copy_text: 'Копировать текст', ch_copy_link: 'Копировать ссылку',
-  ch_fwd_title: 'Переслать', ch_fwd_from: 'Переслано от {n}', ch_more_reacts: 'Все реакции', ch_pinned_msg: 'Закреплённое сообщение', ch_format: 'Форматирование', ch_fmt_spoiler: 'Скрытый',
-  ch_del_one: 'Удалить сообщение?', ch_del_title: 'Удалить сообщения: {n}?', ch_del_me: 'Удалить у меня', ch_del_all: 'Удалить у всех',
-  ch_del_hint_dm: 'Можно удалить только у себя или и у собеседника ({n}).', ch_del_hint_all: 'Можно удалить у себя или у всех участников чата.', ch_del_hint_me: 'Сообщение исчезнет только у вас, у остальных останется.',
-  ch_pv_voice: 'Голосовое сообщение', ch_pv_album: 'Альбом: {n}', ch_pv_video: 'Видео', ch_pv_audio: 'Аудио', ch_voices: 'голосовые',
-  ch_play: 'Слушать', ch_pause: 'Пауза', ch_seek: 'Перемотать', ch_speed: 'Скорость', ch_voice: 'Записать голосовое', ch_rec_hint: 'Идёт запись · Esc — отмена', ch_mic_denied: 'Нет доступа к микрофону. Разрешите его в настройках браузера.',
-  ch_drop: 'Отпустите, чтобы отправить файлы', ch_max_files: 'Не больше {n} файлов за раз', ch_too_big: 'Слишком большой файл: до 10 МБ каждый и до 40 МБ вместе', ch_remove_file: 'Убрать файл',
-  ch_pending_n: 'Файлов: {n}', ch_caption_hint: 'подпись — в поле сообщения', ch_uploading: 'Загрузка', ch_prev: 'Предыдущее', ch_next: 'Следующее', ch_to_msg: 'К сообщению', ch_download: 'Скачать',
-  ch_media_title: 'Медиа, файлы и ссылки', ch_media_none: 'Здесь пока ничего нет', ch_mt_photo: 'Фото', ch_mt_video: 'Видео', ch_mt_file: 'Файлы', ch_mt_voice: 'Голосовые', ch_mt_audio: 'Музыка', ch_mt_link: 'Ссылки',
-  ch_dm_info: 'Личный чат — его видите только вы двое', ch_err: 'Не получилось. Попробуйте ещё раз.', ch_close: 'Закрыть',
-  ch_online: 'в сети', ch_online_n: 'в сети: {n}', ch_last_recent: 'был(а) недавно', ch_last_seen: 'был(а) {at}', ch_offline: 'не в сети',
-  ch_manage: 'Управление группой', ch_more: 'Ещё', ch_media_empty: 'Общих файлов пока нет', ch_photos: 'фото', ch_videos: 'видео', ch_files: 'файлы', ch_audio: 'аудио', ch_links: 'ссылки', ch_stickers: 'стикеры', ch_save: 'Сохранить', ch_group_type: 'Тип группы', ch_private: 'Частная', ch_invite_only: 'доступ только для участников', ch_permissions: 'Разрешения', ch_perm_send: 'Отправлять сообщения', ch_perm_add: 'Добавлять участников', ch_perm_pin: 'Закреплять сообщения', ch_perm_info: 'Изменять информацию о группе', ch_everyone: 'доступно всем участникам', ch_admins_only: 'только владельцу и администраторам', ch_admins: 'Администраторы', ch_back: 'Назад',
+  ch_err: 'Не получилось. Попробуйте ещё раз.',
   np_title: 'Уведомления', np_chat: 'Считать новые сообщения чата', np_mentions: 'Упоминания и ответы', np_news: 'Объявления', np_quiet: 'Тихие часы: без всплывающих уведомлений', np_from: 'С', np_to: 'До', np_saved: 'Сохранено', np_off: 'Выключить', np_hint: 'Счётчик на значке остаётся. Отдельный чат можно отключить в его меню.',
   // структура
   o_title: 'Структура компании', o_sub: 'Руководитель → отдел → подотдел → группа → сотрудник → стажёр', o_tab_tree: 'Структура', o_tab_archive: 'Архив', o_tab_log: 'Журнал', o_tab_deleg: 'Замещение',
@@ -112,28 +90,7 @@ const uz: Record<string, string> = {
   ck_profile: 'Rasm yoki holat qo‘shing', ck_chat: 'Chatga yozing', ck_lesson: 'Birinchi darsdan o‘ting', ck_test: 'Birinchi testdan o‘ting', ck_schedule: 'Jadvalni ko‘ring', ck_search: 'Qidiruvni sinab ko‘ring (Ctrl+K)', ck_kb: 'Bilimlar bazasiga qarang',
   ck_panel: 'Jamoa panelini oching', ck_task: 'Xodimga vazifa qo‘ying', ck_assistant: '«Rahbarlar maktabi»da vaziyatni tahlil qiling', ck_queue: '«Kiruvchi»ga qarang', ck_structure: 'Kompaniya tuzilmasini oching', ck_admin: '«Boshqaruv»ga qarang', ck_editor: 'AI-muharrirni sinab ko‘ring', ck_training: 'O‘qishni oching',
   ts_title: 'Portalni o‘rgatish: qayerda to‘xtab qolishadi', ts_started: 'boshladi', ts_done: 'tugatdi', ts_skipped: 'o‘tkazib yubordi', ts_restarts: 'takrorlash', ts_reached: 'yetib keldi', ts_skip_here: 'shu yerda o‘tkazib yubordi', ts_pages: 'Qaysi bo‘limlarni ochishadi', ts_misses: 'Yo‘riqnomasi yo‘q «qanday qilish» savollari', ts_none: 'Hozircha ma’lumot yo‘q', ts_users: 'Xodimlar', ts_pending: 'hali o‘tmagan',
-  ch_company: 'Umumiy', ch_groups: 'Guruhlar', ch_dms: 'Shaxsiy', ch_archive: 'Arxiv', ch_new: 'Yangi chat', ch_new_dm: 'Shaxsiy', ch_new_group: 'Guruh', ch_name: 'Guruh nomi', ch_pick: 'Qatnashchilar',
-  ch_search_ppl: 'Odamni topish…', ch_create: 'Yaratish', ch_members: 'Qatnashchilar', ch_pins: 'Mahkamlanganlar', ch_search: 'Chatdan qidirish', ch_search_ph: 'Shu chatdan qidirish…', ch_mute: 'Bildirishnoma yubormaslik', ch_unmute: 'Bildirishnomani yoqish',
-  ch_leave: 'Guruhdan chiqish', ch_archive_do: 'Arxivga', ch_unarchive: 'Arxivdan chiqarish', ch_rename: 'Nomini o‘zgartirish', ch_attach: 'Fayl biriktirish', ch_file_err: 'Fayl qabul qilinmadi (10 MB gacha; rasm, PDF, hujjat, arxiv).',
-  ch_older: 'Avvalgilarini ko‘rsatish', ch_pin: 'Mahkamlash', ch_unpin: 'Mahkamdan olish', ch_former: 'sobiq xodim', ch_archived_note: 'Guruh arxivda: faqat o‘qish mumkin.', ch_gone_note: 'Xodim endi kompaniyada ishlamaydi — unga yozib bo‘lmaydi.',
-  ch_role_owner: 'egasi', ch_role_admin: 'admin', ch_role_member: 'qatnashchi', ch_make_admin: 'Admin qilish', ch_make_member: 'Adminlikdan olish', ch_remove: 'Chiqarib yuborish', ch_add: 'Qatnashchi qo‘shish', ch_do_add: 'Qo‘shish',
-  ch_virtual: 'Tarkibni kompaniya tuzilmasi belgilaydi: qabul, ko‘chirish va bo‘shatish uni avtomatik yangilaydi.', ch_no_chats: 'Siz uchun hozircha ochiq chatlar yo‘q.', ch_read_n: 'O‘qiganlar: {n}', ch_read: 'O‘qildi', ch_none_found: 'Hech narsa topilmadi',
-  ch_sys_created: '{a} «{n}» guruhini yaratdi', ch_sys_added: '{a} qo‘shdi: {names}', ch_sys_removed: '{a} chiqarib yubordi: {names}', ch_sys_left: '{names} guruhdan chiqdi', ch_sys_renamed: '{a} guruh nomini o‘zgartirdi: «{n}»', ch_members_n: 'qatnashchilar: {n}',
-  ch_pv_photo: 'Rasm', ch_pv_file: 'Fayl', ch_pv_sticker: 'Stiker', ch_pv_event: 'Chatdagi voqea', ch_pv_empty: 'Xabarlar yo‘q', ch_draft: 'Qoralama', ch_mentions: 'Sizni belgilashdi',
-  ch_list_search: 'Qidiruv', ch_found_chats: 'Chatlar', ch_found_people: 'Odamlar', ch_typing: 'yozmoqda', ch_typing_one: '{n} yozmoqda', ch_typing_many: '{n} kishi yozmoqda',
-  ch_loading: 'Yuklanmoqda…', ch_unread_line: 'O‘qilmagan xabarlar', ch_to_bottom: 'Pastga', ch_edited: 'tahr.', ch_edit: 'Tahrirlash', ch_editing: 'Tahrirlash', ch_paste: 'Buferdan qo‘yilgan', ch_stickers_t: 'Stikerlar', ch_message: 'Xabar',
-  ch_msgs_n: 'Xabarlar ({n})', ch_selected_n: 'Tanlandi: {n}', ch_copy: 'Nusxalash', ch_forward: 'Uzatish', ch_delete: 'O‘chirish', ch_select: 'Tanlash', ch_copy_text: 'Matnni nusxalash', ch_copy_link: 'Havolani nusxalash',
-  ch_fwd_title: 'Uzatish', ch_fwd_from: '{n} dan uzatildi', ch_more_reacts: 'Barcha reaksiyalar', ch_pinned_msg: 'Mahkamlangan xabar', ch_format: 'Formatlash', ch_fmt_spoiler: 'Yashirin',
-  ch_del_one: 'Xabar o‘chirilsinmi?', ch_del_title: 'Xabarlar o‘chirilsinmi: {n}?', ch_del_me: 'Faqat menda o‘chirish', ch_del_all: 'Hammada o‘chirish',
-  ch_del_hint_dm: 'Faqat o‘zingizda yoki suhbatdoshda ham ({n}) o‘chirish mumkin.', ch_del_hint_all: 'O‘zingizda yoki chatning barcha a’zolarida o‘chirish mumkin.', ch_del_hint_me: 'Xabar faqat sizda yo‘qoladi, boshqalarda qoladi.',
-  ch_pv_voice: 'Ovozli xabar', ch_pv_album: 'Albom: {n}', ch_pv_video: 'Video', ch_pv_audio: 'Audio', ch_voices: 'ovozli xabarlar',
-  ch_play: 'Tinglash', ch_pause: 'Pauza', ch_seek: 'O‘tkazish', ch_speed: 'Tezlik', ch_voice: 'Ovozli xabar yozish', ch_rec_hint: 'Yozilmoqda · Esc — bekor qilish', ch_mic_denied: 'Mikrofonga ruxsat yo‘q. Brauzer sozlamalarida ruxsat bering.',
-  ch_drop: 'Fayllarni yuborish uchun qo‘yib yuboring', ch_max_files: 'Bir martada {n} tadan ko‘p fayl emas', ch_too_big: 'Fayl juda katta: har biri 10 MB gacha, jami 40 MB gacha', ch_remove_file: 'Faylni olib tashlash',
-  ch_pending_n: 'Fayllar: {n}', ch_caption_hint: 'izoh — xabar maydonida', ch_uploading: 'Yuklanmoqda', ch_prev: 'Oldingi', ch_next: 'Keyingi', ch_to_msg: 'Xabarga o‘tish', ch_download: 'Yuklab olish',
-  ch_media_title: 'Media, fayllar va havolalar', ch_media_none: 'Bu yerda hozircha hech narsa yo‘q', ch_mt_photo: 'Rasmlar', ch_mt_video: 'Video', ch_mt_file: 'Fayllar', ch_mt_voice: 'Ovozli', ch_mt_audio: 'Musiqa', ch_mt_link: 'Havolalar',
-  ch_dm_info: 'Shaxsiy chat — uni faqat ikkovingiz ko‘rasiz', ch_err: 'Bajarib bo‘lmadi. Qayta urinib ko‘ring.', ch_close: 'Yopish',
-  ch_online: 'onlayn', ch_online_n: 'onlayn: {n}', ch_last_recent: 'yaqinda faol edi', ch_last_seen: '{at} faol bo‘lgan', ch_offline: 'tarmoqda emas',
-  ch_manage: 'Guruhni boshqarish', ch_more: 'Yana', ch_media_empty: 'Ulashilgan fayllar hozircha yo‘q', ch_photos: 'rasm', ch_videos: 'video', ch_files: 'fayl', ch_audio: 'audio', ch_links: 'havola', ch_stickers: 'stiker', ch_save: 'Saqlash', ch_group_type: 'Guruh turi', ch_private: 'Yopiq', ch_invite_only: 'faqat taklif qilingan a’zolar uchun', ch_permissions: 'Ruxsatlar', ch_perm_send: 'Xabar yuborish', ch_perm_add: 'A’zo qo‘shish', ch_perm_pin: 'Xabarni mahkamlash', ch_perm_info: 'Guruh ma’lumotini o‘zgartirish', ch_everyone: 'barcha a’zolarga ruxsat', ch_admins_only: 'faqat egasi va administratorlarga', ch_admins: 'Administratorlar', ch_back: 'Orqaga',
+  ch_err: 'Bajarib bo‘lmadi. Qayta urinib ko‘ring.',
   np_title: 'Bildirishnomalar', np_chat: 'Chatdagi yangi xabarlarni hisoblash', np_mentions: 'Belgilashlar va javoblar', np_news: 'E’lonlar', np_quiet: 'Tinch soatlar: qalqib chiquvchi bildirishnomalarsiz', np_from: 'Dan', np_to: 'Gacha', np_saved: 'Saqlandi', np_off: 'O‘chirish', np_hint: 'Belgidagi hisoblagich qoladi. Alohida chatni uning menyusida o‘chirish mumkin.',
   o_title: 'Kompaniya tuzilmasi', o_sub: 'Rahbar → bo‘lim → ichki bo‘lim → guruh → xodim → stajyor', o_tab_tree: 'Tuzilma', o_tab_archive: 'Arxiv', o_tab_log: 'Jurnal', o_tab_deleg: 'O‘rinbosarlik',
   o_k_root: 'Rahbar', o_k_dept: 'Bo‘lim', o_k_subdept: 'Ichki bo‘lim', o_k_group: 'Guruh', o_k_external: 'Tashqi bo‘linma',
@@ -179,6 +136,8 @@ const uz: Record<string, string> = {
   role_employee: 'Xodim', role_newbie: 'Yangi xodim', role_senior: 'Katta operator', role_mentor: 'Ustoz', role_manager: 'Guruh rahbari', role_head: 'Bo‘lim rahbari',
   role_hr: 'HR', role_recruiter: 'Rekruter', role_accountant: 'Buxgalteriya', role_editor: 'Bilimlar bazasi muharriri', role_admin: 'Administrator',
 };
+/** Словари разделов, которые грузятся отдельно (чат): добавляют свои слова при первом импорте, стартовый бандл не растёт */
+export function addWords(r: Record<string, string>, u: Record<string, string>) { Object.assign(ru, r); Object.assign(uz, u); }
 export const wt = (k: string, v?: Record<string, string | number>) => {
   let s = (app.lang === 'uz' && uz[k]) || ru[k] || k;
   if (v) for (const [a, b] of Object.entries(v)) s = s.replace(`{${a}}`, String(b));
