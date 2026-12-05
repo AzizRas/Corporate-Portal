@@ -12,18 +12,29 @@
     onphotos: (items: { url: string; name: string; message_id: number }[], index: number) => void;
   } = $props();
   const TABS = ['photo', 'video', 'file', 'voice', 'audio', 'link'] as const;
-  let tab = $state<string>(untrack(() => start)), items: any[] = $state([]), next: number | null = $state(null), busy = $state(false), err = $state('');
+  const COUNT: Record<string, string> = { photo: 'photos', video: 'videos', file: 'files', voice: 'voice', audio: 'audio', link: 'links' };
+  let tab = $state<string>(untrack(() => start)), counts: Record<string, number> | null = $state(null);
+  // элементы привязаны к вкладке, с которой загружены: при переключении старый список не рисуется в новой вкладке
+  let got: { tab: string; items: any[] } = $state({ tab: '', items: [] }), next: number | null = $state(null), busy = $state(true), err = $state('');
+  const items = $derived(got.tab === tab ? got.items : []);
+  // вкладки — только те, где в чате что-то есть, как в Telegram
+  const tabs = $derived(counts ? TABS.filter((t) => Number(counts![COUNT[t]] ?? 0) > 0) : []);
   async function load(more = false) {
     busy = true; err = '';
-    const t = tab;
+    const t = tab, before = more && got.tab === t ? next : null;
     try {
-      const r = await api.get(`/api/chat/${encodeURIComponent(channel)}/media?type=${t}${more && next ? `&before=${next}` : ''}`);
+      const r = await api.get(`/api/chat/${encodeURIComponent(channel)}/media?type=${t}${before ? `&before=${before}` : ''}`);
       if (t !== tab) return;
-      items = more ? [...items, ...r.items] : r.items; next = r.next;
-    } catch { err = wt('ch_err'); }
-    finally { busy = false; }
+      got = { tab: t, items: before ? [...got.items, ...r.items] : r.items }; next = r.next;
+    } catch { if (t === tab) err = wt('ch_err'); }
+    finally { if (t === tab) busy = false; }
   }
-  $effect(() => { tab; items = []; next = null; void load(); });
+  void api.get(`/api/chat/${encodeURIComponent(untrack(() => channel))}/media-counts`).then((r) => {
+    counts = r.media;
+    const ok = TABS.filter((t) => Number(r.media[COUNT[t]] ?? 0) > 0);
+    if (ok.length && !ok.includes(tab as any)) tab = ok[0];
+  }).catch(() => { counts = Object.fromEntries(TABS.map((t) => [COUNT[t], 1])); });
+  $effect(() => { const t = tab; if (counts && tabs.includes(t as any)) untrack(() => { next = null; void load(); }); else if (counts) busy = false; });
   const sizeL = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
   const photos = $derived(items.map((x) => ({ url: `/api/chat/file/${x.file?.id}`, name: x.file?.name ?? '', message_id: x.message_id })));
   const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
@@ -35,17 +46,18 @@
   <div class="md-box" role="dialog" aria-modal="true" aria-label={wt('ch_media_title')}>
     <div class="md-head"><b>{wt('ch_media_title')}</b><button type="button" class="md-x" aria-label={wt('ch_close')} onclick={onclose}><Icon name="close" inline /></button></div>
     <div class="md-tabs" role="tablist">
-      {#each TABS as t}<button type="button" role="tab" aria-selected={tab === t} class:on={tab === t} onclick={() => (tab = t)}>{wt(`ch_mt_${t}`)}</button>{/each}
+      {#each tabs as t (t)}<button type="button" role="tab" aria-selected={tab === t} class:on={tab === t} onclick={() => (tab = t)}>{wt(`ch_mt_${t}`)}</button>{/each}
     </div>
     <div class="md-body">
       {#if err}<p class="md-empty">{err}</p>
+      {:else if counts && !tabs.length}<p class="md-empty">{wt('ch_media_none')}</p>
       {:else if !items.length && !busy}<p class="md-empty">{wt('ch_media_none')}</p>
       {:else if tab === 'photo'}
         <div class="md-grid">{#each items as x, i (x.file.id)}<button type="button" onclick={() => onphotos(photos, i)}><img src="/api/chat/file/{x.file.id}" alt={x.file.name} loading="lazy" /></button>{/each}</div>
       {:else if tab === 'video'}
         <div class="md-grid">{#each items as x (x.file.id)}<video src="/api/chat/file/{x.file.id}" preload="metadata" controls><track kind="captions" /></video>{/each}</div>
       {:else if tab === 'voice'}
-        {#each items as x (x.file.id)}<div class="md-row"><VoicePlayer file={x.file} item={vItem(x)} queue={() => items.map(vItem)} /><span class="md-sub">{x.author} · {fmtDate(x.created_at)}</span></div>{/each}
+        {#each items.filter((x) => x.file) as x (x.file.id)}<div class="md-row"><VoicePlayer file={x.file} item={vItem(x)} queue={() => items.map(vItem)} /><span class="md-sub">{x.author} · {fmtDate(x.created_at)}</span></div>{/each}
       {:else if tab === 'audio'}
         {#each items as x (x.file.id)}<div class="md-row col"><b>{x.file.name}</b><audio src="/api/chat/file/{x.file.id}" controls preload="none"></audio></div>{/each}
       {:else if tab === 'link'}

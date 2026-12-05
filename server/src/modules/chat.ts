@@ -753,11 +753,28 @@ export async function chatRoutes(app: FastifyInstance) {
   });
 
   /* Медиа, файлы, голосовые и ссылки чата — для раздела «Информация» (как вкладки в Telegram); по 60, листание по before */
+  /** Сколько в чате фото, видео, файлов, голосовых, музыки и ссылок — вкладки «Медиа» показывают только непустые */
+  const mediaCounts = async (ch: string, uid: number) => (await q(`SELECT
+        count(*) FILTER (WHERE f.mime LIKE 'image/%')::int AS photos,
+        count(*) FILTER (WHERE f.mime LIKE 'video/%')::int AS videos,
+        count(*) FILTER (WHERE f.id IS NOT NULL AND f.mime NOT LIKE 'image/%' AND f.mime NOT LIKE 'video/%' AND f.mime NOT LIKE 'audio/%')::int AS files,
+        count(*) FILTER (WHERE f.mime LIKE 'audio/%' AND NOT f.voice)::int AS audio,
+        count(*) FILTER (WHERE f.voice)::int AS voice,
+        count(DISTINCT m.id) FILTER (WHERE m.body ~* '(https?://|www\\.)')::int AS links,
+        count(*) FILTER (WHERE m.sticker IS NOT NULL)::int AS stickers
+        FROM chat_messages m LEFT JOIN chat_files f ON f.message_id=m.id
+        WHERE m.channel=$1 AND m.system IS NULL AND m.thread_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$2)`, [ch, uid])).rows[0];
+  app.get('/api/chat/:ch/media-counts', auth, async (req, reply) => {
+    const ch = (req.params as any).ch;
+    if (!(await chatAccess(req.user!, ch))) return err(reply, 403, 'forbidden');
+    return { media: await mediaCounts(ch, req.user!.id) };
+  });
   app.get('/api/chat/:ch/media', auth, async (req, reply) => {
     const ch = (req.params as any).ch, u = req.user!, qs = req.query as any;
     if (!(await chatAccess(u, ch))) return err(reply, 403, 'forbidden');
     const type = String(qs.type ?? 'photo'), before = Number(qs.before) || 0;
-    const visible = `m.channel=$1 AND m.system IS NULL AND ($2::bigint = 0 OR m.id < $2) AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$3)`;
+    const visible = `m.channel=$1 AND m.system IS NULL AND m.thread_id IS NULL AND ($2::bigint = 0 OR m.id < $2) AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$3)`;
     if (type === 'link') {
       const rows = (await q(`SELECT m.id AS message_id,m.body,m.created_at,u.name AS author FROM chat_messages m JOIN users u ON u.id=m.user_id
                               WHERE ${visible} AND m.body ~* '(https?://|www\.)' ORDER BY m.id DESC LIMIT 60`, [ch, before, u.id])).rows;
@@ -986,16 +1003,7 @@ export async function chatRoutes(app: FastifyInstance) {
                                 CASE WHEN u.show_presence THEN date_trunc('minute',u.last_active_at) END AS last_active_at
                            FROM chat_members m JOIN users u ON u.id=m.user_id
                           WHERE m.channel=$1 AND m.left_at IS NULL ORDER BY (m.role='owner') DESC,(m.role='admin') DESC,u.name`, [ch]);
-      const media = (await q(`SELECT
-        count(*) FILTER (WHERE f.mime LIKE 'image/%')::int AS photos,
-        count(*) FILTER (WHERE f.mime LIKE 'video/%')::int AS videos,
-        count(*) FILTER (WHERE f.id IS NOT NULL AND f.mime NOT LIKE 'image/%' AND f.mime NOT LIKE 'video/%' AND f.mime NOT LIKE 'audio/%')::int AS files,
-        count(*) FILTER (WHERE f.mime LIKE 'audio/%' AND NOT f.voice)::int AS audio,
-        count(*) FILTER (WHERE f.voice)::int AS voice,
-        count(*) FILTER (WHERE m.body ~* '(https?://|www\\.)')::int AS links,
-        count(*) FILTER (WHERE m.sticker IS NOT NULL)::int AS stickers
-        FROM chat_messages m LEFT JOIN chat_files f ON f.message_id=m.id
-        WHERE m.channel=$1 AND m.system IS NULL AND m.thread_id IS NULL`, [ch])).rows[0];
+      const media = await mediaCounts(ch, req.user!.id);
       const about = isRoom(c) ? (await q('SELECT about FROM chats WHERE channel=$1', [ch])).rows[0]?.about ?? '' : '';
       const admin = canModerate(req.user!, c);
       // в канале список подписчиков видят только администраторы (как в Telegram), остальным — только админы канала
