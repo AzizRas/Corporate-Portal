@@ -12,7 +12,7 @@
   let view = $state<'info' | 'settings'>('info'), searchOpen = $state(false), moreOpen = $state(false);
   const mine = $derived(chan.role as string | undefined);
   const canManage = $derived(mine === 'owner' || mine === 'admin');
-  const isGroup = $derived(chan.kind === 'group');
+  const isGroup = $derived(chan.kind === 'group' || chan.kind === 'channel');
   const load = async () => { data = await api.get(`/api/chat/${encodeURIComponent(chan.id)}/members`); };
   load();
   const run = async (fn: () => Promise<any>, leave = false) => { busy = true; err = ''; try { await fn(); await load(); await onchange(leave); if (leave) onclose(); } catch { err = wt('ch_err'); } finally { busy = false; } };
@@ -42,7 +42,8 @@
           <button class="group-close" aria-label={wt('ch_close')} onclick={onclose}>×</button>
           <div class="group-avatar">♧</div>
           <h2>{chan.name_ru}</h2>
-          <p class="muted">{wt('ch_members_n', { n: data.count })} · {wt('ch_online_n', { n: data.online })}</p>
+          <p class="muted">{chan.kind === 'channel' ? wt('ch_subscribers_n', { n: data.count }) : `${wt('ch_members_n', { n: data.count })} · ${wt('ch_online_n', { n: data.online })}`}</p>
+          {#if data.about}<p class="group-about">{data.about}</p>{/if}
         </header>
 
         <div class="group-quick-actions">
@@ -136,6 +137,7 @@
   .group-top { position: relative; display: grid; justify-items: center; padding: 28px 24px 18px; background: var(--card-2); text-align: center; border-radius: 16px 16px 0 0; }
   .group-top h2 { margin: 12px 0 2px; font-size: 22px; }
   .group-top p { margin: 0; }
+  .group-about { margin-top: 8px !important; font-size: 14px; white-space: pre-wrap; max-width: 420px; }
   .group-avatar { width: 76px; height: 76px; display: grid; place-items: center; border-radius: 50%; color: white; font-size: 34px; font-weight: 700; background: linear-gradient(145deg, #537fe2, #28469a); }
   .group-close { position: absolute; right: 14px; top: 12px; width: 36px; height: 36px; border: 0; border-radius: 50%; color: var(--muted); background: transparent; font-size: 28px; cursor: pointer; }
   .group-close:hover, .icon-action:hover { background: var(--card); color: var(--text); }

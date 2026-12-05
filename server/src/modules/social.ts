@@ -68,7 +68,7 @@ export async function socialRoutes(app: FastifyInstance) {
     const un = await q(
       `SELECT r.channel, count(m.id)::int AS n, max(m.id) AS last,
               count(m.id) FILTER (WHERE $1 = ANY(m.mentions))::int AS mentions
-         FROM chat_reads r JOIN chat_messages m ON m.channel=r.channel AND m.id>r.last_id AND m.user_id<>$1 AND m.system IS NULL
+         FROM chat_reads r JOIN chat_messages m ON m.channel=r.channel AND m.id>r.last_id AND m.user_id<>$1 AND m.system IS NULL AND m.thread_id IS NULL
         WHERE r.user_id=$1 AND r.channel = ANY($2::text[]) GROUP BY r.channel`, [u.id, chans.map((c) => c.id)]);
     const chat: Record<string, { n: number; mentions: number; muted?: boolean }> = {};
     for (const r of un.rows) {

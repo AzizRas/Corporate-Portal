@@ -214,7 +214,7 @@ test('Автогруппы по дереву: перевод меняет отд
   assert.ok(!after.includes('dept:call') && after.includes('dept:warehouse'), 'после перевода состав чата обновился сам');
   assert.equal((await get(op1, '/api/chat/dept:call')).statusCode, 403);
   // внешние
-  const extChans = await chans(e1);
+  const extChans = (await chans(e1)).filter((c) => c.kind !== 'saved');   // «Избранное» есть у каждого
   assert.deepEqual(extChans.map((c) => c.kind), ['ext']);
   assert.equal((await send(e1, 'POST', `/api/chat/${extChans[0].id}`, { body: 'Здравствуйте, мы из «Сервис+»' })).statusCode, 200);
   assert.equal((await get(e2, `/api/chat/${extChans[0].id}`)).json().messages.length, 1, 'коллега из того же подразделения видит');

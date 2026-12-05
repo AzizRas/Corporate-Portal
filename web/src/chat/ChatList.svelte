@@ -11,9 +11,40 @@
   import Icon from '../components/Icon.svelte';
   import { plainText } from './rich';
 
-  let { channels, channel, people, drafts, onnew }: {
-    channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; onnew: () => void;
+  let { channels, channel, people, drafts, folders, onnew, onchanged, oneditfolders }: {
+    channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; folders: any[];
+    onnew: () => void; onchanged: () => void; oneditfolders: (f?: any) => void;
   } = $props();
+  // папки сверху (как в Telegram): «Все чаты» и свои; выбранная помнится
+  let folderId = $state(Number(localStorage.getItem('chat-folder') ?? 0) || 0);
+  $effect(() => { try { localStorage.setItem('chat-folder', String(folderId)); } catch { /* приватный режим */ } });
+  const folder = $derived(folders.find((f) => f.id === folderId) ?? null);
+  const kindOf = (c: any) => (c.kind === 'dept' || c.kind === 'ext' ? 'company' : c.kind === 'saved' ? 'dm' : c.kind);
+  const inFolder = (f: any, c: any) => {
+    if (!f) return true;
+    if (f.exclude_muted && c.muted) return false;
+    if (f.exclude_read && !(notif.chat[c.id]?.n ?? 0)) return false;
+    return f.channels.includes(c.id) || f.kinds.includes(kindOf(c));
+  };
+  const folderUnread = (f: any) => channels.filter((c) => !c.archived && !c.muted && inFolder(f, c) && (notif.chat[c.id]?.n ?? 0) > 0).length;
+  // меню ряда: правая кнопка мыши или долгое нажатие
+  let menu: { c: any; x: number; y: number } | null = $state(null);
+  let press: ReturnType<typeof setTimeout> | null = null, pressed = false;
+  function openMenu(e: MouseEvent | Touch, c: any) {
+    menu = { c, x: Math.min(e.clientX, window.innerWidth - 240), y: Math.min(e.clientY, window.innerHeight - 260) };
+  }
+  function touchStart(e: TouchEvent, c: any) { pressed = false; const t = e.touches[0]; press = setTimeout(() => { pressed = true; openMenu(t, c); }, 500); }
+  function touchEnd(e: TouchEvent) { if (press) clearTimeout(press); press = null; if (pressed) { e.preventDefault(); pressed = false; } }
+  let err = $state('');
+  async function act(fn: () => Promise<unknown>) {
+    menu = null; err = '';
+    try { await fn(); onchanged(); }
+    catch (e: any) { err = e?.code === 'pin_limit' ? wt('ch_pin_limit') : wt('ch_err'); setTimeout(() => (err = ''), 3000); }
+  }
+  const pinChat = (c: any, on: boolean) => act(() => api.put(`/api/chat/${encodeURIComponent(c.id)}/pin-chat`, { pinned: on }));
+  const muteChat = (c: any, on: boolean) => act(() => api.put(`/api/chat/${encodeURIComponent(c.id)}/mute`, { muted: on }));
+  const markRead = (c: any) => act(() => api.post(`/api/chat/${encodeURIComponent(c.id)}/read`, { last_id: 2147483647 }));
+  const toFolder = (c: any, f: any) => act(() => api.put(`/api/chat/folders/${f.id}`, { ...f, channels: f.channels.includes(c.id) ? f.channels.filter((x: string) => x !== c.id) : [...f.channels, c.id] }));
 
   let q = $state(''), showArch = $state(false), opening = $state(0);
   const me = $derived(app.user?.id);
@@ -21,7 +52,9 @@
   const byId = $derived(new Map(people.map((p) => [p.id, p])));
   const ts = (c: any) => (c.last_at ? new Date(c.last_at).getTime() : 0);
   // по последней активности; чаты без сообщений — в конце, в прежнем порядке
-  const sorted = $derived([...channels].filter((c) => !c.archived).sort((a, b) => ts(b) - ts(a)));
+  // закреплённые — сверху в своём порядке, остальные по последней активности
+  const sorted = $derived([...channels].filter((c) => !c.archived && inFolder(folder, c)).sort((a, b) =>
+    (a.pinned_pos ?? 1e9) - (b.pinned_pos ?? 1e9) || ts(b) - ts(a)));
   const arch = $derived(channels.filter((c) => c.archived).sort((a, b) => ts(b) - ts(a)));
   const needle = $derived(q.trim().toLowerCase());
   const found = $derived(needle ? channels.filter((c) => label(c).toLowerCase().includes(needle)) : []);
@@ -58,6 +91,7 @@
       case 'video': return body ? `${wt('ch_pv_video')}, ${body}` : wt('ch_pv_video');
       case 'audio': return body || c.last_file || wt('ch_pv_audio');
       case 'system': return body || wt('ch_pv_event');
+      case 'poll': return `${wt('ch_pv_poll')}: ${body}`;
       case 'text': return body;
       default: return wt('ch_pv_empty');
     }
@@ -78,15 +112,17 @@
 
 {#snippet row(c: any)}
   {@const draft = c.id !== channel ? drafts[c.id]?.trim() : ''}
-  <a class="cl-row" class:on={c.id === channel} href={href(c)} onclick={() => (q = '')}>
+  <a class="cl-row" class:on={c.id === channel} href={href(c)} onclick={() => (q = '')}
+    oncontextmenu={(e) => { e.preventDefault(); openMenu(e, c); }} ontouchstart={(e) => touchStart(e, c)} ontouchend={touchEnd} ontouchmove={() => press && clearTimeout(press)}>
     <span class="cl-ava">
-      {#if c.kind === 'dm' && c.peer}<Avatar u={{ id: c.peer.id, name: c.peer.name ?? label(c), avatar_v: c.peer.avatar_v }} size={46} />
-      {:else if c.kind === 'group'}<span class="cl-ph" style:--h={(c.id.length * 47 + label(c).length * 13) % 360}>{initials(label(c))}</span>
+      {#if c.kind === 'saved'}<span class="cl-ph saved"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z" /></svg></span>
+      {:else if c.kind === 'dm' && c.peer}<Avatar u={{ id: c.peer.id, name: c.peer.name ?? label(c), avatar_v: c.peer.avatar_v }} size={46} />
+      {:else if c.kind === 'group' || c.kind === 'channel'}<span class="cl-ph" style:--h={(c.id.length * 47 + label(c).length * 13) % 360}>{initials(label(c))}</span>
       {:else}<span class="cl-ph chan"><Icon name={c.kind === 'company' ? 'megaphone' : c.kind === 'ext' ? 'link' : 'building'} inline /></span>{/if}
     </span>
     <span class="cl-col">
       <span class="cl-r1">
-        {#if c.kind === 'group'}<Icon name="users" inline />{/if}
+        {#if c.kind === 'group'}<Icon name="users" inline />{:else if c.kind === 'channel'}<Icon name="megaphone" inline />{/if}
         <span class="cl-nm">{label(c)}</span>
         {#if c.muted}<span class="cl-mute" title={wt('ch_unmute')}><Icon name="mute" inline /></span>{/if}
         <time>{when(c.last_at)}</time>
@@ -95,7 +131,8 @@
         {#if draft}<span class="cl-pv"><span class="cl-draft">{wt('ch_draft')}:</span> {draft}</span>
         {:else}<span class="cl-pv"><span class="cl-who">{who(c)}</span>{preview(c)}</span>{/if}
         {#if mentions(c.id)}<em class="cl-at" title={wt('ch_mentions')}>@</em>{/if}
-        {#if unread(c.id)}<em class="cl-n" class:quiet={c.muted}>{unread(c.id) > 999 ? '999+' : unread(c.id)}</em>{/if}
+        {#if unread(c.id)}<em class="cl-n" class:quiet={c.muted}>{unread(c.id) > 999 ? '999+' : unread(c.id)}</em>
+        {:else if c.pinned_pos != null}<span class="cl-pin" title={wt('ch_pinned_chat')}><Icon name="pin" inline /></span>{/if}
       </span>
     </span>
   </a>
@@ -110,6 +147,17 @@
     </label>
     <button type="button" class="cl-new" title={wt('ch_new')} aria-label={wt('ch_new')} onclick={onnew}>+</button>
   </div>
+  {#if folders.length && !needle}
+    <div class="cl-folders" role="tablist">
+      <button type="button" role="tab" aria-selected={!folder} class:on={!folder} onclick={() => (folderId = 0)}>{wt('ch_all_chats')}</button>
+      {#each folders as f (f.id)}
+        {@const n = folderUnread(f)}
+        <button type="button" role="tab" aria-selected={folder?.id === f.id} class:on={folder?.id === f.id} onclick={() => (folderId = f.id)} oncontextmenu={(e) => { e.preventDefault(); oneditfolders(f); }}>{f.name}{#if n}<em>{n}</em>{/if}</button>
+      {/each}
+      <button type="button" class="cl-fedit" title={wt('ch_folders')} aria-label={wt('ch_folders')} onclick={() => oneditfolders()}><Icon name="gear" inline /></button>
+    </div>
+  {/if}
+  {#if err}<div class="cl-err" role="alert">{err}</div>{/if}
   <div class="cl-scroll">
     {#if needle}
       {#if found.length}<h4>{wt('ch_found_chats')}</h4>{#each found as c (c.id)}{@render row(c)}{/each}{/if}
@@ -124,8 +172,8 @@
       {/if}
       {#if !found.length && !foundPeople.length}<p class="cl-empty">{wt('ch_none_found')}</p>{/if}
     {:else}
-      {#each sorted as c (c.id)}{@render row(c)}{:else}<p class="cl-empty">{wt('ch_no_chats')}</p>{/each}
-      {#if arch.length}
+      {#each sorted as c (c.id)}{@render row(c)}{:else}<p class="cl-empty">{folder ? wt('ch_folder_empty') : wt('ch_no_chats')}</p>{/each}
+      {#if arch.length && !folder}
         <button type="button" class="cl-arch" aria-expanded={showArch} onclick={() => (showArch = !showArch)}>
           <span class="cl-ph chan"><Icon name="archive" inline /></span><span>{wt('ch_archive')}</span><small>{arch.length}</small>
         </button>
@@ -134,6 +182,17 @@
     {/if}
   </div>
 </aside>
+{#if menu}
+  {@const c = menu.c}
+  <div class="cl-menu-back" role="presentation" onclick={() => (menu = null)} oncontextmenu={(e) => { e.preventDefault(); menu = null; }}></div>
+  <div class="cl-menu" role="menu" style:left="{menu.x}px" style:top="{menu.y}px">
+    <button type="button" role="menuitem" onclick={() => pinChat(c, c.pinned_pos == null)}><Icon name="pin" inline />{c.pinned_pos == null ? wt('ch_pin_chat') : wt('ch_unpin_chat')}</button>
+    {#if c.kind !== 'saved'}<button type="button" role="menuitem" onclick={() => muteChat(c, !c.muted)}><Icon name={c.muted ? 'bell' : 'mute'} inline />{c.muted ? wt('ch_unmute') : wt('ch_mute')}</button>{/if}
+    {#if unread(c.id)}<button type="button" role="menuitem" onclick={() => markRead(c)}><Icon name="check" inline />{wt('ch_mark_read')}</button>{/if}
+    {#each folders as f (f.id)}<button type="button" role="menuitem" onclick={() => toFolder(c, f)}><Icon name="archive" inline />{f.channels.includes(c.id) ? wt('ch_from_folder', { f: f.name }) : wt('ch_to_folder', { f: f.name })}</button>{/each}
+    <button type="button" role="menuitem" onclick={() => { menu = null; oneditfolders(); }}><Icon name="gear" inline />{wt('ch_folders')}</button>
+  </div>
+{/if}
 
 <style>
   .cl { display: flex; flex-direction: column; min-height: 0; background: var(--card); border-radius: 18px; border: 1px solid var(--border); overflow: hidden; }
@@ -170,5 +229,20 @@
   .cl-arch { display: flex; align-items: center; gap: 12px; padding: 7px 10px; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; border-radius: 12px; margin-top: 6px; }
   .cl-arch:hover { background: var(--card-2); }
   .cl-arch small { margin-left: auto; }
+  .cl-folders { display: flex; gap: 2px; padding: 0 8px 6px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border); flex: none; }
+  .cl-folders button { flex: none; display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 600; font-size: 13.5px; padding: 7px 10px; border-radius: 10px; cursor: pointer; white-space: nowrap; border-bottom: 2px solid transparent; }
+  .cl-folders button.on { color: var(--accent-ink, var(--accent)); border-bottom-color: var(--accent); border-radius: 10px 10px 0 0; }
+  .cl-folders button:hover { background: var(--card-2); }
+  .cl-folders em { min-width: 18px; height: 18px; font-size: 11px; padding: 0 5px; }
+  .cl-fedit { margin-left: auto; }
+  .cl-pin { color: var(--muted); display: inline-grid; transform: rotate(45deg); }
+  .cl-row.on .cl-pin { color: inherit; }
+  .cl-ph.saved { background: linear-gradient(160deg, #4fb3ff, #2a84e0); }
+  .cl-ph.saved svg { width: 22px; height: 22px; fill: #fff; }
+  .cl-err { margin: 0 10px 6px; font-size: 12.5px; color: #e5484d; }
+  .cl-menu-back { position: fixed; inset: 0; z-index: 70; }
+  .cl-menu { position: fixed; z-index: 71; min-width: 220px; padding: 6px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 14px 40px rgba(0,0,0,.35); display: flex; flex-direction: column; }
+  .cl-menu button { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+  .cl-menu button:hover { background: var(--card-2); }
   .cl-empty { color: var(--muted); text-align: center; margin: 24px 8px; font-size: 13px; }
 </style>

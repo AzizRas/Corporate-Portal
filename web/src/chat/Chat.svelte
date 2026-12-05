@@ -24,6 +24,11 @@
   import ChatMenu from './ChatMenu.svelte';
   import PinsPanel from './PinsPanel.svelte';
   import EmojiPanel from './EmojiPanel.svelte';
+  import FolderEditor from './FolderEditor.svelte';
+  import PollView from './PollView.svelte';
+  import PollCreate from './PollCreate.svelte';
+  import ThreadPanel from './ThreadPanel.svelte';
+  import Scheduled from './Scheduled.svelte';
   import type { VoiceItem } from './voice.svelte';
   import { canRecord, startRecording, uploadWithProgress, type Recording } from './recorder';
   import './chat.css';
@@ -84,6 +89,17 @@
 
 
   const loadChannels = () => api.get('/api/chat/channels').then((r) => { channels = r.channels; loaded = true; });
+  // папки, опрос, комментарии, отложенные, меню отправки и скрепки
+  let folders: any[] = $state([]), folderEdit: any = $state(undefined), pollNew = $state(false), threadFor: number | null = $state(null), threadBump = $state(0);
+  let schedMode: 'pick' | 'list' | null = $state(null), scheduled: any[] = $state([]), sendMenu: { x: number; y: number } | null = $state(null), clipMenu = $state(false), toast = $state('');
+  const loadFolders = () => api.get('/api/chat/folders').then((r) => (folders = r.folders)).catch(() => {});
+  async function loadScheduled() {
+    const ch = channel;
+    if (!ch) { scheduled = []; return; }
+    const r = await api.get(`/api/chat/${encodeURIComponent(ch)}/scheduled`).catch(() => ({ items: [] }));
+    if (ch === channel) scheduled = r.items;
+  }
+  function flash(t: string) { toast = t; setTimeout(() => { if (toast === t) toast = ''; }, 2600); }
   // список чатов обновляется по событиям — не чаще раза в 0,8 с, иначе при оживлённой переписке он перезапрашивается на каждое сообщение
   let lcTimer: ReturnType<typeof setTimeout> | null = null, lcAgain = false;
   function loadChannelsSoon() {
@@ -97,6 +113,8 @@
   const cur = $derived(channels.find((c) => c.id === channel));
   const byId = $derived(new Map(people.map((p) => [p.id, p])));
   const archived = $derived(!!cur?.archived);
+  // в канале пишут владелец и админы, подписчики — только комментарии
+  const canPostHere = $derived(cur?.kind !== 'channel' || cur?.role === 'owner' || cur?.role === 'admin');
   const peerGone = $derived(cur?.kind === 'dm' && cur.peer && !cur.peer.active);
   const dmPeer = $derived(members.find((m) => m.id !== app.user?.id));
   const onlineMembers = $derived(members.filter((m) => m.online).length);
@@ -197,21 +215,30 @@
       void api.post(`/api/chat/${encodeURIComponent(ch)}/read`, { last_id: upTo }).then(() => refreshNotify()).catch(() => {});
     }, 300);
   }
+  async function refetch(id: number, type: string) {
+    const r = await api.get(`/api/chat/message/${id}`).catch(() => null);
+    if (r?.message) upsert(r.message, type);
+  }
   function applyEvent(ev: any) {
     if (ev.channel && ev.channel !== channel) return;
-    if (ev.type === 'del_msg') { msgs = msgs.filter((m) => m.id !== ev.messageId); return; }
+    // комментарии канала живут в своей панели, в ленте меняется только счётчик у поста
+    if (ev.thread_id) { if (threadFor === ev.thread_id) threadBump++; return; }
+    if (ev.type === 'del_msg') { msgs = msgs.filter((m) => m.id !== ev.messageId); if (threadFor) threadBump++; return; }
+    if (ev.refetch) { void refetch(ev.messageId, ev.type); return; }
     if (ev.type === 'read') { readers = readers.map((r) => (r.user_id === ev.userId ? { ...r, last_id: Math.max(r.last_id, ev.lastId) } : r)); return; }
     if (ev.type === 'pins') { void loadPins(); void poll(false); return; }
     if (!ev.message) { if (['new_msg', 'reaction', 'edit_msg', 'pin'].includes(ev.type)) void poll(false); return; }
-    const m = localShape(ev.message);
-    const i = msgs.findIndex((x) => x.id === m.id || (ev.client_id && x.client_id === ev.client_id));
+    upsert(localShape(ev.message), ev.type, ev.client_id);
+  }
+  function upsert(m: any, type: string, clientId?: string) {
+    const i = msgs.findIndex((x) => x.id === m.id || (clientId && x.client_id === clientId));
     if (i >= 0) {
       const old = msgs[i];
       msgs[i] = { ...m, pinned: m.pinned || !!old.pinned_me, pinned_me: old.pinned_me };
-      if (ev.type === 'pin') void loadPins();
+      if (type === 'pin') void loadPins();
       return;
     }
-    if (ev.type !== 'new_msg') return;
+    if (type !== 'new_msg') return;
     const nearEnd = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 140;
     msgs = [...msgs, m];
     last = Math.max(last, m.id);
@@ -238,7 +265,7 @@
     } catch { /* sse fallback to timer */ }
   }
 
-  async function loadMembers() { members = cur && (cur.kind === 'group' || cur.kind === 'dm') ? (await api.get(`/api/chat/${encodeURIComponent(channel)}/members`).catch(() => ({ members: [] }))).members : []; }
+  async function loadMembers() { members = cur && (cur.kind === 'group' || cur.kind === 'channel' || cur.kind === 'dm') ? (await api.get(`/api/chat/${encodeURIComponent(channel)}/members`).catch(() => ({ members: [] }))).members : []; }
   async function loadPins() {
     if (!channel) { pins = []; return; }
     const ch = channel;
@@ -259,7 +286,8 @@
     });
     last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; panel = 'none'; sq = ''; results = []; msgs = []; readers = [];
     typers = {}; unreadFrom = 0; newBelow = 0; atBottom = true; hasMore = false; sel = []; selMode = false; pinIdx = 0; delAsk = null; fwdIds = null; untrack(() => { clearPending(); cancelVoice(); }); mediaTab = null;
-    pinsOpen = false; pinAsk = null; emojiOpen = false; pins = [];
+    pinsOpen = false; pinAsk = null; emojiOpen = false; pins = []; threadFor = null; scheduled = []; sendMenu = null; clipMenu = false;
+    void loadScheduled();
     text = channel ? untrack(() => drafts[channel!] ?? '') : '';
     void tick().then(() => { if (ta) { ta.style.height = '44px'; if (text) ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; } });
     const hit = channel ? cache.get(channel) : undefined;
@@ -322,6 +350,7 @@
     const onDocumentClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (!target?.closest('.ch-context-menu')) { contextMessageId = null; moreReacts = false; }
+      if (clipMenu && !target?.closest('.ch-clipmenu,.ch-clip')) clipMenu = false;
       // в режиме выбора щелчок по сообщению отмечает его
       if ((sel.length || selMode) && !target?.closest('.ch-selbar,.ch-context-menu,.ch-dlg')) {
         const row = target?.closest<HTMLElement>('.ch-m[data-id]');
@@ -346,6 +375,38 @@
     const onMq = () => (narrow = !!narrowMq?.matches);
     narrowMq?.addEventListener('change', onMq);
     const c = setInterval(() => { if (!document.hidden) { loadChannels(); loadMembers(); } }, 20000);
+    void loadFolders();
+    // на телефоне: потянуть сообщение влево — ответить на него (как в Telegram)
+    let sw: { row: HTMLElement; m: any; x: number; y: number; dx: number; lock: 'h' | 'v' | null } | null = null;
+    const onTouchStart = (e: TouchEvent) => {
+      const t = e.target as HTMLElement | null, row = t?.closest<HTMLElement>('.ch-m[data-id]');
+      if (!row || !box?.contains(row) || e.touches.length !== 1 || t?.closest('.vp,.ch-album,video,audio')) return;
+      const m = msgs.find((x) => x.id === Number(row.dataset.id));
+      if (!m || m.system || m.id < 0 || archived || peerGone || !canPostHere) return;
+      sw = { row, m, x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, lock: null };
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (!sw) return;
+      const dx = e.touches[0].clientX - sw.x, dy = e.touches[0].clientY - sw.y;
+      if (!sw.lock) { if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return; sw.lock = Math.abs(dx) > Math.abs(dy) && dx < 0 ? 'h' : 'v'; }
+      if (sw.lock !== 'h') { sw = null; return; }
+      sw.dx = Math.max(-90, Math.min(0, dx));
+      sw.row.style.transform = `translateX(${sw.dx}px)`;
+      sw.row.classList.toggle('swipe-ready', sw.dx <= -60);
+      e.preventDefault();
+    };
+    const onTouchEnd = () => {
+      if (!sw) return;
+      const { row, m, dx } = sw; sw = null;
+      row.style.transition = 'transform .18s'; row.style.transform = '';
+      row.classList.remove('swipe-ready');
+      setTimeout(() => (row.style.transition = ''), 200);
+      if (dx <= -60) { replyToMessage(m); navigator.vibrate?.(15); }
+    };
+    document.addEventListener('touchstart', onTouchStart, { passive: true });
+    document.addEventListener('touchmove', onTouchMove, { passive: false });
+    document.addEventListener('touchend', onTouchEnd);
+    document.addEventListener('touchcancel', onTouchEnd);
     const onVis = () => { if (!document.hidden && readPending) scheduleRead(readPending); };
     document.addEventListener('visibilitychange', onVis);
     // выделение рамкой: зажать на сообщении и вести вверх или вниз — отмечаются все сообщения по пути, как в Telegram
@@ -380,7 +441,8 @@
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
     document.addEventListener('click', onClickCapture, true);
-    return () => { document.removeEventListener('visibilitychange', onVis); document.removeEventListener('mousedown', onDown); document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); document.removeEventListener('click', onClickCapture, true);
+    return () => { document.removeEventListener('touchstart', onTouchStart); document.removeEventListener('touchmove', onTouchMove); document.removeEventListener('touchend', onTouchEnd); document.removeEventListener('touchcancel', onTouchEnd);
+      document.removeEventListener('visibilitychange', onVis); document.removeEventListener('mousedown', onDown); document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); document.removeEventListener('click', onClickCapture, true);
       clearInterval(t); clearInterval(c); clearInterval(ty); narrowMq?.removeEventListener('change', onMq); document.removeEventListener('dblclick', onDoubleClick); document.removeEventListener('contextmenu', onContextMenu); document.removeEventListener('click', onDocumentClick); document.removeEventListener('selectionchange', onSelChange); if (eventSource) eventSource.close(); if (listEventSource) listEventSource.close(); };
   });
 
@@ -504,15 +566,16 @@
   function cancelEdit() { editingMsg = null; text = draftBeforeEdit; draftBeforeEdit = ''; if (ta) { ta.style.height = '44px'; if (text) ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; } }
 
   let sending = $state(false);
-  async function send() {
+  type SendOpts = { silent?: boolean; send_at?: Date };
+  async function send(opts: SendOpts = {}) {
     if (sending || uploading) return;
-    sending = true; err = '';
+    sending = true; err = ''; sendMenu = null;
     try {
-      await submitMessage();
+      await submitMessage(opts);
     } finally { sending = false; }
   }
 
-  async function submitMessage() {
+  async function submitMessage(opts: SendOpts = {}) {
     if (pending.length && !editingMsg) {
       const fd = new FormData(); fd.append('body', text.trim()); if (replyTo) fd.append('reply_to', String(replyTo.id));
       for (const x of pending) fd.append('file', x.file, x.file.name);
@@ -533,9 +596,18 @@
     const ids = picked.filter((p) => b.includes('@' + p.name.replace(/\s+/g, ' '))).map((p) => p.id);
     const rt = replyTo?.id;
     const channelUrl = `/api/chat/${encodeURIComponent(ch)}`;
+    // отложенное: уходит на сервер и ждёт своего времени, в ленте не появляется
+    if (opts.send_at) {
+      try {
+        await api.post(channelUrl, { body: b, reply_to: rt, mentions: ids, silent: !!opts.silent, send_at: opts.send_at.toISOString() });
+        text = ''; replyTo = null; picked = []; if (ta) ta.style.height = '44px';
+        flash(wt('ch_sch_done')); await loadScheduled();
+      } catch (error) { err = sendError(error); }
+      return;
+    }
     // сразу показываем сообщение «отправляется» (часики), сервер подтверждает — меняем на настоящее
     const client_id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-    const payload = { body: b, reply_to: rt, mentions: ids, client_id };
+    const payload = { body: b, reply_to: rt, mentions: ids, client_id, silent: !!opts.silent };
     const temp = { id: -Date.now(), client_id, sending: true, channel: ch, user_id: app.user!.id, author: app.user!.name, avatar_v: (app.user as any)?.avatar_v ?? 0, body: b, mentions: ids,
       reply_to: rt ?? null, reply_author: replyTo?.author ?? null, reply_body: replyTo ? String(replyTo.body ?? '').slice(0, 140) : null, created_at: new Date().toISOString(), reactions: [] };
     text = ''; replyTo = null; picked = []; mentionQ = null; unreadFrom = 0; lastTypingSent = 0;
@@ -634,6 +706,24 @@
     await tick();
     ta.focus(); ta.setSelectionRange(r.start, r.end);
   }
+  async function createPoll(p: any) {
+    try { await api.post(`/api/chat/${encodeURIComponent(channel!)}/poll`, p); await scroll(true); return true; }
+    catch (e) { err = sendError(e); return false; }
+  }
+  async function vote(m: any, options: number[]) {
+    try { const r = await api.post(`/api/chat/message/${m.id}/vote`, { options }); if (r.message) upsert(r.message, 'poll'); }
+    catch (e) { err = sendError(e); }
+  }
+  async function closePoll(m: any) {
+    if (!(await confirmBox(wt('ch_poll_close_q'), { ok: wt('ch_poll_close') }))) return;
+    try { const r = await api.post(`/api/chat/message/${m.id}/poll-close`); if (r.message) upsert(r.message, 'poll'); }
+    catch (e) { err = sendError(e); }
+  }
+  function openSendMenu(e: MouseEvent | Touch) {
+    if (!text.trim() || editingMsg || pending.length) return;
+    sendMenu = { x: Math.min(e.clientX, window.innerWidth - 250), y: e.clientY };
+  }
+  let sendPress: ReturnType<typeof setTimeout> | null = null, sendPressed = false;
   // закрепить: в личке спрашиваем «и у собеседника тоже?», в группе/канале «для всех» могут модераторы, иначе — только для себя
   function pin(m: any) {
     contextMessageId = null;
@@ -771,7 +861,7 @@
 </script>
 
 <div class="ch" class:has-chat={!!channel}>
-  <ChatList {channels} {channel} {people} {drafts} onnew={() => (showNew = true)} />
+  <ChatList {channels} {channel} {people} {drafts} {folders} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
   <section class="ch-main" class:selecting class:drag={dragDepth > 0} ondragenter={onDragEnter} ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} aria-label={cur ? label(cur) : ''}>
     {#if dragDepth > 0}<div class="ch-drop"><span><Icon name="file" />{wt('ch_drop')}</span></div>{/if}
     {#if selecting}
@@ -793,10 +883,12 @@
               <Avatar u={{ id: cur.peer?.id, name: cur.peer?.name ?? label(cur), avatar_v: cur.peer?.avatar_v, bday: false }} size={32} />
               {label(cur)}
             </button>
-          {:else if cur?.kind === 'group'}<button type="button" class="ch-title-button" onclick={() => (showInfo = true)}>{cur ? label(cur) : ''}</button>
+          {:else if cur?.kind === 'group' || cur?.kind === 'channel'}<button type="button" class="ch-title-button" onclick={() => (showInfo = true)}>{cur ? label(cur) : ''}</button>
           {:else}{cur ? label(cur) : ''}{/if}
         </h3>
         {#if typingText}<div class="ch-subtitle ch-typing" class:ch-sub-dm={cur?.kind === 'dm'}>{typingText}<span class="ch-dots"><i></i><i></i><i></i></span></div>
+        {:else if cur?.kind === 'channel'}<div class="ch-subtitle">{wt('ch_subscribers_n', { n: members.length })}</div>
+        {:else if cur?.kind === 'saved'}<div class="ch-subtitle">{wt('ch_saved_sub')}</div>
         {:else if cur?.kind === 'group'}<div class="ch-subtitle">{wt('ch_members_n', { n: members.length })} · {wt('ch_online_n', { n: onlineMembers })}</div>
         {:else if cur?.kind === 'dm' && dmPeer}<div class="ch-subtitle" class:ch-online={dmPeer.online}>{presenceLabel(dmPeer)}</div>{/if}
       </div>
@@ -829,6 +921,7 @@
         {/if}
       </div>
     {/if}
+    {#if threadFor && channel}<ThreadPanel {channel} postId={threadFor} bump={threadBump} onclose={() => (threadFor = null)} onerror={(e) => sendError(e)} />{/if}
     {#if pinsOpen}<PinsPanel {pins} canAll={canPinAll} onclose={() => (pinsOpen = false)} onjump={(id) => { pinsOpen = false; void jump(id); }} onunpin={(m) => unpin(m)} onclear={unpinAll} />{/if}
 
     <div class="ch-listwrap">
@@ -877,7 +970,9 @@
                   {:else}<a class="ch-file" href="/api/chat/file/{f.id}" download={f.name}>📎 <span><b>{f.name}</b><small>{sizeL(f.size)}</small></span></a>{/if}
                 {/each}
               {/if}
-              {#if m.body && !m.sticker}
+              {#if m.poll}
+                <PollView poll={m.poll} canClose={mine(m) || canMod} names={(id) => byId.get(id)?.name ?? ''} onvote={(o) => vote(m, o)} onclose={() => closePoll(m)} />
+              {:else if m.body && !m.sticker}
                 {@const nodes = rich(m)}
                 <div class="ch-body">{@render richText(nodes)}</div>
                 {#if !m.file}{@const link = firstUrl(nodes)}{#if link && !internalRoute(link)}<LinkPreview url={link} />{/if}{/if}
@@ -918,6 +1013,12 @@
                   {/each}
                 </div>
               {/if}
+              {#if cur?.kind === 'channel' && m.id > 0}
+                <button type="button" class="ch-comments" onclick={() => (threadFor = m.id)}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12z" /></svg>
+                  <span>{m.comments ? wt('ch_comments_n', { n: m.comments }) : wt('ch_leave_comment')}</span><Icon name="chev" />
+                </button>
+              {/if}
             </div>
 
             <!-- Действия по наведению: реакции, цитата, правка, удаление -->
@@ -925,8 +1026,8 @@
               <div class="ch-quick-react">
                 {#each EMOJIS as em}<button onclick={() => react(m, em)}>{em}</button>{/each}
               </div>
-              {#if !archived && !peerGone}<button onclick={() => replyToMessage(m)} title={st('c_reply')}>↩</button>{/if}
-              {#if mine(m) && !m.system && !m.file}<button onclick={() => startEdit(m)} title={wt('ch_edit')}>✎</button>{/if}
+              {#if !archived && !peerGone && canPostHere}<button onclick={() => replyToMessage(m)} title={st('c_reply')}>↩</button>{/if}
+              {#if mine(m) && !m.system && !m.file && !m.poll}<button onclick={() => startEdit(m)} title={wt('ch_edit')}>✎</button>{/if}
               {#if canPin(m)}<button onclick={() => pin(m)} title={m.pinned ? wt('ch_unpin') : wt('ch_pin')}><Icon name="pin" /></button>{/if}
               {#if !mine(m) && cur?.kind !== 'dm' && byId.get(m.user_id)}<button onclick={() => addMention(byId.get(m.user_id))} title={st('c_mention')}>＠</button>{/if}
               <button onclick={() => del(m)} title={st('c_del')}>✕</button>
@@ -951,8 +1052,8 @@
         {#if moreReacts}
           <div class="ch-react-grid">{#each REACTIONS as em}<button type="button" title={em} onclick={() => { react(contextMessage, em); contextMessageId = null; moreReacts = false; }}>{em}</button>{/each}</div>
         {:else}
-        {#if !archived && !peerGone}<button type="button" role="menuitem" onclick={() => { replyToMessage(contextMessage); contextMessageId = null; }}>↩ <span>{st('c_reply')}</span></button>{/if}
-        {#if mine(contextMessage) && !contextMessage.file && !contextMessage.sticker && !archived}<button type="button" role="menuitem" onclick={() => { startEdit(contextMessage); contextMessageId = null; }}>✎ <span>{wt('ch_edit')}</span></button>{/if}
+        {#if !archived && !peerGone && canPostHere}<button type="button" role="menuitem" onclick={() => { replyToMessage(contextMessage); contextMessageId = null; }}>↩ <span>{st('c_reply')}</span></button>{/if}
+        {#if mine(contextMessage) && !contextMessage.file && !contextMessage.sticker && !contextMessage.poll && !archived}<button type="button" role="menuitem" onclick={() => { startEdit(contextMessage); contextMessageId = null; }}>✎ <span>{wt('ch_edit')}</span></button>{/if}
         {#if canPin(contextMessage)}<button type="button" role="menuitem" onclick={() => pin(contextMessage)}>⚲ <span>{contextMessage.pinned ? wt('ch_unpin') : wt('ch_pin')}</span></button>{/if}
         <button type="button" role="menuitem" onclick={() => copyMessageText(contextMessage)}>▢ <span>{wt('ch_copy_text')}</span></button>
         <button type="button" role="menuitem" onclick={() => copyMessageLink(contextMessage)}>↗ <span>{wt('ch_copy_link')}</span></button>
@@ -976,6 +1077,8 @@
       {#if err}<div class="alert">{err}</div>{/if}
       {#if archived}<p class="muted small">{wt('ch_archived_note')}</p>
       {:else if peerGone}<p class="muted small">{wt('ch_gone_note')}</p>
+      {:else if !canPostHere}
+        <button type="button" class="ch-subbar" onclick={() => mute(!cur?.muted)}>{cur?.muted ? wt('ch_unmute') : wt('ch_mute')}</button>
       {:else}
         {#if editingMsg}
           <div class="rep" style="border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent);">
@@ -1031,15 +1134,24 @@
         {:else}
         <div class="ch-in">
           <input type="file" class="sr" multiple bind:this={fileIn} onchange={attach} accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.mp3,.ogg,.wav,.mp4,.webm,.m4a" />
-          <button class="ch-ib ch-clip" type="button" title={wt('ch_attach')} aria-label={wt('ch_attach')} disabled={uploading} onclick={() => fileIn?.click()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-2.8-2.8l7.8-7.8" /></svg></button>
-          <textarea bind:this={ta} bind:value={text} placeholder={st('c_ph')} maxlength="4096" rows="1" oninput={onInput} onkeydown={onKey} onpaste={onPaste}></textarea>
+          <button class="ch-ib ch-clip" type="button" title={wt('ch_attach')} aria-label={wt('ch_attach')} disabled={uploading} onclick={() => (clipMenu = !clipMenu)} aria-haspopup="menu" aria-expanded={clipMenu}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-2.8-2.8l7.8-7.8" /></svg></button>
+          {#if clipMenu}
+            <div class="ch-popmenu ch-clipmenu" role="menu">
+              <button type="button" role="menuitem" onclick={() => { clipMenu = false; fileIn?.click(); }}><Icon name="file" />{wt('ch_attach_file')}</button>
+              <button type="button" role="menuitem" onclick={() => { clipMenu = false; pollNew = true; }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7" /></svg>{wt('ch_poll_new')}</button>
+            </div>
+          {/if}
+          {#if scheduled.length}<button class="ch-ib ch-sched-btn" type="button" title={wt('ch_scheduled')} aria-label={wt('ch_scheduled')} onclick={() => (schedMode = 'list')}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4M12 13v3l2 1" /></svg><em>{scheduled.length}</em></button>{/if}
+          <textarea bind:this={ta} bind:value={text} placeholder={cur?.kind === 'channel' ? wt('ch_broadcast_ph') : st('c_ph')} maxlength="4096" rows="1" oninput={onInput} onkeydown={onKey} onpaste={onPaste}></textarea>
           <button class="ch-ib ch-emoji-btn" class:on={emojiOpen} type="button" title={wt('ch_emoji')} aria-label={wt('ch_emoji')} onclick={() => (emojiOpen = !emojiOpen)}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01" /></svg></button>
           {#if !editingMsg && !text.trim() && !pending.length && canRecord()}
             <button class="ch-mic" type="button" title={wt('ch_voice')} aria-label={wt('ch_voice')} disabled={uploading} onclick={startVoice}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
             </button>
           {:else}
-          <button class="btn grad ch-send" onclick={send} disabled={sending || uploading || (!text.trim() && !pending.length)} aria-label={st('c_send')}>
+          <button class="btn grad ch-send" onclick={() => send()} oncontextmenu={(e) => { e.preventDefault(); openSendMenu(e); }}
+            ontouchstart={(e) => { sendPressed = false; const t = e.touches[0]; sendPress = setTimeout(() => { sendPressed = true; openSendMenu(t); }, 450); }}
+            ontouchend={(e) => { if (sendPress) clearTimeout(sendPress); if (sendPressed) { e.preventDefault(); sendPressed = false; } }} disabled={sending || uploading || (!text.trim() && !pending.length)} aria-label={st('c_send')}>
             {#if editingMsg}✓{:else}<span class="ch-send-t">{st('c_send')}</span><span class="ch-send-i"><Icon name="send" /></span>{/if}
           </button>
           {/if}
@@ -1050,6 +1162,20 @@
   </section>
 </div>
 
+{#if sendMenu}
+  <div class="ch-menu-back" role="presentation" onclick={() => (sendMenu = null)} oncontextmenu={(e) => { e.preventDefault(); sendMenu = null; }}></div>
+  <div class="ch-popmenu ch-sendmenu" role="menu" style:left="{sendMenu.x}px" style:bottom="{window.innerHeight - sendMenu.y + 12}px">
+    <button type="button" role="menuitem" onclick={() => send({ silent: true })}><Icon name="mute" />{wt('ch_send_silent')}</button>
+    <button type="button" role="menuitem" onclick={() => { sendMenu = null; schedMode = 'pick'; }}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>{wt('ch_schedule')}</button>
+  </div>
+{/if}
+{#if schedMode === 'pick'}<Scheduled mode="pick" onclose={() => (schedMode = null)} onpick={(at, silent) => { schedMode = null; void send({ send_at: at, silent }); }} />{/if}
+{#if schedMode === 'list'}<Scheduled mode="list" items={scheduled} onclose={() => (schedMode = null)}
+  onsendnow={async (it) => { try { await api.post(`/api/chat/scheduled/${it.id}/send`); } catch (e) { err = sendError(e); } await loadScheduled(); if (!scheduled.length) schedMode = null; }}
+  ondelete={async (it) => { await api.del(`/api/chat/scheduled/${it.id}`).catch(() => {}); await loadScheduled(); if (!scheduled.length) schedMode = null; }} />{/if}
+{#if pollNew}<PollCreate onclose={() => (pollNew = false)} onsend={createPoll} />{/if}
+{#if folderEdit !== undefined}<FolderEditor {folders} {channels} start={folderEdit} onclose={() => (folderEdit = undefined)} ondone={() => { void loadFolders(); }} />{/if}
+{#if toast}<div class="ch-toast" role="status">{toast}</div>{/if}
 {#if showNew}<NewChat {people} onclose={() => (showNew = false)} ondone={loadChannels} />{/if}
 {#if showInfo && cur}<ChatInfo chan={cur} {people} onmedia={(t) => (mediaTab = t)} onclose={() => (showInfo = false)} onchange={async (leave) => { await loadChannels(); await loadMembers(); if (leave) { showInfo = false; go('/chat'); } }} />{/if}
 <dialog class="ch-image-dialog" bind:this={imageDialog} aria-label={gallery?.items[gallery.i]?.name ?? ''} onclose={() => (gallery = null)}
