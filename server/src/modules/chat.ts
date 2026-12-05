@@ -100,9 +100,16 @@ export async function chatRoutes(app: FastifyInstance) {
   /* ----- список чатов ----- */
   app.get('/api/chat/channels', auth, async (req) => {
     const list = await channelsFor(req.user!);
-    const last = (await q(`SELECT DISTINCT ON (channel) channel,created_at AS at,user_id,body,sticker FROM chat_messages WHERE channel = ANY($1::text[]) ORDER BY channel,id DESC`, [list.map((c) => c.id)])).rows;
+    const last = (await q(`SELECT DISTINCT ON (m.channel) m.channel,m.created_at AS at,m.user_id,m.body,m.sticker,m.system IS NOT NULL AS sys,f.mime AS file_mime,f.name AS file_name
+                             FROM chat_messages m LEFT JOIN chat_files f ON f.message_id=m.id
+                            WHERE m.channel = ANY($1::text[]) ORDER BY m.channel,m.id DESC`, [list.map((c) => c.id)])).rows;
     const at = new Map(last.map((r) => [r.channel, r]));
-    return { channels: list.map((c) => ({ ...c, last_at: at.get(c.id)?.at ?? null, last_body: at.get(c.id)?.sticker ? '🖼 Стикер' : at.get(c.id)?.body ?? null, last_user_id: at.get(c.id)?.user_id ?? null })) };
+    // last_kind — чем было последнее сообщение, чтобы список чатов подписал его как в Telegram («Фото», «Файл», «Стикер»)
+    const kind = (r: any) => (!r ? null : r.sticker ? 'sticker' : r.sys ? 'system' : r.file_mime ? (/^image\//.test(r.file_mime) ? 'photo' : 'file') : 'text');
+    return { channels: list.map((c) => {
+      const r = at.get(c.id);
+      return { ...c, last_at: r?.at ?? null, last_body: r?.sticker ? '🖼 Стикер' : r?.body ?? null, last_user_id: r?.user_id ?? null, last_kind: kind(r), last_file: r?.file_name ?? null };
+    }) };
   });
 
   /* ----- сообщения ----- */
@@ -119,6 +126,8 @@ export async function chatRoutes(app: FastifyInstance) {
     const more = !after && rows.length > limit;
     if (more) rows = rows.slice(1);
     const msgs = rows.map((m) => shape(m, u.id));
+    // last_read — до какого сообщения читатель дочитал ДО этого открытия: по нему клиент ставит черту «Непрочитанные»
+    const lastRead = !after && !before ? Number((await q('SELECT last_id FROM chat_reads WHERE user_id=$1 AND channel=$2', [u.id, ch])).rows[0]?.last_id ?? 0) : null;
     if (msgs.length && !before) await markRead(u.id, ch, msgs[msgs.length - 1].id);
     // «прочитано»: в личных чатах и группах видно, до какого сообщения дочитал каждый участник
     let readers: { user_id: number; last_id: number }[] = [];
@@ -132,7 +141,7 @@ export async function chatRoutes(app: FastifyInstance) {
       : [];
     const activeTyping = [...(typing.get(ch)?.keys() ?? [])].filter((id) => id !== u.id);
     const peer = c.peer ? { online: typing.get(ch)?.has(c.peer.id) ?? false } : null;
-    return { messages: msgs, updated, now, typing: activeTyping, peer, has_more: more, readers, channel: c, can_moderate: canModerate(u, c) };
+    return { messages: msgs, updated, now, last_read: lastRead, typing: activeTyping, peer, has_more: more, readers, channel: c, can_moderate: canModerate(u, c) };
   });
 
   app.get('/api/chat/message/:id/readers', auth, async (req, reply) => {
@@ -286,6 +295,8 @@ export async function chatRoutes(app: FastifyInstance) {
       if (!users.size) typing.delete(ch);
     }, 5000).unref());
     typing.set(ch, users);
+    // в поток чата — сразу, без опроса: собеседник видит «печатает…» мгновенно
+    chatBus.emit(`chat:${ch}`, { type: 'typing', channel: ch, userId: user.id, name: user.name });
     return { ok: true };
   });
 

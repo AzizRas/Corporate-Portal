@@ -1,6 +1,6 @@
 <script lang="ts">
   import { deferDelete } from '../lib/dialog.svelte';
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { ApiError, api } from '../lib/api';
   import { app, go } from '../lib/state.svelte';
   import { st } from '../lib/s18n';
@@ -11,11 +11,12 @@
   import Avatar from '../components/Avatar.svelte';
   import Icon from '../components/Icon.svelte';
   import NewChat from './NewChat.svelte';
+  import ChatList from './ChatList.svelte';
   import ChatInfo from './ChatInfo.svelte';
   import { stickerSvg } from './stickers';
   import './chat.css';
 
-  let { channel }: { channel: string } = $props();
+  let { channel }: { channel: string | null } = $props();
   let channels: any[] = $state([]), msgs: any[] = $state([]), people: any[] = $state([]), members: any[] = $state([]);
   let text = $state(''), box: HTMLElement | undefined = $state(), ta: HTMLTextAreaElement | undefined = $state(), fileIn: HTMLInputElement | undefined = $state();
   let err = $state(''), replyTo: any = $state(null), picked: { id: number; name: string }[] = $state([]);
@@ -34,6 +35,14 @@
   let eventSource: EventSource | null = null;
   let listEventSource: EventSource | null = null;
   let last = 0, since = 0;
+  // «печатает…»: кто и когда последний раз прислал сигнал; черта «Непрочитанные»; кнопка «вниз» со счётчиком
+  let typers: Record<number, { name: string; at: number }> = $state({}), lastTypingSent = 0;
+  let unreadFrom = $state(0), atBottom = $state(true), newBelow = $state(0), loadingOlder = $state(false);
+  // черновики по чатам, как в Telegram: переживают переход между чатами и перезагрузку страницы
+  const draftKey = `chat-drafts-${app.user?.id ?? 0}`;
+  let drafts: Record<string, string> = $state((() => { try { return JSON.parse(localStorage.getItem(draftKey) ?? '{}') ?? {}; } catch { return {}; } })());
+  const narrowMq = typeof matchMedia === 'function' ? matchMedia('(max-width: 880px)') : null;
+  let narrow = $state(!!narrowMq?.matches);
   let showStickers = $state(false), stickerPacks: any[] = $state([]), currentPackIdx = $state(0), tgUrl = $state(''), tgImporting = $state(false);
 
   async function loadStickerPacks() {
@@ -85,10 +94,16 @@
   const mentionPool = $derived(cur && (cur.kind === 'group' || cur.kind === 'dm') ? members.map((m) => byId.get(m.id) ?? m) : people);
 
   let retried = '';
+  // без номера открываем чат с непрочитанным, иначе самый свежий
+  const firstChat = () => {
+    const live = channels.filter((c) => !c.archived), at = (c: any) => (c.last_at ? new Date(c.last_at).getTime() : 0);
+    return live.find((c) => (notif.chat[c.id]?.n ?? 0) > 0) ?? [...live].sort((a, b) => at(b) - at(a))[0] ?? channels[0];
+  };
   $effect(() => {
     if (!loaded || !channels.length || cur) return;
+    if (!channel) { if (!narrow) go(`/chat/${encodeURIComponent(firstChat().id)}`); return; }
     if (retried !== channel) { retried = channel; loadChannels(); return; }
-    go(`/chat/${encodeURIComponent(channels[0].id)}`);
+    go(narrow ? '/chat' : `/chat/${encodeURIComponent(firstChat().id)}`);
   });
 
   const scroll = async (smooth = false) => { await tick(); box?.scrollTo({ top: box.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }); };
@@ -99,6 +114,7 @@
   }
   
   async function poll(reset = false) {
+    if (!channel) return;
     try {
       const requestedChannel = channel;
       const r = await api.get(`/api/chat/${encodeURIComponent(channel)}?after=${reset ? 0 : last}&since=${reset ? 0 : since}`);
@@ -106,27 +122,56 @@
       since = Math.max(since, r.now);
       err = '';
       const nearEnd = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 140;
-      if (reset) { msgs = r.messages; hasMore = r.has_more; }
+      if (reset) {
+        msgs = r.messages; hasMore = r.has_more;
+        const lr = r.last_read;
+        unreadFrom = lr != null ? (r.messages.find((m: any) => m.id > lr && m.user_id !== app.user!.id && !m.system)?.id ?? 0) : 0;
+      }
       else {
         const updated = new Map<number, any>(r.updated.map((m: any) => [m.id, m]));
-        msgs = [...msgs.map((m) => updated.get(m.id) ?? m), ...r.messages.filter((m: any) => m.id > last)];
+        const fresh = r.messages.filter((m: any) => m.id > last);
+        msgs = [...msgs.map((m) => updated.get(m.id) ?? m), ...fresh];
+        if (!nearEnd) newBelow += fresh.filter((m: any) => m.user_id !== app.user!.id).length;
+        // кто прислал сообщение — уже не печатает
+        if (fresh.length) { const t = { ...typers }; for (const m of fresh) delete t[m.user_id]; typers = t; }
       }
       readers = r.readers; canMod = r.can_moderate;
       if (r.messages.length) {
         last = Math.max(last, r.messages[r.messages.length - 1].id);
-        if (reset || nearEnd || r.messages.some((m: any) => m.user_id === app.user!.id)) await scroll(!reset);
+        if (reset && unreadFrom) await toUnread();
+        else if (reset || nearEnd || r.messages.some((m: any) => m.user_id === app.user!.id)) await scroll(!reset);
         refreshNotify();
       }
     } catch { err = st('c_err'); }
   }
 
+  async function toUnread() {
+    await tick();
+    const el = box?.querySelector('.ch-unread') as HTMLElement | null;
+    if (box && el) box.scrollTop = Math.max(0, el.offsetTop - 60);
+    onListScroll();
+  }
+  function onListScroll() {
+    if (!box) return;
+    atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 140;
+    if (atBottom) newBelow = 0;
+    // бесконечная прокрутка: у верхнего края подгружаем более ранние сообщения
+    if (box.scrollTop < 300 && hasMore && !loadingOlder) void older();
+  }
+  async function toBottom() { newBelow = 0; await scroll(true); }
+
   function setupSSE() {
     if (eventSource) { eventSource.close(); eventSource = null; }
+    if (!channel) return;
     try {
       eventSource = new EventSource(`/api/chat/${encodeURIComponent(channel)}/stream`);
       eventSource.onmessage = async (e) => {
         try {
           const ev = JSON.parse(e.data);
+          if (ev.type === 'typing') {
+            if (ev.userId !== app.user?.id) typers = { ...typers, [ev.userId]: { name: ev.name ?? '', at: Date.now() } };
+            return;
+          }
           if (ev.type === 'new_msg' || ev.type === 'reaction' || ev.type === 'edit_msg' || ev.type === 'del_msg' || ev.type === 'read') {
             await poll(false);
           }
@@ -136,13 +181,31 @@
   }
 
   async function loadMembers() { members = cur && (cur.kind === 'group' || cur.kind === 'dm') ? (await api.get(`/api/chat/${encodeURIComponent(channel)}/members`).catch(() => ({ members: [] }))).members : []; }
-  const loadPins = async () => (pins = (await api.get(`/api/chat/${encodeURIComponent(channel)}/pins`).catch(() => ({ messages: [] }))).messages);
+  const loadPins = async () => (pins = !channel ? [] : (await api.get(`/api/chat/${encodeURIComponent(channel)}/pins`).catch(() => ({ messages: [] }))).messages);
 
   $effect(() => {
-    channel; last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; text = ''; panel = 'none'; sq = ''; results = []; msgs = []; readers = [];
+    channel; last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; panel = 'none'; sq = ''; results = []; msgs = []; readers = [];
+    typers = {}; unreadFrom = 0; newBelow = 0; atBottom = true; hasMore = false;
+    text = channel ? untrack(() => drafts[channel!] ?? '') : '';
+    void tick().then(() => { if (ta) { ta.style.height = '44px'; if (text) ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; } });
     poll(true); loadPins(); setupSSE();
   });
   $effect(() => { cur?.id; if (cur) loadMembers(); });
+  // черновик сохраняется на каждое изменение поля (но не текст правки старого сообщения)
+  $effect(() => {
+    const t = text, ch = untrack(() => channel);
+    if (!ch || untrack(() => editingMsg)) return;
+    untrack(() => {
+      if ((drafts[ch] ?? '') === t) return;
+      const next = { ...drafts };
+      if (t.trim()) next[ch] = t; else delete next[ch];
+      drafts = next;
+      try { localStorage.setItem(draftKey, JSON.stringify(next)); } catch { /* приватный режим */ }
+    });
+  });
+  const typingNow = $derived(Object.entries(typers).filter(([, v]) => Date.now() - v.at < 6000).map(([, v]) => v.name));
+  const typingText = $derived(!typingNow.length ? '' : cur?.kind === 'dm' ? wt('ch_typing')
+    : typingNow.length === 1 ? wt('ch_typing_one', { n: typingNow[0].split(/\s+/)[0] }) : wt('ch_typing_many', { n: typingNow.length }));
   $effect(() => {
     const target = Number(new URLSearchParams(app.route.split('?')[1] ?? '').get('message'));
     if (target && msgs.some((m) => m.id === target)) void jump(target);
@@ -186,16 +249,25 @@
       };
     } catch { /* channel list still refreshes when the chat page opens */ }
     const t = setInterval(() => { if (!document.hidden && (!eventSource || eventSource.readyState === EventSource.CLOSED)) poll(); }, 3500);
+    const ty = setInterval(() => { const now = Date.now(); if (Object.values(typers).some((v) => now - v.at >= 6000)) typers = Object.fromEntries(Object.entries(typers).filter(([, v]) => now - v.at < 6000)); }, 1500);
+    const onMq = () => (narrow = !!narrowMq?.matches);
+    narrowMq?.addEventListener('change', onMq);
     const c = setInterval(() => { if (!document.hidden) { loadChannels(); loadMembers(); } }, 20000);
-    return () => { clearInterval(t); clearInterval(c); document.removeEventListener('dblclick', onDoubleClick); document.removeEventListener('contextmenu', onContextMenu); document.removeEventListener('click', onDocumentClick); if (eventSource) eventSource.close(); if (listEventSource) listEventSource.close(); };
+    return () => { clearInterval(t); clearInterval(c); clearInterval(ty); narrowMq?.removeEventListener('change', onMq); document.removeEventListener('dblclick', onDoubleClick); document.removeEventListener('contextmenu', onContextMenu); document.removeEventListener('click', onDocumentClick); if (eventSource) eventSource.close(); if (listEventSource) listEventSource.close(); };
   });
 
   async function older() {
-    if (!msgs.length) return;
-    const r = await api.get(`/api/chat/${encodeURIComponent(channel)}?before=${msgs[0].id}`);
-    const h = box?.scrollHeight ?? 0;
-    msgs = [...r.messages, ...msgs]; hasMore = r.has_more;
-    await tick(); if (box) box.scrollTop = box.scrollHeight - h;
+    if (!msgs.length || loadingOlder || !channel) return;
+    loadingOlder = true;
+    const ch = channel;
+    try {
+      const r = await api.get(`/api/chat/${encodeURIComponent(ch)}?before=${msgs[0].id}`);
+      if (ch !== channel) return;
+      const h = box?.scrollHeight ?? 0, top = box?.scrollTop ?? 0;
+      msgs = [...r.messages, ...msgs]; hasMore = r.has_more;
+      await tick(); if (box) box.scrollTop = box.scrollHeight - h + top;
+    } catch { /* следующая прокрутка попробует снова */ }
+    finally { loadingOlder = false; }
   }
 
   /* ---- Упоминания ---- */
@@ -203,6 +275,10 @@
   function onInput() {
     if (ta) { ta.style.height = '44px'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; }
     const pos = ta?.selectionStart ?? text.length;
+    if (channel && text.trim() && Date.now() - lastTypingSent > 3000) {
+      lastTypingSent = Date.now();
+      void api.post(`/api/chat/${encodeURIComponent(channel)}/typing`).catch(() => {});
+    }
     const m = /(^|\s)@([^\s@]{0,20})$/.exec(text.slice(0, pos));
     mentionQ = m ? m[2] : null; mIdx = 0;
   }
@@ -249,8 +325,9 @@
   }
   function cancelPaste() { pasteFile = null; if (pasteUrl) URL.revokeObjectURL(pasteUrl); pasteUrl = ''; }
 
-  function startEdit(m: any) { editingMsg = m; text = m.body; replyTo = null; if (ta) { ta.focus(); ta.style.height = '44px'; } }
-  function cancelEdit() { editingMsg = null; text = ''; if (ta) ta.style.height = '44px'; }
+  let draftBeforeEdit = '';
+  function startEdit(m: any) { if (!editingMsg) draftBeforeEdit = text; editingMsg = m; text = m.body; replyTo = null; if (ta) { ta.focus(); ta.style.height = '44px'; } }
+  function cancelEdit() { editingMsg = null; text = draftBeforeEdit; draftBeforeEdit = ''; if (ta) { ta.style.height = '44px'; if (text) ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; } }
 
   let sending = $state(false);
   async function send() {
@@ -287,6 +364,7 @@
     const payload = { body: b, reply_to: rt, mentions: ids };
     try {
       await api.post(channelUrl, payload);
+      unreadFrom = 0; lastTypingSent = 0;
       if (ch !== channel) return;
       if (text === draft) { text = ''; replyTo = null; picked = []; mentionQ = null; if (ta) ta.style.height = '44px'; }
       await poll();
@@ -336,7 +414,21 @@
   const canPin = (m: any) => !m.system && (cur?.kind === 'dm' || canMod);
   const dayKey = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date(iso));
   const todayKey = () => dayKey(new Date().toISOString());
-  const parts = (body: string) => body.split(/(@[^\s@]+(?: [^\s@]+)*)/).map((s, i) => ({ s: s.replace(/ /g, ' '), mn: i % 2 === 1 }));
+  // текст сообщения: ссылки кликабельны, упоминания подсвечиваются только по реально отмеченным людям
+  const URL_RE = /((?:https?:\/\/|www\.)[^\s<>"]*[^\s<>".,;:!?)\]'»])/i;
+  const esc = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function parts(m: any): { s: string; t: 'text' | 'url' | 'mn'; href?: string }[] {
+    const names = (m.mentions ?? []).map((id: number) => byId.get(id)?.name).filter(Boolean).map((n: string) => '@' + n.replace(/\s+/g, ' ')).sort((a: string, b: string) => b.length - a.length);
+    const mnRe = names.length ? new RegExp(`(${names.map(esc).join('|')})`) : null;
+    const out: { s: string; t: 'text' | 'url' | 'mn'; href?: string }[] = [];
+    String(m.body ?? '').split(URL_RE).forEach((chunk, i) => {
+      if (!chunk) return;
+      if (i % 2 === 1) { out.push({ s: chunk, t: 'url', href: /^www\./i.test(chunk) ? `https://${chunk}` : chunk }); return; }
+      if (!mnRe) { out.push({ s: chunk, t: 'text' }); return; }
+      chunk.split(mnRe).forEach((piece, j) => { if (piece) out.push({ s: piece, t: j % 2 === 1 ? 'mn' : 'text' }); });
+    });
+    return out;
+  }
   const unread = (id: string) => notif.chat[id]?.n ?? 0;
   const sysText = (s: any) => wt(`ch_sys_${s.type}`, { a: s.actor ?? '', n: s.name ?? '', names: (s.names ?? []).join(', ') });
   const sizeL = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
@@ -379,37 +471,11 @@
   const EMOJIS = ['👍', '❤️', '🔥', '😂', '👏', '🫡'];
 </script>
 
-<div class="ch-tabs">
-  {#each channels as c (c.id)}
-    <a href="#/chat/{encodeURIComponent(c.id)}" class:on={c.id === channel}>
-      <span>{c.kind === 'dm' ? '👤' : c.kind === 'group' ? '👥' : '#'} {label(c)}</span>{#if unread(c.id)}<em>{unread(c.id)}</em>{/if}
-    </a>
-  {/each}
-  <button class="ch-plus ch-tab-plus" title={wt('ch_new_group')} onclick={() => (showNew = true)}>+</button>
-</div>
-
-<div class="ch">
-  <aside class="ch-side">
-    <div class="row" style="padding: 4px 6px;">
-      <h3 style="font-size: 16px; font-weight: 700;">{st('nav_chat')}</h3>
-      <span class="sp"></span>
-      <button class="ch-plus" title={wt('ch_new_group')} onclick={() => (showNew = true)}>+</button>
-    </div>
-    <h4>{wt('ch_channels')}</h4>
-    {#each common as c (c.id)}<a class="ch-ch" class:on={c.id === channel} href="#/chat/{encodeURIComponent(c.id)}"><span class="ch-h">#</span><span class="ch-nm">{label(c)}</span>{#if unread(c.id)}<em>{unread(c.id)}</em>{/if}</a>{/each}
-    {#if groups.length}<h4>{wt('ch_groups')}</h4>{#each groups as c (c.id)}<a class="ch-ch" class:on={c.id === channel} href="#/chat/{encodeURIComponent(c.id)}"><span class="ch-h">👥</span><span class="ch-nm">{c.name_ru}</span>{#if unread(c.id)}<em>{unread(c.id)}</em>{/if}</a>{/each}{/if}
-    <h4>{wt('ch_dms')}</h4>
-    {#each dms as c (c.id)}
-      <a class="ch-ch" class:on={c.id === channel} href="#/chat/{encodeURIComponent(c.id)}">
-        {#if c.peer}<Avatar u={{ id: c.peer.id, name: c.peer.name, avatar_v: c.peer.avatar_v, bday: false }} size={24} />{:else}<span class="ch-h">👤</span>{/if}
-        <span class="ch-nm">{c.name_ru}</span>{#if unread(c.id)}<em>{unread(c.id)}</em>{/if}
-      </a>
-    {/each}
-    {#if arch.length}<h4>{wt('ch_archived')}</h4>{#each arch as c (c.id)}<a class="ch-ch" class:on={c.id === channel} href="#/chat/{encodeURIComponent(c.id)}"><span class="ch-h">📦</span><span class="ch-nm">{c.name_ru}</span></a>{/each}{/if}
-  </aside>
-
+<div class="ch" class:has-chat={!!channel}>
+  <ChatList {channels} {channel} {people} {drafts} onnew={() => (showNew = true)} />
   <section class="ch-main">
     <div class="ch-head">
+      <button class="ch-ib ch-back" type="button" title={wt('ch_back')} aria-label={wt('ch_back')} onclick={() => go('/chat')}><Icon name="back" /></button>
       <div style="flex: 1; min-width: 0;">
         <h3 class="ch-title">
           {#if cur?.kind === 'dm'}
@@ -420,10 +486,11 @@
           {:else if cur?.kind === 'group'}<button type="button" class="ch-title-button" onclick={() => (showInfo = true)}>{cur ? label(cur) : ''}</button>
           {:else}{cur ? label(cur) : ''}{/if}
         </h3>
-        {#if cur?.kind === 'group'}<div class="ch-subtitle">{wt('ch_members_n', { n: members.length })} · {wt('ch_online_n', { n: onlineMembers })}</div>
+        {#if typingText}<div class="ch-subtitle ch-typing" class:ch-sub-dm={cur?.kind === 'dm'}>{typingText}<span class="ch-dots"><i></i><i></i><i></i></span></div>
+        {:else if cur?.kind === 'group'}<div class="ch-subtitle">{wt('ch_members_n', { n: members.length })} · {wt('ch_online_n', { n: onlineMembers })}</div>
         {:else if cur?.kind === 'dm' && dmPeer}<div class="ch-subtitle" class:ch-online={dmPeer.online}>{presenceLabel(dmPeer)}</div>{/if}
       </div>
-      <button class="ch-ib" title={wt('ch_search')} aria-label={wt('ch_search')} onclick={() => (panel = panel === 'search' ? 'none' : 'search')}><Icon name="search" size={18} /></button>
+      <button class="ch-ib" title={wt('ch_search')} aria-label={wt('ch_search')} onclick={() => (panel = panel === 'search' ? 'none' : 'search')}><Icon name="search" /></button>
       <button class="ch-ib" title={wt('ch_pins')} aria-label={wt('ch_pins')} onclick={() => (panel = panel === 'pins' ? 'none' : 'pins')}>📌</button>
       <button class="ch-ib" title={cur?.muted ? wt('ch_unmute') : wt('ch_mute')} aria-label={wt('ch_mute')} onclick={mute}>{cur?.muted ? '🔕' : '🔔'}</button>
       <button class="ch-ib" title={wt('ch_members')} aria-label={wt('ch_members')} onclick={() => (showInfo = true)}>👥</button>
@@ -438,16 +505,18 @@
       <button class="ch-pinbar" onclick={() => jump(pinned.id)}>📌 <b>{pinned.author}:</b> {pinned.body || `📎 ${pinned.file?.name ?? ''}`}</button>
     {/if}
 
-    <div class="ch-list" bind:this={box}>
-      {#if hasMore}<button class="btn sm" style="align-self: center; margin-bottom: 8px;" onclick={older}>{wt('ch_older')}</button>{/if}
+    <div class="ch-listwrap">
+    <div class="ch-list" bind:this={box} onscroll={onListScroll}>
+      {#if loadingOlder}<div class="ch-loading">{wt('ch_loading')}</div>{/if}
       {#each msgs as m, i (m.id)}
         {@const prev = msgs[i - 1]}
+        {#if unreadFrom === m.id}<div class="ch-unread">{wt('ch_unread_line')}</div>{/if}
         {#if !prev || dayKey(prev.created_at) !== dayKey(m.created_at)}<div class="ch-day">{dayKey(m.created_at) === todayKey() ? st('c_today') : fmtDate(m.created_at)}</div>{/if}
         {#if m.system}
           <div class="ch-sys">{sysText(m.system)}</div>
         {:else}
           {@const cont = prev && !prev.system && prev.user_id === m.user_id && dayKey(prev.created_at) === dayKey(m.created_at) && !m.reply_to}
-          <div class="ch-m" class:me={mine(m)} class:cont class:hit={hit === m.id} class:ctx-selected={selectedMessageId === m.id} data-id={m.id} role="group" aria-label="Сообщение">
+          <div class="ch-m" class:me={mine(m)} class:cont class:hit={hit === m.id} class:ctx-selected={selectedMessageId === m.id} data-id={m.id} role="group" aria-label={wt('ch_message')}>
             {#if cont}<span class="sp-av"></span>{:else if !m.former}<a href="#/people/{m.user_id}?tab=profile" aria-label={m.author}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: m.bday }} size={36} /></a>{:else}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: false }} size={36} />{/if}
             <div class="ch-bub" class:sticker-bubble={!!m.sticker}>
               {#if !cont && !mine(m)}<div class="ch-who">{#if m.former}{m.author}{:else}<a href="#/people/{m.user_id}?tab=profile">{m.author}</a>{/if}{#if m.former}<small class="former">{wt('ch_former')}</small>{:else if m.bday}<small>🎂 {st('c_birthday')}</small>{:else if m.status}<small>{m.status}</small>{/if}</div>{/if}
@@ -456,23 +525,23 @@
               {/if}
               {#if typeof m.sticker === 'string'}
                 {#if /^p:\d+$/.test(m.sticker)}
-                  <img class="ch-sticker-img" src={`/api/stickers/${m.sticker.slice(2)}/file`} alt="Стикер" />
+                  <img class="ch-sticker-img" src={`/api/stickers/${m.sticker.slice(2)}/file`} alt={wt('ch_pv_sticker')} />
                 {:else}
                   <div class="ch-sticker-img">{@html stickerSvg(m.sticker)}</div>
                 {/if}
               {:else if m.sticker}
-                <img class="ch-sticker-img" src={m.sticker.file_path} alt={m.sticker.emoji || 'Стикер'} />
+                <img class="ch-sticker-img" src={m.sticker.file_path} alt={m.sticker.emoji || wt('ch_pv_sticker')} />
               {/if}
               {#if m.file}
                 {#if /^image\//.test(m.file.mime)}<button type="button" class="ch-img-open" aria-label={m.file.name} onclick={() => openImage(`/api/chat/file/${m.file.id}`, m.file.name)}><img class="ch-img" src="/api/chat/file/{m.file.id}" alt={m.file.name} loading="lazy" /></button>
                 {:else}<a class="ch-file" href="/api/chat/file/{m.file.id}" download={m.file.name}>📎 <span><b>{m.file.name}</b><small>{sizeL(m.file.size)}</small></span></a>{/if}
               {/if}
-              {#if m.body && !m.sticker}<div class="ch-body">{#each parts(m.body) as p}{#if p.mn}<span class="mn">{p.s}</span>{:else}{p.s}{/if}{/each}</div>{/if}
+              {#if m.body && !m.sticker}<div class="ch-body">{#each parts(m) as p}{#if p.t === 'mn'}<span class="mn">{p.s}</span>{:else if p.t === 'url'}<a class="ch-link" href={p.href} target="_blank" rel="noopener noreferrer">{p.s}</a>{:else}{p.s}{/if}{/each}</div>{/if}
               
               <!-- Время, пометка edit и галочки внутри пузыря в стиле Telegram -->
               <div class="ch-meta">
                 {#if m.pinned}<span>📌</span>{/if}
-                {#if m.edited_at}<span class="ch-edited">изм.</span>{/if}
+                {#if m.edited_at}<span class="ch-edited">{wt('ch_edited')}</span>{/if}
                 <span>{fmtTime(m.created_at)}</span>
                 {#if mine(m) && (cur?.kind === 'group' || readers.length)}
                   {#if cur?.kind === 'dm'}<span class="tick" class:seen={readN(m) > 0}>{readN(m) ? '✓✓' : '✓'}</span>
@@ -511,7 +580,7 @@
                 {#each EMOJIS as em}<button onclick={() => react(m, em)}>{em}</button>{/each}
               </div>
               {#if !archived && !peerGone}<button onclick={() => replyToMessage(m)} title={st('c_reply')}>↩</button>{/if}
-              {#if mine(m) && !m.system && !m.file}<button onclick={() => startEdit(m)} title="Редактировать">✏️</button>{/if}
+              {#if mine(m) && !m.system && !m.file}<button onclick={() => startEdit(m)} title={wt('ch_edit')}>✏️</button>{/if}
               {#if canPin(m)}<button onclick={() => pin(m)} title={m.pinned ? wt('ch_unpin') : wt('ch_pin')}>📌</button>{/if}
               {#if !mine(m) && cur?.kind !== 'dm' && byId.get(m.user_id)}<button onclick={() => addMention(byId.get(m.user_id))} title={st('c_mention')}>＠</button>{/if}
               {#if canDel(m)}<button onclick={() => del(m)} title={st('c_del')}>✕</button>{/if}
@@ -521,14 +590,20 @@
       {:else}{#if loaded && !hasMore}<p class="muted" style="text-align: center; margin: 40px 0;">{st('c_empty')}</p>{/if}{/each}
     </div>
 
+    {#if !atBottom}
+      <button type="button" class="ch-down" aria-label={wt('ch_to_bottom')} title={wt('ch_to_bottom')} onclick={toBottom}>
+        <Icon name="chev" />{#if newBelow}<em>{newBelow > 99 ? '99+' : newBelow}</em>{/if}
+      </button>
+    {/if}
+    </div>
     {#if contextMessage}
       <div class="ch-context-menu" role="menu" style={`left:${contextX}px;top:${contextY}px`}>
         <div class="ch-context-reactions">{#each EMOJIS as em}<button type="button" title={em} onclick={() => { react(contextMessage, em); contextMessageId = null; }}>{em}</button>{/each}</div>
-        {#if !archived && !peerGone}<button type="button" role="menuitem" onclick={() => { replyToMessage(contextMessage); contextMessageId = null; }}>↩ <span>{app.lang === 'uz' ? 'Javob berish' : 'Reply'}</span></button>{/if}
-        <button type="button" role="menuitem" onclick={() => copyMessageText(contextMessage)}>▢ <span>{app.lang === 'uz' ? 'Matnni nusxalash' : 'Copy Text'}</span></button>
-        <button type="button" role="menuitem" onclick={() => copyMessageLink(contextMessage)}>↗ <span>{app.lang === 'uz' ? 'Xabar havolasini nusxalash' : 'Copy Message Link'}</span></button>
+        {#if !archived && !peerGone}<button type="button" role="menuitem" onclick={() => { replyToMessage(contextMessage); contextMessageId = null; }}>↩ <span>{app.lang === 'uz' ? 'Javob berish' : 'Ответить'}</span></button>{/if}
+        <button type="button" role="menuitem" onclick={() => copyMessageText(contextMessage)}>▢ <span>{app.lang === 'uz' ? 'Matnni nusxalash' : 'Копировать текст'}</span></button>
+        <button type="button" role="menuitem" onclick={() => copyMessageLink(contextMessage)}>↗ <span>{app.lang === 'uz' ? 'Xabar havolasini nusxalash' : 'Копировать ссылку'}</span></button>
         {#if contextMessage.body || contextMessage.sticker}
-          <button type="button" role="menuitem" onclick={() => (forwardMessageId = contextMessage.id)}>➦ <span>{app.lang === 'uz' ? 'Uzatish' : 'Forward'}</span></button>
+          <button type="button" role="menuitem" onclick={() => (forwardMessageId = contextMessage.id)}>➦ <span>{app.lang === 'uz' ? 'Uzatish' : 'Переслать'}</span></button>
         {/if}
         {#if cur?.kind === 'group' && mine(contextMessage)}
           <div class="ch-context-readers">
@@ -539,10 +614,10 @@
             {:else}<small>{app.lang === 'uz' ? 'Hozircha hech kim ko‘rmadi' : 'Пока никто не просмотрел'}</small>{/if}
           </div>
         {/if}
-        <button type="button" role="menuitem" onclick={() => { selectedMessageId = selectedMessageId === contextMessage.id ? null : contextMessage.id; contextMessageId = null; }}>☑ <span>{app.lang === 'uz' ? 'Tanlash' : 'Select'}</span></button>
-        {#if canDel(contextMessage)}<button type="button" role="menuitem" class="danger" onclick={() => { del(contextMessage); contextMessageId = null; }}>▤ <span>{app.lang === 'uz' ? 'O‘chirish' : 'Delete'}</span></button>{/if}
+        <button type="button" role="menuitem" onclick={() => { selectedMessageId = selectedMessageId === contextMessage.id ? null : contextMessage.id; contextMessageId = null; }}>☑ <span>{app.lang === 'uz' ? 'Tanlash' : 'Выбрать'}</span></button>
+        {#if canDel(contextMessage)}<button type="button" role="menuitem" class="danger" onclick={() => { del(contextMessage); contextMessageId = null; }}>▤ <span>{app.lang === 'uz' ? 'O‘chirish' : 'Удалить'}</span></button>{/if}
         {#if forwardMessageId === contextMessage.id}
-          <div class="ch-forward-pick"><select bind:value={forwardTo}><option value="">{app.lang === 'uz' ? 'Chatni tanlang' : 'Choose chat'}</option>{#each channels.filter((c) => c.id !== channel && !c.archived) as c}<option value={c.id}>{label(c)}</option>{/each}</select><button type="button" disabled={!forwardTo} onclick={forwardMessage}>{app.lang === 'uz' ? 'Yuborish' : 'Send'}</button></div>
+          <div class="ch-forward-pick"><select bind:value={forwardTo}><option value="">{app.lang === 'uz' ? 'Chatni tanlang' : 'Выберите чат'}</option>{#each channels.filter((c) => c.id !== channel && !c.archived) as c}<option value={c.id}>{label(c)}</option>{/each}</select><button type="button" disabled={!forwardTo} onclick={forwardMessage}>{app.lang === 'uz' ? 'Yuborish' : 'Отправить'}</button></div>
         {/if}
       </div>
     {/if}
@@ -554,7 +629,7 @@
       {:else}
         {#if editingMsg}
           <div class="rep" style="border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent);">
-            <span>✏️ <b>Редактирование сообщения</b>: {editingMsg.body}</span>
+            <span>✏️ <b>{wt('ch_editing')}</b>: {editingMsg.body}</span>
             <button class="g-act" aria-label={app.lang === "uz" ? "Tahrirlashni bekor qilish" : "Отменить редактирование"} onclick={cancelEdit}>✕</button>
           </div>
         {/if}
@@ -566,8 +641,8 @@
         {/if}
         {#if pasteFile}
           <div class="ch-paste-preview">
-            <img src={pasteUrl} alt="Вставка из буфера" />
-            <div style="flex: 1;"><b>Вставка скриншота</b><br /><small class="muted">{pasteFile.name} ({sizeL(pasteFile.size)})</small></div>
+            <img src={pasteUrl} alt={wt('ch_paste')} />
+            <div style="flex: 1;"><b>{wt('ch_paste')}</b><br /><small class="muted">{pasteFile.name} ({sizeL(pasteFile.size)})</small></div>
             <button class="g-act" aria-label={app.lang === "uz" ? "Rasmni olib tashlash" : "Удалить изображение"} onclick={cancelPaste}>✕</button>
           </div>
         {/if}
@@ -610,10 +685,10 @@
         <div class="ch-in">
           <input type="file" class="sr" bind:this={fileIn} onchange={attach} accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.mp3,.ogg,.wav,.mp4" />
           <button class="ch-ib" type="button" title={wt('ch_attach')} aria-label={wt('ch_attach')} disabled={uploading} onclick={() => fileIn?.click()}>{uploading ? '…' : '📎'}</button>
-          <button class="ch-ib" class:on={showStickers} type="button" title="Стикеры Telegram" onclick={toggleStickers}>🎨</button>
+          <button class="ch-ib" class:on={showStickers} type="button" title={wt('ch_stickers_t')} aria-label={wt('ch_stickers_t')} onclick={toggleStickers}>🎨</button>
           <textarea bind:this={ta} bind:value={text} placeholder={st('c_ph')} maxlength="1000" rows="1" oninput={onInput} onkeydown={onKey} onpaste={onPaste}></textarea>
-          <button class="btn grad" onclick={send} disabled={sending || uploading || (!text.trim() && !pasteFile)}>
-            {editingMsg ? '✓' : st('c_send')}
+          <button class="btn grad ch-send" onclick={send} disabled={sending || uploading || (!text.trim() && !pasteFile)} aria-label={st('c_send')}>
+            {#if editingMsg}✓{:else}<span class="ch-send-t">{st('c_send')}</span><span class="ch-send-i"><Icon name="send" /></span>{/if}
           </button>
         </div>
       {/if}

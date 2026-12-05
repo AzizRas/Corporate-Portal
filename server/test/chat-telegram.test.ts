@@ -153,3 +153,27 @@ test('Профиль коллеги показывает рабочие данн
   await send(peer, 'POST', '/api/me/presence', {});
   assert.equal((await get(viewer, url)).json().person.last_active_at, null);
 });
+
+test('Список чатов и первая загрузка: вид последнего сообщения, черта «Непрочитанные», «печатает…» в поток', async () => {
+  const { chatBus } = await import('../src/modules/chat.js');
+  const uid1 = await uid('op1');
+  const list1 = (await get(op2, '/api/chat/channels')).json().channels.find((c: any) => c.id === ch);
+  assert.equal(list1.last_kind, 'text');
+  // op2 дочитал до последнего; op1 пишет ещё два — при открытии op2 получает прежнюю отметку
+  await get(op2, `/api/chat/${ch}`);
+  const seen = (await get(op2, `/api/chat/${ch}`)).json();
+  const mark = seen.messages.at(-1).id;
+  assert.equal(seen.last_read, mark, 'всё уже прочитано');
+  await send(op1, 'POST', `/api/chat/${ch}`, { body: 'раз' });
+  await send(op1, 'POST', `/api/chat/${ch}`, { body: 'два' });
+  const open = (await get(op2, `/api/chat/${ch}`)).json();
+  assert.equal(open.last_read, mark, 'черта — после последнего прочитанного');
+  assert.equal((await get(op2, `/api/chat/${ch}`)).json().last_read, open.messages.at(-1).id, 'после открытия прочитано всё');
+  assert.equal((await get(op2, `/api/chat/${ch}?after=${mark}`)).json().last_read, null, 'дозагрузка черту не трогает');
+  const events: any[] = [];
+  const on = (e: any) => events.push(e);
+  chatBus.on(`chat:${ch}`, on);
+  await send(op1, 'POST', `/api/chat/${ch}/typing`);
+  chatBus.off(`chat:${ch}`, on);
+  assert.ok(events.some((e) => e.type === 'typing' && e.userId === uid1 && e.name), 'событие с именем');
+});
