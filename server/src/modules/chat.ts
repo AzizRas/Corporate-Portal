@@ -35,8 +35,8 @@ const MSG_SELECT = `SELECT m.id,m.channel,m.body,m.created_at,m.edited_at,m.user
           FROM chat_polls p WHERE p.message_id=m.id) AS poll,(m.pinned_at IS NOT NULL) AS pinned,m.pinned_at AS pinned_at_ts,
        u.name AS author,u.avatar_v,u.status,u.position AS author_position,NOT u.active AS former,${bdaySql('u')} AS bday,
        rp.body AS reply_body, ru.name AS reply_author,
-       CASE WHEN f.id IS NULL THEN NULL ELSE json_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size,'voice',f.voice,'duration_ms',f.duration_ms,'waveform',f.waveform) END AS file,
-       (SELECT json_agg(json_build_object('id',af.id,'name',af.name,'mime',af.mime,'size',af.size,'voice',af.voice,'duration_ms',af.duration_ms,'waveform',af.waveform) ORDER BY af.id) FROM chat_files af WHERE af.message_id=m.id HAVING count(*) > 1) AS files,
+       CASE WHEN f.id IS NULL THEN NULL ELSE json_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size,'voice',f.voice,'duration_ms',f.duration_ms,'waveform',f.waveform,'as_doc',f.as_doc) END AS file,
+       (SELECT json_agg(json_build_object('id',af.id,'name',af.name,'mime',af.mime,'size',af.size,'voice',af.voice,'duration_ms',af.duration_ms,'waveform',af.waveform,'as_doc',af.as_doc) ORDER BY af.id) FROM chat_files af WHERE af.message_id=m.id HAVING count(*) > 1) AS files,
        COALESCE((
          SELECT json_agg(json_build_object('emoji', r.emoji, 'count', r.cnt, 'users', r.users, 'names', r.names))
          FROM (
@@ -207,7 +207,7 @@ export async function chatRoutes(app: FastifyInstance) {
     return { readers };
   });
 
-  type FileRec = { name: string; mime: string; size: number; path: string; data?: Buffer | null; voice?: boolean; duration_ms?: number | null; waveform?: string | null };
+  type FileRec = { name: string; mime: string; size: number; path: string; data?: Buffer | null; voice?: boolean; duration_ms?: number | null; waveform?: string | null; as_doc?: boolean };
   type PostFields = { body: string; reply_to?: number; mentions?: number[]; sticker?: any; fwd_from?: string; client_id?: string; thread_id?: number; silent?: boolean;
     poll?: { question: string; options: string[]; multiple: boolean; anonymous: boolean; correct: number | null }; moderated?: boolean };
   async function post(req: any, reply: any, ch: string, fields: PostFields, fileArg?: FileRec | FileRec[]) {
@@ -276,8 +276,8 @@ export async function chatRoutes(app: FastifyInstance) {
     const id = Number((await q('INSERT INTO chat_messages(channel,user_id,body,reply_to,mentions,sticker,fwd_from,thread_id,silent) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id', [ch, u.id, finalBody, replyTo, mentions, sticker, fields.fwd_from?.slice(0, 80) ?? null, threadId, silent])).rows[0].id);
     if (fields.poll) await q('INSERT INTO chat_polls(message_id,question,options,multiple,anonymous,correct) VALUES($1,$2,$3,$4,$5,$6)',
       [id, fields.poll.question, JSON.stringify(fields.poll.options), fields.poll.multiple, fields.poll.anonymous, fields.poll.correct]);
-    for (const f of files) await q('INSERT INTO chat_files(message_id,name,mime,size,path,data,voice,duration_ms,waveform) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-      [id, f.name, f.mime, f.size, f.path, f.data ?? null, !!f.voice, f.duration_ms ?? null, f.waveform ?? null]);
+    for (const f of files) await q('INSERT INTO chat_files(message_id,name,mime,size,path,data,voice,duration_ms,waveform,as_doc) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+      [id, f.name, f.mime, f.size, f.path, f.data ?? null, !!f.voice, f.duration_ms ?? null, f.waveform ?? null, !!f.as_doc]);
     if (!threadId) await markRead(u.id, ch, id);
     const link = `#/chat/${encodeURIComponent(ch)}${threadId ? `?message=${threadId}` : ''}`, preview = (fields.poll ? `📊 ${fields.poll.question}` : body || (fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : file?.voice ? '🎤 Голосовое сообщение' : files.length > 1 ? `📎 Файлы: ${files.length}` : `📎 ${file?.name ?? ''}`)).slice(0, 160);
     await notify(mentions, 'mention', `@ ${u.name}`, preview, link, { silent });
@@ -560,7 +560,7 @@ export async function chatRoutes(app: FastifyInstance) {
                              FROM chat_messages m JOIN users u ON u.id=m.user_id
                             WHERE m.id = ANY($1::bigint[]) AND m.system IS NULL ORDER BY m.id`, [ids])).rows;
     const filesOf = new Map<number, FileRec[]>();
-    for (const f of (await q(`SELECT message_id,name,mime,size,path,data,voice,duration_ms,waveform FROM chat_files WHERE message_id = ANY($1::bigint[]) ORDER BY id`, [ids])).rows)
+    for (const f of (await q(`SELECT message_id,name,mime,size,path,data,voice,duration_ms,waveform,as_doc FROM chat_files WHERE message_id = ANY($1::bigint[]) ORDER BY id`, [ids])).rows)
       filesOf.set(Number(f.message_id), [...(filesOf.get(Number(f.message_id)) ?? []), f]);
     if (rows.length !== ids.length) return err(reply, 404, 'not_found');
     for (const ch of new Set(rows.map((r) => r.channel as string))) if (!(await chatAccess(u, ch))) return err(reply, 404, 'not_found');
@@ -646,7 +646,7 @@ export async function chatRoutes(app: FastifyInstance) {
       for (const g of got) {
         const rel = `chat/${crypto.randomUUID()}.${g.ext}`;
         await putFile(rel, g.buf, MIME[g.ext] ?? 'application/octet-stream');
-        recs.push({ name: voice ? `voice.${g.ext}` : g.filename.slice(0, 120), mime: MIME[g.ext] ?? 'application/octet-stream', size: g.buf.length, path: rel, data: useObjectStorage ? null : g.buf, voice, duration_ms: duration, waveform: wave });
+        recs.push({ name: voice ? `voice.${g.ext}` : g.filename.slice(0, 120), mime: MIME[g.ext] ?? 'application/octet-stream', size: g.buf.length, path: rel, data: useObjectStorage ? null : g.buf, voice, duration_ms: duration, waveform: wave, as_doc: !voice && fields.as_doc === '1' });
       }
     } catch (e) { req.log.error(e); for (const r of recs) await deleteFile(r.path).catch(() => {}); return err(reply, 502, 'storage'); }
     const res: any = await post(req, reply, ch, { body: voice ? '' : fields.body ?? '', reply_to: Number(fields.reply_to) || undefined }, recs);

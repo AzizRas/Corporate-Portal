@@ -62,7 +62,10 @@
     const f = plural.select(n);
     return wt(`ch_n_${k}_${f === 'one' ? 'one' : f === 'few' ? 'few' : 'many'}`, { n });
   };
-  const members = $derived((data?.members ?? []).filter((m: any) => !find || m.name.toLowerCase().includes(find.toLowerCase())));
+  // как в Telegram: кто в сети — сверху, дальше по времени последнего визита; владелец и админы среди своих не теряются
+  const seenAt = (m: any) => (m.online ? Infinity : m.last_active_at ? new Date(m.last_active_at).getTime() : m.recently ? 1 : 0);
+  const members = $derived((data?.members ?? []).filter((m: any) => !find || m.name.toLowerCase().includes(find.toLowerCase()))
+    .map((m: any, i: number) => ({ m, i })).sort((a: any, b: any) => seenAt(b.m) - seenAt(a.m) || a.i - b.i).map((x: any) => x.m));
   const ids = $derived(new Set<number>((data?.members ?? []).map((m: any) => m.id)));
   const candidates = $derived(people.filter((p) => !ids.has(p.id) && p.id !== app.user!.id && (!find || p.name.toLowerCase().includes(find.toLowerCase()))).slice(0, 60));
   const PERMS: [string, string][] = [['send_messages', 'ch_perm_send'], ['send_media', 'ch_perm_media'], ['send_stickers', 'ch_perm_stickers'], ['send_polls', 'ch_perm_polls'],
@@ -304,7 +307,7 @@
   .ci-top { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 20px 0 4px; text-align: center; }
   .ci-top h2 { margin: 6px 0 0; font-size: 21px; }
   .ci-sub { margin: 0; color: var(--muted); font-size: 13.5px; }
-  .ci-sub.online, small.online { color: #10b981; }
+  .ci-sub.online, .cinfo small.online, .cinfo .ci-row small.online { color: var(--accent-ink, var(--accent)); }
   .ci-acts { display: flex; justify-content: center; gap: 8px; }
   .ci-act { flex: 1; max-width: 110px; display: grid; justify-items: center; gap: 4px; padding: 10px 6px; border: 0; border-radius: 12px; background: var(--card-2); color: var(--accent-ink, var(--accent)); font: inherit; cursor: pointer; text-decoration: none; }
   .ci-act:hover { background: color-mix(in srgb, var(--accent) 12%, var(--card-2)); text-decoration: none; }
