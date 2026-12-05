@@ -141,7 +141,8 @@ test('Закреплённые чаты (до 5) и папки', async () => {
   assert.equal(after.find((c: any) => c.id === list[5]).pinned_pos, null);
   await send(op1, 'PUT', `/api/chat/${encodeURIComponent(list[0])}/pin-chat`, { pinned: false });
   assert.equal((await get(op1, '/api/chat/channels')).json().channels.find((c: any) => c.id === list[0]).pinned_pos, null);
-  // папки
+  // папки (стандартные папки здесь не нужны — их проверяет chat-delete.test.ts)
+  await pool.query(`UPDATE users SET chat_folders_seeded=true WHERE login IN ('op1','op2')`);
   assert.equal((await send(op1, 'POST', '/api/chat/folders', { name: 'Пусто' })).statusCode, 400, 'нужен тип или чат');
   const f = (await send(op1, 'POST', '/api/chat/folders', { name: 'Личные', kinds: ['dm', 'weird'] })).json().id;
   await send(op1, 'POST', '/api/chat/folders', { name: 'Работа', kinds: ['group', 'channel'], channels: ['general'], exclude_muted: true });

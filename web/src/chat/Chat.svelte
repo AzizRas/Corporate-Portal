@@ -16,6 +16,7 @@
   import ChatInfo from './ChatInfo.svelte';
   import ChatAva from './ChatAva.svelte';
   import JoinDialog from './JoinDialog.svelte';
+  import RemoveChat from './RemoveChat.svelte';
   import { stickerSvg, REACTIONS, QUICK_REACTIONS } from './stickers';
   import { parseRich, plainText, toggleMark, type RichNode } from './rich';
   import ForwardDialog from './ForwardDialog.svelte';
@@ -101,6 +102,24 @@
     if (!ch) { scheduled = []; return; }
     const r = await api.get(`/api/chat/${encodeURIComponent(ch)}/scheduled`).catch(() => ({ items: [] }));
     if (ch === channel) scheduled = r.items;
+  }
+  // удалить чат / покинуть группу: диалог, «Покинутые» (создатель может вернуться) и кнопка «Вернуть» сразу после выхода
+  let removeAsk: any = $state(null), leftChats: any[] = $state([]), undoLeft: { id: string; name: string } | null = $state(null);
+  const loadLeft = () => api.get('/api/chat/left').then((r) => (leftChats = r.chats)).catch(() => {});
+  void loadLeft();
+  async function removeDone(c: any, r: { left?: boolean; deleted?: boolean; canReturn?: boolean }) {
+    removeAsk = null; showInfo = false;
+    await loadChannels(); void refreshNotify();
+    if (channel === c.id) go('/chat');
+    if (r.left && r.canReturn) {
+      const u = { id: c.id, name: label(c) }; undoLeft = u; void loadLeft();
+      setTimeout(() => { if (undoLeft === u) undoLeft = null; }, 8000);
+    }
+  }
+  async function returnTo(id: string) {
+    undoLeft = null;
+    try { await api.post(`/api/chat/${encodeURIComponent(id)}/return`); await loadChannels(); void loadLeft(); go(`/chat/${encodeURIComponent(id)}`); }
+    catch { flash(wt('ch_err')); }
   }
   function flash(t: string) { toast = t; setTimeout(() => { if (toast === t) toast = ''; }, 2600); }
   // список чатов обновляется по событиям — не чаще раза в 0,8 с, иначе при оживлённой переписке он перезапрашивается на каждое сообщение
@@ -825,7 +844,7 @@
   }
   function menuAct(a: string, sec?: number) {
     if (a === 'mute') void mute(true, sec); else if (a === 'unmute') void mute(false);
-    else if (a === 'info' || a === 'leave') showInfo = true; else if (a === 'media') mediaTab = 'photo';
+    else if (a === 'leave') removeAsk = cur; else if (a === 'info') showInfo = true; else if (a === 'media') mediaTab = 'photo';
     else if (a === 'pins') pinsOpen = true; else if (a === 'select') selMode = true;
     else if (a === 'clear') void clearHistory();
   }
@@ -892,7 +911,7 @@
   }
   const rich = (m: any): RichNode[] => parseRich(String(m.body ?? ''), (m.mentions ?? []).map((id: number) => byId.get(id)?.name).filter(Boolean).map((n: string) => '@' + n.replace(/\s+/g, ' ')));
   const unread = (id: string) => notif.chat[id]?.n ?? 0;
-  const sysText = (s: any) => wt(`ch_sys_${s.type}`, { a: s.actor ?? '', n: s.name ?? '', names: (s.names ?? []).join(', ') });
+  const sysText = (s: any) => wt(`ch_sys_${s.type}${(s.type === 'left' || s.type === 'returned') && cur?.kind === 'channel' ? '_channel' : ''}`, { a: s.actor ?? '', n: s.name ?? '', names: (s.names ?? []).join(', ') });
   const sizeL = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
   const readN = (m: any) => readers.filter((r) => r.last_id >= m.id).length;
   const readBy = (m: any) => members.filter((member) => member.id !== app.user?.id && readers.some((r) => r.user_id === member.id && r.last_id >= m.id));
@@ -937,7 +956,7 @@
 </script>
 
 <div class="ch" class:has-chat={!!channel}>
-  <ChatList {channels} {channel} {people} {drafts} {folders} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
+  <ChatList {channels} {channel} {people} {drafts} {folders} {leftChats} onremove={(c) => (removeAsk = c)} onreturn={returnTo} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
   <section class="ch-main" class:selecting class:drag={dragDepth > 0} ondragenter={onDragEnter} ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} aria-label={cur ? label(cur) : ''}>
     {#if !channel}
       <div class="ch-pickone"><span>{wt('ch_pick_chat')}</span></div>
@@ -1068,7 +1087,7 @@
                   {#if cur?.kind === 'dm'}<span class="tick" class:seen={readN(m) > 0}>{readN(m) ? '✓✓' : '✓'}</span>
                   {:else if cur?.kind === 'group'}
                     <span class="ch-read-wrap">
-                      <button type="button" class="tick ch-read-trigger" class:seen={readN(m) > 0} aria-label={app.lang === 'uz' ? `Xabarni ${readN(m)} kishi ko‘rgan` : `Просмотрели: ${readN(m)}`} aria-expanded={readInfoId === m.id} onclick={(e) => { e.stopPropagation(); readInfoId = readInfoId === m.id ? null : m.id; }}>{readN(m) ? `✓✓ ${readN(m)}` : '✓'}</button>
+                      <button type="button" class="tick ch-read-trigger" class:seen={readN(m) > 0} aria-label={app.lang === 'uz' ? `Xabarni ${readN(m)} kishi ko‘rgan` : `Просмотрели: ${readN(m)}`} aria-expanded={readInfoId === m.id} onclick={(e) => { e.stopPropagation(); readInfoId = readInfoId === m.id ? null : m.id; }}>{readN(m) ? '✓✓' : '✓'}</button>
                       {#if readInfoId === m.id}
                         {@const seen = readBy(m)}
                         <div class="ch-read-pop" role="dialog" aria-label={app.lang === 'uz' ? 'Xabarni ko‘rganlar' : 'Кто прочитал сообщение'}>
@@ -1132,14 +1151,8 @@
         {#if moreReacts}
           <div class="ch-react-grid">{#each REACTIONS as em}<button type="button" title={em} onclick={() => { react(contextMessage, em); contextMessageId = null; moreReacts = false; }}>{em}</button>{/each}</div>
         {:else}
-        {#if !archived && !peerGone && canPostHere}<button type="button" role="menuitem" onclick={() => { replyToMessage(contextMessage); contextMessageId = null; }}>↩ <span>{st('c_reply')}</span></button>{/if}
-        {#if mine(contextMessage) && !contextMessage.file && !contextMessage.sticker && !contextMessage.poll && !archived}<button type="button" role="menuitem" onclick={() => { startEdit(contextMessage); contextMessageId = null; }}>✎ <span>{wt('ch_edit')}</span></button>{/if}
-        {#if canPin(contextMessage)}<button type="button" role="menuitem" onclick={() => pin(contextMessage)}>⚲ <span>{contextMessage.pinned ? wt('ch_unpin') : wt('ch_pin')}</span></button>{/if}
-        <button type="button" role="menuitem" onclick={() => copyMessageText(contextMessage)}>▢ <span>{wt('ch_copy_text')}</span></button>
-        <button type="button" role="menuitem" onclick={() => copyMessageLink(contextMessage)}>↗ <span>{wt('ch_copy_link')}</span></button>
-        {#if forwardable(contextMessage)}<button type="button" role="menuitem" onclick={() => { fwdIds = [contextMessage.id]; contextMessageId = null; }}>➦ <span>{wt('ch_forward')}</span></button>{/if}
         {#if cur?.kind === 'group' && mine(contextMessage)}
-          <div class="ch-context-readers">
+          <div class="ch-context-readers first">
             <b>{app.lang === 'uz' ? 'Kim ko‘rdi' : 'Кто просмотрел'}</b>
             {#if readersLoading}<small>{app.lang === 'uz' ? 'Yuklanmoqda…' : 'Загрузка…'}</small>
             {:else if messageReaders.length}
@@ -1147,6 +1160,12 @@
             {:else}<small>{app.lang === 'uz' ? 'Hozircha hech kim ko‘rmadi' : 'Пока никто не просмотрел'}</small>{/if}
           </div>
         {/if}
+        {#if !archived && !peerGone && canPostHere}<button type="button" role="menuitem" onclick={() => { replyToMessage(contextMessage); contextMessageId = null; }}>↩ <span>{st('c_reply')}</span></button>{/if}
+        {#if mine(contextMessage) && !contextMessage.file && !contextMessage.sticker && !contextMessage.poll && !archived}<button type="button" role="menuitem" onclick={() => { startEdit(contextMessage); contextMessageId = null; }}>✎ <span>{wt('ch_edit')}</span></button>{/if}
+        {#if canPin(contextMessage)}<button type="button" role="menuitem" onclick={() => pin(contextMessage)}>⚲ <span>{contextMessage.pinned ? wt('ch_unpin') : wt('ch_pin')}</span></button>{/if}
+        <button type="button" role="menuitem" onclick={() => copyMessageText(contextMessage)}>▢ <span>{wt('ch_copy_text')}</span></button>
+        <button type="button" role="menuitem" onclick={() => copyMessageLink(contextMessage)}>↗ <span>{wt('ch_copy_link')}</span></button>
+        {#if forwardable(contextMessage)}<button type="button" role="menuitem" onclick={() => { fwdIds = [contextMessage.id]; contextMessageId = null; }}>➦ <span>{wt('ch_forward')}</span></button>{/if}
         <button type="button" role="menuitem" onclick={() => { sel = [contextMessage.id]; contextMessageId = null; }}>☑ <span>{wt('ch_select')}</span></button>
         <button type="button" role="menuitem" class="danger" onclick={() => del(contextMessage)}>▤ <span>{wt('ch_delete')}</span></button>
         {/if}
@@ -1258,9 +1277,11 @@
 {#if pollNew}<PollCreate onclose={() => (pollNew = false)} onsend={createPoll} />{/if}
 {#if folderEdit !== undefined}<FolderEditor {folders} {channels} start={folderEdit} onclose={() => (folderEdit = undefined)} ondone={() => { void loadFolders(); }} />{/if}
 {#if toast}<div class="ch-toast" role="status">{toast}</div>{/if}
+{#if undoLeft}<div class="ch-toast ch-undo" role="status"><span>{wt('ch_you_left', { n: undoLeft.name })}</span><button type="button" onclick={() => returnTo(undoLeft!.id)}>{wt('ch_return')}</button></div>{/if}
+{#if removeAsk}<RemoveChat chan={removeAsk} onclose={() => (removeAsk = null)} ondone={(r) => removeDone(removeAsk, r)} />{/if}
 {#if showNew}<NewChat {people} onclose={() => (showNew = false)} ondone={loadChannels} />{/if}
 {#if join}<JoinDialog code={join} onclose={() => go('/chat')} onopen={async (ch) => { await loadChannels(); go(`/chat/${encodeURIComponent(ch)}`); }} />{/if}
-{#if showInfo && cur}<ChatInfo chan={cur} {people} userId={infoUser} onmedia={(t) => (mediaTab = t)} onclose={() => { showInfo = false; infoUser = null; }} onchange={async (leave) => { await loadChannels(); await loadMembers(); if (leave) { showInfo = false; go('/chat'); } }} />{/if}
+{#if showInfo && cur}<ChatInfo chan={cur} {people} userId={infoUser} onleave={() => { showInfo = false; removeAsk = cur; }} onmedia={(t) => (mediaTab = t)} onclose={() => { showInfo = false; infoUser = null; }} onchange={async (leave) => { await loadChannels(); await loadMembers(); if (leave) { showInfo = false; go('/chat'); } }} />{/if}
 <dialog class="ch-image-dialog" bind:this={imageDialog} aria-label={gallery?.items[gallery.i]?.name ?? ''} onclose={() => (gallery = null)}
   onclick={(e) => { if (e.target === e.currentTarget) imageDialog?.close(); }}
   onkeydown={(e) => { if (e.key === 'ArrowLeft') galleryStep(-1); else if (e.key === 'ArrowRight') galleryStep(1); }}>
