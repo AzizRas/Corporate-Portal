@@ -15,13 +15,8 @@ export function presenceText(at: string | null | undefined, hidden: boolean, lan
 
   if (days === 0) return lang === 'uz' ? `Bugun soat ${time} da` : `Был(а) сегодня в ${time}`;
   if (days === 1) return lang === 'uz' ? `Kecha soat ${time} da` : `Был(а) вчера в ${time}`;
-  if (days < 7) {
-    if (lang === 'uz') return `${days} kun oldin, soat ${time} da`;
-    const unit = days % 10 === 1 && days % 100 !== 11 ? 'день' : days % 10 >= 2 && days % 10 <= 4 && (days % 100 < 12 || days % 100 > 14) ? 'дня' : 'дней';
-    return `Был(а) ${days} ${unit} назад, в ${time}`;
-  }
-
+  // раньше вчерашнего дня — дата и время, как в Telegram: «был(а) 2 дек. в 17:41»
   const olderThanYear = now - date.getTime() >= 365 * 86_400_000;
   const shortDate = new Intl.DateTimeFormat(locale, { timeZone: 'Asia/Tashkent', day: 'numeric', month: 'short', ...(olderThanYear ? { year: 'numeric' as const } : {}) }).format(date);
-  return lang === 'uz' ? `${shortDate} faol bo‘lgan` : `Был(а) ${shortDate}`;
+  return lang === 'uz' ? `${shortDate}, soat ${time} da` : `Был(а) ${shortDate} в ${time}`;
 }

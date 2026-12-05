@@ -101,3 +101,15 @@ test('Глобальный поиск: только доступные чаты,
   const page = (await get(op1, `/api/chat/${g}?before=${all[all.length - 1].id}&from=${all[0].id}`)).json();
   assert.equal(page.messages[0].id, all[0].id); assert.equal(page.has_more, false);
 });
+
+test('Счётчики медиа: только непустые вкладки, скрытые у себя не считаются', async () => {
+  const op1 = await login('op1');
+  const dm = (await send(op1, 'POST', '/api/chat/dm', { user_id: await uid('op3') })).json().channel;
+  const id = (await send(op1, 'POST', `/api/chat/${dm}`, { body: 'см. https://example.com и www.example.org' })).json().id;
+  let m = (await get(op1, `/api/chat/${dm}/media-counts`)).json().media;
+  assert.equal(m.links, 1, 'сообщение с двумя ссылками — одна строка'); assert.equal(m.voice, 0); assert.equal(m.photos, 0);
+  await send(op1, 'POST', '/api/chat/messages/delete', { ids: [id], scope: 'me' });
+  m = (await get(op1, `/api/chat/${dm}/media-counts`)).json().media;
+  assert.equal(m.links, 0, 'удалённое у себя не считается');
+  assert.equal((await get(await login('op4'), `/api/chat/${dm}/media-counts`)).statusCode, 403);
+});

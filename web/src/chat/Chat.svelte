@@ -137,9 +137,12 @@
     const live = channels.filter((c) => !c.archived), at = (c: any) => (c.last_at ? new Date(c.last_at).getTime() : 0);
     return live.find((c) => (notif.chat[c.id]?.n ?? 0) > 0) ?? [...live].sort((a, b) => at(b) - at(a))[0] ?? channels[0];
   };
+  // чат закрыт по Esc — не открываем первый попавшийся снова, пока пользователь сам не выберет чат
+  let closedByEsc = $state(false);
+  $effect(() => { if (channel) closedByEsc = false; });
   $effect(() => {
     if (!loaded || !channels.length || cur) return;
-    if (!channel) { if (!narrow && !join) go(`/chat/${encodeURIComponent(firstChat().id)}`); return; }
+    if (!channel) { if (!narrow && !join && !closedByEsc) go(`/chat/${encodeURIComponent(firstChat().id)}`); return; }
     if (retried !== channel) { retried = channel; loadChannels(); return; }
     go(narrow ? '/chat' : `/chat/${encodeURIComponent(firstChat().id)}`);
   });
@@ -273,7 +276,15 @@
     } catch { /* sse fallback to timer */ }
   }
 
-  async function loadMembers() { members = cur && (cur.kind === 'group' || cur.kind === 'channel' || cur.kind === 'dm') ? (await api.get(`/api/chat/${encodeURIComponent(channel)}/members`).catch(() => ({ members: [] }))).members : []; }
+  // число участников берём у сервера: подписчики канала получают только список админов, у общих каналов списка нет вовсе
+  let memberCount = $state(0);
+  async function loadMembers() {
+    if (!cur || cur.kind === 'saved' || !channel) { members = []; memberCount = 0; return; }
+    const ch = channel;
+    const r = await api.get(`/api/chat/${encodeURIComponent(ch)}/members`).catch(() => ({ members: [], count: 0 }));
+    if (ch !== channel) return;
+    members = r.members ?? []; memberCount = Number(r.count ?? members.length);
+  }
   async function loadPins() {
     if (!channel) { pins = []; return; }
     const ch = channel;
@@ -459,12 +470,35 @@
     // гасим только щелчок, который браузер шлёт сразу за отпусканием кнопки, а не следующий настоящий
     const onUp = () => { if (drag?.moved) { swallow = true; setTimeout(() => (swallow = false), 0); box?.classList.remove('ch-dragsel'); } drag = null; };
     const onClickCapture = (e: MouseEvent) => { if (swallow) { swallow = false; e.stopPropagation(); e.preventDefault(); } };
+    /* Esc как в Telegram: сначала закрывается верхнее — меню, окно, запись, ответ, выбор, поиск, — а если ничего не открыто, закрывается сам чат.
+       Слушаем на document в фазе перехвата, чтобы решить до остальных обработчиков и не закрыть два слоя одним нажатием. */
+    const stopEsc = (e: KeyboardEvent) => { e.preventDefault(); e.stopPropagation(); };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      if (contextMessageId != null) { contextMessageId = null; stopEsc(e); return; }
+      if (clipMenu) { clipMenu = false; stopEsc(e); return; }
+      if (sendMenu) { sendMenu = null; stopEsc(e); return; }
+      // окна и меню со своим Esc (сведения, медиа, пересылка, удаление, галерея, меню чата, эмодзи, подтверждения) закрываются сами
+      if (document.querySelector('dialog[open], [aria-modal="true"], [role="menu"], .ch-read-pop, .ep, .tr-layer')) return;
+      if (threadFor) { threadFor = null; stopEsc(e); return; }
+      if (pinsOpen) { pinsOpen = false; stopEsc(e); return; }
+      if (recording) { cancelVoice(); stopEsc(e); return; }
+      if (mentionQ !== null || editingMsg) return; // их гасит поле ввода
+      if (sel.length || selMode) { sel = []; selMode = false; stopEsc(e); return; }
+      if (replyTo) { replyTo = null; stopEsc(e); return; }
+      if (panel !== 'none') { panel = 'none'; sq = ''; results = []; stopEsc(e); return; }
+      const t = e.target as HTMLElement | null;
+      if (t && t !== ta && t.closest('input, textarea, select, [contenteditable="true"]')) return; // поиск по списку и прочие поля
+      if (!channel) return;
+      stopEsc(e); closedByEsc = true; ta?.blur(); go('/chat');
+    };
+    document.addEventListener('keydown', onEsc, true);
     document.addEventListener('mousedown', onDown);
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
     document.addEventListener('click', onClickCapture, true);
     return () => { document.removeEventListener('touchstart', onTouchStart); document.removeEventListener('touchmove', onTouchMove); document.removeEventListener('touchend', onTouchEnd); document.removeEventListener('touchcancel', onTouchEnd);
-      document.removeEventListener('visibilitychange', onVis); document.removeEventListener('mousedown', onDown); document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); document.removeEventListener('click', onClickCapture, true);
+      document.removeEventListener('visibilitychange', onVis); document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onEsc, true); document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); document.removeEventListener('click', onClickCapture, true);
       clearInterval(t); clearInterval(c); clearInterval(ty); narrowMq?.removeEventListener('change', onMq); document.removeEventListener('dblclick', onDoubleClick); document.removeEventListener('contextmenu', onContextMenu); document.removeEventListener('click', onDocumentClick); document.removeEventListener('selectionchange', onSelChange); if (eventSource) eventSource.close(); if (listEventSource) listEventSource.close(); };
   });
 
@@ -905,6 +939,9 @@
 <div class="ch" class:has-chat={!!channel}>
   <ChatList {channels} {channel} {people} {drafts} {folders} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
   <section class="ch-main" class:selecting class:drag={dragDepth > 0} ondragenter={onDragEnter} ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} aria-label={cur ? label(cur) : ''}>
+    {#if !channel}
+      <div class="ch-pickone"><span>{wt('ch_pick_chat')}</span></div>
+    {:else}
     {#if dragDepth > 0}<div class="ch-drop"><span><Icon name="file" />{wt('ch_drop')}</span></div>{/if}
     {#if selecting}
       <div class="ch-head ch-selbar">
@@ -924,11 +961,11 @@
         <span class="ch-who-txt">
           <h3 class="ch-title">{cur ? label(cur) : ''}</h3>
           {#if typingText}<span class="ch-subtitle ch-typing">{typingText}<span class="ch-dots"><i></i><i></i><i></i></span></span>
-          {:else if cur?.kind === 'channel'}<span class="ch-subtitle">{wt('ch_subscribers_n', { n: members.length })}</span>
+          {:else if cur?.kind === 'channel'}<span class="ch-subtitle">{wt('ch_subscribers_n', { n: memberCount })}</span>
           {:else if cur?.kind === 'saved'}<span class="ch-subtitle">{wt('ch_saved_sub')}</span>
-          {:else if cur?.kind === 'group'}<span class="ch-subtitle">{wt('ch_members_n', { n: members.length })} · {wt('ch_online_n', { n: onlineMembers })}</span>
+          {:else if cur?.kind === 'group'}<span class="ch-subtitle">{wt('ch_members_n', { n: memberCount })} · {wt('ch_online_n', { n: onlineMembers })}</span>
           {:else if cur?.kind === 'dm' && dmPeer}<span class="ch-subtitle" class:ch-online={dmPeer.online}>{presenceLabel(dmPeer)}</span>
-          {:else if cur}<span class="ch-subtitle">{wt('ch_members_n', { n: members.length })}</span>{/if}
+          {:else if cur}<span class="ch-subtitle">{wt('ch_members_n', { n: memberCount })}</span>{/if}
         </span>
       </button>
       {#if cur?.muted}<span class="ch-muted-ic" title={wt('ch_muted_forever')}><Icon name="mute" /></span>{/if}
@@ -975,9 +1012,12 @@
           <div class="ch-sys">{sysText(m.system)}</div>
         {:else}
           {@const cont = prev && !prev.system && prev.user_id === m.user_id && dayKey(prev.created_at) === dayKey(m.created_at) && !m.reply_to}
-          <div class="ch-m" class:me={mine(m)} class:cont class:hit={hit === m.id} class:ctx-selected={sel.includes(m.id)} class:sending={m.sending} data-id={m.id} role="group" aria-label={wt('ch_message')}>
+          {@const next = msgs[i + 1]}
+          {@const tail = !(next && !next.system && next.user_id === m.user_id && dayKey(next.created_at) === dayKey(m.created_at) && !next.reply_to)}
+          <div class="ch-m" class:me={mine(m)} class:cont class:tail class:hit={hit === m.id} class:ctx-selected={sel.includes(m.id)} class:sending={m.sending} data-id={m.id} role="group" aria-label={wt('ch_message')}>
             {#if selecting}<span class="ch-check" class:on={sel.includes(m.id)} aria-hidden="true">{#if sel.includes(m.id)}<Icon name="check" />{/if}</span>{/if}
-            {#if cont}<span class="sp-av"></span>{:else if !m.former}<a href="#/people/{m.user_id}?tab=profile" aria-label={m.author} onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: m.bday }} size={36} /></a>{:else}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: false }} size={36} />{/if}
+            <!-- свои сообщения — без аватара; у собеседника аватар стоит у последнего сообщения серии, как в Telegram -->
+            {#if mine(m)}{:else if !tail}<span class="sp-av"></span>{:else if !m.former}<a class="ch-av" href="#/people/{m.user_id}?tab=profile" aria-label={m.author} onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: m.bday }} size={36} /></a>{:else}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: false }} size={36} />{/if}
             <div class="ch-bub" class:sticker-bubble={!!m.sticker}>
               {#if !cont && !mine(m)}<div class="ch-who">{#if m.former}{m.author}{:else}<a href="#/people/{m.user_id}?tab=profile" onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}>{m.author}</a>{/if}{#if m.former}<small class="former">{wt('ch_former')}</small>{:else if m.bday}<small>🎂 {st('c_birthday')}</small>{:else if m.status}<small>{m.status}</small>{/if}</div>{/if}
               {#if m.fwd_from}<div class="ch-fwd">{wt('ch_fwd_from', { n: m.fwd_from })}</div>{/if}
@@ -1200,6 +1240,7 @@
         {/if}
       {/if}
     </div>
+      {/if}
   </section>
 </div>
 
@@ -1242,7 +1283,6 @@
 
 {#snippet richText(nodes: RichNode[])}{#each nodes as n}{#if n.t === 'text'}{n.s}{:else if n.t === 'url'}<a class="ch-link" href={n.href} target={internalRoute(n.href ?? n.s) ? undefined : '_blank'} rel="noopener noreferrer" onclick={(e) => openLink(e, n.href ?? n.s)}>{n.s}</a>{:else if n.t === 'mn'}<span class="mn">{n.s}</span>{:else if n.t === 'code'}<code class="ch-code">{n.s}</code>{:else if n.t === 'pre'}<pre class="ch-pre">{n.s}</pre>{:else if n.t === 'b'}<b>{@render richText(n.c)}</b>{:else if n.t === 'i'}<i>{@render richText(n.c)}</i>{:else if n.t === 's'}<s>{@render richText(n.c)}</s>{:else if n.t === 'spoiler'}<span class="ch-spoiler" role="button" tabindex="0" title={wt('ch_fmt_spoiler')} onclick={(e) => e.currentTarget.classList.add('open')} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.currentTarget.classList.add('open'); }}>{@render richText(n.c)}</span>{/if}{/each}{/snippet}
 
-<svelte:window onkeydown={(e) => { if (e.key !== 'Escape') return; if (recording) cancelVoice(); else if (sel.length && !fwdIds && !delAsk) sel = []; }} />
 {#if pinAsk}
   <div class="ch-modal-back" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) pinAsk = null; }}>
     <div class="ch-modal" role="dialog" aria-modal="true" aria-label={wt('ch_pin')}>

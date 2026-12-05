@@ -53,8 +53,12 @@
   const ts = (c: any) => (c.last_at ? new Date(c.last_at).getTime() : 0);
   // по последней активности; чаты без сообщений — в конце, в прежнем порядке
   // закреплённые — сверху в своём порядке, остальные по последней активности
-  const sorted = $derived([...channels].filter((c) => !c.archived && inFolder(folder, c)).sort((a, b) =>
-    (a.pinned_pos ?? 1e9) - (b.pinned_pos ?? 1e9) || ts(b) - ts(a)));
+  // личный чат без единого сообщения показываем, только пока он открыт или в нём есть черновик (как в Telegram)
+  const hasDraft = (c: any) => !!drafts[c.id]?.trim();
+  const listed = (c: any) => c.kind !== 'dm' || !!c.last_at || c.id === channel || hasDraft(c) || c.pinned_pos != null;
+  const ts2 = (c: any) => ts(c) || (hasDraft(c) ? Date.now() : 0);
+  const sorted = $derived([...channels].filter((c) => !c.archived && inFolder(folder, c) && listed(c)).sort((a, b) =>
+    (a.pinned_pos ?? 1e9) - (b.pinned_pos ?? 1e9) || ts2(b) - ts2(a)));
   const arch = $derived(channels.filter((c) => c.archived).sort((a, b) => ts(b) - ts(a)));
   const needle = $derived(q.trim().toLowerCase());
   const found = $derived(needle ? channels.filter((c) => label(c).toLowerCase().includes(needle)) : []);
@@ -62,6 +66,38 @@
   const dmPeers = $derived(new Set(channels.filter((c) => c.kind === 'dm').map((c) => c.peer?.id)));
   const foundPeople = $derived(needle.length < 2 ? [] : people.filter((p) => p.id !== me && !dmPeers.has(p.id) && p.name.toLowerCase().includes(needle)).slice(0, 12));
 
+  // вкладки папок: колесо мыши и перетаскивание листают их по горизонтали, стрелки — когда что-то спрятано за краем
+  let fBox: HTMLDivElement | undefined = $state(), fCanL = $state(false), fCanR = $state(false);
+  let fDrag: { x: number; left: number; moved: boolean } | null = null, fSwallow = false;
+  function fUpd() { if (!fBox) return; fCanL = fBox.scrollLeft > 2; fCanR = fBox.scrollLeft + fBox.clientWidth < fBox.scrollWidth - 2; }
+  function fScrollBy(dir: number) { fBox?.scrollBy({ left: dir * Math.max(120, (fBox?.clientWidth ?? 200) * 0.7), behavior: 'smooth' }); }
+  function fWheel(e: WheelEvent) {
+    if (!fBox || fBox.scrollWidth <= fBox.clientWidth) return;
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (!d) return;
+    e.preventDefault(); fBox.scrollLeft += d;
+  }
+  function fDown(e: PointerEvent) {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || !fBox) return;
+    fDrag = { x: e.clientX, left: fBox.scrollLeft, moved: false };
+    const move = (ev: PointerEvent) => {
+      if (!fDrag || !fBox) return;
+      const dx = ev.clientX - fDrag.x;
+      if (Math.abs(dx) > 4) fDrag.moved = true;
+      if (fDrag.moved) fBox.scrollLeft = fDrag.left - dx;
+    };
+    const up = () => { if (fDrag?.moved) { fSwallow = true; setTimeout(() => (fSwallow = false), 0); } fDrag = null; window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  }
+  function fClick(e: MouseEvent) { if (fSwallow) { fSwallow = false; e.stopPropagation(); e.preventDefault(); } }
+  $effect(() => {
+    void folders.length; void folderId;
+    if (!fBox) return;
+    const ro = new ResizeObserver(fUpd); ro.observe(fBox);
+    const box = fBox; box.addEventListener('wheel', fWheel, { passive: false });
+    queueMicrotask(() => { fBox?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); fUpd(); });
+    return () => { ro.disconnect(); box.removeEventListener('wheel', fWheel); };
+  });
   // сообщения во всех чатах: запрос с задержкой, устаревшие ответы отбрасываются; можно сузить по датам
   let hits: any[] = $state([]), hitsMore = $state(false), hitsBusy = $state(false), dFrom = $state(''), dTo = $state(''), showDates = $state(false);
   let seq = 0;
@@ -167,13 +203,17 @@
     <button type="button" class="cl-new" title={wt('ch_new')} aria-label={wt('ch_new')} onclick={onnew}>+</button>
   </div>
   {#if folders.length && !needle}
-    <div class="cl-folders" role="tablist">
+    <div class="cl-fbar">
+    {#if fCanL}<button type="button" class="cl-farr l" tabindex="-1" aria-label="&lt;" onclick={() => fScrollBy(-1)}><Icon name="back" inline /></button>{/if}
+    <div class="cl-folders" role="tablist" tabindex="-1" bind:this={fBox} onscroll={fUpd} onpointerdown={fDown} onclickcapture={fClick}>
       <button type="button" role="tab" aria-selected={!folder} class:on={!folder} onclick={() => (folderId = 0)}>{wt('ch_all_chats')}</button>
       {#each folders as f (f.id)}
         {@const n = folderUnread(f)}
         <button type="button" role="tab" aria-selected={folder?.id === f.id} class:on={folder?.id === f.id} onclick={() => (folderId = f.id)} oncontextmenu={(e) => { e.preventDefault(); oneditfolders(f); }}>{f.name}{#if n}<em>{n}</em>{/if}</button>
       {/each}
-      <button type="button" class="cl-fedit" title={wt('ch_folders')} aria-label={wt('ch_folders')} onclick={() => oneditfolders()}><Icon name="gear" inline /></button>
+    </div>
+    {#if fCanR}<button type="button" class="cl-farr r" tabindex="-1" aria-label="&gt;" onclick={() => fScrollBy(1)}><Icon name="chev" inline /></button>{/if}
+    <button type="button" class="cl-fedit" title={wt('ch_folders')} aria-label={wt('ch_folders')} onclick={() => oneditfolders()}><Icon name="gear" inline /></button>
     </div>
   {/if}
   {#if err}<div class="cl-err" role="alert">{err}</div>{/if}
@@ -273,12 +313,18 @@
   .cl-arch { display: flex; align-items: center; gap: 12px; padding: 7px 10px; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; border-radius: 12px; margin-top: 6px; }
   .cl-arch:hover { background: var(--card-2); }
   .cl-arch small { margin-left: auto; }
-  .cl-folders { display: flex; gap: 2px; padding: 0 8px 6px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border); flex: none; }
+  .cl-fbar { position: relative; display: flex; align-items: center; border-bottom: 1px solid var(--border); flex: none; padding: 0 4px 6px 8px; }
+  .cl-folders { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; scroll-behavior: auto; user-select: none; }
+  .cl-folders::-webkit-scrollbar { display: none; }
+  .cl-farr { position: absolute; top: 0; bottom: 6px; z-index: 1; width: 28px; border: 0; padding: 0; color: var(--text); cursor: pointer; display: grid; place-items: center; font-size: 15px; }
+  .cl-farr.l { left: 4px; background: linear-gradient(90deg, var(--card) 55%, transparent); justify-items: start; }
+  .cl-farr.r { right: 34px; background: linear-gradient(270deg, var(--card) 55%, transparent); justify-items: end; }
   .cl-folders button { flex: none; display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 600; font-size: 13.5px; padding: 7px 10px; border-radius: 10px; cursor: pointer; white-space: nowrap; border-bottom: 2px solid transparent; }
   .cl-folders button.on { color: var(--accent-ink, var(--accent)); border-bottom-color: var(--accent); border-radius: 10px 10px 0 0; }
   .cl-folders button:hover { background: var(--card-2); }
   .cl-folders em { min-width: 18px; height: 18px; font-size: 11px; padding: 0 5px; }
-  .cl-fedit { margin-left: auto; }
+  .cl-fedit { flex: none; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 6px 8px; border-radius: 8px; }
+  .cl-fedit:hover { background: var(--card-2); color: var(--text); }
   .cl-pin { color: var(--muted); display: inline-grid; transform: rotate(45deg); }
   .cl-row.on .cl-pin { color: inherit; }
   .cl-err { margin: 0 10px 6px; font-size: 12.5px; color: #e5484d; }

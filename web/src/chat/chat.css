@@ -384,3 +384,6 @@
 .ch-srow { display: flex; align-items: center; gap: 6px; position: relative; }
 .ch-srow > input:first-child { flex: 1; min-width: 0; }
 .ch-datein { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+.ch-pickone { flex: 1; display: grid; place-items: center; }
+.ch-pickone span { padding: 6px 14px; border-radius: 14px; background: var(--card-2); color: var(--muted); font-size: 13.5px; }
