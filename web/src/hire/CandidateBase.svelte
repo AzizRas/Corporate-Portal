@@ -63,9 +63,19 @@
   const tint = (n: number) => PAL[n % PAL.length];
   const initials = (c: Cand) => ((c.first_name ?? '').slice(0, 1) + (c.last_name ?? '').slice(0, 1)).toUpperCase() || '·';
   const purgeDay = (d: string) => fmtD(new Date(Date.parse(d) + 30 * 864e5).toISOString());
+  // «⋯»: one menu open at a time; a click elsewhere, Escape, scrolling or a reload closes it; near the bottom it opens upwards
+  let menu = $state<null | { id: number; up: boolean }>(null);
+  function toggleMenu(e: MouseEvent, c: Cand) {
+    if (menu?.id === c.id) { menu = null; return; }
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    menu = { id: c.id, up: innerHeight - r.bottom < 180 && r.top > 180 };
+  }
+  const closeMenu = (e: Event) => { if (menu && !(e.target as HTMLElement | null)?.closest?.('.menu')) menu = null; };
+  $effect(() => { void view; menu = null; });
+  $effect(() => { if (menu && !items.some((c) => c.id === menu!.id)) menu = null; });   // a live reload keeps it open while the row is there
   // the whole row opens the candidate; its own buttons, links and menu keep their clicks
   function rowClick(e: MouseEvent, c: Cand) {
-    if ((e.target as HTMLElement).closest('a,button,details,input,select,label') || getSelection()?.toString()) return;
+    if ((e.target as HTMLElement).closest('a,button,details,input,select,label,.menu') || getSelection()?.toString()) return;
     location.hash = `#/team/hire?tab=candidates&applicant=${c.id}`;
   }
   const openVacs = $derived(vacancies.filter((v: any) => v.state === 'open'));
@@ -116,6 +126,7 @@
     : k.kind === 'delete' ? tr('O‘chirishni so‘raydi', 'Просит удалить') : tr('Arxivlashni so‘raydi', 'Просит архивировать');
 </script>
 
+<svelte:window onclick={closeMenu} onkeydown={(e) => e.key === 'Escape' && (menu = null)} onresize={() => (menu = null)} />
 <section class="cb">
   <header class="cb-head">
     <h1 title={tr('Yuklangan barcha rezyumelar — yopilgan va o‘chirilgan vakansiyalarnikilari ham.', 'Все загруженные резюме — и из закрытых, и из удалённых вакансий.')}>{tr('Nomzodlar bazasi', 'База кандидатов')} <span class="muted">{total}</span></h1>
@@ -197,9 +208,10 @@
               {:else if !hr && view === 'active' && !c.do_not_contact}<button class="btn sm" onclick={() => open('propose', c)}>{tr('Taklif qilish', 'Предложить')}</button>{/if}
               {@const dnc = hr && view === 'active' && c.status === 'reserve' && !c.do_not_contact && c.vacancies?.some((v) => v.bucket === 'reserve')}
               {#if c.manage || c.units.length || dnc}
-                <details class="menu">
-                  <summary class="ib" aria-label={tr('Yana', 'Ещё')} title={tr('Yana', 'Ещё')}>⋯</summary>
-                  <div class="pop" role="menu" onclick={(e) => (e.currentTarget.closest('details') as HTMLDetailsElement).open = false} onkeydown={() => {}} tabindex="-1">
+                <div class="menu">
+                  <button class="ib" class:on={menu?.id === c.id} aria-label={tr('Yana', 'Ещё')} title={tr('Yana', 'Ещё')} aria-haspopup="menu" aria-expanded={menu?.id === c.id} onclick={(e) => toggleMenu(e, c)}>⋯</button>
+                  {#if menu?.id === c.id}
+                  <div class="pop" class:up={menu.up} role="menu" onclick={() => (menu = null)} onkeydown={() => {}} tabindex="-1">
                     {#if dnc}<button role="menuitem" class="bad" onclick={() => open('dnc', c)}>{tr('Boshqa bog‘lanilmasin', 'Больше не связываться')}</button>{/if}
                     {#if c.manage}
                       {#if view === 'archive'}<button role="menuitem" onclick={() => act(c, 'unarchive')}>{tr('Arxivdan qaytarish', 'Вернуть из архива')}</button>
@@ -210,7 +222,8 @@
                       <button role="menuitem" class="bad" onclick={() => open('delete', c)}>{tr('O‘chirishni so‘rash', 'Попросить удалить')}</button>
                     {/if}
                   </div>
-                </details>
+                  {/if}
+                </div>
               {/if}
             {/if}
           </div>
@@ -293,9 +306,10 @@
   .ib { width: 32px; height: 32px; display: inline-grid; place-items: center; border-radius: 9px; border: 1px solid var(--border); background: var(--card-2); color: var(--text); cursor: pointer; list-style: none; font-size: 1rem; text-decoration: none; }
   .ib:hover { border-color: var(--accent); color: var(--accent); }
   .ib.ext { width: auto; padding: 0 .5rem; font-size: .68rem; font-weight: 700; letter-spacing: .03em; color: var(--muted); }
-  summary.ib::-webkit-details-marker { display: none; }
+  .ib.on { border-color: var(--accent); color: var(--accent); }
   .menu { position: relative; }
-  .pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 210px; display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); box-shadow: 0 10px 30px #0005; }
+  .pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 210px; display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); box-shadow: 0 10px 30px #0005; }
+  .pop.up { top: auto; bottom: calc(100% + 4px); }
   .pop button { text-align: left; border: 0; background: none; color: var(--text); font: inherit; font-size: .86rem; padding: .5rem .7rem; border-radius: 8px; cursor: pointer; }
   .pop button:hover:not(:disabled) { background: var(--card-2); }
   .pop button.bad { color: var(--bad); }
