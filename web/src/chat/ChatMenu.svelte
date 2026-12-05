@@ -38,7 +38,8 @@
       {#if hasPins}<button type="button" role="menuitem" onclick={() => act('pins')}><Icon name="pin" /><span>{wt('ch_pins')}</span></button>{/if}
       <button type="button" role="menuitem" onclick={() => act('select')}><Icon name="check" /><span>{wt('ch_select_msgs')}</span></button>
       <button type="button" role="menuitem" onclick={() => act('clear')}><Icon name="archive" /><span>{wt('ch_clear')}</span></button>
-      {#if cur?.kind === 'group'}<button type="button" role="menuitem" class="danger" onclick={() => act('leave')}><Icon name="logout" /><span>{wt('ch_leave')}</span></button>{/if}
+      {#if cur?.kind === 'group' || cur?.kind === 'channel'}<button type="button" role="menuitem" class="danger" onclick={() => act('leave')}><Icon name="logout" /><span>{cur.kind === 'channel' ? wt('ch_leave_channel') : wt('ch_leave')}</span></button>
+      {:else if cur?.kind === 'dm'}<button type="button" role="menuitem" class="danger" onclick={() => act('leave')}><Icon name="close" /><span>{wt('ch_delete_chat')}</span></button>{/if}
     </div>
   {/if}
 </div>

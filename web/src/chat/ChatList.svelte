@@ -10,11 +10,17 @@
   import Icon from '../components/Icon.svelte';
   import { plainText } from './rich';
   import ChatAva from './ChatAva.svelte';
+  import { confirmBox } from '../lib/dialog.svelte';
 
-  let { channels, channel, people, drafts, folders, onnew, onchanged, oneditfolders }: {
-    channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; folders: any[];
-    onnew: () => void; onchanged: () => void; oneditfolders: (f?: any) => void;
+  let { channels, channel, people, drafts, folders, leftChats = [], onnew, onchanged, oneditfolders, onremove, onreturn }: {
+    channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; folders: any[]; leftChats?: any[];
+    onnew: () => void; onchanged: () => void; oneditfolders: (f?: any) => void; onremove?: (c: any) => void; onreturn?: (id: string) => void;
   } = $props();
+  // стандартные папки подписываются на языке интерфейса, пока их не переименовали
+  const fname = (f: any) => (f.preset ? wt(`ch_fp_${f.preset}`) : f.name);
+  const marked = (id: string) => !!notif.chat[id]?.marked;
+  let showLeft = $state(false), folderSub = $state(false);
+  $effect(() => { if (!menu) folderSub = false; });
   // папки сверху (как в Telegram): «Все чаты» и свои; выбранная помнится
   let folderId = $state(Number(localStorage.getItem('chat-folder') ?? 0) || 0);
   $effect(() => { try { localStorage.setItem('chat-folder', String(folderId)); } catch { /* приватный режим */ } });
@@ -23,7 +29,7 @@
   const inFolder = (f: any, c: any) => {
     if (!f) return true;
     if (f.exclude_muted && c.muted) return false;
-    if (f.exclude_read && !(notif.chat[c.id]?.n ?? 0)) return false;
+    if (f.exclude_read && !(notif.chat[c.id]?.n ?? 0) && !marked(c.id)) return false;
     return f.channels.includes(c.id) || f.kinds.includes(kindOf(c));
   };
   const folderUnread = (f: any) => channels.filter((c) => !c.archived && !c.muted && inFolder(f, c) && (notif.chat[c.id]?.n ?? 0) > 0).length;
@@ -44,6 +50,12 @@
   const pinChat = (c: any, on: boolean) => act(() => api.put(`/api/chat/${encodeURIComponent(c.id)}/pin-chat`, { pinned: on }));
   const muteChat = (c: any, on: boolean) => act(() => api.put(`/api/chat/${encodeURIComponent(c.id)}/mute`, { muted: on }));
   const markRead = (c: any) => act(() => api.post(`/api/chat/${encodeURIComponent(c.id)}/read`, { last_id: 2147483647 }));
+  const markUnread = (c: any) => act(() => api.post(`/api/chat/${encodeURIComponent(c.id)}/unread`, { unread: true }));
+  async function clearChat(c: any) {
+    menu = null;
+    if (!(await confirmBox(wt('ch_clear_q'), { ok: wt('ch_clear'), danger: true }))) return;
+    await act(() => api.post(`/api/chat/${encodeURIComponent(c.id)}/clear`));
+  }
   const toFolder = (c: any, f: any) => act(() => api.put(`/api/chat/folders/${f.id}`, { ...f, channels: f.channels.includes(c.id) ? f.channels.filter((x: string) => x !== c.id) : [...f.channels, c.id] }));
 
   let q = $state(''), showArch = $state(false), opening = $state(0);
@@ -186,7 +198,7 @@
         {#if draft}<span class="cl-pv"><span class="cl-draft">{wt('ch_draft')}:</span> {draft}</span>
         {:else}<span class="cl-pv"><span class="cl-who">{who(c)}</span>{preview(c)}</span>{/if}
         {#if mentions(c.id)}<em class="cl-at" title={wt('ch_mentions')}>@</em>{/if}
-        {#if unread(c.id)}<em class="cl-n" class:quiet={c.muted}>{unread(c.id) > 999 ? '999+' : unread(c.id)}</em>
+        {#if unread(c.id)}<em class="cl-n" class:quiet={c.muted}>{unread(c.id) > 999 ? '999+' : unread(c.id)}</em>{:else if marked(c.id)}<em class="cl-n cl-dot" aria-label={wt('ch_marked_unread')}></em>
         {:else if c.pinned_pos != null}<span class="cl-pin" title={wt('ch_pinned_chat')}><Icon name="pin" inline /></span>{/if}
       </span>
     </span>
@@ -209,7 +221,7 @@
       <button type="button" role="tab" aria-selected={!folder} class:on={!folder} onclick={() => (folderId = 0)}>{wt('ch_all_chats')}</button>
       {#each folders as f (f.id)}
         {@const n = folderUnread(f)}
-        <button type="button" role="tab" aria-selected={folder?.id === f.id} class:on={folder?.id === f.id} onclick={() => (folderId = f.id)} oncontextmenu={(e) => { e.preventDefault(); oneditfolders(f); }}>{f.name}{#if n}<em>{n}</em>{/if}</button>
+        <button type="button" role="tab" aria-selected={folder?.id === f.id} class:on={folder?.id === f.id} onclick={() => (folderId = f.id)} oncontextmenu={(e) => { e.preventDefault(); oneditfolders(f); }}>{fname(f)}{#if n}<em>{n}</em>{/if}</button>
       {/each}
     </div>
     {#if fCanR}<button type="button" class="cl-farr r" tabindex="-1" aria-label="&gt;" onclick={() => fScrollBy(1)}><Icon name="chev" inline /></button>{/if}
@@ -255,6 +267,21 @@
         </button>
         {#if showArch}{#each arch as c (c.id)}{@render row(c)}{/each}{/if}
       {/if}
+      {#if leftChats.length && !folder}
+        <!-- свои группы и каналы, из которых вышли: создатель может вернуться с правами владельца -->
+        <button type="button" class="cl-arch" aria-expanded={showLeft} onclick={() => (showLeft = !showLeft)}>
+          <span class="cl-ph chan"><Icon name="logout" inline /></span><span>{wt('ch_left_chats')}</span><small>{leftChats.length}</small>
+        </button>
+        {#if showLeft}
+          {#each leftChats as c (c.id)}
+            <div class="cl-row cl-leftrow">
+              <span class="cl-ava"><ChatAva chan={{ ...c, name_ru: c.name }} /></span>
+              <span class="cl-col"><span class="cl-r1"><span class="cl-nm">{c.name}</span></span><span class="cl-r2"><span class="cl-pv">{c.kind === 'channel' ? wt('ch_k_channel') : wt('ch_k_group')} · {wt('ch_you_left_short')}</span></span></span>
+              <button type="button" class="btn sm" onclick={() => onreturn?.(c.id)}>{wt('ch_return')}</button>
+            </div>
+          {/each}
+        {/if}
+      {/if}
     {/if}
   </div>
 </aside>
@@ -264,9 +291,15 @@
   <div class="cl-menu" role="menu" style:left="{menu.x}px" style:top="{menu.y}px">
     <button type="button" role="menuitem" onclick={() => pinChat(c, c.pinned_pos == null)}><Icon name="pin" inline />{c.pinned_pos == null ? wt('ch_pin_chat') : wt('ch_unpin_chat')}</button>
     {#if c.kind !== 'saved'}<button type="button" role="menuitem" onclick={() => muteChat(c, !c.muted)}><Icon name={c.muted ? 'bell' : 'mute'} inline />{c.muted ? wt('ch_unmute') : wt('ch_mute')}</button>{/if}
-    {#if unread(c.id)}<button type="button" role="menuitem" onclick={() => markRead(c)}><Icon name="check" inline />{wt('ch_mark_read')}</button>{/if}
-    {#each folders as f (f.id)}<button type="button" role="menuitem" onclick={() => toFolder(c, f)}><Icon name="archive" inline />{f.channels.includes(c.id) ? wt('ch_from_folder', { f: f.name }) : wt('ch_to_folder', { f: f.name })}</button>{/each}
+    {#if unread(c.id) || marked(c.id)}<button type="button" role="menuitem" onclick={() => markRead(c)}><Icon name="check" inline />{wt('ch_mark_read')}</button>
+    {:else}<button type="button" role="menuitem" onclick={() => markUnread(c)}><Icon name="chat" inline />{wt('ch_mark_unread')}</button>{/if}
+    {#if folders.length}<button type="button" role="menuitem" aria-expanded={folderSub} onclick={() => (folderSub = !folderSub)}><Icon name="archive" inline />{wt('ch_add_to_folder')}<span class="cl-sub-arr"><Icon name="chev" inline /></span></button>
+      {#if folderSub}<div class="cl-sub">{#each folders as f (f.id)}<button type="button" role="menuitemcheckbox" aria-checked={f.channels.includes(c.id)} onclick={() => toFolder(c, f)}><span class="cl-ck">{#if f.channels.includes(c.id)}<Icon name="check" inline />{/if}</span>{fname(f)}</button>{/each}</div>{/if}
+    {/if}
     <button type="button" role="menuitem" onclick={() => { menu = null; oneditfolders(); }}><Icon name="gear" inline />{wt('ch_folders')}</button>
+    {#if c.kind !== 'saved'}<button type="button" role="menuitem" onclick={() => clearChat(c)}><Icon name="archive" inline />{wt('ch_clear')}</button>{/if}
+    {#if c.kind === 'dm' || c.kind === 'saved'}<button type="button" role="menuitem" class="danger" onclick={() => { onremove?.(c); menu = null; }}><Icon name="close" inline />{c.kind === 'saved' ? wt('ch_clear') : wt('ch_delete_chat')}</button>
+    {:else if c.kind === 'group' || c.kind === 'channel'}<button type="button" role="menuitem" class="danger" onclick={() => { onremove?.(c); menu = null; }}><Icon name="logout" inline />{c.role === 'owner' ? (c.kind === 'channel' ? wt('ch_leave_or_delete_channel') : wt('ch_leave_or_delete_group')) : c.kind === 'channel' ? wt('ch_leave_channel') : wt('ch_leave')}</button>{/if}
   </div>
 {/if}
 
@@ -293,6 +326,12 @@
   .cl-dates input { font-size: 13px; padding: 5px 8px; }
   .cl-dclear, .cl-more { border: 0; background: none; color: var(--accent-ink, var(--accent)); font: inherit; font-size: 13px; cursor: pointer; padding: 6px 12px; }
   .cl-more { width: 100%; }
+  .cl-sub-arr { margin-left: auto; opacity: .6; }
+  .cl-sub { padding-left: 14px; border-left: 2px solid var(--border); margin: 0 0 4px 12px; }
+  .cl-ck { width: 16px; display: inline-grid; color: var(--accent); }
+  .cl-dot { min-width: 12px !important; width: 12px; height: 12px; padding: 0 !important; }
+  .cl-leftrow { cursor: default; }
+  .cl-menu button.danger { color: #ef4444; }
   .cl-ava { flex: none; width: 46px; height: 46px; display: grid; place-items: center; }
   .cl-ph { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 16px; background: linear-gradient(160deg, hsl(var(--h, 210) 70% 62%), hsl(var(--h, 210) 60% 48%)); }
   .cl-ph.chan { background: var(--grad); font-size: 20px; }

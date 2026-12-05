@@ -387,3 +387,6 @@
 
 .ch-pickone { flex: 1; display: grid; place-items: center; }
 .ch-pickone span { padding: 6px 14px; border-radius: 14px; background: var(--card-2); color: var(--muted); font-size: 13.5px; }
+.ch-context-readers.first { border-top: 0; max-height: 150px; overflow-y: auto; margin-bottom: 2px; }
+.ch-undo { display: flex; align-items: center; gap: 14px; bottom: 140px; }
+.ch-undo button { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; padding: 0; text-transform: uppercase; font-size: 13px; }

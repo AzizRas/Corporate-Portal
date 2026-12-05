@@ -12,8 +12,8 @@
   import ChatAva from './ChatAva.svelte';
   import Invites from './Invites.svelte';
 
-  let { chan, people, userId = null, onclose, onchange, onmedia }: {
-    chan: any; people: any[]; userId?: number | null; onclose: () => void; onchange: (leave?: boolean) => void; onmedia?: (type: string) => void;
+  let { chan, people, userId = null, onclose, onchange, onmedia, onleave }: {
+    chan: any; people: any[]; userId?: number | null; onclose: () => void; onchange: (leave?: boolean) => void; onmedia?: (type: string) => void; onleave?: () => void;
   } = $props();
 
   type View = 'info' | 'edit' | 'perms' | 'admins' | 'add' | 'user' | 'invites';
@@ -74,6 +74,7 @@
   }
   const removePhoto = () => run(() => api.del(`/api/chat/${enc}/photo`));
   async function leave() {
+    if (onleave) { onleave(); return; }
     if (!(await confirmBox(isChannel ? wt('ch_leave_channel_q') : wt('ch_leave_q'), { ok: wt('ch_leave'), danger: true }))) return;
     await run(() => api.post(`/api/chat/${enc}/leave`), () => { onchange(true); onclose(); });
   }

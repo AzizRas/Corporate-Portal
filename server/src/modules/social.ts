@@ -70,13 +70,16 @@ export async function socialRoutes(app: FastifyInstance) {
               count(m.id) FILTER (WHERE $1 = ANY(m.mentions))::int AS mentions
          FROM chat_reads r JOIN chat_messages m ON m.channel=r.channel AND m.id>r.last_id AND m.user_id<>$1 AND m.system IS NULL AND m.thread_id IS NULL
         WHERE r.user_id=$1 AND r.channel = ANY($2::text[]) GROUP BY r.channel`, [u.id, chans.map((c) => c.id)]);
-    const chat: Record<string, { n: number; mentions: number; muted?: boolean }> = {};
+    const chat: Record<string, { n: number; mentions: number; muted?: boolean; marked?: boolean }> = {};
     for (const r of un.rows) {
       const muted = !prefs.chat || isMuted(prefs, r.channel);
       // отключённый чат считает только упоминания
       const n = muted ? r.mentions : r.n;
       if (n > 0) chat[r.channel] = { n, mentions: r.mentions, muted };
     }
+    // «помечен как непрочитанный» — точка в списке без числа, пока чат не откроют
+    const marked = (await q('SELECT channel FROM chat_reads WHERE user_id=$1 AND marked AND channel = ANY($2::text[])', [u.id, chans.map((c) => c.id)])).rows;
+    for (const r of marked) if (!chat[r.channel]) chat[r.channel] = { n: 0, mentions: 0, marked: true };
     const items = (await q(`SELECT id,kind,title,body,link,read,created_at FROM notifications WHERE user_id=$1 ORDER BY id DESC LIMIT 40`, [u.id])).rows;
     return { chat, chat_total: Object.values(chat).reduce((a, c) => a + c.n, 0), items, unread: items.filter((i) => !i.read).length, prefs };
   });

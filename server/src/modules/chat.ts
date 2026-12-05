@@ -175,6 +175,7 @@ export async function chatRoutes(app: FastifyInstance) {
     // last_read — до какого сообщения читатель дочитал ДО этого открытия: по нему клиент ставит черту «Непрочитанные»
     const lastRead = !after && !before ? Number((await q('SELECT last_id FROM chat_reads WHERE user_id=$1 AND channel=$2', [u.id, ch])).rows[0]?.last_id ?? 0) : null;
     if (msgs.length && !before) await markRead(u.id, ch, msgs[msgs.length - 1].id);
+    if (!after && !before) await q('UPDATE chat_reads SET marked=false WHERE user_id=$1 AND channel=$2 AND marked', [u.id, ch]);
     // «прочитано»: в личных чатах и группах видно, до какого сообщения дочитал каждый участник
     let readers: { user_id: number; last_id: number }[] = [];
     if (c.kind === 'dm' || c.kind === 'group')
@@ -433,7 +434,30 @@ export async function chatRoutes(app: FastifyInstance) {
     channels: (Array.isArray(b?.channels) ? b.channels : []).map(String).slice(0, 200),
     exclude_muted: !!b?.exclude_muted, exclude_read: !!b?.exclude_read
   });
-  app.get('/api/chat/folders', auth, async (req) => ({ folders: (await q('SELECT id,name,pos,kinds,channels,exclude_muted,exclude_read FROM chat_folders WHERE user_id=$1 ORDER BY pos,id', [req.user!.id])).rows }));
+  /* Стандартные папки, как в Telegram, создаются каждому один раз: «Личные», «Группы», «Каналы», «Непрочитанные».
+     Потом это обычные папки пользователя — их можно переименовать, переставить и удалить. */
+  const PRESETS: { preset: string; name: string; kinds: string[]; exclude_read: boolean }[] = [
+    { preset: 'dm', name: 'Личные', kinds: ['dm'], exclude_read: false },
+    { preset: 'group', name: 'Группы', kinds: ['group'], exclude_read: false },
+    { preset: 'channel', name: 'Каналы', kinds: ['channel', 'company'], exclude_read: false },
+    { preset: 'unread', name: 'Непрочитанные', kinds: ['dm', 'group', 'channel', 'company'], exclude_read: true },
+  ];
+  async function seedFolders(uid: number) {
+    const done = (await q('UPDATE users SET chat_folders_seeded=true WHERE id=$1 AND NOT chat_folders_seeded RETURNING id', [uid])).rowCount;
+    if (!done) return;
+    const have = (await q('SELECT lower(name) AS n FROM chat_folders WHERE user_id=$1', [uid])).rows.map((r) => r.n as string);
+    let room = 10 - have.length;
+    for (const p of PRESETS) {
+      if (room <= 0 || have.includes(p.name.toLowerCase())) continue;
+      await q(`INSERT INTO chat_folders(user_id,name,pos,kinds,channels,exclude_read,preset)
+               VALUES($1,$2,(SELECT COALESCE(max(pos),0)+1 FROM chat_folders WHERE user_id=$1),$3,'{}',$4,$5)`, [uid, p.name, p.kinds, p.exclude_read, p.preset]);
+      room--;
+    }
+  }
+  app.get('/api/chat/folders', auth, async (req) => {
+    await seedFolders(req.user!.id);
+    return { folders: (await q('SELECT id,name,pos,kinds,channels,exclude_muted,exclude_read,preset FROM chat_folders WHERE user_id=$1 ORDER BY pos,id', [req.user!.id])).rows };
+  });
   app.post('/api/chat/folders', auth, async (req, reply) => {
     const f = folderIn(req.body);
     if (!f.name || (!f.kinds.length && !f.channels.length)) return err(reply, 400, 'invalid');
@@ -446,7 +470,7 @@ export async function chatRoutes(app: FastifyInstance) {
   app.put('/api/chat/folders/:id', auth, async (req, reply) => {
     const f = folderIn(req.body);
     if (!f.name || (!f.kinds.length && !f.channels.length)) return err(reply, 400, 'invalid');
-    const r = await q('UPDATE chat_folders SET name=$3,kinds=$4,channels=$5,exclude_muted=$6,exclude_read=$7 WHERE id=$1 AND user_id=$2',
+    const r = await q(`UPDATE chat_folders SET name=$3,kinds=$4,channels=$5,exclude_muted=$6,exclude_read=$7,preset=CASE WHEN name=$3 THEN preset END WHERE id=$1 AND user_id=$2`,
       [Number((req.params as any).id), req.user!.id, f.name, f.kinds, f.channels, f.exclude_muted, f.exclude_read]);
     return r.rowCount ? { ok: true } : err(reply, 404, 'not_found');
   });
@@ -741,8 +765,39 @@ export async function chatRoutes(app: FastifyInstance) {
     if (!(await chatAccess(req.user!, ch))) return err(reply, 403, 'forbidden');
     const max = Number((await q('SELECT max(id) AS id FROM chat_messages WHERE channel=$1', [ch])).rows[0]?.id ?? 0);
     if (id > 0) await markRead(req.user!.id, ch, Math.min(id, max));
+    await q('UPDATE chat_reads SET marked=false WHERE user_id=$1 AND channel=$2 AND marked', [req.user!.id, ch]);
     return { ok: true };
   });
+  // «Пометить как непрочитанное»: чат получает метку в списке, пока его снова не откроют
+  app.post('/api/chat/:ch/unread', auth, async (req, reply) => {
+    const ch = (req.params as any).ch;
+    if (!(await chatAccess(req.user!, ch))) return err(reply, 403, 'forbidden');
+    const on = (req.body as any)?.unread !== false;
+    await q(`INSERT INTO chat_reads(user_id,channel,last_id,marked) VALUES($1,$2,(SELECT COALESCE(max(id),0) FROM chat_messages WHERE channel=$2),$3)
+             ON CONFLICT (user_id,channel) DO UPDATE SET marked=$3`, [req.user!.id, ch, on]);
+    return { ok: true };
+  });
+  /* Удалить личный чат, как в Telegram: у себя (история скрыта, чат уходит из списка) или у обоих (переписка удаляется) */
+  app.post('/api/chat/:ch/delete-chat', auth, async (req, reply) => {
+    const ch = (req.params as any).ch, u = req.user!, c = await chatAccess(u, ch);
+    if (!c) return err(reply, 403, 'forbidden');
+    if (c.kind !== 'dm' && c.kind !== 'saved') return err(reply, 400, 'not_dm');
+    const all = (req.body as any)?.for_all === true && c.kind === 'dm';
+    if (all) {
+      const ids = (await q('SELECT id FROM chat_messages WHERE channel=$1 ORDER BY id', [ch])).rows.map((r) => Number(r.id));
+      for (let i = 0; i < ids.length; i += 500) await removeMessages(req, ids.slice(i, i + 500));
+      await q('DELETE FROM chat_pinned_chats WHERE channel=$1', [ch]);
+      chatBus.emit(`chat:${ch}`, { type: 'cleared', channel: ch });
+    } else {
+      await q(`INSERT INTO chat_hidden(user_id,message_id) SELECT $1,id FROM chat_messages WHERE channel=$2 ON CONFLICT DO NOTHING`, [u.id, ch]);
+      await q(`DELETE FROM chat_user_pins p USING chat_messages m WHERE m.id=p.message_id AND p.user_id=$1 AND m.channel=$2`, [u.id, ch]);
+      await q('DELETE FROM chat_pinned_chats WHERE channel=$1 AND user_id=$2', [ch, u.id]);
+    }
+    await q(`UPDATE chat_folders SET channels=array_remove(channels,$2) WHERE user_id=$1`, [u.id, ch]);
+    chatChanged(ch);
+    return { ok: true, for_all: all };
+  });
+
   /* Очистить историю у себя (как в Telegram «Clear history» без галочки «у всех») */
   app.post('/api/chat/:ch/clear', auth, async (req, reply) => {
     const ch = (req.params as any).ch, u = req.user!;
@@ -974,7 +1029,7 @@ export async function chatRoutes(app: FastifyInstance) {
     const ids = await reachable(u, Array.isArray(b.member_ids) ? b.member_ids.map(Number).filter(Boolean).slice(0, kind === 'channel' ? 2000 : 100) : []);
     if (!ids.length) return err(reply, 400, 'no_members');
     const ch = `${kind === 'channel' ? 'c' : 'g'}:${(await q(`SELECT nextval('chat_group_seq') AS n`)).rows[0].n}`;
-    await q(`INSERT INTO chats(channel,kind,name,owner_id,about) VALUES($1,$2,$3,$4,$5)`, [ch, kind, name, u.id, String(b.about ?? '').trim().slice(0, 255)]);
+    await q(`INSERT INTO chats(channel,kind,name,owner_id,creator_id,about) VALUES($1,$2,$3,$4,$4,$5)`, [ch, kind, name, u.id, String(b.about ?? '').trim().slice(0, 255)]);
     await q(`INSERT INTO chat_members(channel,user_id,role) VALUES($1,$2,'owner')`, [ch, u.id]);
     for (const id of ids) await q(`INSERT INTO chat_members(channel,user_id) VALUES($1,$2)`, [ch, id]);
     await q(`INSERT INTO chat_reads(user_id,channel,last_id) SELECT x,$2,0 FROM unnest($1::int[]) x ON CONFLICT DO NOTHING`, [[u.id, ...ids], ch]);
@@ -1071,7 +1126,34 @@ export async function chatRoutes(app: FastifyInstance) {
   app.post('/api/chat/:ch/leave', auth, async (req, reply) => {
     const c = await groupOf(req, reply); if (!c) return;
     await leaveGroup(c.id, req.user!.id, null, 'left');
-    return { ok: true };
+    await q('DELETE FROM chat_pinned_chats WHERE channel=$1 AND user_id=$2', [c.id, req.user!.id]);
+    await q(`UPDATE chat_folders SET channels=array_remove(channels,$2) WHERE user_id=$1`, [req.user!.id, c.id]);
+    chatChanged(c.id);
+    const creator = (await q('SELECT creator_id FROM chats WHERE channel=$1', [c.id])).rows[0]?.creator_id === req.user!.id;
+    return { ok: true, can_return: creator };
+  });
+  /* Создатель, вышедший из своей группы или канала (по ошибке), может вернуться: снова владелец, временный владелец становится админом */
+  app.get('/api/chat/left', auth, async (req) => {
+    const rows = (await q(`SELECT c.channel AS id,c.kind,c.name,c.photo_v,m.left_at FROM chats c
+                             JOIN chat_members m ON m.channel=c.channel AND m.user_id=$1 AND m.left_at IS NOT NULL
+                            WHERE c.creator_id=$1 AND c.deleted_at IS NULL AND c.kind IN ('group','channel') ORDER BY m.left_at DESC LIMIT 30`, [req.user!.id])).rows;
+    return { chats: rows };
+  });
+  app.post('/api/chat/:ch/return', auth, async (req, reply) => {
+    const u = req.user!, ch = (req.params as any).ch;
+    const c = (await q(`SELECT c.channel,c.creator_id,c.owner_id,c.deleted_at FROM chats c WHERE c.channel=$1 AND c.kind IN ('group','channel')`, [ch])).rows[0];
+    if (!c || c.creator_id !== u.id || c.deleted_at) return err(reply, 404, 'not_found');
+    if ((await q('SELECT 1 FROM chat_members WHERE channel=$1 AND user_id=$2 AND left_at IS NULL', [ch, u.id])).rowCount) return { ok: true, channel: ch };
+    await tx(async (cl) => {
+      await cl.query(`UPDATE chat_members SET role='admin' WHERE channel=$1 AND role='owner' AND left_at IS NULL`, [ch]);
+      await cl.query(`INSERT INTO chat_members(channel,user_id,role) VALUES($1,$2,'owner') ON CONFLICT (channel,user_id) DO UPDATE SET left_at=NULL, role='owner', joined_at=now()`, [ch, u.id]);
+      await cl.query('UPDATE chats SET owner_id=$2, archived=false WHERE channel=$1', [ch, u.id]);
+    });
+    const last = await maxId(ch);
+    await q(`INSERT INTO chat_reads(user_id,channel,last_id) VALUES($1,$2,$3) ON CONFLICT (user_id,channel) DO UPDATE SET last_id=$3`, [u.id, ch, last]);
+    await sysMsg(ch, u.id, { type: 'returned', names: [u.name] });
+    chatChanged(ch);
+    return { ok: true, channel: ch };
   });
   app.post('/api/chat/:ch/role', auth, async (req, reply) => {
     const c = await groupOf(req, reply, 'owner'); if (!c) return;
@@ -1162,8 +1244,9 @@ export async function chatRoutes(app: FastifyInstance) {
   app.delete('/api/chat/:ch', auth, async (req, reply) => {
     const c = await groupOf(req, reply, 'owner'); if (!c) return;
     await q('UPDATE chat_members SET left_at=now() WHERE channel=$1 AND left_at IS NULL', [c.id]);
-    await q('UPDATE chats SET archived=true WHERE channel=$1', [c.id]);
+    await q('UPDATE chats SET archived=true, deleted_at=now() WHERE channel=$1', [c.id]);
     await q('DELETE FROM chat_pinned_chats WHERE channel=$1', [c.id]);
+    await q('DELETE FROM chat_invites WHERE channel=$1', [c.id]);
     await audit(req, 'chat_delete', c.id);
     chatChanged(c.id);
     return { ok: true };
