@@ -73,15 +73,14 @@ export async function socialRoutes(app: FastifyInstance) {
     const chat: Record<string, { n: number; mentions: number; muted?: boolean; marked?: boolean }> = {};
     for (const r of un.rows) {
       const muted = !prefs.chat || isMuted(prefs, r.channel);
-      // отключённый чат считает только упоминания
-      const n = muted ? r.mentions : r.n;
-      if (n > 0) chat[r.channel] = { n, mentions: r.mentions, muted };
+      // как в Telegram: у заглушённого чата полное число (в списке и на вкладках — серым), а в общий счётчик идут только упоминания
+      if (r.n > 0) chat[r.channel] = { n: r.n, mentions: r.mentions, muted };
     }
     // «помечен как непрочитанный» — точка в списке без числа, пока чат не откроют
     const marked = (await q('SELECT channel FROM chat_reads WHERE user_id=$1 AND marked AND channel = ANY($2::text[])', [u.id, chans.map((c) => c.id)])).rows;
     for (const r of marked) if (!chat[r.channel]) chat[r.channel] = { n: 0, mentions: 0, marked: true };
     const items = (await q(`SELECT id,kind,title,body,link,read,created_at FROM notifications WHERE user_id=$1 ORDER BY id DESC LIMIT 40`, [u.id])).rows;
-    return { chat, chat_total: Object.values(chat).reduce((a, c) => a + c.n, 0), items, unread: items.filter((i) => !i.read).length, prefs };
+    return { chat, chat_total: Object.values(chat).reduce((a, c) => a + (c.muted ? c.mentions : c.n), 0), items, unread: items.filter((i) => !i.read).length, prefs };
   });
   app.post('/api/notify/read', auth, async (req) => {
     const b = (req.body ?? {}) as { ids?: number[]; all?: boolean };
