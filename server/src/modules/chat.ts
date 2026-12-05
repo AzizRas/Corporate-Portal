@@ -1,6 +1,7 @@
 // Чат: общий канал, отделы и внешние подразделения (состав по дереву), личные чаты и группы с ролями, файлы, ответы, @упоминания,
 // прочитано, закреплённое, поиск по истории. Личные чаты и группы читают только их участники — админ тоже нет.
 import { deleteFile, getFile, putFile, storageKind } from '../storage.js';
+import { REACTION_SET } from '../chat-reactions.js';
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { q, tx } from '../db.js';
@@ -102,7 +103,7 @@ export async function chatRoutes(app: FastifyInstance) {
     const list = await channelsFor(req.user!);
     const last = (await q(`SELECT DISTINCT ON (m.channel) m.channel,m.created_at AS at,m.user_id,m.body,m.sticker,m.system IS NOT NULL AS sys,f.mime AS file_mime,f.name AS file_name
                              FROM chat_messages m LEFT JOIN chat_files f ON f.message_id=m.id
-                            WHERE m.channel = ANY($1::text[]) ORDER BY m.channel,m.id DESC`, [list.map((c) => c.id)])).rows;
+                            WHERE m.channel = ANY($1::text[]) AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$2) ORDER BY m.channel,m.id DESC`, [list.map((c) => c.id), req.user!.id])).rows;
     const at = new Map(last.map((r) => [r.channel, r]));
     // last_kind — чем было последнее сообщение, чтобы список чатов подписал его как в Telegram («Фото», «Файл», «Стикер»)
     const kind = (r: any) => (!r ? null : r.sticker ? 'sticker' : r.sys ? 'system' : r.file_mime ? (/^image\//.test(r.file_mime) ? 'photo' : 'file') : 'text');
@@ -120,8 +121,8 @@ export async function chatRoutes(app: FastifyInstance) {
     const after = Number((req.query as any).after) || 0, before = Number((req.query as any).before) || 0;
     const limit = Math.min(Number((req.query as any).limit) || 100, 200);
     const r = before
-      ? await q(`SELECT * FROM (${MSG_SELECT} WHERE m.channel=$1 AND m.id<$2 ORDER BY m.id DESC LIMIT $3) x ORDER BY id`, [ch, before, limit + 1])
-      : await q(`SELECT * FROM (${MSG_SELECT} WHERE m.channel=$1 AND m.id>$2 ORDER BY m.id DESC LIMIT $3) x ORDER BY id`, [ch, after, limit + (after ? 0 : 1)]);
+      ? await q(`SELECT * FROM (${MSG_SELECT} WHERE m.channel=$1 AND m.id<$2 AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$4) ORDER BY m.id DESC LIMIT $3) x ORDER BY id`, [ch, before, limit + 1, u.id])
+      : await q(`SELECT * FROM (${MSG_SELECT} WHERE m.channel=$1 AND m.id>$2 AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$4) ORDER BY m.id DESC LIMIT $3) x ORDER BY id`, [ch, after, limit + (after ? 0 : 1), u.id]);
     let rows = r.rows;
     const more = !after && rows.length > limit;
     if (more) rows = rows.slice(1);
@@ -163,7 +164,7 @@ export async function chatRoutes(app: FastifyInstance) {
     if (!c) return err(reply, 403, 'forbidden');
     if (c.archived) return err(reply, 409, 'archived');
     if (c.kind === 'dm' && c.peer && !c.peer.active) return err(reply, 409, 'peer_gone');
-    const body = fields.body.trim().slice(0, 1000);
+    const body = fields.body.trim().slice(0, 4096);
     if (strictChatModeration() && fields.sticker && !STICKERS.some((code) => code === fields.sticker)) {
       return err(reply, 415, 'moderation_attachment');
     }
@@ -243,7 +244,7 @@ export async function chatRoutes(app: FastifyInstance) {
     if (!(await chatAccess(u, m.channel))) return err(reply, 403, 'forbidden');
     if (m.sticker) return err(reply, 400, 'invalid');
     if (Date.now() - new Date(m.created_at).getTime() > 86_400_000) return err(reply, 409, 'expired');
-    const newBody = String((req.body as any)?.body ?? (req.body as any)?.text ?? '').trim().slice(0, 1000);
+    const newBody = String((req.body as any)?.body ?? (req.body as any)?.text ?? '').trim().slice(0, 4096);
     if (!newBody) return err(reply, 400, 'empty');
     const blocked = await moderationError(reply, newBody);
     if (blocked) return;
@@ -258,8 +259,7 @@ export async function chatRoutes(app: FastifyInstance) {
   async function reactMessage(req: import('fastify').FastifyRequest, reply: import('fastify').FastifyReply) {
     const id = Number((req.params as any).id), u = req.user!;
     const emoji = String((req.body as any)?.emoji ?? '').trim();
-    const ALLOWED_EMOJI = new Set(['👍', '❤️', '🔥', '😂', '👏', '🫡', '🎉']);
-    if (!ALLOWED_EMOJI.has(emoji)) return err(reply, 400, 'invalid_emoji');
+    if (!REACTION_SET.has(emoji)) return err(reply, 400, 'invalid_emoji');
     const m = (await q('SELECT channel FROM chat_messages WHERE id=$1', [id])).rows[0];
     if (!m) return err(reply, 404, 'not_found');
     const c = await chatAccess(u, m.channel);
@@ -278,12 +278,33 @@ export async function chatRoutes(app: FastifyInstance) {
     return { ok: true, active: on, on };
   }
 
-  app.post('/api/chat/message/:id/forward', auth, async (req, reply) => {
-    const id = Number((req.params as any).id), u = req.user!, to = String((req.body as any)?.to ?? '');
-    const m = (await q(`SELECT m.channel,m.body,m.sticker,m.fwd_from,u.name AS author FROM chat_messages m JOIN users u ON u.id=m.user_id WHERE m.id=$1 AND m.system IS NULL`, [id])).rows[0];
-    if (!m || !(await chatAccess(u, m.channel))) return err(reply, 404, 'not_found');
-    if (!m.body && !m.sticker) return err(reply, 400, 'no_text');   // файлы не пересылаем: у них свой доступ по чату
-    return post(req, reply, to, { body: m.body, sticker: readSticker(m.sticker) ?? undefined, fwd_from: m.fwd_from ?? m.author });
+  /* Пересылка: одно или несколько сообщений (текст, стикер, файл) в другой доступный чат; порядок сохраняется */
+  async function forward(req: any, reply: any, ids: number[], to: string) {
+    const u = req.user as AuthUser;
+    ids = [...new Set(ids.map(Number).filter((x) => Number.isInteger(x) && x > 0))].slice(0, 100);
+    if (!ids.length || !to) return err(reply, 400, 'invalid');
+    const rows = (await q(`SELECT m.id,m.channel,m.body,m.sticker,m.fwd_from,u.name AS author,f.name AS f_name,f.mime,f.size,f.path,f.data
+                             FROM chat_messages m JOIN users u ON u.id=m.user_id LEFT JOIN chat_files f ON f.message_id=m.id
+                            WHERE m.id = ANY($1::bigint[]) AND m.system IS NULL ORDER BY m.id`, [ids])).rows;
+    if (rows.length !== ids.length) return err(reply, 404, 'not_found');
+    for (const ch of new Set(rows.map((r) => r.channel as string))) if (!(await chatAccess(u, ch))) return err(reply, 404, 'not_found');
+    const target = await chatAccess(u, to);
+    if (!target) return err(reply, 403, 'forbidden');
+    const out: number[] = [];
+    for (const m of rows) {
+      const file = m.path ? { name: m.f_name, mime: m.mime, size: m.size, path: m.path, data: m.data } : undefined;
+      // у стикера-сообщения тело служебное («[Стикер]»): пересылаем сам стикер
+      const r = await post(req, reply, to, { body: m.sticker ? '' : m.body ?? '', sticker: readSticker(m.sticker) ?? undefined, fwd_from: m.fwd_from ?? m.author }, file);
+      if (reply.sent) return r;
+      out.push(r.id);
+    }
+    return { ok: true, ids: out, channel: to };
+  }
+  app.post('/api/chat/message/:id/forward', auth, async (req, reply) =>
+    forward(req, reply, [Number((req.params as any).id)], String((req.body as any)?.to ?? '')));
+  app.post('/api/chat/forward', auth, async (req, reply) => {
+    const b = (req.body ?? {}) as { ids?: number[]; to?: string };
+    return forward(req, reply, Array.isArray(b.ids) ? b.ids : [], String(b.to ?? ''));
   });
   app.post('/api/chat/:ch/typing', auth, async (req, reply) => {
     const ch = (req.params as any).ch, user = req.user!;
@@ -343,19 +364,46 @@ export async function chatRoutes(app: FastifyInstance) {
     return reply.send(buf);
   });
 
+  // чужое удаляют владелец/админ группы; в общих каналах — только HR и админ (руководитель лишь закрепляет)
+  const canDeleteAll = (u: AuthUser, m: { user_id: number }, c: Channel | null) =>
+    !!c && (m.user_id === u.id || (c.kind === 'group' && canModerate(u, c)) || (isStaff(u) && (c.kind === 'company' || c.kind === 'dept' || c.kind === 'ext')));
+  async function removeMessages(req: any, ids: number[]) {
+    const files = (await q(`SELECT DISTINCT path FROM chat_files WHERE message_id = ANY($1::bigint[])`, [ids])).rows.map((r) => r.path as string);
+    const gone = (await q(`DELETE FROM chat_messages WHERE id = ANY($1::bigint[]) RETURNING id,channel`, [ids])).rows;
+    // пересланная копия ссылается на тот же файл — удаляем его из хранилища, только когда ссылок не осталось
+    for (const path of files) if (!(await q('SELECT 1 FROM chat_files WHERE path=$1 LIMIT 1', [path])).rowCount) await deleteFile(path);
+    for (const m of gone) {
+      await audit(req, 'chat_delete', String(m.id));
+      chatBus.emit(`chat:${m.channel}`, { type: 'del_msg', channel: m.channel, messageId: Number(m.id) });
+    }
+    for (const ch of new Set(gone.map((m) => m.channel as string))) chatChanged(ch);
+  }
   app.delete('/api/chat/message/:id', auth, async (req, reply) => {
     const id = Number((req.params as any).id), u = req.user!;
     const m = (await q('SELECT user_id,channel FROM chat_messages WHERE id=$1', [id])).rows[0];
     if (!m) return err(reply, 404, 'not_found');
-    const c = await chatAccess(u, m.channel);
-    // чужое удаляют владелец/админ группы; в общих каналах — только HR и админ (руководитель лишь закрепляет)
-    if (m.user_id !== u.id && !(c?.kind === 'group' && canModerate(u, c)) && !(isStaff(u) && c && (c.kind === 'company' || c.kind === 'dept' || c.kind === 'ext'))) return err(reply, 403, 'forbidden');
-    const f = (await q('SELECT path FROM chat_files WHERE message_id=$1', [id])).rows[0];
-    await q('DELETE FROM chat_messages WHERE id=$1', [id]);
-    if (f) await deleteFile(f.path);
-    await audit(req, 'chat_delete', String(id));
-    chatBus.emit(`chat:${m.channel}`, { type: 'del_msg', channel: m.channel, messageId: id });
+    if (!canDeleteAll(u, m, await chatAccess(u, m.channel))) return err(reply, 403, 'forbidden');
+    await removeMessages(req, [id]);
     return { ok: true };
+  });
+  /* Удаление пачкой: scope=all — у всех (по тем же правам), scope=me — только у себя (любое сообщение доступного чата) */
+  app.post('/api/chat/messages/delete', auth, async (req, reply) => {
+    const u = req.user!, b = (req.body ?? {}) as { ids?: number[]; scope?: string };
+    const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number).filter((x) => Number.isInteger(x) && x > 0))].slice(0, 100);
+    const scope = b.scope === 'all' ? 'all' : b.scope === 'me' ? 'me' : null;
+    if (!ids.length || !scope) return err(reply, 400, 'invalid');
+    const rows = (await q('SELECT id,user_id,channel FROM chat_messages WHERE id = ANY($1::bigint[])', [ids])).rows;
+    if (rows.length !== ids.length) return err(reply, 404, 'not_found');
+    const access = new Map<string, Channel | null>();
+    for (const ch of new Set(rows.map((r) => r.channel as string))) access.set(ch, await chatAccess(u, ch));
+    if (rows.some((r) => !access.get(r.channel))) return err(reply, 404, 'not_found');
+    if (scope === 'all') {
+      if (rows.some((r) => !canDeleteAll(u, r, access.get(r.channel)!))) return err(reply, 403, 'forbidden');
+      await removeMessages(req, ids);
+    } else {
+      await q(`INSERT INTO chat_hidden(user_id,message_id) SELECT $1, unnest($2::bigint[]) ON CONFLICT DO NOTHING`, [u.id, ids]);
+    }
+    return { ok: true, scope };
   });
 
   /* ----- закреплённое и поиск по истории ----- */
@@ -373,14 +421,14 @@ export async function chatRoutes(app: FastifyInstance) {
   app.get('/api/chat/:ch/pins', auth, async (req, reply) => {
     const ch = (req.params as any).ch;
     if (!(await chatAccess(req.user!, ch))) return err(reply, 403, 'forbidden');
-    return { messages: (await q(`${MSG_SELECT} WHERE m.channel=$1 AND m.pinned_at IS NOT NULL ORDER BY m.pinned_at DESC LIMIT 50`, [ch])).rows.map((m) => shape(m, req.user!.id)) };
+    return { messages: (await q(`${MSG_SELECT} WHERE m.channel=$1 AND m.pinned_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$2) ORDER BY m.pinned_at DESC LIMIT 50`, [ch, req.user!.id])).rows.map((m) => shape(m, req.user!.id)) };
   });
   app.get('/api/chat/:ch/search', auth, async (req, reply) => {
     const ch = (req.params as any).ch, text = String((req.query as any).q ?? '').trim().slice(0, 100);
     if (!(await chatAccess(req.user!, ch))) return err(reply, 403, 'forbidden');
     if (text.length < 2) return { messages: [] };
     const pat = `%${text.replace(/[\\%_]/g, (x) => `\\${x}`)}%`;
-    return { messages: (await q(`${MSG_SELECT} WHERE m.channel=$1 AND m.system IS NULL AND (m.body ILIKE $2 OR f.name ILIKE $2) ORDER BY m.id DESC LIMIT 50`, [ch, pat])).rows.map((m) => shape(m, req.user!.id)) };
+    return { messages: (await q(`${MSG_SELECT} WHERE m.channel=$1 AND m.system IS NULL AND (m.body ILIKE $2 OR f.name ILIKE $2) AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$3) ORDER BY m.id DESC LIMIT 50`, [ch, pat, req.user!.id])).rows.map((m) => shape(m, req.user!.id)) };
   });
 
   /* ----- личные чаты и группы ----- */

@@ -57,7 +57,7 @@ test('Правка: только автор, помечается «изм.», �
 test('Реакции: включение/выключение, счёт, «моя», только разрешённые', async () => {
   assert.equal((await send(op2, 'PUT', `/api/chat/message/${msgId}/react`, { emoji: '👍' })).json().on, true);
   assert.equal((await send(op1, 'PUT', `/api/chat/message/${msgId}/react`, { emoji: '👍' })).json().on, true);
-  assert.equal((await send(op1, 'PUT', `/api/chat/message/${msgId}/react`, { emoji: '👎' })).statusCode, 400, 'эмодзи из набора');
+  assert.equal((await send(op1, 'PUT', `/api/chat/message/${msgId}/react`, { emoji: '🦖' })).statusCode, 400, 'эмодзи из набора');
   const m1 = (await get(op1, `/api/chat/${ch}`)).json().messages.find((m: any) => m.id === msgId);
   assert.deepEqual(m1.reactions.map(({ emoji, count, has_mine }: any) => ({ emoji, count, has_mine })), [{ emoji: '👍', count: 2, has_mine: true }]);
   await send(op1, 'PUT', `/api/chat/message/${msgId}/react`, { emoji: '👍' });   // снять свою
@@ -176,4 +176,35 @@ test('Список чатов и первая загрузка: вид посл�
   await send(op1, 'POST', `/api/chat/${ch}/typing`);
   chatBus.off(`chat:${ch}`, on);
   assert.ok(events.some((e) => e.type === 'typing' && e.userId === uid1 && e.name), 'событие с именем');
+});
+
+test('Пересылка пачкой, удаление у себя и у всех, расширенные реакции, длинные сообщения', async () => {
+  const op3 = await login('op3');
+  const g = (await send(op1, 'POST', '/api/chat/groups', { name: 'Пачка', member_ids: [await uid('op2'), await uid('op3')] })).json().channel;
+  const a = (await send(op1, 'POST', `/api/chat/${ch}`, { body: 'первое' })).json().id;
+  const b = (await send(op2, 'POST', `/api/chat/${ch}`, { sticker: 'party' })).json().id;
+  // порядок пересылки — по времени, даже если выбрали наоборот
+  const fw = await send(op2, 'POST', '/api/chat/forward', { ids: [b, a], to: g });
+  assert.equal(fw.statusCode, 200, fw.body);
+  const got = (await get(op3, `/api/chat/${g}`)).json().messages.filter((m: any) => !m.system);
+  assert.deepEqual(got.map((m: any) => [m.body === 'первое', m.sticker]), [[true, null], [false, 'party']]);
+  assert.ok(got.every((m: any) => m.fwd_from), 'видно, откуда переслано');
+  assert.equal((await send(op3, 'POST', '/api/chat/forward', { ids: [a], to: g })).statusCode, 404, 'из чужого чата не переслать');
+  // у себя: скрыто только у op2
+  const c = (await send(op1, 'POST', `/api/chat/${ch}`, { body: 'скрою у себя' })).json().id;
+  assert.equal((await send(op2, 'POST', '/api/chat/messages/delete', { ids: [c], scope: 'me' })).statusCode, 200);
+  assert.ok(!(await get(op2, `/api/chat/${ch}`)).json().messages.some((m: any) => m.id === c), 'у op2 скрыто');
+  assert.ok((await get(op1, `/api/chat/${ch}`)).json().messages.some((m: any) => m.id === c), 'у op1 осталось');
+  assert.notEqual((await get(op2, '/api/chat/channels')).json().channels.find((x: any) => x.id === ch).last_body, 'скрою у себя', 'превью без скрытого');
+  // у всех: своё — можно, чужое в личке — нет, и тогда пачка не трогается целиком
+  assert.equal((await send(op2, 'POST', '/api/chat/messages/delete', { ids: [a, b], scope: 'all' })).statusCode, 403);
+  assert.ok((await get(op2, `/api/chat/${ch}`)).json().messages.some((m: any) => m.id === b), 'ничего не удалено');
+  assert.equal((await send(op2, 'POST', '/api/chat/messages/delete', { ids: [b], scope: 'all' })).statusCode, 200);
+  assert.ok(!(await get(op1, `/api/chat/${ch}`)).json().messages.some((m: any) => m.id === b));
+  assert.equal((await send(op2, 'POST', '/api/chat/messages/delete', { ids: [a], scope: 'x' })).statusCode, 400);
+  // реакции из набора Telegram; длинный текст до 4096
+  assert.equal((await send(op2, 'POST', `/api/chat/message/${a}/react`, { emoji: '🤝' })).statusCode, 200);
+  const long = 'я'.repeat(5000);
+  const lid = (await send(op1, 'POST', `/api/chat/${ch}`, { body: long })).json().id;
+  assert.equal((await get(op1, `/api/chat/${ch}`)).json().messages.find((m: any) => m.id === lid).body.length, 4096);
 });

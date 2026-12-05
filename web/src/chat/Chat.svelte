@@ -13,7 +13,9 @@
   import NewChat from './NewChat.svelte';
   import ChatList from './ChatList.svelte';
   import ChatInfo from './ChatInfo.svelte';
-  import { stickerSvg } from './stickers';
+  import { stickerSvg, REACTIONS, QUICK_REACTIONS } from './stickers';
+  import { parseRich, plainText, toggleMark, type RichNode } from './rich';
+  import ForwardDialog from './ForwardDialog.svelte';
   import './chat.css';
 
   let { channel }: { channel: string | null } = $props();
@@ -23,8 +25,10 @@
   let readInfoId = $state<number | null>(null);
   let contextMessageId = $state<number | null>(null), contextX = $state(0), contextY = $state(0);
   let messageReaders: any[] = $state([]), readersLoading = $state(false);
-  let forwardMessageId = $state<number | null>(null), forwardTo = $state('');
-  let selectedMessageId = $state<number | null>(null);
+  // выбор нескольких сообщений, пересылка, удаление «у меня / у всех», полный набор реакций, закреплённые по кругу
+  let sel: number[] = $state([]), fwdIds: number[] | null = $state(null), delAsk: { ids: number[]; all: boolean } | null = $state(null);
+  let moreReacts = $state(false), pinIdx = $state(0), hasSel = $state(false);
+  const selecting = $derived(sel.length > 0);
   let editingMsg: any = $state(null);
   let mentionQ: string | null = $state(null), mIdx = $state(0), hit = $state(0);
   let readers: { user_id: number; last_id: number }[] = $state([]), hasMore = $state(false), canMod = $state(false), pins: any[] = $state([]);
@@ -185,7 +189,7 @@
 
   $effect(() => {
     channel; last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; panel = 'none'; sq = ''; results = []; msgs = []; readers = [];
-    typers = {}; unreadFrom = 0; newBelow = 0; atBottom = true; hasMore = false;
+    typers = {}; unreadFrom = 0; newBelow = 0; atBottom = true; hasMore = false; sel = []; pinIdx = 0; delAsk = null; fwdIds = null;
     text = channel ? untrack(() => drafts[channel!] ?? '') : '';
     void tick().then(() => { if (ta) { ta.style.height = '44px'; if (text) ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; } });
     poll(true); loadPins(); setupSSE();
@@ -237,8 +241,18 @@
       if (message) openMessageMenu(e, message);
     };
     const onDocumentClick = (e: MouseEvent) => {
-      if (!(e.target as HTMLElement | null)?.closest('.ch-context-menu')) { contextMessageId = null; forwardMessageId = null; }
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('.ch-context-menu')) { contextMessageId = null; moreReacts = false; }
+      // в режиме выбора щелчок по сообщению отмечает его
+      if (sel.length && !target?.closest('.ch-selbar,.ch-context-menu,.ch-dlg')) {
+        const row = target?.closest<HTMLElement>('.ch-m[data-id]');
+        const m = row ? msgs.find((x) => x.id === Number(row.dataset.id)) : null;
+        if (m) { e.preventDefault(); toggleSel(m); }
+      }
     };
+    // выделение в поле ввода — показываем панель форматирования
+    const onSelChange = () => { hasSel = !!ta && document.activeElement === ta && ta.selectionStart !== ta.selectionEnd; };
+    document.addEventListener('selectionchange', onSelChange);
     document.addEventListener('dblclick', onDoubleClick);
     document.addEventListener('contextmenu', onContextMenu);
     document.addEventListener('click', onDocumentClick);
@@ -253,7 +267,7 @@
     const onMq = () => (narrow = !!narrowMq?.matches);
     narrowMq?.addEventListener('change', onMq);
     const c = setInterval(() => { if (!document.hidden) { loadChannels(); loadMembers(); } }, 20000);
-    return () => { clearInterval(t); clearInterval(c); clearInterval(ty); narrowMq?.removeEventListener('change', onMq); document.removeEventListener('dblclick', onDoubleClick); document.removeEventListener('contextmenu', onContextMenu); document.removeEventListener('click', onDocumentClick); if (eventSource) eventSource.close(); if (listEventSource) listEventSource.close(); };
+    return () => { clearInterval(t); clearInterval(c); clearInterval(ty); narrowMq?.removeEventListener('change', onMq); document.removeEventListener('dblclick', onDoubleClick); document.removeEventListener('contextmenu', onContextMenu); document.removeEventListener('click', onDocumentClick); document.removeEventListener('selectionchange', onSelChange); if (eventSource) eventSource.close(); if (listEventSource) listEventSource.close(); };
   });
 
   async function older() {
@@ -292,6 +306,12 @@
   function addMention(p: any) { text = `${text}${text && !text.endsWith(' ') ? ' ' : ''}@${p.name.replace(/\s+/g, ' ')} `; if (!picked.some((x) => x.id === p.id)) picked.push({ id: p.id, name: p.name }); ta?.focus(); }
   
   function onKey(e: KeyboardEvent) {
+    if ((e.ctrlKey || e.metaKey) && ta && ta.selectionStart !== ta.selectionEnd) {
+      const k = e.key.toLowerCase(), code = e.code;
+      const m = !e.shiftKey && (k === 'b' || code === 'KeyB') ? '**' : !e.shiftKey && (k === 'i' || code === 'KeyI') ? '__'
+        : e.shiftKey && code === 'KeyX' ? '~~' : e.shiftKey && code === 'KeyM' ? '`' : e.shiftKey && code === 'KeyP' ? '||' : '';
+      if (m) { e.preventDefault(); void mark(m); return; }
+    }
     if (mentionQ !== null && candidates.length) {
       if (e.key === 'ArrowDown') { e.preventDefault(); mIdx = (mIdx + 1) % candidates.length; return; }
       if (e.key === 'ArrowUp') { e.preventDefault(); mIdx = (mIdx + candidates.length - 1) % candidates.length; return; }
@@ -398,7 +418,46 @@
     catch { /* silent */ }
   }
 
-  function del(m: any) { deferDelete(st('c_msg_short'), { hide: () => (msgs = msgs.filter((x) => x.id !== m.id)), restore: () => (msgs = [...msgs, m].sort((a, b) => a.id - b.id)), commit: async () => { await api.del(`/api/chat/message/${m.id}`); loadPins(); } }); }
+  function toggleSel(m: any) { if (m.system) return; sel = sel.includes(m.id) ? sel.filter((x) => x !== m.id) : [...sel, m.id]; }
+  // удаление как в Telegram: спросить «у меня» или «у всех» (второе — если есть право на каждое сообщение)
+  function del(m: any) { askDelete([m.id]); }
+  function askDelete(ids: number[]) {
+    const list = msgs.filter((x) => ids.includes(x.id));
+    if (!list.length) return;
+    delAsk = { ids: list.map((x) => x.id), all: list.every((x) => !x.system && canDel(x)) };
+    contextMessageId = null;
+  }
+  // выбранный вариант применяется с плашкой «Удалено · Отменить»: сообщения скрыты сразу, на сервер — по истечении срока
+  function doDelete(scope: 'me' | 'all') {
+    if (!delAsk) return;
+    const ids = delAsk.ids, gone = msgs.filter((x) => ids.includes(x.id));
+    delAsk = null; sel = [];
+    deferDelete(ids.length > 1 ? wt('ch_msgs_n', { n: ids.length }) : st('c_msg_short'), {
+      hide: () => { msgs = msgs.filter((x) => !ids.includes(x.id)); if (replyTo && ids.includes(replyTo.id)) replyTo = null; },
+      restore: () => { msgs = [...msgs, ...gone.filter((g) => !msgs.some((x) => x.id === g.id))].sort((a, b) => a.id - b.id); },
+      commit: async () => { await api.post('/api/chat/messages/delete', { ids, scope }); void loadPins(); void loadChannels(); }
+    });
+  }
+  const forwardable = (m: any) => !m.system;
+  function forwardDone(to: string) {
+    fwdIds = null; sel = [];
+    if (to !== channel) go(`/chat/${encodeURIComponent(to)}`); else void poll();
+  }
+  async function copySelected() {
+    const list = msgs.filter((m) => sel.includes(m.id) && !m.system);
+    const text = list.length === 1 ? (list[0].body || list[0].file?.name || '')
+      : list.map((m) => `${m.author}, [${readDateTime(m.created_at)}]\n${m.body || m.file?.name || ''}`).join('\n\n');
+    try { await navigator.clipboard.writeText(text); } catch { /* нет доступа к буферу */ }
+    sel = [];
+  }
+  /* форматирование: панель над полем при выделении и сочетания клавиш */
+  async function mark(m: string) {
+    if (!ta) return;
+    const r = toggleMark(text, ta.selectionStart, ta.selectionEnd, m);
+    text = r.value;
+    await tick();
+    ta.focus(); ta.setSelectionRange(r.start, r.end);
+  }
   async function pin(m: any) { const r = await api.post(`/api/chat/message/${m.id}/pin`); m.pinned = r.pinned; await loadPins(); }
   async function mute() { await api.put(`/api/chat/${encodeURIComponent(channel)}/mute`, { muted: !cur.muted }); await loadChannels(); await refreshNotify(); }
   async function search() {
@@ -406,6 +465,9 @@
     results = t.length < 2 ? [] : (await api.get(`/api/chat/${encodeURIComponent(channel)}/search?q=${encodeURIComponent(t)}`)).messages;
   }
   async function jump(id: number) {
+    // сообщение раньше загруженного — догружаем историю, пока не найдём
+    for (let i = 0; i < 15 && !msgs.some((m) => m.id === id) && hasMore && msgs.length && msgs[0].id > id; i++) await older();
+    await tick();
     const el = box?.querySelector(`[data-id="${id}"]`) as HTMLElement | null;
     if (el) { panel = 'none'; await tick(); (box?.querySelector(`[data-id="${id}"]`) as HTMLElement)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); hit = id; setTimeout(() => (hit = 0), 1600); }
   }
@@ -414,21 +476,8 @@
   const canPin = (m: any) => !m.system && (cur?.kind === 'dm' || canMod);
   const dayKey = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date(iso));
   const todayKey = () => dayKey(new Date().toISOString());
-  // текст сообщения: ссылки кликабельны, упоминания подсвечиваются только по реально отмеченным людям
-  const URL_RE = /((?:https?:\/\/|www\.)[^\s<>"]*[^\s<>".,;:!?)\]'»])/i;
-  const esc = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  function parts(m: any): { s: string; t: 'text' | 'url' | 'mn'; href?: string }[] {
-    const names = (m.mentions ?? []).map((id: number) => byId.get(id)?.name).filter(Boolean).map((n: string) => '@' + n.replace(/\s+/g, ' ')).sort((a: string, b: string) => b.length - a.length);
-    const mnRe = names.length ? new RegExp(`(${names.map(esc).join('|')})`) : null;
-    const out: { s: string; t: 'text' | 'url' | 'mn'; href?: string }[] = [];
-    String(m.body ?? '').split(URL_RE).forEach((chunk, i) => {
-      if (!chunk) return;
-      if (i % 2 === 1) { out.push({ s: chunk, t: 'url', href: /^www\./i.test(chunk) ? `https://${chunk}` : chunk }); return; }
-      if (!mnRe) { out.push({ s: chunk, t: 'text' }); return; }
-      chunk.split(mnRe).forEach((piece, j) => { if (piece) out.push({ s: piece, t: j % 2 === 1 ? 'mn' : 'text' }); });
-    });
-    return out;
-  }
+  // текст сообщения: разметка, ссылки, упоминания (подсвечиваются только реально отмеченные люди)
+  const rich = (m: any): RichNode[] => parseRich(String(m.body ?? ''), (m.mentions ?? []).map((id: number) => byId.get(id)?.name).filter(Boolean).map((n: string) => '@' + n.replace(/\s+/g, ' ')));
   const unread = (id: string) => notif.chat[id]?.n ?? 0;
   const sysText = (s: any) => wt(`ch_sys_${s.type}`, { a: s.actor ?? '', n: s.name ?? '', names: (s.names ?? []).join(', ') });
   const sizeL = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
@@ -442,8 +491,9 @@
     replyToMessage(m);
   }
   function openMessageMenu(e: MouseEvent, m: any) {
-    if (!['dm', 'group'].includes(cur?.kind)) return;
+    if (m.system || sel.length) { if (sel.length) e.preventDefault(); return; }
     e.preventDefault();
+    moreReacts = false;
     contextMessageId = m.id;
     contextX = Math.max(8, Math.min(e.clientX, window.innerWidth - 290));
     contextY = Math.max(8, Math.min(e.clientY, window.innerHeight - 330));
@@ -460,20 +510,32 @@
     await navigator.clipboard.writeText(`${location.origin}/#/${route}?message=${m.id}`);
     contextMessageId = null;
   }
-  async function forwardMessage() {
-    if (!forwardMessageId || !forwardTo) return;
-    try { await api.post(`/api/chat/message/${forwardMessageId}/forward`, { to: forwardTo }); forwardMessageId = null; contextMessageId = null; forwardTo = ''; }
-    catch (error) { err = sendError(error); }
-  }
   const contextMessage = $derived(msgs.find((m) => m.id === contextMessageId));
   const readDateTime = (iso: string) => new Intl.DateTimeFormat(app.lang === 'uz' ? 'uz-UZ' : 'ru-RU', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
-  const pinned = $derived(pins[0]);
-  const EMOJIS = ['👍', '❤️', '🔥', '😂', '👏', '🫡'];
+  // закреплённых может быть несколько: полоса показывает одно, щелчок ведёт к нему и переключает на следующее (старее)
+  const pinned = $derived(pins.length ? pins[Math.min(pinIdx, pins.length - 1)] : null);
+  async function pinClick() {
+    if (!pinned) return;
+    const i = Math.min(pinIdx, pins.length - 1);
+    await jump(pinned.id);
+    pinIdx = (i + 1) % pins.length;
+  }
+  const EMOJIS = QUICK_REACTIONS;
 </script>
 
 <div class="ch" class:has-chat={!!channel}>
   <ChatList {channels} {channel} {people} {drafts} onnew={() => (showNew = true)} />
-  <section class="ch-main">
+  <section class="ch-main" class:selecting>
+    {#if selecting}
+      <div class="ch-head ch-selbar">
+        <button class="ch-ib" type="button" title={wt('ch_close')} aria-label={wt('ch_close')} onclick={() => (sel = [])}><Icon name="close" /></button>
+        <b class="ch-selcount">{wt('ch_selected_n', { n: sel.length })}</b>
+        <span class="sp"></span>
+        <button class="btn sm" type="button" onclick={copySelected}>{wt('ch_copy')}</button>
+        <button class="btn sm" type="button" onclick={() => (fwdIds = [...sel].sort((a, b) => a - b))}>{wt('ch_forward')}</button>
+        <button class="btn sm ch-danger" type="button" onclick={() => askDelete(sel)}>{wt('ch_delete')}</button>
+      </div>
+    {:else}
     <div class="ch-head">
       <button class="ch-ib ch-back" type="button" title={wt('ch_back')} aria-label={wt('ch_back')} onclick={() => go('/chat')}><Icon name="back" /></button>
       <div style="flex: 1; min-width: 0;">
@@ -495,14 +557,18 @@
       <button class="ch-ib" title={cur?.muted ? wt('ch_unmute') : wt('ch_mute')} aria-label={wt('ch_mute')} onclick={mute}>{cur?.muted ? '🔕' : '🔔'}</button>
       <button class="ch-ib" title={wt('ch_members')} aria-label={wt('ch_members')} onclick={() => (showInfo = true)}>👥</button>
     </div>
+    {/if}
 
     {#if panel === 'search'}
       <div class="ch-panel"><input placeholder={wt('ch_search_ph')} bind:value={sq} oninput={search} />
-        <div class="ch-res">{#each results as m (m.id)}<button onclick={() => jump(m.id)}><b>{m.author}</b> <span class="muted xs">{fmtDate(m.created_at)} {fmtTime(m.created_at)}</span><br />{m.body || `📎 ${m.file?.name ?? ''}`}</button>{:else}{#if sq.trim().length >= 2}<p class="muted small">{wt('ch_none_found')}</p>{/if}{/each}</div></div>
+        <div class="ch-res">{#each results as m (m.id)}<button onclick={() => jump(m.id)}><b>{m.author}</b> <span class="muted xs">{fmtDate(m.created_at)} {fmtTime(m.created_at)}</span><br />{plainText(m.body) || `📎 ${m.file?.name ?? ''}`}</button>{:else}{#if sq.trim().length >= 2}<p class="muted small">{wt('ch_none_found')}</p>{/if}{/each}</div></div>
     {:else if panel === 'pins'}
-      <div class="ch-panel"><div class="ch-res">{#each pins as m (m.id)}<button onclick={() => jump(m.id)}><b>{m.author}</b> <span class="muted xs">{fmtDate(m.created_at)}</span><br />{m.body || `📎 ${m.file?.name ?? ''}`}</button>{/each}</div></div>
+      <div class="ch-panel"><div class="ch-res">{#each pins as m (m.id)}<button onclick={() => jump(m.id)}><b>{m.author}</b> <span class="muted xs">{fmtDate(m.created_at)}</span><br />{plainText(m.body) || `📎 ${m.file?.name ?? ''}`}</button>{/each}</div></div>
     {:else if pinned}
-      <button class="ch-pinbar" onclick={() => jump(pinned.id)}>📌 <b>{pinned.author}:</b> {pinned.body || `📎 ${pinned.file?.name ?? ''}`}</button>
+      <button class="ch-pinbar" onclick={pinClick}>
+        {#if pins.length > 1}<span class="ch-pinsegs" aria-hidden="true">{#each pins.slice(0, 4) as _, i}<i class:on={i === Math.min(pinIdx, 3)}></i>{/each}</span>{/if}
+        <span class="ch-pintext"><b>{wt('ch_pinned_msg')}{pins.length > 1 ? ` #${Math.min(pinIdx, pins.length - 1) + 1}` : ''}</b><span>{plainText(pinned.body) || `📎 ${pinned.file?.name ?? ''}`}</span></span>
+      </button>
     {/if}
 
     <div class="ch-listwrap">
@@ -516,12 +582,14 @@
           <div class="ch-sys">{sysText(m.system)}</div>
         {:else}
           {@const cont = prev && !prev.system && prev.user_id === m.user_id && dayKey(prev.created_at) === dayKey(m.created_at) && !m.reply_to}
-          <div class="ch-m" class:me={mine(m)} class:cont class:hit={hit === m.id} class:ctx-selected={selectedMessageId === m.id} data-id={m.id} role="group" aria-label={wt('ch_message')}>
+          <div class="ch-m" class:me={mine(m)} class:cont class:hit={hit === m.id} class:ctx-selected={sel.includes(m.id)} data-id={m.id} role="group" aria-label={wt('ch_message')}>
+            {#if selecting}<span class="ch-check" class:on={sel.includes(m.id)} aria-hidden="true">{#if sel.includes(m.id)}<Icon name="check" />{/if}</span>{/if}
             {#if cont}<span class="sp-av"></span>{:else if !m.former}<a href="#/people/{m.user_id}?tab=profile" aria-label={m.author}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: m.bday }} size={36} /></a>{:else}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: false }} size={36} />{/if}
             <div class="ch-bub" class:sticker-bubble={!!m.sticker}>
               {#if !cont && !mine(m)}<div class="ch-who">{#if m.former}{m.author}{:else}<a href="#/people/{m.user_id}?tab=profile">{m.author}</a>{/if}{#if m.former}<small class="former">{wt('ch_former')}</small>{:else if m.bday}<small>🎂 {st('c_birthday')}</small>{:else if m.status}<small>{m.status}</small>{/if}</div>{/if}
+              {#if m.fwd_from}<div class="ch-fwd">{wt('ch_fwd_from', { n: m.fwd_from })}</div>{/if}
               {#if m.reply_to && m.reply_author}
-                <button class="ch-quote" onclick={() => jump(m.reply_to)}><b>{m.reply_author}</b><span>{m.reply_body}</span></button>
+                <button class="ch-quote" onclick={() => jump(m.reply_to)}><b>{m.reply_author}</b><span>{plainText(m.reply_body)}</span></button>
               {/if}
               {#if typeof m.sticker === 'string'}
                 {#if /^p:\d+$/.test(m.sticker)}
@@ -536,7 +604,7 @@
                 {#if /^image\//.test(m.file.mime)}<button type="button" class="ch-img-open" aria-label={m.file.name} onclick={() => openImage(`/api/chat/file/${m.file.id}`, m.file.name)}><img class="ch-img" src="/api/chat/file/{m.file.id}" alt={m.file.name} loading="lazy" /></button>
                 {:else}<a class="ch-file" href="/api/chat/file/{m.file.id}" download={m.file.name}>📎 <span><b>{m.file.name}</b><small>{sizeL(m.file.size)}</small></span></a>{/if}
               {/if}
-              {#if m.body && !m.sticker}<div class="ch-body">{#each parts(m) as p}{#if p.t === 'mn'}<span class="mn">{p.s}</span>{:else if p.t === 'url'}<a class="ch-link" href={p.href} target="_blank" rel="noopener noreferrer">{p.s}</a>{:else}{p.s}{/if}{/each}</div>{/if}
+              {#if m.body && !m.sticker}<div class="ch-body">{@render richText(rich(m))}</div>{/if}
               
               <!-- Время, пометка edit и галочки внутри пузыря в стиле Telegram -->
               <div class="ch-meta">
@@ -583,7 +651,7 @@
               {#if mine(m) && !m.system && !m.file}<button onclick={() => startEdit(m)} title={wt('ch_edit')}>✏️</button>{/if}
               {#if canPin(m)}<button onclick={() => pin(m)} title={m.pinned ? wt('ch_unpin') : wt('ch_pin')}>📌</button>{/if}
               {#if !mine(m) && cur?.kind !== 'dm' && byId.get(m.user_id)}<button onclick={() => addMention(byId.get(m.user_id))} title={st('c_mention')}>＠</button>{/if}
-              {#if canDel(m)}<button onclick={() => del(m)} title={st('c_del')}>✕</button>{/if}
+              <button onclick={() => del(m)} title={st('c_del')}>✕</button>
             </div>
           </div>
         {/if}
@@ -598,13 +666,19 @@
     </div>
     {#if contextMessage}
       <div class="ch-context-menu" role="menu" style={`left:${contextX}px;top:${contextY}px`}>
-        <div class="ch-context-reactions">{#each EMOJIS as em}<button type="button" title={em} onclick={() => { react(contextMessage, em); contextMessageId = null; }}>{em}</button>{/each}</div>
-        {#if !archived && !peerGone}<button type="button" role="menuitem" onclick={() => { replyToMessage(contextMessage); contextMessageId = null; }}>↩ <span>{app.lang === 'uz' ? 'Javob berish' : 'Ответить'}</span></button>{/if}
-        <button type="button" role="menuitem" onclick={() => copyMessageText(contextMessage)}>▢ <span>{app.lang === 'uz' ? 'Matnni nusxalash' : 'Копировать текст'}</span></button>
-        <button type="button" role="menuitem" onclick={() => copyMessageLink(contextMessage)}>↗ <span>{app.lang === 'uz' ? 'Xabar havolasini nusxalash' : 'Копировать ссылку'}</span></button>
-        {#if contextMessage.body || contextMessage.sticker}
-          <button type="button" role="menuitem" onclick={() => (forwardMessageId = contextMessage.id)}>➦ <span>{app.lang === 'uz' ? 'Uzatish' : 'Переслать'}</span></button>
-        {/if}
+        <div class="ch-context-reactions">
+          {#each EMOJIS as em}<button type="button" title={em} onclick={() => { react(contextMessage, em); contextMessageId = null; }}>{em}</button>{/each}
+          <button type="button" class="ch-react-more" class:on={moreReacts} title={wt('ch_more_reacts')} aria-label={wt('ch_more_reacts')} aria-expanded={moreReacts} onclick={() => (moreReacts = !moreReacts)}><Icon name="chev" /></button>
+        </div>
+        {#if moreReacts}
+          <div class="ch-react-grid">{#each REACTIONS as em}<button type="button" title={em} onclick={() => { react(contextMessage, em); contextMessageId = null; moreReacts = false; }}>{em}</button>{/each}</div>
+        {:else}
+        {#if !archived && !peerGone}<button type="button" role="menuitem" onclick={() => { replyToMessage(contextMessage); contextMessageId = null; }}>↩ <span>{st('c_reply')}</span></button>{/if}
+        {#if mine(contextMessage) && !contextMessage.file && !contextMessage.sticker && !archived}<button type="button" role="menuitem" onclick={() => { startEdit(contextMessage); contextMessageId = null; }}>✎ <span>{wt('ch_edit')}</span></button>{/if}
+        {#if canPin(contextMessage)}<button type="button" role="menuitem" onclick={() => { pin(contextMessage); contextMessageId = null; }}>⚲ <span>{contextMessage.pinned ? wt('ch_unpin') : wt('ch_pin')}</span></button>{/if}
+        <button type="button" role="menuitem" onclick={() => copyMessageText(contextMessage)}>▢ <span>{wt('ch_copy_text')}</span></button>
+        <button type="button" role="menuitem" onclick={() => copyMessageLink(contextMessage)}>↗ <span>{wt('ch_copy_link')}</span></button>
+        {#if forwardable(contextMessage)}<button type="button" role="menuitem" onclick={() => { fwdIds = [contextMessage.id]; contextMessageId = null; }}>➦ <span>{wt('ch_forward')}</span></button>{/if}
         {#if cur?.kind === 'group' && mine(contextMessage)}
           <div class="ch-context-readers">
             <b>{app.lang === 'uz' ? 'Kim ko‘rdi' : 'Кто просмотрел'}</b>
@@ -614,10 +688,8 @@
             {:else}<small>{app.lang === 'uz' ? 'Hozircha hech kim ko‘rmadi' : 'Пока никто не просмотрел'}</small>{/if}
           </div>
         {/if}
-        <button type="button" role="menuitem" onclick={() => { selectedMessageId = selectedMessageId === contextMessage.id ? null : contextMessage.id; contextMessageId = null; }}>☑ <span>{app.lang === 'uz' ? 'Tanlash' : 'Выбрать'}</span></button>
-        {#if canDel(contextMessage)}<button type="button" role="menuitem" class="danger" onclick={() => { del(contextMessage); contextMessageId = null; }}>▤ <span>{app.lang === 'uz' ? 'O‘chirish' : 'Удалить'}</span></button>{/if}
-        {#if forwardMessageId === contextMessage.id}
-          <div class="ch-forward-pick"><select bind:value={forwardTo}><option value="">{app.lang === 'uz' ? 'Chatni tanlang' : 'Выберите чат'}</option>{#each channels.filter((c) => c.id !== channel && !c.archived) as c}<option value={c.id}>{label(c)}</option>{/each}</select><button type="button" disabled={!forwardTo} onclick={forwardMessage}>{app.lang === 'uz' ? 'Yuborish' : 'Отправить'}</button></div>
+        <button type="button" role="menuitem" onclick={() => { sel = [contextMessage.id]; contextMessageId = null; }}>☑ <span>{wt('ch_select')}</span></button>
+        <button type="button" role="menuitem" class="danger" onclick={() => del(contextMessage)}>▤ <span>{wt('ch_delete')}</span></button>
         {/if}
       </div>
     {/if}
@@ -682,11 +754,20 @@
           </div>
         {/if}
         <p class="muted xs">{app.lang === 'uz' ? 'Xabarlar yuborilishidan oldin chat qoidalariga muvofiq tekshiriladi.' : 'Перед отправкой сообщения проверяются по правилам чата.'}</p>
+        {#if hasSel && !editingMsg?.sticker}
+          <div class="ch-fmt" role="toolbar" aria-label={wt('ch_format')}>
+            <button type="button" title="Ctrl+B" onmousedown={(e) => { e.preventDefault(); mark('**'); }}><b>B</b></button>
+            <button type="button" title="Ctrl+I" onmousedown={(e) => { e.preventDefault(); mark('__'); }}><i>I</i></button>
+            <button type="button" title="Ctrl+Shift+X" onmousedown={(e) => { e.preventDefault(); mark('~~'); }}><s>S</s></button>
+            <button type="button" title="Ctrl+Shift+M" onmousedown={(e) => { e.preventDefault(); mark('`'); }}><code>&lt;/&gt;</code></button>
+            <button type="button" title="Ctrl+Shift+P" onmousedown={(e) => { e.preventDefault(); mark('||'); }}>{wt('ch_fmt_spoiler')}</button>
+          </div>
+        {/if}
         <div class="ch-in">
           <input type="file" class="sr" bind:this={fileIn} onchange={attach} accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.mp3,.ogg,.wav,.mp4" />
           <button class="ch-ib" type="button" title={wt('ch_attach')} aria-label={wt('ch_attach')} disabled={uploading} onclick={() => fileIn?.click()}>{uploading ? '…' : '📎'}</button>
           <button class="ch-ib" class:on={showStickers} type="button" title={wt('ch_stickers_t')} aria-label={wt('ch_stickers_t')} onclick={toggleStickers}>🎨</button>
-          <textarea bind:this={ta} bind:value={text} placeholder={st('c_ph')} maxlength="1000" rows="1" oninput={onInput} onkeydown={onKey} onpaste={onPaste}></textarea>
+          <textarea bind:this={ta} bind:value={text} placeholder={st('c_ph')} maxlength="4096" rows="1" oninput={onInput} onkeydown={onKey} onpaste={onPaste}></textarea>
           <button class="btn grad ch-send" onclick={send} disabled={sending || uploading || (!text.trim() && !pasteFile)} aria-label={st('c_send')}>
             {#if editingMsg}✓{:else}<span class="ch-send-t">{st('c_send')}</span><span class="ch-send-i"><Icon name="send" /></span>{/if}
           </button>
@@ -702,3 +783,21 @@
   <button class="ch-image-close" type="button" aria-label={app.lang === 'uz' ? 'Yopish' : 'Закрыть'} onclick={() => imageDialog?.close()}>×</button>
   {#if previewImage}<img src={previewImage.url} alt={previewImage.name} />{/if}
 </dialog>
+
+{#snippet richText(nodes: RichNode[])}{#each nodes as n}{#if n.t === 'text'}{n.s}{:else if n.t === 'url'}<a class="ch-link" href={n.href} target="_blank" rel="noopener noreferrer">{n.s}</a>{:else if n.t === 'mn'}<span class="mn">{n.s}</span>{:else if n.t === 'code'}<code class="ch-code">{n.s}</code>{:else if n.t === 'pre'}<pre class="ch-pre">{n.s}</pre>{:else if n.t === 'b'}<b>{@render richText(n.c)}</b>{:else if n.t === 'i'}<i>{@render richText(n.c)}</i>{:else if n.t === 's'}<s>{@render richText(n.c)}</s>{:else if n.t === 'spoiler'}<span class="ch-spoiler" role="button" tabindex="0" title={wt('ch_fmt_spoiler')} onclick={(e) => e.currentTarget.classList.add('open')} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.currentTarget.classList.add('open'); }}>{@render richText(n.c)}</span>{/if}{/each}{/snippet}
+
+<svelte:window onkeydown={(e) => { if (e.key === 'Escape' && sel.length && !fwdIds && !delAsk) sel = []; }} />
+{#if fwdIds}<ForwardDialog {channels} ids={fwdIds} onclose={() => (fwdIds = null)} ondone={forwardDone} />{/if}
+{#if delAsk}
+  <div class="ch-dlgwrap" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) delAsk = null; }}>
+    <div class="ch-dlg" role="dialog" aria-modal="true" aria-label={wt('ch_del_title', { n: delAsk.ids.length })}>
+      <b>{delAsk.ids.length > 1 ? wt('ch_del_title', { n: delAsk.ids.length }) : wt('ch_del_one')}</b>
+      <p>{delAsk.all ? (cur?.kind === 'dm' ? wt('ch_del_hint_dm', { n: label(cur) }) : wt('ch_del_hint_all')) : wt('ch_del_hint_me')}</p>
+      <div class="ch-dlg-acts">
+        {#if delAsk.all}<button class="btn ch-danger" type="button" onclick={() => doDelete('all')}>{wt('ch_del_all')}</button>{/if}
+        <button class="btn" type="button" onclick={() => doDelete('me')}>{wt('ch_del_me')}</button>
+        <button class="btn" type="button" onclick={() => (delAsk = null)}>{st('c_cancel')}</button>
+      </div>
+    </div>
+  </div>
+{/if}

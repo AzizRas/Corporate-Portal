@@ -190,8 +190,17 @@ test('Файлы: типы и размер, скачивают только уч
   assert.equal((await get(op1, `/api/chat/${G}/search?q=${encodeURIComponent('отчёт')}`)).json().messages.length >= 1, true);
   const p = (await pool.query(`SELECT path FROM chat_files WHERE id=$1`, [msg.file.id])).rows[0].path;
   assert.equal(fs.existsSync(path.join(process.env.UPLOAD_DIR!, p)), true);
+  // пересылка файла в личный чат: копия ссылается на тот же файл, и он живёт, пока жива хотя бы одна ссылка
+  const dm = (await send(op1, 'POST', '/api/chat/dm', { user_id: await uid('op2') })).json().channel;
+  const fw = await send(op1, 'POST', '/api/chat/forward', { ids: [ok.json().id], to: dm });
+  assert.equal(fw.statusCode, 200, fw.body);
+  const copy = (await get(op2, `/api/chat/${dm}`)).json().messages.at(-1);
+  assert.equal(copy.file.name, 'отчёт.txt'); assert.ok(copy.fwd_from);
   assert.equal((await send(op1, 'DELETE', `/api/chat/message/${ok.json().id}`)).statusCode, 200);
-  assert.equal(fs.existsSync(path.join(process.env.UPLOAD_DIR!, p)), false, 'файл удалён вместе с сообщением');
+  assert.equal(fs.existsSync(path.join(process.env.UPLOAD_DIR!, p)), true, 'копия в другом чате ещё ссылается на файл');
+  assert.equal((await get(op2, `/api/chat/file/${copy.file.id}`)).body, 'итоги смены');
+  assert.equal((await send(op1, 'DELETE', `/api/chat/message/${copy.id}`)).statusCode, 200);
+  assert.equal(fs.existsSync(path.join(process.env.UPLOAD_DIR!, p)), false, 'файл удалён вместе с последним сообщением');
   assert.equal((await send(op1, 'POST', `/api/chat/${G}/upload`)).statusCode, 400, 'без файла');
 });
 
