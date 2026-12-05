@@ -1,6 +1,5 @@
 <script lang="ts">
   import { api, ApiError } from '../lib/api';
-  import { confirmBox } from '../lib/dialog.svelte';
   import { app } from '../lib/state.svelte';
   import Modal from '../components/Modal.svelte';
   import BatchResumes from './BatchResumes.svelte';
@@ -25,27 +24,23 @@
   const known = $derived(chunks.filter((c) => c.auto));
   const rest = $derived(chunks.filter((c) => !c.auto));
 
-  async function search() { try { found = (await api.get(`/api/hire/applicants?q=${encodeURIComponent(q)}`)).applicants; } catch { found = []; } }
+  // «Из базы»: the same list as «База кандидатов» (photos, resume text search); deleting lives there, not here
+  async function search() {
+    try { found = (await api.get<{ candidates: any[] }>(`/api/hire/base?view=active${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ''}`)).candidates.filter((c) => !c.do_not_contact); }
+    catch { found = []; }
+  }
+  const PAL = ['#25CFE8', '#FFD95C', '#FF8E7D', '#B8A8FF', '#3CF686'];
+  const initials = (a: any) => (String(a.first_name ?? '').slice(0, 1) + String(a.last_name ?? '').slice(0, 1)).toUpperCase() || '·';
+  const photoOf = (a: any) => { const r = a.resumes?.[0]; return r && r.photo !== false && !String(r.mime ?? '').startsWith('image/') ? `/api/hire/resumes/${r.id}/photo` : ''; };
+  const onVacancy = (a: any) => !!vacancyId && (a.vacancies ?? []).some((v: any) => v.id === Number(vacancyId));
   const onq = () => { clearTimeout(tm); tm = setTimeout(search, 250); };
-  $effect(() => { if (tab === 'base' && !found.length && !q) search(); });
+  let searched = false;   // the first look at the base, once (an empty base must not reload forever)
+  $effect(() => { if (tab === 'base' && !searched) { searched = true; void search(); } });
 
   async function attachTo(aid: number) {
     if (!vacancyId) { ondone(aid); return; }
     try { await api.post(`/api/hire/vacancies/${vacancyId}/applicants`, { applicant_id: aid }); ondone(aid); }
     catch (e: any) { if (e?.code === 'already') ondone(aid); else toast(errText(e), true); }
-  }
-
-  async function removeFromBase(a: any) {
-    const message = app.lang === 'uz'
-      ? `${fullName(a)} nomzodini butunlay o‘chirasizmi? Barcha rezyumelari, vakansiyalardagi arizalari va tanlov tarixi ham o‘chadi. Bu amalni qaytarib bo‘lmaydi.`
-      : `Удалить кандидата «${fullName(a)}» полностью? Все резюме, заявки на вакансии и история подбора также будут удалены. Это действие нельзя отменить.`;
-    if (!await confirmBox(message)) return;
-    busy = true; err = '';
-    try { await api.del(`/api/hire/applicants/${a.id}`); found = found.filter((x) => x.id !== a.id); }
-    catch (e) { err = e instanceof ApiError && e.code === 'already_hired'
-      ? (app.lang === 'uz' ? 'Bu nomzod allaqachon xodim sifatida rasmiylashtirilgan, uni o‘chirib bo‘lmaydi.' : 'Кандидат уже оформлен сотрудником, удалить его нельзя.')
-      : errText(e); }
-    finally { busy = false; }
   }
 
   // файл → поля формы; ничего не сохраняется, пока рекрутер не нажмёт «Создать»
@@ -104,7 +99,12 @@
       <input type="search" placeholder={ht('hSearchPh')} aria-label={ht('hSearchPh')} bind:value={q} oninput={onq} />
       <div class="stack u-e9953b7">
         {#each found as a (a.id)}
-          <div class="row"><div class="u-97445a8"><b>{fullName(a)}</b><div class="muted small">{a.position}</div></div><button class="btn sm danger" disabled={busy} onclick={() => removeFromBase(a)}>{app.lang==='uz'?'Butunlay o‘chirish':'Удалить'}</button><button class="btn sm grad" disabled={busy} onclick={() => attachTo(a.id)}>{ht('hAdd')}</button></div>
+          <div class="row base-row">
+            <span class="ava" style:background={PAL[a.id % PAL.length]}>{initials(a)}{#if photoOf(a)}<img src={photoOf(a)} alt="" loading="lazy" onerror={(e) => { (e.currentTarget as HTMLImageElement).hidden = true; }} />{/if}</span>
+            <div class="u-97445a8"><b>{fullName(a)}</b><div class="muted small">{[a.position, a.company].filter(Boolean).join(' · ')}</div></div>
+            {#if onVacancy(a)}<span class="muted small">{app.lang === 'uz' ? 'Vakansiyada bor' : 'Уже в вакансии'}</span>
+            {:else}<button class="btn sm grad" disabled={busy} onclick={() => attachTo(a.id)}>{ht('hAdd')}</button>{/if}
+          </div>
         {:else}<p class="muted">{ht('hEmptyCand')}</p>{/each}
       </div>
       {#if err}<p class="alert" role="alert">{err}</p>{/if}
@@ -168,6 +168,9 @@
 </Modal>
 
 <style>
+  .base-row { align-items: center; gap: .7rem; }
+  .ava { position: relative; flex: none; width: 40px; height: 40px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; font-size: .8rem; font-weight: 700; color: #10131a; }
+  .ava img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 25%; }
   .imp-photo { width: 64px; height: 64px; border-radius: 14px; object-fit: cover; object-position: center 25%; flex: none; }
   .drop { border: 1.5px dashed var(--border); border-radius: 12px; padding: 36px 20px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; cursor: pointer; }
   .drop:hover, .drop.drag { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
