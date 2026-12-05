@@ -700,6 +700,18 @@ test('«База кандидатов»: every head sees it; the unit\'s head ar
   await pool.query('UPDATE hire_applicants SET do_not_contact=true WHERE id=$1', [c3]);
   assert.equal((await (async () => (await call(head, 'GET', '/api/hire/base')).json().candidates.find((c: any) => c.id === c3))()).do_not_contact, true);
   await pool.query('UPDATE hire_applicants SET do_not_contact=false WHERE id=$1', [c3]);
+  // a candidate hired from outside stays in heads' base; an employee applying inside does not
+  const inBase = async (who: string, id: number) => (await call(who, 'GET', '/api/hire/base')).json().candidates.some((c: any) => c.id === id);
+  const hired = (await call(hr, 'POST', '/api/hire/applicants', { first_name: 'Hired', last_name: 'Outside' })).json().applicant.id;
+  const hp = (await call(hr, 'POST', `/api/hire/vacancies/${v.id}/applicants`, { applicant_id: hired })).json().pipeline.id;
+  await pool.query('UPDATE hire_pipeline SET user_id=$2 WHERE id=$1', [hp, op2id]);
+  await pool.query('UPDATE hire_applicants SET user_id=$2 WHERE id=$1', [hired, op2id]);
+  assert.ok(await inBase(otherHead, hired), 'hired from outside: still in the base');
+  assert.equal((await call(otherHead, 'GET', `/api/hire/applicants/${hired}`)).statusCode, 200, 'and opens');
+  const inside = (await pool.query(`INSERT INTO hire_applicants(first_name,last_name,user_id,name_key) VALUES('Inside','Applicant',$1,'inside applicant') RETURNING id`, [headid])).rows[0].id;
+  assert.ok(!(await inBase(otherHead, inside)), 'an employee applying inside is not in heads\' base');
+  assert.ok(await inBase(hr, inside));
+  await pool.query('DELETE FROM hire_applicants WHERE id=$1', [inside]);
   assert.equal((await call(hr, 'POST', `/api/hire/base/${c3}/trash`, {})).statusCode, 200);
   // the trash empties after 30 days; HR cannot delete outright any more
   assert.equal((await call(hr, 'DELETE', `/api/hire/applicants/${c2}`)).statusCode, 403);
