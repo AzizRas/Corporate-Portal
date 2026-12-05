@@ -82,9 +82,29 @@ test('«Избранное»: источники — «Мои заметки» �
   const r = await get(op1, `/api/chat/${encodeURIComponent(saved)}/saved-sources`);
   assert.equal(r.statusCode, 200);
   const src = r.json().sources;
-  assert.equal(src[0].src, '', 'свои заметки первыми');
-  const fromOp2 = src.find((x: any) => x.src && x.body === 'для сохранения');
+  assert.equal(src[0].key, '', 'свои заметки первыми'); assert.equal(src[0].kind, 'notes');
+  const fromOp2 = src.find((x: any) => x.kind === 'user' && x.body === 'для сохранения');
   assert.ok(fromOp2 && fromOp2.user_id === await uid('op2'));
+  // у пересланного запомнен оригинал: чат и сообщение (кнопка «→» в «Избранном»)
+  const last = (await get(op1, `/api/chat/${encodeURIComponent(saved)}`)).json().messages.filter((m: any) => m.fwd_from).pop();
+  assert.equal(last.fwd_channel, dm); assert.equal(Number(last.fwd_msg_id), id); assert.equal(last.fwd_user_id, await uid('op2'));
+  // пересылка пересланного сохраняет исходник
+  const again = (await send(op1, 'POST', '/api/chat/forward', { ids: [last.id], to: saved })).json().ids[0];
+  const m2 = (await get(op1, `/api/chat/${encodeURIComponent(saved)}`)).json().messages.find((m: any) => m.id === again);
+  assert.equal(Number(m2.fwd_msg_id), id);
   assert.equal((await get(op2, `/api/chat/${encodeURIComponent(saved)}/saved-sources`)).statusCode, 404);
   assert.equal((await get(op1, `/api/chat/${encodeURIComponent(dm)}/saved-sources`)).statusCode, 404);
+});
+
+test('Пост канала, пересланный в «Избранное», подписан каналом и группируется по каналу', async () => {
+  const hr = await login('hr');
+  const ch = (await send(hr, 'POST', '/api/chat/groups', { kind: 'channel', name: 'Новости теста', member_ids: [await uid('op1')] })).json().channel;
+  const id = (await send(hr, 'POST', `/api/chat/${encodeURIComponent(ch)}`, { body: 'пост' })).json().id;
+  const op1 = await login('op1');
+  const saved = (await get(op1, '/api/chat/channels')).json().channels.find((c: any) => c.kind === 'saved').id;
+  await send(op1, 'POST', '/api/chat/forward', { ids: [id], to: saved });
+  const m = (await get(op1, `/api/chat/${encodeURIComponent(saved)}`)).json().messages.filter((x: any) => x.fwd_from).pop();
+  assert.equal(m.fwd_from, 'Новости теста'); assert.equal(m.fwd_chat.kind, 'channel');
+  const src = (await get(op1, `/api/chat/${encodeURIComponent(saved)}/saved-sources`)).json().sources.find((x: any) => x.kind === 'chat');
+  assert.equal(src.key, `c:${ch}`); assert.equal(src.label, 'Новости теста'); assert.equal(src.chat.id, ch);
 });

@@ -13,7 +13,7 @@
   import Invites from './Invites.svelte';
 
   let { chan, people, userId = null, onclose, onchange, onmedia, onleave, onsource }: {
-    chan: any; people: any[]; userId?: number | null; onclose: () => void; onchange: (leave?: boolean) => void; onmedia?: (type: string) => void; onleave?: () => void; onsource?: (src: string) => void;
+    chan: any; people: any[]; userId?: number | null; onclose: () => void; onchange: (leave?: boolean) => void; onmedia?: (type: string) => void; onleave?: () => void; onsource?: (src: { key: string; label: string }) => void;
   } = $props();
 
   type View = 'info' | 'edit' | 'perms' | 'admins' | 'add' | 'user' | 'invites';
@@ -206,12 +206,14 @@
       </div>
       {#if chan.kind === 'saved' && sources.length}
         <div class="ci-sec ci-srcs">
-          {#each sources as x (x.src)}
-            <button type="button" class="ci-src" onclick={() => onsource?.(x.src)}>
-              {#if x.src}<Avatar u={{ id: x.user_id ?? 0, name: x.src, avatar_v: x.avatar_v }} size={46} />{:else}<span class="ci-src-me"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h4" /></svg></span>{/if}
+          {#each sources as x (x.key)}
+            <button type="button" class="ci-src" onclick={() => onsource?.({ key: x.key, label: x.label })}>
+              {#if x.kind === 'chat' && x.chat}<ChatAva chan={x.chat} size={46} />
+              {:else if x.kind === 'user'}<Avatar u={{ id: x.user_id ?? 0, name: x.label, avatar_v: x.avatar_v }} size={46} />
+              {:else}<span class="ci-src-me"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h4" /></svg></span>{/if}
               <span class="ci-src-c">
-                <span class="ci-src-r1"><b>{x.src || wt('ch_my_notes')}</b><time>{srcDate(x.at)}</time></span>
-                <span class="ci-src-r2">{#if x.src}<em>{x.src.split(/\s+/)[0]}:</em>&nbsp;{/if}{x.body || wt('ch_pv_file')}</span>
+                <span class="ci-src-r1">{#if x.kind === 'chat'}<Icon name="megaphone" inline />{/if}<b>{x.label || wt('ch_my_notes')}</b><time>{srcDate(x.at)}</time></span>
+                <span class="ci-src-r2">{#if x.kind !== 'notes'}<em>{x.kind === 'chat' ? x.label : (x.who ?? x.label).split(/\s+/)[0]}:</em>&nbsp;{/if}{x.body || wt('ch_pv_file')}</span>
               </span>
             </button>
           {/each}

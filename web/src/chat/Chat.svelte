@@ -166,9 +166,13 @@
   // «Избранное» как в Telegram: пересланное лежит слева, от имени и с аватаром исходного автора
   const sf = (m: any) => cur?.kind === 'saved' && !!m.fwd_from;
   // фильтр «Избранного» по источнику (из сведений): только свои заметки или сохранённое от одного человека
-  let savedSrc: string | null = $state(null);
+  let savedSrc: { key: string; label: string } | null = $state(null);
   $effect(() => { channel; savedSrc = null; });
-  const shownMsgs = $derived(savedSrc == null || cur?.kind !== 'saved' ? msgs : msgs.filter((m) => !m.system && (m.fwd_from ?? '') === savedSrc));
+  // источник, как в Telegram: канал для его постов, человек для остального; старые пересылки — по имени
+  const fkey = (m: any) => (m.fwd_chat?.kind === 'channel' ? `c:${m.fwd_channel}` : m.fwd_user_id ? `u:${m.fwd_user_id}` : m.fwd_from ? `n:${m.fwd_from}` : '');
+  const shownMsgs = $derived(savedSrc == null || cur?.kind !== 'saved' ? msgs : msgs.filter((m) => !m.system && fkey(m) === savedSrc!.key));
+  // оригинал пересланного доступен — открыть его (кнопка «→» в «Избранном», щелчок по «Переслано от»)
+  const origin = (m: any) => (m.fwd_msg_id && m.fwd_channel && channels.some((c) => c.id === m.fwd_channel) ? `/chat/${encodeURIComponent(m.fwd_channel)}?message=${m.fwd_msg_id}` : null);
   const isAdminHere = $derived(cur?.role === 'owner' || cur?.role === 'admin');
   // канал: пишут только админы; группа: участникам — если администраторы не запретили (права группы)
   const canPostHere = $derived(cur?.kind === 'channel' ? isAdminHere : cur?.kind === 'group' ? isAdminHere || cur?.perms?.send_messages !== false : true);
@@ -1096,7 +1100,7 @@
 
     <div class="ch-listwrap">
     {#if savedSrc != null && cur?.kind === 'saved'}
-      <div class="ch-srcbar"><button type="button" class="ch-ib" aria-label={wt('ch_back')} onclick={() => (savedSrc = null)}><Icon name="back" /></button><b>{savedSrc || wt('ch_my_notes')}</b><small>{wt('ch_saved_from_n', { n: shownMsgs.length })}</small></div>
+      <div class="ch-srcbar"><button type="button" class="ch-ib" aria-label={wt('ch_back')} onclick={() => (savedSrc = null)}><Icon name="back" /></button><b>{savedSrc.label || wt('ch_my_notes')}</b><small>{wt('ch_saved_from_n', { n: shownMsgs.length })}</small></div>
     {/if}
     <div class="ch-list" bind:this={box} onscroll={onListScroll}>
       {#if loadingOlder}<div class="ch-loading">{wt('ch_loading')}</div>{/if}
@@ -1113,12 +1117,12 @@
           <div class="ch-m" class:me={mine(m) && !isChan && !sf(m)} class:post={isChan} class:sfwd={sf(m)} class:cont={cont && !sf(m)} class:tail={tail || sf(m)} class:hit={hit === m.id} class:ctx-selected={sel.includes(m.id)} class:sending={m.sending} data-id={m.id} role="group" aria-label={wt('ch_message')}>
             {#if selecting}<span class="ch-check" class:on={sel.includes(m.id)} aria-hidden="true">{#if sel.includes(m.id)}<Icon name="check" />{/if}</span>{/if}
             <!-- свои сообщения — без аватара; у собеседника аватар стоит у последнего сообщения серии, как в Telegram -->
-            {#if sf(m)}<span class="ch-av"><Avatar u={{ id: 0, name: m.fwd_from, avatar_v: 0 }} size={36} /></span>
+            {#if sf(m)}<span class="ch-av">{#if m.fwd_chat?.kind === 'channel'}<ChatAva chan={{ id: m.fwd_channel, kind: 'channel', name_ru: m.fwd_chat.name, photo_v: m.fwd_chat.photo_v }} size={36} />{:else}<Avatar u={{ id: m.fwd_user_id ?? 0, name: m.fwd_from, avatar_v: m.fwd_avatar_v ?? 0 }} size={36} />{/if}</span>
             {:else if mine(m) || isChan}{:else if !tail}<span class="sp-av"></span>{:else if !m.former}<a class="ch-av" href="#/people/{m.user_id}?tab=profile" aria-label={m.author} onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: m.bday }} size={36} /></a>{:else}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: false }} size={36} />{/if}
             <div class="ch-bub" class:sticker-bubble={!!m.sticker}>
               {#if !cont && !mine(m) && !isChan}<div class="ch-who">{#if m.former}{m.author}{:else}<a href="#/people/{m.user_id}?tab=profile" onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}>{m.author}</a>{/if}{#if m.former}<small class="former">{wt('ch_former')}</small>{:else if m.bday}<small>🎂 {st('c_birthday')}</small>{:else if m.status}<small>{m.status}</small>{/if}</div>{/if}
               {#if sf(m)}<div class="ch-who"><span>{m.fwd_from}</span></div>
-              {:else if m.fwd_from}<div class="ch-fwd">{wt('ch_fwd_from', { n: m.fwd_from })}</div>{/if}
+              {:else if m.fwd_from}{#if origin(m)}<button type="button" class="ch-fwd link" onclick={() => go(origin(m)!)}>{wt('ch_fwd_from', { n: m.fwd_from })}</button>{:else}<div class="ch-fwd">{wt('ch_fwd_from', { n: m.fwd_from })}</div>{/if}{/if}
               {#if m.reply_to && m.reply_author}
                 <button class="ch-quote" onclick={() => jump(m.reply_to)}><b>{m.reply_author}</b><span>{plainText(m.reply_body)}</span></button>
               {/if}
@@ -1199,7 +1203,8 @@
                 </button>
               {/if}
             </div>
-            {#if (isChan || sf(m)) && m.id > 0 && !selecting}<button type="button" class="ch-share" title={wt('ch_forward')} aria-label={wt('ch_forward')} onclick={() => (fwdIds = [m.id])}><Icon name="send" /></button>{/if}
+            {#if sf(m) && origin(m) && !selecting}<button type="button" class="ch-share" title={wt('ch_to_original')} aria-label={wt('ch_to_original')} onclick={() => go(origin(m)!)}><svg viewBox="0 0 24 24" aria-hidden="true" class="ch-share-go"><path d="M5 12h14M13 6l6 6-6 6" /></svg></button>
+            {:else if (isChan || sf(m)) && m.id > 0 && !selecting}<button type="button" class="ch-share" title={wt('ch_forward')} aria-label={wt('ch_forward')} onclick={() => (fwdIds = [m.id])}><Icon name="send" /></button>{/if}
 
             <!-- Действия по наведению: реакции, цитата, правка, удаление -->
             <div class="ch-acts">
