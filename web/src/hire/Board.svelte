@@ -73,6 +73,8 @@
   }
   type BoardMove = { from: string; to: string; action: string; note: boolean; date: boolean; reason: boolean };
   let gm: null | { c: any; m: BoardMove } = $state(null), gmNote = $state(''), gmDate = $state(''), gmReason = $state(0), gmBusy = $state(false);
+  // a move to «Собеседование» books the meeting at once
+  let gmIv = $state({ starts_local: '', kind: 'office', place: '', link: '', duration_min: 60, with_head: true });
   const uz = () => app.lang === 'uz';
   let lateNote: null | { c: any; log: number } = $state(null), lateText = $state(''), lateBusy = $state(false);
   const setView = (v: 'list' | 'board') => { view = v; try { localStorage.setItem('hire_view', v); } catch { /* приватный режим */ } };
@@ -195,11 +197,13 @@
     }
     if (!m.note && !m.date && !m.reason) { void runGuided(c, m, '', '', 0); return; }
     gm = { c, m }; gmNote = note; gmDate = ''; gmReason = d.reasons[0]?.id ?? 0;
+    gmIv = { starts_local: '', kind: 'office', place: '', link: '', duration_min: 60, with_head: !!d.head };
   }
   async function runGuided(c: any, m: BoardMove, note: string, date: string, reason: number) {
     gmBusy = true;
     try {
-      const r = await api.post<{ log_id: number; undo: number }>(`/api/hire/workflow/${c.id}/action`, { action: m.action, note, start_date: date, reason_id: m.reason ? reason : null });
+      const r = await api.post<{ log_id: number; undo: number }>(`/api/hire/workflow/${c.id}/action`, { action: m.action, note, start_date: date, reason_id: m.reason ? reason : null,
+        interview: m.to === 'interview' ? gmIv : undefined });
       gm = null;
       const text = `${fullName(c)} → ${hn(stOf(m.to))}`;
       // nothing was asked: offer to add a comment or take the move back (the server allows it for r.undo seconds)
@@ -211,6 +215,7 @@
     } catch (e) {
       const code = e instanceof ApiError ? e.code : '';
       toast(code === 'reason_required' ? (uz() ? 'Izoh yozing.' : 'Добавьте комментарий.')
+        : code === 'invalid' && m.to === 'interview' ? (uz() ? 'Suhbat sanasi va vaqtini kelajakda tanlang.' : 'Выберите дату и время собеседования в будущем.')
         : code === 'interview_pending' ? (uz() ? 'Avval belgilangan suhbatni yakunlang yoki bekor qiling.' : 'Сначала завершите или отмените назначенную встречу.')
         : code === 'approval_ai_required' ? (uz() ? 'Rezyumeni yuklang va AI tahlilini bajaring.' : 'Загрузите резюме и выполните анализ ИИ.')
         : code === 'stale' ? ht('hStale') : errText(e), true);
@@ -251,6 +256,7 @@
     } finally { subBusy = false; }
     await load();
   }
+  const nowLocal = () => { const t = new Date(Date.now() + 5 * 60000); t.setMinutes(t.getMinutes() - t.getTimezoneOffset()); return t.toISOString().slice(0, 16); };
   function submitGuided(e: Event) { e.preventDefault(); if (gm && !gmBusy) void runGuided(gm.c, gm.m, gmNote.trim(), gmDate, gmReason); }
   async function confirmReject(e: Event) {
     e.preventDefault();
@@ -370,7 +376,7 @@
         {#if !asked('delete')}<button class="btn sm danger" onclick={() => { ask = 'delete'; askText = ''; }}>{askTitle('delete')}</button>{/if}
       {/if}
       {#if manage}
-        {#if d.vacancy.state !== 'closed'}<button class="btn grad sm" onclick={() => { batchFirst = false; adding = true; }}>+ {ht('hAddCand')}</button><button class="btn sm" onclick={() => { batchFirst = true; adding = true; }}>{app.lang === 'uz' ? 'Rezyumelarni yuklash' : 'Загрузить резюме'}</button><button class="btn sm" onclick={openAiReviews}>{app.lang === 'uz' ? 'Barcha nomzodlarni tahlil qilish' : 'Анализировать всех кандидатов'}</button><button class="btn sm" onclick={openMatches}>{ht('hMatches')}</button>{/if}
+        {#if d.vacancy.state !== 'closed'}<button class="btn grad sm" onclick={() => { batchFirst = false; adding = true; }}>+ {ht('hAddCand')}</button><button class="btn sm" onclick={() => { batchFirst = true; adding = true; }}>{app.lang === 'uz' ? 'Rezyumelarni yuklash' : 'Загрузить резюме'}</button><button class="btn sm" onclick={openAiReviews}>{app.lang === 'uz' ? 'Barcha nomzodlarni tahlil qilish' : 'Анализировать всех кандидатов'}</button><button class="btn sm" onclick={openMatches} title={app.lang === 'uz' ? 'Kompaniya xodimlaridan shu lavozimni maqsad qilganlar va ularning tayyorligi — birini nomzod qilib qo‘shish mumkin' : 'Сотрудники компании, которые метят на эту должность, и их готовность — любого можно добавить кандидатом'}>{ht('hMatches')}</button>{/if}
         {#if d.vacancy.state === 'open'}<button class="btn sm" onclick={() => stateAct('hold')}>{ht('hPause')}</button>{/if}
         {#if d.vacancy.state === 'hold'}<button class="btn sm" onclick={() => stateAct('resume')}>{ht('hResume')}</button>{/if}
         {#if d.vacancy.state !== 'closed'}<button class="btn sm danger" onclick={() => (closing = true)}>{ht('hClose')}</button>{:else}<button class="btn sm" onclick={() => stateAct('reopen')}>{ht('hReopen')}</button>{/if}
@@ -564,6 +570,16 @@
       <h2>{fullName(gm.c)} → {hn(stOf(gm.m.to))}</h2>
       {#if gm.m.reason}<label class="f">{ht('hReason')} *<select bind:value={gmReason} required>{#each d.reasons as r}<option value={r.id}>{hn(r)}</option>{/each}</select></label>{/if}
       {#if gm.m.date}<label class="f">{uz() ? 'Ishga chiqish sanasi' : 'Дата выхода'} *<input type="date" required bind:value={gmDate} /></label>{/if}
+      {#if gm.m.to === 'interview'}
+        <label class="f">{uz() ? 'Suhbat sanasi va vaqti (Toshkent)' : 'Дата и время собеседования (Ташкент)'} *<input type="datetime-local" required min={nowLocal()} bind:value={gmIv.starts_local} /></label>
+        <div class="row wrap">
+          <label class="f">{uz() ? 'Turi' : 'Вид'}<select bind:value={gmIv.kind}><option value="office">{uz() ? 'Ofisda' : 'В офисе'}</option><option value="online">{uz() ? 'Onlayn' : 'Онлайн'}</option></select></label>
+          <label class="f">{uz() ? 'Davomiyligi (daq.)' : 'Длительность (мин)'}<input type="number" min="5" max="600" bind:value={gmIv.duration_min} /></label>
+        </div>
+        {#if gmIv.kind === 'online'}<label class="f">{uz() ? 'Onlayn havola' : 'Ссылка на встречу'} *<input type="url" required bind:value={gmIv.link} /></label>
+        {:else}<label class="f">{uz() ? 'Joy' : 'Место'}<input maxlength="200" bind:value={gmIv.place} /></label>{/if}
+        {#if d.head}<label><input type="checkbox" bind:checked={gmIv.with_head} /> {uz() ? 'Rahbarni taklif qilish' : 'Пригласить руководителя'}: {d.head.name}</label>{/if}
+      {/if}
       {#if gm.m.note}<label class="f">{gm.m.reason ? (uz() ? 'Rad etish sababi (izoh)' : 'Комментарий к отказу') : (uz() ? 'Qo‘ng‘iroq natijasi' : 'Итог звонка')} *<textarea bind:value={gmNote} required maxlength="4000"></textarea></label>{/if}
       <div class="row u-455f8cc"><button type="button" class="btn" onclick={() => (gm = null)}>{ht('hCancel')}</button><button class="btn" class:danger={gm.m.reason} class:grad={!gm.m.reason} disabled={gmBusy}>{ht('hMove')}</button></div>
     </form>
