@@ -2,6 +2,7 @@
 // прочитано, закреплённое, поиск по истории. Личные чаты и группы читают только их участники — админ тоже нет.
 import { deleteFile, getFile, putFile, storageKind } from '../storage.js';
 import { REACTION_SET } from '../chat-reactions.js';
+import { allowedUrl, fetchPreview } from '../link-preview.js';
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { q, tx } from '../db.js';
@@ -13,9 +14,11 @@ import { bdaySql, notify } from '../notify.js';
 import { channelsFor, chatAccess, dmChannel, type Channel } from '../chat-core.js';
 import { externalRootOf, orgHooks, orgNodes, subtreeIds } from '../org-core.js';
 
-const ALLOWED_EXT = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'zip', 'mp3', 'ogg', 'wav', 'mp4']);
+const ALLOWED_EXT = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'zip', 'mp3', 'ogg', 'wav', 'mp4', 'webm', 'm4a']);
+// голосовые пишет браузер: Chrome — webm/opus, Firefox — ogg/opus, Safari — mp4/aac
+const VOICE_EXT = new Set(['webm', 'ogg', 'm4a', 'mp4']);
 const IMAGE = /^image\/(jpeg|png|gif|webp)$/;
-const MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf', txt: 'text/plain', csv: 'text/csv', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', mp4: 'video/mp4', zip: 'application/zip' };
+const MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf', txt: 'text/plain', csv: 'text/csv', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', mp4: 'video/mp4', zip: 'application/zip', webm: 'audio/webm', m4a: 'audio/mp4' };
 
 import { EventEmitter } from 'node:events';
 export const chatBus = new EventEmitter();
@@ -24,7 +27,8 @@ chatBus.setMaxListeners(1000);
 const MSG_SELECT = `SELECT m.id,m.body,m.created_at,m.edited_at,m.user_id,m.reply_to,m.mentions,m.system,m.sticker,m.fwd_from,(m.pinned_at IS NOT NULL) AS pinned,
        u.name AS author,u.avatar_v,u.status,u.position AS author_position,NOT u.active AS former,${bdaySql('u')} AS bday,
        rp.body AS reply_body, ru.name AS reply_author,
-       CASE WHEN f.id IS NULL THEN NULL ELSE json_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size) END AS file,
+       CASE WHEN f.id IS NULL THEN NULL ELSE json_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size,'voice',f.voice,'duration_ms',f.duration_ms,'waveform',f.waveform) END AS file,
+       (SELECT json_agg(json_build_object('id',af.id,'name',af.name,'mime',af.mime,'size',af.size,'voice',af.voice,'duration_ms',af.duration_ms,'waveform',af.waveform) ORDER BY af.id) FROM chat_files af WHERE af.message_id=m.id HAVING count(*) > 1) AS files,
        COALESCE((
          SELECT json_agg(json_build_object('emoji', r.emoji, 'count', r.cnt, 'users', r.users, 'names', r.names))
          FROM (
@@ -38,7 +42,7 @@ const MSG_SELECT = `SELECT m.id,m.body,m.created_at,m.edited_at,m.user_id,m.repl
        ), '[]'::json) AS reactions
   FROM chat_messages m JOIN users u ON u.id=m.user_id
   LEFT JOIN chat_messages rp ON rp.id=m.reply_to LEFT JOIN users ru ON ru.id=rp.user_id
-  LEFT JOIN chat_files f ON f.message_id=m.id`;
+  LEFT JOIN LATERAL (SELECT * FROM chat_files cf WHERE cf.message_id=m.id ORDER BY cf.id LIMIT 1) f ON true`;
 function readSticker(value: unknown) {
   if (typeof value !== 'string' || !value.startsWith('{')) return value;
   try { return JSON.parse(value); } catch { return null; }
@@ -101,15 +105,17 @@ export async function chatRoutes(app: FastifyInstance) {
   /* ----- список чатов ----- */
   app.get('/api/chat/channels', auth, async (req) => {
     const list = await channelsFor(req.user!);
-    const last = (await q(`SELECT DISTINCT ON (m.channel) m.channel,m.created_at AS at,m.user_id,m.body,m.sticker,m.system IS NOT NULL AS sys,f.mime AS file_mime,f.name AS file_name
-                             FROM chat_messages m LEFT JOIN chat_files f ON f.message_id=m.id
+    const last = (await q(`SELECT DISTINCT ON (m.channel) m.channel,m.created_at AS at,m.user_id,m.body,m.sticker,m.system IS NOT NULL AS sys,f.mime AS file_mime,f.name AS file_name,f.voice,
+                                  (SELECT count(*) FROM chat_files cf WHERE cf.message_id=m.id)::int AS file_n
+                             FROM chat_messages m LEFT JOIN LATERAL (SELECT * FROM chat_files cf WHERE cf.message_id=m.id ORDER BY cf.id LIMIT 1) f ON true
                             WHERE m.channel = ANY($1::text[]) AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$2) ORDER BY m.channel,m.id DESC`, [list.map((c) => c.id), req.user!.id])).rows;
     const at = new Map(last.map((r) => [r.channel, r]));
     // last_kind — чем было последнее сообщение, чтобы список чатов подписал его как в Telegram («Фото», «Файл», «Стикер»)
-    const kind = (r: any) => (!r ? null : r.sticker ? 'sticker' : r.sys ? 'system' : r.file_mime ? (/^image\//.test(r.file_mime) ? 'photo' : 'file') : 'text');
+    const kind = (r: any) => (!r ? null : r.sticker ? 'sticker' : r.sys ? 'system' : r.voice ? 'voice' : r.file_n > 1 ? 'album'
+      : r.file_mime ? (/^image\//.test(r.file_mime) ? 'photo' : /^video\//.test(r.file_mime) ? 'video' : /^audio\//.test(r.file_mime) ? 'audio' : 'file') : 'text');
     return { channels: list.map((c) => {
       const r = at.get(c.id);
-      return { ...c, last_at: r?.at ?? null, last_body: r?.sticker ? '🖼 Стикер' : r?.body ?? null, last_user_id: r?.user_id ?? null, last_kind: kind(r), last_file: r?.file_name ?? null };
+      return { ...c, last_at: r?.at ?? null, last_body: r?.sticker ? '🖼 Стикер' : r?.body ?? null, last_user_id: r?.user_id ?? null, last_kind: kind(r), last_file: r?.file_name ?? null, last_files: r?.file_n ?? 0 };
     }) };
   });
 
@@ -158,7 +164,10 @@ export async function chatRoutes(app: FastifyInstance) {
     return { readers };
   });
 
-  async function post(req: any, reply: any, ch: string, fields: { body: string; reply_to?: number; mentions?: number[]; sticker?: any; fwd_from?: string }, file?: { name: string; mime: string; size: number; path: string; data?: Buffer | null }) {
+  type FileRec = { name: string; mime: string; size: number; path: string; data?: Buffer | null; voice?: boolean; duration_ms?: number | null; waveform?: string | null };
+  async function post(req: any, reply: any, ch: string, fields: { body: string; reply_to?: number; mentions?: number[]; sticker?: any; fwd_from?: string }, fileArg?: FileRec | FileRec[]) {
+    const files = !fileArg ? [] : Array.isArray(fileArg) ? fileArg : [fileArg];
+    const file = files[0];
     const u = req.user as AuthUser;
     const c = await chatAccess(u, ch);
     if (!c) return err(reply, 403, 'forbidden');
@@ -195,11 +204,13 @@ export async function chatRoutes(app: FastifyInstance) {
       const mem = new Set((await q('SELECT user_id FROM chat_members WHERE channel=$1 AND left_at IS NULL', [ch])).rows.map((r) => r.user_id as number));
       mentions = mentions.filter((id) => mem.has(id));
     }
-    const finalBody = body || (fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : '🎨 [Стикер]');
+    // служебный текст — только у стикера (для поиска и старых клиентов); файл без подписи остаётся без текста
+    const finalBody = body || (!sticker ? '' : fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : '🎨 [Стикер]');
     const id = Number((await q('INSERT INTO chat_messages(channel,user_id,body,reply_to,mentions,sticker,fwd_from) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id', [ch, u.id, finalBody, replyTo, mentions, sticker, fields.fwd_from?.slice(0, 80) ?? null])).rows[0].id);
-    if (file) await q('INSERT INTO chat_files(message_id,name,mime,size,path,data) VALUES($1,$2,$3,$4,$5,$6)', [id, file.name, file.mime, file.size, file.path, file.data ?? null]);
+    for (const f of files) await q('INSERT INTO chat_files(message_id,name,mime,size,path,data,voice,duration_ms,waveform) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [id, f.name, f.mime, f.size, f.path, f.data ?? null, !!f.voice, f.duration_ms ?? null, f.waveform ?? null]);
     await markRead(u.id, ch, id);
-    const link = `#/chat/${encodeURIComponent(ch)}`, preview = (body || (fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : `📎 ${file?.name ?? ''}`)).slice(0, 160);
+    const link = `#/chat/${encodeURIComponent(ch)}`, preview = (body || (fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : file?.voice ? '🎤 Голосовое сообщение' : files.length > 1 ? `📎 Файлы: ${files.length}` : `📎 ${file?.name ?? ''}`)).slice(0, 160);
     await notify(mentions, 'mention', `@ ${u.name}`, preview, link);
     if (replyOwner && replyOwner !== u.id && !mentions.includes(replyOwner)) await notify([replyOwner], 'reply', `↩ ${u.name}`, preview, link);
     if (c.kind === 'dm' && c.peer && c.peer.id !== replyOwner && !mentions.includes(c.peer.id)) {
@@ -283,16 +294,19 @@ export async function chatRoutes(app: FastifyInstance) {
     const u = req.user as AuthUser;
     ids = [...new Set(ids.map(Number).filter((x) => Number.isInteger(x) && x > 0))].slice(0, 100);
     if (!ids.length || !to) return err(reply, 400, 'invalid');
-    const rows = (await q(`SELECT m.id,m.channel,m.body,m.sticker,m.fwd_from,u.name AS author,f.name AS f_name,f.mime,f.size,f.path,f.data
-                             FROM chat_messages m JOIN users u ON u.id=m.user_id LEFT JOIN chat_files f ON f.message_id=m.id
+    const rows = (await q(`SELECT m.id,m.channel,m.body,m.sticker,m.fwd_from,u.name AS author
+                             FROM chat_messages m JOIN users u ON u.id=m.user_id
                             WHERE m.id = ANY($1::bigint[]) AND m.system IS NULL ORDER BY m.id`, [ids])).rows;
+    const filesOf = new Map<number, FileRec[]>();
+    for (const f of (await q(`SELECT message_id,name,mime,size,path,data,voice,duration_ms,waveform FROM chat_files WHERE message_id = ANY($1::bigint[]) ORDER BY id`, [ids])).rows)
+      filesOf.set(Number(f.message_id), [...(filesOf.get(Number(f.message_id)) ?? []), f]);
     if (rows.length !== ids.length) return err(reply, 404, 'not_found');
     for (const ch of new Set(rows.map((r) => r.channel as string))) if (!(await chatAccess(u, ch))) return err(reply, 404, 'not_found');
     const target = await chatAccess(u, to);
     if (!target) return err(reply, 403, 'forbidden');
     const out: number[] = [];
     for (const m of rows) {
-      const file = m.path ? { name: m.f_name, mime: m.mime, size: m.size, path: m.path, data: m.data } : undefined;
+      const file = filesOf.get(Number(m.id));
       // у стикера-сообщения тело служебное («[Стикер]»): пересылаем сам стикер
       const r = await post(req, reply, to, { body: m.sticker ? '' : m.body ?? '', sticker: readSticker(m.sticker) ?? undefined, fwd_from: m.fwd_from ?? m.author }, file);
       if (reply.sent) return r;
@@ -333,24 +347,48 @@ export async function chatRoutes(app: FastifyInstance) {
     res.on('close', () => { clearInterval(beat); chatBus.off('change', onChange); });
   });
 
-  // файл в чат: до 10 МБ, только безопасные типы; отдаётся лишь участникам переписки
+  // файлы в чат: до 10 файлов по 10 МБ (вместе не больше 40 МБ) одним сообщением — так получается альбом;
+  // голосовое — поле voice=1 с длительностью и формой волны. Только безопасные типы; отдаётся лишь участникам переписки
   app.post('/api/chat/:ch/upload', auth, async (req, reply) => {
     const ch = (req.params as any).ch;
     if (!(await chatAccess(req.user!, ch))) return err(reply, 403, 'forbidden');
     if (strictChatModeration()) return err(reply, 415, 'moderation_attachment');
-    const file = await req.file().catch(() => undefined);
-    if (!file) return err(reply, 400, 'no_file');
-    const ext = (file.filename.split('.').pop() ?? '').toLowerCase();
-    if (!ALLOWED_EXT.has(ext)) { await file.toBuffer().catch(() => {}); return err(reply, 415, 'bad_type'); }
-    const buf = await file.toBuffer();
-    if (buf.length > 10 * 1024 * 1024) return err(reply, 413, 'too_big');
-    const rel = `chat/${crypto.randomUUID()}.${ext}`;
+    if (!req.isMultipart()) return err(reply, 400, 'no_file');
+    const fields: Record<string, string> = {};
+    const got: { filename: string; ext: string; buf: Buffer }[] = [];
+    let total = 0, bad: string | null = null;
+    try {
+      for await (const part of req.parts({ limits: { files: 10, fileSize: 10 * 1024 * 1024 + 1 } })) {
+        if (part.type === 'field') { fields[part.fieldname] = String(part.value ?? '').slice(0, 4096); continue; }
+        const ext = (part.filename.split('.').pop() ?? '').toLowerCase();
+        const buf = await part.toBuffer();
+        if (!ALLOWED_EXT.has(ext)) { bad ??= 'bad_type'; continue; }
+        if (buf.length > 10 * 1024 * 1024) { bad ??= 'too_big'; continue; }
+        total += buf.length;
+        got.push({ filename: part.filename, ext, buf });
+      }
+    } catch (e: any) {
+      if (e?.code === 'FST_FILES_LIMIT' || e?.code === 'FST_REQ_FILE_TOO_LARGE') return err(reply, 413, 'too_big');
+      if (e?.code === 'FST_PARTS_LIMIT') return err(reply, 413, 'too_many');
+      throw e;
+    }
+    if (bad === 'bad_type') return err(reply, 415, 'bad_type');
+    if (bad === 'too_big' || total > 40 * 1024 * 1024) return err(reply, 413, 'too_big');
+    if (!got.length) return err(reply, 400, 'no_file');
+    const voice = fields.voice === '1' && got.length === 1 && VOICE_EXT.has(got[0].ext);
+    const duration = voice ? Math.max(0, Math.min(Number(fields.duration_ms) || 0, 60 * 60 * 1000)) : null;
+    const wave = voice && /^\d{1,2}(,\d{1,2}){0,99}$/.test(fields.waveform ?? '') ? fields.waveform! : null;
     const useObjectStorage = storageKind() === 's3';
-    try { await putFile(rel, buf, MIME[ext] ?? 'application/octet-stream'); } catch (e) { req.log.error(e); return err(reply, 502, 'storage'); }
-    const f = (file.fields as any) ?? {};
-    const res: any = await post(req, reply, ch, { body: String(f.body?.value ?? ''), reply_to: Number(f.reply_to?.value) || undefined },
-      { name: file.filename.slice(0, 120), mime: MIME[ext] ?? 'application/octet-stream', size: buf.length, path: rel, data: useObjectStorage ? null : buf });
-    if (!res?.ok) await deleteFile(rel);
+    const recs: FileRec[] = [];
+    try {
+      for (const g of got) {
+        const rel = `chat/${crypto.randomUUID()}.${g.ext}`;
+        await putFile(rel, g.buf, MIME[g.ext] ?? 'application/octet-stream');
+        recs.push({ name: voice ? `voice.${g.ext}` : g.filename.slice(0, 120), mime: MIME[g.ext] ?? 'application/octet-stream', size: g.buf.length, path: rel, data: useObjectStorage ? null : g.buf, voice, duration_ms: duration, waveform: wave });
+      }
+    } catch (e) { req.log.error(e); for (const r of recs) await deleteFile(r.path).catch(() => {}); return err(reply, 502, 'storage'); }
+    const res: any = await post(req, reply, ch, { body: voice ? '' : fields.body ?? '', reply_to: Number(fields.reply_to) || undefined }, recs);
+    if (!res?.ok) for (const r of recs) await deleteFile(r.path).catch(() => {});
     return res;
   });
   app.get('/api/chat/file/:id', auth, async (req, reply) => {
@@ -360,7 +398,18 @@ export async function chatRoutes(app: FastifyInstance) {
     if (!buf) return err(reply, 404, 'not_found');
     const inline = IMAGE.test(f.mime);
     reply.header('content-type', f.mime).header('x-content-type-options', 'nosniff').header('cache-control', 'private, max-age=3600')
-      .header('content-disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+      .header('content-disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`)
+      .header('accept-ranges', 'bytes');
+    // перемотка голосовых и видео: браузер просит кусок файла
+    const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
+    if (range && (range[1] || range[2])) {
+      const size = buf.length;
+      let start = range[1] ? Number(range[1]) : size - Number(range[2]);
+      let end = range[1] && range[2] ? Number(range[2]) : size - 1;
+      start = Math.max(0, start); end = Math.min(size - 1, end);
+      if (start > end) return reply.code(416).header('content-range', `bytes */${size}`).send();
+      return reply.code(206).header('content-range', `bytes ${start}-${end}/${size}`).send(buf.subarray(start, end + 1));
+    }
     return reply.send(buf);
   });
 
@@ -423,12 +472,48 @@ export async function chatRoutes(app: FastifyInstance) {
     if (!(await chatAccess(req.user!, ch))) return err(reply, 403, 'forbidden');
     return { messages: (await q(`${MSG_SELECT} WHERE m.channel=$1 AND m.pinned_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$2) ORDER BY m.pinned_at DESC LIMIT 50`, [ch, req.user!.id])).rows.map((m) => shape(m, req.user!.id)) };
   });
+  /* Медиа, файлы, голосовые и ссылки чата — для раздела «Информация» (как вкладки в Telegram); по 60, листание по before */
+  app.get('/api/chat/:ch/media', auth, async (req, reply) => {
+    const ch = (req.params as any).ch, u = req.user!, qs = req.query as any;
+    if (!(await chatAccess(u, ch))) return err(reply, 403, 'forbidden');
+    const type = String(qs.type ?? 'photo'), before = Number(qs.before) || 0;
+    const visible = `m.channel=$1 AND m.system IS NULL AND ($2::bigint = 0 OR m.id < $2) AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$3)`;
+    if (type === 'link') {
+      const rows = (await q(`SELECT m.id AS message_id,m.body,m.created_at,u.name AS author FROM chat_messages m JOIN users u ON u.id=m.user_id
+                              WHERE ${visible} AND m.body ~* '(https?://|www\.)' ORDER BY m.id DESC LIMIT 60`, [ch, before, u.id])).rows;
+      const items = rows.flatMap((r) => [...String(r.body).matchAll(/(?:https?:\/\/|www\.)[^\s<>"|`]*[^\s<>".,;:!?)\]'»*_~|`]/gi)]
+        .map((x) => ({ message_id: r.message_id, created_at: r.created_at, author: r.author, url: /^www\./i.test(x[0]) ? `https://${x[0]}` : x[0] })));
+      return { items, next: rows.length === 60 ? rows.at(-1)!.message_id : null };
+    }
+    const cond: Record<string, string> = {
+      photo: `f.mime LIKE 'image/%'`, video: `f.mime LIKE 'video/%'`, voice: `f.voice`, audio: `f.mime LIKE 'audio/%' AND NOT f.voice`,
+      file: `f.mime NOT LIKE 'image/%' AND f.mime NOT LIKE 'video/%' AND f.mime NOT LIKE 'audio/%'`
+    };
+    if (!cond[type]) return err(reply, 400, 'invalid');
+    const rows = (await q(`SELECT m.id AS message_id,m.created_at,u.name AS author,
+                                  json_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size,'voice',f.voice,'duration_ms',f.duration_ms,'waveform',f.waveform) AS file
+                             FROM chat_files f JOIN chat_messages m ON m.id=f.message_id JOIN users u ON u.id=m.user_id
+                            WHERE ${visible} AND ${cond[type]} ORDER BY m.id DESC, f.id LIMIT 120`, [ch, before, u.id])).rows;
+    return { items: rows, next: rows.length === 120 ? rows.at(-1)!.message_id : null };
+  });
+
+  /* Превью ссылки: из кэша (сутки; отказ — час), иначе сервер сам открывает страницу с защитой от SSRF */
+  app.get('/api/chat/link-preview', auth, async (req, reply) => {
+    const raw = String((req.query as any).url ?? '').slice(0, 1000);
+    if (!allowedUrl(raw)) return err(reply, 400, 'invalid');
+    const hit = (await q(`SELECT data, fetched_at > now() - (CASE WHEN data IS NULL THEN interval '1 hour' ELSE interval '1 day' END) AS fresh FROM chat_link_previews WHERE url=$1`, [raw])).rows[0];
+    if (hit?.fresh) return { preview: hit.data };
+    const data = await fetchPreview(raw).catch(() => null);
+    await q(`INSERT INTO chat_link_previews(url,data,fetched_at) VALUES($1,$2,now()) ON CONFLICT (url) DO UPDATE SET data=EXCLUDED.data, fetched_at=now()`, [raw, data]);
+    return { preview: data };
+  });
+
   app.get('/api/chat/:ch/search', auth, async (req, reply) => {
     const ch = (req.params as any).ch, text = String((req.query as any).q ?? '').trim().slice(0, 100);
     if (!(await chatAccess(req.user!, ch))) return err(reply, 403, 'forbidden');
     if (text.length < 2) return { messages: [] };
     const pat = `%${text.replace(/[\\%_]/g, (x) => `\\${x}`)}%`;
-    return { messages: (await q(`${MSG_SELECT} WHERE m.channel=$1 AND m.system IS NULL AND (m.body ILIKE $2 OR f.name ILIKE $2) AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$3) ORDER BY m.id DESC LIMIT 50`, [ch, pat, req.user!.id])).rows.map((m) => shape(m, req.user!.id)) };
+    return { messages: (await q(`${MSG_SELECT} WHERE m.channel=$1 AND m.system IS NULL AND (m.body ILIKE $2 OR EXISTS (SELECT 1 FROM chat_files sf WHERE sf.message_id=m.id AND sf.name ILIKE $2)) AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$3) ORDER BY m.id DESC LIMIT 50`, [ch, pat, req.user!.id])).rows.map((m) => shape(m, req.user!.id)) };
   });
 
   /* ----- личные чаты и группы ----- */
@@ -487,7 +572,8 @@ export async function chatRoutes(app: FastifyInstance) {
         count(*) FILTER (WHERE f.mime LIKE 'image/%')::int AS photos,
         count(*) FILTER (WHERE f.mime LIKE 'video/%')::int AS videos,
         count(*) FILTER (WHERE f.id IS NOT NULL AND f.mime NOT LIKE 'image/%' AND f.mime NOT LIKE 'video/%' AND f.mime NOT LIKE 'audio/%')::int AS files,
-        count(*) FILTER (WHERE f.mime LIKE 'audio/%')::int AS audio,
+        count(*) FILTER (WHERE f.mime LIKE 'audio/%' AND NOT f.voice)::int AS audio,
+        count(*) FILTER (WHERE f.voice)::int AS voice,
         count(*) FILTER (WHERE m.body ~* '(https?://|www\\.)')::int AS links,
         count(*) FILTER (WHERE m.sticker IS NOT NULL)::int AS stickers
         FROM chat_messages m LEFT JOIN chat_files f ON f.message_id=m.id

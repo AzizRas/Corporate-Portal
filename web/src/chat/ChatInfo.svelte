@@ -7,7 +7,7 @@
   import Icon from '../components/Icon.svelte';
   import { presenceText } from '../lib/presence';
 
-  let { chan, people, onclose, onchange }: { chan: any; people: any[]; onclose: () => void; onchange: (leave?: boolean) => void } = $props();
+  let { chan, people, onclose, onchange, onmedia }: { chan: any; people: any[]; onclose: () => void; onchange: (leave?: boolean) => void; onmedia?: (type: string) => void } = $props();
   let data: any = $state(null), err = $state(''), find = $state(''), adding = $state(false), picked: number[] = $state([]), name = $state(''), busy = $state(false);
   let view = $state<'info' | 'settings'>('info'), searchOpen = $state(false), moreOpen = $state(false);
   const mine = $derived(chan.role as string | undefined);
@@ -22,10 +22,11 @@
   const enc = $derived(encodeURIComponent(chan.id));
   const presenceLabel = (m: any) => m?.online ? wt('ch_online') : presenceText(m?.last_active_at, !!m?.recently, app.lang);
   const media = $derived([
-    ['▧', 'ch_photos', Number(data?.media?.photos ?? 0)], ['▷', 'ch_videos', Number(data?.media?.videos ?? 0)],
-    ['▤', 'ch_files', Number(data?.media?.files ?? 0)], ['♫', 'ch_audio', Number(data?.media?.audio ?? 0)],
-    ['↗', 'ch_links', Number(data?.media?.links ?? 0)], ['☻', 'ch_stickers', Number(data?.media?.stickers ?? 0)],
-  ].filter((x) => x[2] > 0));
+    ['▧', 'ch_photos', Number(data?.media?.photos ?? 0), 'photo'], ['▷', 'ch_videos', Number(data?.media?.videos ?? 0), 'video'],
+    ['▤', 'ch_files', Number(data?.media?.files ?? 0), 'file'], ['◉', 'ch_voices', Number(data?.media?.voice ?? 0), 'voice'],
+    ['♫', 'ch_audio', Number(data?.media?.audio ?? 0), 'audio'], ['↗', 'ch_links', Number(data?.media?.links ?? 0), 'link'],
+    ['☻', 'ch_stickers', Number(data?.media?.stickers ?? 0), ''],
+  ].filter((x) => (x[2] as number) > 0));
   const rename = () => run(() => api.patch(`/api/chat/${enc}`, { name }));
   const toggleMute = () => run(() => api.put(`/api/chat/${enc}/mute`, { muted: !chan.muted }));
   const toggleArchive = () => run(() => api.post(`/api/chat/${enc}/archive`, { archived: !chan.archived }));
@@ -54,7 +55,10 @@
 
         <section class="group-media">
           {#if media.length}
-            {#each media as item (item[1])}<div class="media-row"><span class="media-icon">{item[0]}</span><span>{wt(item[1] as string)}</span><b>{item[2]}</b></div>{/each}
+            {#each media as item (item[1])}
+              {#if item[3] && onmedia}<button type="button" class="media-row media-open" onclick={() => onmedia(item[3] as string)}><span class="media-icon">{item[0]}</span><span>{wt(item[1] as string)}</span><b>{item[2]}</b></button>
+              {:else}<div class="media-row"><span class="media-icon">{item[0]}</span><span>{wt(item[1] as string)}</span><b>{item[2]}</b></div>{/if}
+            {/each}
           {:else}<p class="muted small">{wt('ch_media_empty')}</p>{/if}
         </section>
 
@@ -112,7 +116,7 @@
       </section>
     {/if}
   {:else if data.virtual}
-    <div class="stack"><h2>{chan.kind === 'dm' ? chan.name_ru : (app.lang === 'uz' && chan.name_uz ? chan.name_uz : chan.name_ru)}</h2><p class="muted">{wt('ch_members_n', { n: data.count })}</p><p class="muted small">{wt('ch_virtual')}</p><div class="row u-455f8cc"><button class="btn" onclick={onclose}>{wt('ch_close')}</button></div></div>
+    <div class="stack"><h2>{chan.kind === 'dm' ? chan.name_ru : (app.lang === 'uz' && chan.name_uz ? chan.name_uz : chan.name_ru)}</h2><p class="muted">{wt('ch_members_n', { n: data.count })}</p><p class="muted small">{wt('ch_virtual')}</p><div class="row u-455f8cc">{#if onmedia}<button class="btn" onclick={() => onmedia('photo')}>{wt('ch_media_title')}</button>{/if}<button class="btn" onclick={onclose}>{wt('ch_close')}</button></div></div>
   {:else}
     <div class="stack">
       <h2>{chan.name_ru}</h2>
@@ -121,7 +125,7 @@
       <div class="mi-list">{#each data.members as m (m.id)}
         <div class="mi-row"><Avatar u={{ ...m, bday: false }} size={38} /><span class="member-main">{#if m.id !== app.user?.id}<a href={`#/people/${m.id}?tab=profile`}><b>{m.name}</b></a>{:else}<b>{m.name}</b>{/if}<span class="muted xs">{m.position}</span><span class="member-presence" class:online={m.online}>{presenceLabel(m)}</span></span></div>
       {/each}</div>
-      <div class="row u-455f8cc"><button class="btn" onclick={onclose}>{wt('ch_close')}</button></div>
+      <div class="row u-455f8cc">{#if onmedia}<button class="btn" onclick={() => onmedia('photo')}>{wt('ch_media_title')}</button>{/if}<button class="btn" onclick={onclose}>{wt('ch_close')}</button></div>
     </div>
   {/if}
   {#if err}<div class="alert group-error">{err}</div>{/if}
@@ -144,6 +148,8 @@
   .media-row { display: grid; grid-template-columns: 36px 1fr auto; align-items: center; gap: 10px; padding: 8px 2px; }
   .media-icon, .members-icon { color: var(--muted); font-size: 22px; text-align: center; }
   .media-row b { color: var(--muted); font-weight: 500; }
+  .media-open { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 10px; }
+  .media-open:hover { background: var(--card-2); }
   .group-media p { margin: 4px 0; }
   .members-head { display: flex; align-items: center; gap: 12px; padding: 14px 22px; }
   .members-head b { text-transform: uppercase; font-size: 13px; letter-spacing: .02em; flex: 1; }
