@@ -1,3 +1,4 @@
+import { isMuted } from './chat-core.js';
 // Web Push: уведомления на телефон и в браузер, даже когда портал закрыт.
 // Включается переменными VAPID_PUBLIC_KEY и VAPID_PRIVATE_KEY (сгенерировать: npx web-push generate-vapid-keys), VAPID_SUBJECT — mailto: администратора.
 // Без ключей рассылка молча выключена, остальной портал работает как раньше.
@@ -30,7 +31,7 @@ export async function pushTo(userIds: number[], p: { title: string; body: string
   if (!sender || !userIds.length) return 0;
   try {
     const rows = (await q(
-      `SELECT s.id, s.endpoint, s.keys, p.chat, p.mentions, p.news, to_char(p.quiet_from,'HH24:MI') AS qf, to_char(p.quiet_to,'HH24:MI') AS qt, p.muted
+      `SELECT s.id, s.endpoint, s.keys, p.chat, p.mentions, p.news, to_char(p.quiet_from,'HH24:MI') AS qf, to_char(p.quiet_to,'HH24:MI') AS qt, p.muted, p.mute_until
          FROM user_push_subs s LEFT JOIN notify_prefs p ON p.user_id=s.user_id WHERE s.user_id = ANY($1::int[])`, [[...new Set(userIds)]])).rows;
     const payload = JSON.stringify({ title: p.title.slice(0, 80), body: p.body.slice(0, 160), url: p.url });
     let sent = 0;
@@ -38,7 +39,7 @@ export async function pushTo(userIds: number[], p: { title: string; body: string
       if (r.chat === false && o.kind === 'chat') continue;
       if (r.mentions === false && (o.kind === 'mention' || o.kind === 'reply')) continue;
       if (r.news === false && o.kind === 'news') continue;
-      if (o.channel && (r.muted ?? []).includes(o.channel)) continue;
+      if (o.channel && isMuted(r, o.channel)) continue;
       if (inQuietHours(r.qf, r.qt)) continue;
       try { await sender({ endpoint: r.endpoint, keys: r.keys }, payload); sent++; }
       catch (e: any) { if (e?.statusCode === 404 || e?.statusCode === 410) await q('DELETE FROM user_push_subs WHERE id=$1', [r.id]); }

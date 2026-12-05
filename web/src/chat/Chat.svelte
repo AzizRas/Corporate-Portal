@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { deferDelete } from '../lib/dialog.svelte';
+  import { confirmBox, deferDelete } from '../lib/dialog.svelte';
   import { onMount, tick, untrack } from 'svelte';
   import { ApiError, api } from '../lib/api';
   import { app, go } from '../lib/state.svelte';
@@ -19,6 +19,11 @@
   import VoicePlayer from './VoicePlayer.svelte';
   import LinkPreview from './LinkPreview.svelte';
   import ChatMedia from './ChatMedia.svelte';
+  import VoiceBar from './VoiceBar.svelte';
+  import ChatMenu from './ChatMenu.svelte';
+  import PinsPanel from './PinsPanel.svelte';
+  import EmojiPanel from './EmojiPanel.svelte';
+  import type { VoiceItem } from './voice.svelte';
   import { canRecord, startRecording, uploadWithProgress, type Recording } from './recorder';
   import './chat.css';
 
@@ -32,11 +37,12 @@
   // выбор нескольких сообщений, пересылка, удаление «у меня / у всех», полный набор реакций, закреплённые по кругу
   let sel: number[] = $state([]), fwdIds: number[] | null = $state(null), delAsk: { ids: number[]; all: boolean } | null = $state(null);
   let moreReacts = $state(false), pinIdx = $state(0), hasSel = $state(false);
-  const selecting = $derived(sel.length > 0);
+  let selMode = $state(false);
+  const selecting = $derived(sel.length > 0 || selMode);
   let editingMsg: any = $state(null);
   let mentionQ: string | null = $state(null), mIdx = $state(0), hit = $state(0);
   let readers: { user_id: number; last_id: number }[] = $state([]), hasMore = $state(false), canMod = $state(false), pins: any[] = $state([]);
-  let panel = $state<'none' | 'search' | 'pins'>('none'), sq = $state(''), results: any[] = $state([]);
+  let panel = $state<'none' | 'search'>('none'), sq = $state(''), results: any[] = $state([]);
   let showNew = $state(false), showInfo = $state(false), uploading = $state(false), loaded = $state(false);
   // просмотр фото: все картинки чата (или раздела «Медиа») по кругу, стрелками
   let gallery: { items: { url: string; name: string; message_id?: number }[]; i: number } | null = $state(null), imageDialog: HTMLDialogElement | undefined = $state();
@@ -57,40 +63,33 @@
   let drafts: Record<string, string> = $state((() => { try { return JSON.parse(localStorage.getItem(draftKey) ?? '{}') ?? {}; } catch { return {}; } })());
   const narrowMq = typeof matchMedia === 'function' ? matchMedia('(max-width: 880px)') : null;
   let narrow = $state(!!narrowMq?.matches);
-  let showStickers = $state(false), stickerPacks: any[] = $state([]), currentPackIdx = $state(0), tgUrl = $state(''), tgImporting = $state(false);
-
-  async function loadStickerPacks() {
-    try {
-      const r = await api.get('/api/chat/stickers/packs');
-      stickerPacks = r.packs || [];
-    } catch {}
-  }
-  function toggleStickers() {
-    showStickers = !showStickers;
-    if (showStickers && !stickerPacks.length) loadStickerPacks();
-  }
+  let emojiOpen = $state(false), pinsOpen = $state(false), pinAsk: any = $state(null), canPinAll = $state(false);
+  // уже открытые чаты держим в памяти: возврат в чат мгновенный, догружается только новое
+  const cache = new Map<string, { msgs: any[]; last: number; since: number; hasMore: boolean; readers: any[]; canMod: boolean; top: number; bottom: boolean }>();
+  let shownCh: string | null = null;
   async function sendSticker(s: any) {
-    showStickers = false;
+    emojiOpen = false;
     try {
-      await api.post(`/api/chat/${encodeURIComponent(channel)}`, {
-        sticker: { pack_id: s.pack_id, sticker_id: s.id, emoji: s.emoji, file_path: s.file_path }
-      });
-      await poll(false);
+      await api.post(`/api/chat/${encodeURIComponent(channel!)}`, { sticker: { pack_id: s.pack_id, sticker_id: s.id, emoji: s.emoji, file_path: s.file_path } });
       await scroll(true);
     } catch (error) { err = sendError(error); }
   }
-  async function importTgPack() {
-    if (!tgUrl.trim() || tgImporting) return;
-    tgImporting = true;
-    try {
-      await api.post('/api/chat/stickers/import-tg', { url: tgUrl.trim() });
-      tgUrl = '';
-      await loadStickerPacks();
-    } catch {}
-    finally { tgImporting = false; }
+  function insertEmoji(e: string) {
+    if (!ta) { text += e; return; }
+    const a = ta.selectionStart ?? text.length, b = ta.selectionEnd ?? a;
+    text = text.slice(0, a) + e + text.slice(b);
+    void tick().then(() => { ta?.focus(); ta?.setSelectionRange(a + e.length, a + e.length); });
   }
 
+
   const loadChannels = () => api.get('/api/chat/channels').then((r) => { channels = r.channels; loaded = true; });
+  // список чатов обновляется по событиям — не чаще раза в 0,8 с, иначе при оживлённой переписке он перезапрашивается на каждое сообщение
+  let lcTimer: ReturnType<typeof setTimeout> | null = null, lcAgain = false;
+  function loadChannelsSoon() {
+    if (lcTimer) { lcAgain = true; return; }
+    void loadChannels().catch(() => {}); void refreshNotify();
+    lcTimer = setTimeout(() => { lcTimer = null; if (lcAgain) { lcAgain = false; loadChannelsSoon(); } }, 800);
+  }
   loadChannels();
   api.get('/api/people').then((r) => (people = r.people)).catch(() => {});
   const label = (c: any) => (app.lang === 'uz' ? c.name_uz : c.name_ru);
@@ -135,7 +134,7 @@
   }
   const galleryStep = (d: number) => { if (gallery && gallery.items.length > 1) gallery = { ...gallery, i: (gallery.i + d + gallery.items.length) % gallery.items.length }; };
   
-  async function poll(reset = false) {
+  async function poll(reset = false, markNew = false) {
     if (!channel) return;
     try {
       const requestedChannel = channel;
@@ -152,7 +151,8 @@
       else {
         const updated = new Map<number, any>(r.updated.map((m: any) => [m.id, m]));
         const fresh = r.messages.filter((m: any) => m.id > last);
-        msgs = [...msgs.map((m) => updated.get(m.id) ?? m), ...fresh];
+        msgs = [...msgs.map((m) => updated.get(m.id) ?? m), ...fresh.filter((f: any) => !msgs.some((m) => m.id === f.id))];
+        if (markNew && !unreadFrom) unreadFrom = fresh.find((m: any) => m.user_id !== app.user!.id && !m.system)?.id ?? 0;
         if (!nearEnd) newBelow += fresh.filter((m: any) => m.user_id !== app.user!.id).length;
         // кто прислал сообщение — уже не печатает
         if (fresh.length) { const t = { ...typers }; for (const m of fresh) delete t[m.user_id]; typers = t; }
@@ -160,7 +160,7 @@
       readers = r.readers; canMod = r.can_moderate;
       if (r.messages.length) {
         last = Math.max(last, r.messages[r.messages.length - 1].id);
-        if (reset && unreadFrom) await toUnread();
+        if ((reset || markNew) && unreadFrom) await toUnread();
         else if (reset || nearEnd || r.messages.some((m: any) => m.user_id === app.user!.id)) await scroll(!reset);
         refreshNotify();
       }
@@ -182,6 +182,43 @@
   }
   async function toBottom() { newBelow = 0; await scroll(true); }
 
+  /* События потока несут само сообщение — применяем на месте, без перезапроса истории */
+  const meId = () => app.user!.id;
+  const localShape = (m: any) => ({ ...m, reactions: (m.reactions ?? []).map(({ users, ...r }: any) => ({ ...r, has_mine: r.has_mine ?? (users ?? []).includes(meId()) })) });
+  let readTimer: ReturnType<typeof setTimeout> | null = null, readPending = 0;
+  function scheduleRead(id: number) {
+    readPending = Math.max(readPending, id);
+    if (readTimer || document.hidden) return;
+    readTimer = setTimeout(() => {
+      readTimer = null;
+      const ch = channel, upTo = readPending;
+      if (!ch || !upTo) return;
+      void api.post(`/api/chat/${encodeURIComponent(ch)}/read`, { last_id: upTo }).then(() => refreshNotify()).catch(() => {});
+    }, 300);
+  }
+  function applyEvent(ev: any) {
+    if (ev.channel && ev.channel !== channel) return;
+    if (ev.type === 'del_msg') { msgs = msgs.filter((m) => m.id !== ev.messageId); return; }
+    if (ev.type === 'read') { readers = readers.map((r) => (r.user_id === ev.userId ? { ...r, last_id: Math.max(r.last_id, ev.lastId) } : r)); return; }
+    if (ev.type === 'pins') { void loadPins(); void poll(false); return; }
+    if (!ev.message) { if (['new_msg', 'reaction', 'edit_msg', 'pin'].includes(ev.type)) void poll(false); return; }
+    const m = localShape(ev.message);
+    const i = msgs.findIndex((x) => x.id === m.id || (ev.client_id && x.client_id === ev.client_id));
+    if (i >= 0) {
+      const old = msgs[i];
+      msgs[i] = { ...m, pinned: m.pinned || !!old.pinned_me, pinned_me: old.pinned_me };
+      if (ev.type === 'pin') void loadPins();
+      return;
+    }
+    if (ev.type !== 'new_msg') return;
+    const nearEnd = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 140;
+    msgs = [...msgs, m];
+    last = Math.max(last, m.id);
+    if (typers[m.user_id]) { const t = { ...typers }; delete t[m.user_id]; typers = t; }
+    if (m.user_id === meId() || nearEnd) void scroll(true); else newBelow++;
+    if (m.user_id !== meId()) scheduleRead(m.id);
+  }
+
   function setupSSE() {
     if (eventSource) { eventSource.close(); eventSource = null; }
     if (!channel) return;
@@ -194,23 +231,43 @@
             if (ev.userId !== app.user?.id) typers = { ...typers, [ev.userId]: { name: ev.name ?? '', at: Date.now() } };
             return;
           }
-          if (ev.type === 'new_msg' || ev.type === 'reaction' || ev.type === 'edit_msg' || ev.type === 'del_msg' || ev.type === 'read') {
-            await poll(false);
-          }
+          applyEvent(ev);
         } catch { /* ping or comment */ }
       };
     } catch { /* sse fallback to timer */ }
   }
 
   async function loadMembers() { members = cur && (cur.kind === 'group' || cur.kind === 'dm') ? (await api.get(`/api/chat/${encodeURIComponent(channel)}/members`).catch(() => ({ members: [] }))).members : []; }
-  const loadPins = async () => (pins = !channel ? [] : (await api.get(`/api/chat/${encodeURIComponent(channel)}/pins`).catch(() => ({ messages: [] }))).messages);
+  async function loadPins() {
+    if (!channel) { pins = []; return; }
+    const ch = channel;
+    const r = await api.get(`/api/chat/${encodeURIComponent(ch)}/pins`).catch(() => ({ messages: [], can_pin_all: false }));
+    if (ch !== channel) return;
+    pins = r.messages; canPinAll = !!r.can_pin_all;
+    if (pinIdx >= pins.length) pinIdx = 0;
+  }
 
   $effect(() => {
-    channel; last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; panel = 'none'; sq = ''; results = []; msgs = []; readers = [];
-    typers = {}; unreadFrom = 0; newBelow = 0; atBottom = true; hasMore = false; sel = []; pinIdx = 0; delAsk = null; fwdIds = null; untrack(() => { clearPending(); cancelVoice(); }); mediaTab = null;
+    channel;
+    untrack(() => {
+      if (shownCh && shownCh !== channel && msgs.length) {
+        cache.set(shownCh, { msgs, last, since, hasMore, readers, canMod, top: box?.scrollTop ?? 0, bottom: atBottom });
+        if (cache.size > 15) cache.delete(cache.keys().next().value!);
+      }
+      shownCh = channel;
+    });
+    last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; panel = 'none'; sq = ''; results = []; msgs = []; readers = [];
+    typers = {}; unreadFrom = 0; newBelow = 0; atBottom = true; hasMore = false; sel = []; selMode = false; pinIdx = 0; delAsk = null; fwdIds = null; untrack(() => { clearPending(); cancelVoice(); }); mediaTab = null;
+    pinsOpen = false; pinAsk = null; emojiOpen = false; pins = [];
     text = channel ? untrack(() => drafts[channel!] ?? '') : '';
     void tick().then(() => { if (ta) { ta.style.height = '44px'; if (text) ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; } });
-    poll(true); loadPins(); setupSSE();
+    const hit = channel ? cache.get(channel) : undefined;
+    if (hit) {
+      msgs = hit.msgs; last = hit.last; since = hit.since; hasMore = hit.hasMore; readers = hit.readers; canMod = hit.canMod;
+      void tick().then(() => { if (!box) return; if (hit.bottom) box.scrollTop = box.scrollHeight; else box.scrollTop = hit.top; onListScroll(); });
+      void poll(false, true);
+    } else void poll(true);
+    void loadPins(); setupSSE();
   });
   $effect(() => { cur?.id; if (cur) loadMembers(); });
   // черновик сохраняется на каждое изменение поля (но не текст правки старого сообщения)
@@ -228,9 +285,12 @@
   const typingNow = $derived(Object.entries(typers).filter(([, v]) => Date.now() - v.at < 6000).map(([, v]) => v.name));
   const typingText = $derived(!typingNow.length ? '' : cur?.kind === 'dm' ? wt('ch_typing')
     : typingNow.length === 1 ? wt('ch_typing_one', { n: typingNow[0].split(/\s+/)[0] }) : wt('ch_typing_many', { n: typingNow.length }));
+  let jumpedFor = '';
   $effect(() => {
-    const target = Number(new URLSearchParams(app.route.split('?')[1] ?? '').get('message'));
-    if (target && msgs.some((m) => m.id === target)) void jump(target);
+    const route = app.route, target = Number(new URLSearchParams(route.split('?')[1] ?? '').get('message'));
+    if (!target || !msgs.length || jumpedFor === `${channel}|${route}`) return;
+    jumpedFor = `${channel}|${route}`;
+    untrack(() => void jump(target));
   });
 
   onMount(() => {
@@ -262,7 +322,7 @@
       const target = e.target as HTMLElement | null;
       if (!target?.closest('.ch-context-menu')) { contextMessageId = null; moreReacts = false; }
       // в режиме выбора щелчок по сообщению отмечает его
-      if (sel.length && !target?.closest('.ch-selbar,.ch-context-menu,.ch-dlg')) {
+      if ((sel.length || selMode) && !target?.closest('.ch-selbar,.ch-context-menu,.ch-dlg')) {
         const row = target?.closest<HTMLElement>('.ch-m[data-id]');
         const m = row ? msgs.find((x) => x.id === Number(row.dataset.id)) : null;
         if (m) { e.preventDefault(); toggleSel(m); }
@@ -277,7 +337,7 @@
     try {
       listEventSource = new EventSource('/api/chat/stream');
       listEventSource.onmessage = (e) => {
-        try { if (JSON.parse(e.data).channel) { void loadChannels().catch(() => {}); void refreshNotify(); } } catch { /* ping or comment */ }
+        try { if (JSON.parse(e.data).channel) loadChannelsSoon(); } catch { /* ping or comment */ }
       };
     } catch { /* channel list still refreshes when the chat page opens */ }
     const t = setInterval(() => { if (!document.hidden && (!eventSource || eventSource.readyState === EventSource.CLOSED)) poll(); }, 3500);
@@ -285,7 +345,42 @@
     const onMq = () => (narrow = !!narrowMq?.matches);
     narrowMq?.addEventListener('change', onMq);
     const c = setInterval(() => { if (!document.hidden) { loadChannels(); loadMembers(); } }, 20000);
-    return () => { clearInterval(t); clearInterval(c); clearInterval(ty); narrowMq?.removeEventListener('change', onMq); document.removeEventListener('dblclick', onDoubleClick); document.removeEventListener('contextmenu', onContextMenu); document.removeEventListener('click', onDocumentClick); document.removeEventListener('selectionchange', onSelChange); if (eventSource) eventSource.close(); if (listEventSource) listEventSource.close(); };
+    const onVis = () => { if (!document.hidden && readPending) scheduleRead(readPending); };
+    document.addEventListener('visibilitychange', onVis);
+    // выделение рамкой: зажать на сообщении и вести вверх или вниз — отмечаются все сообщения по пути, как в Telegram
+    let drag: { start: number; y: number; add: boolean; base: number[]; moved: boolean } | null = null, swallow = false;
+    const onDown = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      const t = e.target as HTMLElement | null;
+      if (!t || !box?.contains(t) || t.closest('a,button,input,textarea,video,audio,.ch-spoiler,.vp,.ch-acts')) return;
+      const row = t.closest<HTMLElement>('.ch-m[data-id]'); const id = row ? Number(row.dataset.id) : 0;
+      if (!id || id < 0) return;
+      drag = { start: id, y: e.clientY, add: !sel.includes(id), base: [...sel], moved: false };
+    };
+    const onMove = (e: MouseEvent) => {
+      if (!drag || !(e.buttons & 1)) { drag = null; return; }
+      const row = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest<HTMLElement>('.ch-m[data-id]');
+      const id = row ? Number(row.dataset.id) : 0;
+      if (!drag.moved && (!id || id === drag.start || Math.abs(e.clientY - drag.y) < 10)) return;
+      drag.moved = true;
+      window.getSelection()?.removeAllRanges();
+      e.preventDefault();
+      if (box) { const r = box.getBoundingClientRect(); if (e.clientY < r.top + 40) box.scrollTop -= 14; else if (e.clientY > r.bottom - 40) box.scrollTop += 14; }
+      if (!id || id < 0) return;
+      const ids = msgs.filter((m) => !m.system && m.id > 0).map((m) => m.id);
+      const a = ids.indexOf(drag.start), b = ids.indexOf(id);
+      if (a < 0 || b < 0) return;
+      const range = ids.slice(Math.min(a, b), Math.max(a, b) + 1);
+      sel = drag.add ? [...new Set([...drag.base, ...range])] : drag.base.filter((x) => !range.includes(x));
+    };
+    const onUp = () => { if (drag?.moved) swallow = true; drag = null; };
+    const onClickCapture = (e: MouseEvent) => { if (swallow) { swallow = false; e.stopPropagation(); e.preventDefault(); } };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+    document.addEventListener('click', onClickCapture, true);
+    return () => { document.removeEventListener('visibilitychange', onVis); document.removeEventListener('mousedown', onDown); document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); document.removeEventListener('click', onClickCapture, true);
+      clearInterval(t); clearInterval(c); clearInterval(ty); narrowMq?.removeEventListener('change', onMq); document.removeEventListener('dblclick', onDoubleClick); document.removeEventListener('contextmenu', onContextMenu); document.removeEventListener('click', onDocumentClick); document.removeEventListener('selectionchange', onSelChange); if (eventSource) eventSource.close(); if (listEventSource) listEventSource.close(); };
   });
 
   async function older() {
@@ -437,14 +532,29 @@
     const ids = picked.filter((p) => b.includes('@' + p.name.replace(/\s+/g, ' '))).map((p) => p.id);
     const rt = replyTo?.id;
     const channelUrl = `/api/chat/${encodeURIComponent(ch)}`;
-    const payload = { body: b, reply_to: rt, mentions: ids };
+    // сразу показываем сообщение «отправляется» (часики), сервер подтверждает — меняем на настоящее
+    const client_id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+    const payload = { body: b, reply_to: rt, mentions: ids, client_id };
+    const temp = { id: -Date.now(), client_id, sending: true, channel: ch, user_id: app.user!.id, author: app.user!.name, avatar_v: (app.user as any)?.avatar_v ?? 0, body: b, mentions: ids,
+      reply_to: rt ?? null, reply_author: replyTo?.author ?? null, reply_body: replyTo ? String(replyTo.body ?? '').slice(0, 140) : null, created_at: new Date().toISOString(), reactions: [] };
+    text = ''; replyTo = null; picked = []; mentionQ = null; unreadFrom = 0; lastTypingSent = 0;
+    if (ta) ta.style.height = '44px';
+    msgs = [...msgs, temp];
+    void scroll(true);
     try {
-      await api.post(channelUrl, payload);
-      unreadFrom = 0; lastTypingSent = 0;
+      const r = await api.post(channelUrl, payload);
       if (ch !== channel) return;
-      if (text === draft) { text = ''; replyTo = null; picked = []; mentionQ = null; if (ta) ta.style.height = '44px'; }
-      await poll();
-    } catch (error) { if (ch === channel) err = sendError(error); }
+      const i = msgs.findIndex((m) => m.client_id === client_id);
+      if (i >= 0 && msgs[i].sending) msgs[i] = { ...msgs[i], id: r.id, sending: false };
+      // если событие с этим же id уже пришло — убираем дубль
+      msgs = msgs.filter((m, k) => !(m.id === r.id && msgs.findIndex((x) => x.id === r.id) !== k));
+      last = Math.max(last, r.id);
+    } catch (error) {
+      if (ch !== channel) return;
+      msgs = msgs.filter((m) => m.client_id !== client_id);
+      if (!text) text = draft;
+      err = sendError(error);
+    }
   }
 
   function sendError(error: unknown, fallback = st('c_err')) {
@@ -466,9 +576,21 @@
     if (files.length) addFiles(files);
   }
 
+  // реакция встаёт сразу, сервер потом присылает точное состояние; при ошибке — откат
+  function toggleReaction(list: any[], emoji: string) {
+    const me = app.user!.name, r = list.find((x) => x.emoji === emoji);
+    if (!r) return [...list, { emoji, count: 1, names: [me], has_mine: true }];
+    if (r.has_mine) return r.count <= 1 ? list.filter((x) => x !== r) : list.map((x) => (x === r ? { ...x, count: x.count - 1, has_mine: false, names: x.names.filter((n: string) => n !== me) } : x));
+    return list.map((x) => (x === r ? { ...x, count: x.count + 1, has_mine: true, names: [...x.names, me] } : x));
+  }
   async function react(m: any, emoji: string) {
-    try { await api.post(`/api/chat/message/${m.id}/react`, { emoji }); await poll(); }
-    catch { /* silent */ }
+    if (!m || m.id < 0) return;
+    const i = msgs.findIndex((x) => x.id === m.id);
+    if (i < 0) return;
+    const before = msgs[i].reactions ?? [];
+    msgs[i] = { ...msgs[i], reactions: toggleReaction(before, emoji) };
+    try { await api.post(`/api/chat/message/${m.id}/react`, { emoji }); }
+    catch { const k = msgs.findIndex((x) => x.id === m.id); if (k >= 0) msgs[k] = { ...msgs[k], reactions: before }; }
   }
 
   function toggleSel(m: any) { if (m.system) return; sel = sel.includes(m.id) ? sel.filter((x) => x !== m.id) : [...sel, m.id]; }
@@ -511,8 +633,70 @@
     await tick();
     ta.focus(); ta.setSelectionRange(r.start, r.end);
   }
-  async function pin(m: any) { const r = await api.post(`/api/chat/message/${m.id}/pin`); m.pinned = r.pinned; await loadPins(); }
-  async function mute() { await api.put(`/api/chat/${encodeURIComponent(channel)}/mute`, { muted: !cur.muted }); await loadChannels(); await refreshNotify(); }
+  // закрепить: в личке спрашиваем «и у собеседника тоже?», в группе/канале «для всех» могут модераторы, иначе — только для себя
+  function pin(m: any) {
+    contextMessageId = null;
+    if (m.pinned) { void unpin(m); return; }
+    pinAsk = { m, all: canPinAll, both: true };
+  }
+  async function doPin() {
+    if (!pinAsk) return;
+    const { m, all, both } = pinAsk; pinAsk = null;
+    const scope = all && both ? 'all' : 'me';
+    const i = msgs.findIndex((x) => x.id === m.id);
+    if (i >= 0) msgs[i] = { ...msgs[i], pinned: true, pinned_me: scope === 'me' };
+    try { await api.post(`/api/chat/message/${m.id}/pin`, { pinned: true, scope }); } catch (e) { err = sendError(e); }
+    await loadPins(); pinIdx = 0;
+  }
+  async function unpin(m: any) {
+    const p = pins.find((x) => x.id === m.id), scope = p?.scope ?? (m.pinned_me ? 'me' : 'all');
+    pins = pins.filter((x) => x.id !== m.id);
+    const i = msgs.findIndex((x) => x.id === m.id);
+    if (i >= 0) msgs[i] = { ...msgs[i], pinned: false, pinned_me: false };
+    try { await api.post(`/api/chat/message/${m.id}/pin`, { pinned: false, scope }); } catch (e) { err = sendError(e); }
+    await loadPins();
+  }
+  async function unpinAll() {
+    if (!(await confirmBox(wt('ch_unpin_all_q', { n: pins.length }), { ok: wt('ch_unpin'), danger: true }))) return;
+    await api.post(`/api/chat/${encodeURIComponent(channel!)}/pins/clear`).catch(() => {});
+    pinsOpen = false;
+    msgs = msgs.map((m) => (m.pinned_me || (canPinAll && m.pinned) ? { ...m, pinned: false, pinned_me: false } : m));
+    await loadPins();
+  }
+  async function mute(on = !cur?.muted, sec = 0) {
+    await api.put(`/api/chat/${encodeURIComponent(channel!)}/mute`, { muted: on, for_sec: sec || undefined });
+    await loadChannels(); await refreshNotify();
+  }
+  async function clearHistory() {
+    if (!(await confirmBox(wt('ch_clear_q'), { ok: wt('ch_clear'), danger: true }))) return;
+    await api.post(`/api/chat/${encodeURIComponent(channel!)}/clear`).catch(() => {});
+    msgs = []; pins = []; cache.delete(channel!); void loadChannels();
+  }
+  function menuAct(a: string, sec?: number) {
+    if (a === 'mute') void mute(true, sec); else if (a === 'unmute') void mute(false);
+    else if (a === 'info' || a === 'leave') showInfo = true; else if (a === 'media') mediaTab = 'photo';
+    else if (a === 'pins') pinsOpen = true; else if (a === 'select') selMode = true;
+    else if (a === 'clear') void clearHistory();
+  }
+  // ссылка на портал (чат, сообщение, любой раздел) открывается здесь же, без новой вкладки
+  function internalRoute(href: string): string | null {
+    try {
+      const u = new URL(href, location.href);
+      if (u.origin !== location.origin) return null;
+      if (u.hash.startsWith('#/')) return u.hash.slice(1);
+      return u.pathname === '/' ? '/' : null;
+    } catch { return null; }
+  }
+  function openLink(e: MouseEvent, href: string) {
+    const r = internalRoute(href);
+    if (!r || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    jumpedFor = '';
+    go(r);
+  }
+  // голосовые чата по порядку — очередь общего плеера
+  const voiceItem = (m: any): VoiceItem => ({ id: m.file.id, msgId: m.id, channel: channel!, author: m.author, at: m.created_at, duration_ms: m.file.duration_ms, waveform: m.file.waveform });
+  const voiceQueue = () => msgs.filter((m) => m.file?.voice).map(voiceItem);
   async function search() {
     const t = sq.trim();
     results = t.length < 2 ? [] : (await api.get(`/api/chat/${encodeURIComponent(channel)}/search?q=${encodeURIComponent(t)}`)).messages;
@@ -526,7 +710,8 @@
   }
   const mine = (m: any) => m.user_id === app.user!.id;
   const canDel = (m: any) => mine(m) || (cur?.kind === 'group' ? canMod : app.user!.roles.some((r) => r === 'admin' || r === 'hr') && cur?.kind !== 'dm');
-  const canPin = (m: any) => !m.system && (cur?.kind === 'dm' || canMod);
+  // закрепить для себя может любой; «для всех» решается в вопросе
+  const canPin = (m: any) => !m.system && m.id > 0;
   const dayKey = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date(iso));
   const todayKey = () => dayKey(new Date().toISOString());
   // текст сообщения: разметка, ссылки, упоминания (подсвечиваются только реально отмеченные люди)
@@ -590,7 +775,7 @@
     {#if dragDepth > 0}<div class="ch-drop"><span><Icon name="file" />{wt('ch_drop')}</span></div>{/if}
     {#if selecting}
       <div class="ch-head ch-selbar">
-        <button class="ch-ib" type="button" title={wt('ch_close')} aria-label={wt('ch_close')} onclick={() => (sel = [])}><Icon name="close" /></button>
+        <button class="ch-ib" type="button" title={wt('ch_close')} aria-label={wt('ch_close')} onclick={() => { sel = []; selMode = false; }}><Icon name="close" /></button>
         <b class="ch-selcount">{wt('ch_selected_n', { n: sel.length })}</b>
         <span class="sp"></span>
         <button class="btn sm" type="button" onclick={copySelected}>{wt('ch_copy')}</button>
@@ -614,24 +799,36 @@
         {:else if cur?.kind === 'group'}<div class="ch-subtitle">{wt('ch_members_n', { n: members.length })} · {wt('ch_online_n', { n: onlineMembers })}</div>
         {:else if cur?.kind === 'dm' && dmPeer}<div class="ch-subtitle" class:ch-online={dmPeer.online}>{presenceLabel(dmPeer)}</div>{/if}
       </div>
+      {#if cur?.muted}<span class="ch-muted-ic" title={wt('ch_muted_forever')}><Icon name="mute" /></span>{/if}
       <button class="ch-ib" title={wt('ch_search')} aria-label={wt('ch_search')} onclick={() => (panel = panel === 'search' ? 'none' : 'search')}><Icon name="search" /></button>
-      <button class="ch-ib" title={wt('ch_pins')} aria-label={wt('ch_pins')} onclick={() => (panel = panel === 'pins' ? 'none' : 'pins')}>📌</button>
-      <button class="ch-ib" title={cur?.muted ? wt('ch_unmute') : wt('ch_mute')} aria-label={wt('ch_mute')} onclick={mute}>{cur?.muted ? '🔕' : '🔔'}</button>
-      <button class="ch-ib" title={wt('ch_members')} aria-label={wt('ch_members')} onclick={() => (showInfo = true)}>👥</button>
+      <button class="ch-ib ch-info-btn" title={cur?.kind === 'dm' ? wt('ch_view_profile') : wt('ch_chat_info')} aria-label={wt('ch_chat_info')} onclick={() => (showInfo = !showInfo)}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M15 4v16" /></svg></button>
+      <ChatMenu {cur} hasPins={pins.length > 0} onact={menuAct} />
     </div>
     {/if}
 
     {#if panel === 'search'}
       <div class="ch-panel"><input placeholder={wt('ch_search_ph')} bind:value={sq} oninput={search} />
         <div class="ch-res">{#each results as m (m.id)}<button onclick={() => jump(m.id)}><b>{m.author}</b> <span class="muted xs">{fmtDate(m.created_at)} {fmtTime(m.created_at)}</span><br />{plainText(m.body) || `📎 ${m.file?.name ?? ''}`}</button>{:else}{#if sq.trim().length >= 2}<p class="muted small">{wt('ch_none_found')}</p>{/if}{/each}</div></div>
-    {:else if panel === 'pins'}
-      <div class="ch-panel"><div class="ch-res">{#each pins as m (m.id)}<button onclick={() => jump(m.id)}><b>{m.author}</b> <span class="muted xs">{fmtDate(m.created_at)}</span><br />{plainText(m.body) || `📎 ${m.file?.name ?? ''}`}</button>{/each}</div></div>
-    {:else if pinned}
-      <button class="ch-pinbar" onclick={pinClick}>
-        {#if pins.length > 1}<span class="ch-pinsegs" aria-hidden="true">{#each pins.slice(0, 4) as _, i}<i class:on={i === Math.min(pinIdx, 3)}></i>{/each}</span>{/if}
-        <span class="ch-pintext"><b>{wt('ch_pinned_msg')}{pins.length > 1 ? ` #${Math.min(pinIdx, pins.length - 1) + 1}` : ''}</b><span>{plainText(pinned.body) || `📎 ${pinned.file?.name ?? ''}`}</span></span>
-      </button>
     {/if}
+    <VoiceBar onopen={(id, ch) => { if (ch === channel) void jump(id); else go(`/chat/${encodeURIComponent(ch)}?message=${id}`); }} />
+    {#if pinned && panel !== 'search'}
+      {@const pi = Math.min(pinIdx, pins.length - 1)}
+      <div class="ch-pinbar">
+        <span class="ch-pinsegs" aria-hidden="true">{#each pins.length > 1 ? pins.slice(0, 4) : [0] as _, i}<i class:on={i === Math.min(pi, 3)}></i>{/each}</span>
+        <button type="button" class="ch-pintext" onclick={pinClick}>
+          <b>{wt('ch_pinned_msg')}{pins.length > 1 ? ` #${pi + 1}` : ''}</b>
+          <span>{plainText(pinned.body) || (pinned.file?.voice ? wt('ch_pv_voice') : pinned.file?.name ?? (pinned.sticker ? wt('ch_pv_sticker') : ''))}</span>
+        </button>
+        {#if pins.length > 1}
+          <button type="button" class="ch-ib ch-pinlist" title={wt('ch_pins_all')} aria-label={wt('ch_pins_all')} onclick={() => (pinsOpen = true)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4l7 7-2.5.8L11 14.3l.7 3.2-1.5 1.5-3.2-3.2L3.5 19.3M7 13l4 4" /><path d="M15 16h6M15 19.5h6M17 12.5h4" /></svg>
+          </button>
+        {:else if pinned.scope === 'me' || canPinAll}
+          <button type="button" class="ch-ib ch-pinlist" title={wt('ch_unpin')} aria-label={wt('ch_unpin')} onclick={() => unpin(pinned)}><Icon name="close" /></button>
+        {/if}
+      </div>
+    {/if}
+    {#if pinsOpen}<PinsPanel {pins} canAll={canPinAll} onclose={() => (pinsOpen = false)} onjump={(id) => { pinsOpen = false; void jump(id); }} onunpin={(m) => unpin(m)} onclear={unpinAll} />{/if}
 
     <div class="ch-listwrap">
     <div class="ch-list" bind:this={box} onscroll={onListScroll}>
@@ -644,7 +841,7 @@
           <div class="ch-sys">{sysText(m.system)}</div>
         {:else}
           {@const cont = prev && !prev.system && prev.user_id === m.user_id && dayKey(prev.created_at) === dayKey(m.created_at) && !m.reply_to}
-          <div class="ch-m" class:me={mine(m)} class:cont class:hit={hit === m.id} class:ctx-selected={sel.includes(m.id)} data-id={m.id} role="group" aria-label={wt('ch_message')}>
+          <div class="ch-m" class:me={mine(m)} class:cont class:hit={hit === m.id} class:ctx-selected={sel.includes(m.id)} class:sending={m.sending} data-id={m.id} role="group" aria-label={wt('ch_message')}>
             {#if selecting}<span class="ch-check" class:on={sel.includes(m.id)} aria-hidden="true">{#if sel.includes(m.id)}<Icon name="check" />{/if}</span>{/if}
             {#if cont}<span class="sp-av"></span>{:else if !m.former}<a href="#/people/{m.user_id}?tab=profile" aria-label={m.author}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: m.bday }} size={36} /></a>{:else}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: false }} size={36} />{/if}
             <div class="ch-bub" class:sticker-bubble={!!m.sticker}>
@@ -663,7 +860,7 @@
                 <img class="ch-sticker-img" src={m.sticker.file_path} alt={m.sticker.emoji || wt('ch_pv_sticker')} />
               {/if}
               {#if m.file?.voice}
-                <VoicePlayer file={m.file} />
+                <VoicePlayer file={m.file} item={voiceItem(m)} queue={voiceQueue} />
               {:else if m.file}
                 {@const fs = filesOf(m)}
                 {@const imgs = fs.filter(isImg)}
@@ -682,15 +879,16 @@
               {#if m.body && !m.sticker}
                 {@const nodes = rich(m)}
                 <div class="ch-body">{@render richText(nodes)}</div>
-                {#if !m.file}{@const link = firstUrl(nodes)}{#if link}<LinkPreview url={link} />{/if}{/if}
+                {#if !m.file}{@const link = firstUrl(nodes)}{#if link && !internalRoute(link)}<LinkPreview url={link} />{/if}{/if}
               {/if}
               
               <!-- Время, пометка edit и галочки внутри пузыря в стиле Telegram -->
               <div class="ch-meta">
-                {#if m.pinned}<span>📌</span>{/if}
+                {#if m.pinned}<span class="ch-meta-pin" title={m.pinned_me ? wt('ch_pin_mine') : wt('ch_pinned_msg')}><Icon name="pin" /></span>{/if}
                 {#if m.edited_at}<span class="ch-edited">{wt('ch_edited')}</span>{/if}
                 <span>{fmtTime(m.created_at)}</span>
-                {#if mine(m) && (cur?.kind === 'group' || readers.length)}
+                {#if m.sending}<span class="ch-clock" title={wt('ch_sending')}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" /></svg></span>
+                {:else if mine(m) && (cur?.kind === 'group' || readers.length)}
                   {#if cur?.kind === 'dm'}<span class="tick" class:seen={readN(m) > 0}>{readN(m) ? '✓✓' : '✓'}</span>
                   {:else if cur?.kind === 'group'}
                     <span class="ch-read-wrap">
@@ -727,8 +925,8 @@
                 {#each EMOJIS as em}<button onclick={() => react(m, em)}>{em}</button>{/each}
               </div>
               {#if !archived && !peerGone}<button onclick={() => replyToMessage(m)} title={st('c_reply')}>↩</button>{/if}
-              {#if mine(m) && !m.system && !m.file}<button onclick={() => startEdit(m)} title={wt('ch_edit')}>✏️</button>{/if}
-              {#if canPin(m)}<button onclick={() => pin(m)} title={m.pinned ? wt('ch_unpin') : wt('ch_pin')}>📌</button>{/if}
+              {#if mine(m) && !m.system && !m.file}<button onclick={() => startEdit(m)} title={wt('ch_edit')}>✎</button>{/if}
+              {#if canPin(m)}<button onclick={() => pin(m)} title={m.pinned ? wt('ch_unpin') : wt('ch_pin')}><Icon name="pin" /></button>{/if}
               {#if !mine(m) && cur?.kind !== 'dm' && byId.get(m.user_id)}<button onclick={() => addMention(byId.get(m.user_id))} title={st('c_mention')}>＠</button>{/if}
               <button onclick={() => del(m)} title={st('c_del')}>✕</button>
             </div>
@@ -754,7 +952,7 @@
         {:else}
         {#if !archived && !peerGone}<button type="button" role="menuitem" onclick={() => { replyToMessage(contextMessage); contextMessageId = null; }}>↩ <span>{st('c_reply')}</span></button>{/if}
         {#if mine(contextMessage) && !contextMessage.file && !contextMessage.sticker && !archived}<button type="button" role="menuitem" onclick={() => { startEdit(contextMessage); contextMessageId = null; }}>✎ <span>{wt('ch_edit')}</span></button>{/if}
-        {#if canPin(contextMessage)}<button type="button" role="menuitem" onclick={() => { pin(contextMessage); contextMessageId = null; }}>⚲ <span>{contextMessage.pinned ? wt('ch_unpin') : wt('ch_pin')}</span></button>{/if}
+        {#if canPin(contextMessage)}<button type="button" role="menuitem" onclick={() => pin(contextMessage)}>⚲ <span>{contextMessage.pinned ? wt('ch_unpin') : wt('ch_pin')}</span></button>{/if}
         <button type="button" role="menuitem" onclick={() => copyMessageText(contextMessage)}>▢ <span>{wt('ch_copy_text')}</span></button>
         <button type="button" role="menuitem" onclick={() => copyMessageLink(contextMessage)}>↗ <span>{wt('ch_copy_link')}</span></button>
         {#if forwardable(contextMessage)}<button type="button" role="menuitem" onclick={() => { fwdIds = [contextMessage.id]; contextMessageId = null; }}>➦ <span>{wt('ch_forward')}</span></button>{/if}
@@ -811,33 +1009,7 @@
             {/each}
           </div>
         {/if}
-        {#if showStickers}
-          <div class="ch-stickers-pop">
-            <div class="ch-stickers-tabs">
-              {#each stickerPacks as p, idx}
-                <button class="ch-stickers-tab" class:on={currentPackIdx === idx} onclick={() => (currentPackIdx = idx)}>
-                  {p.title}
-                </button>
-              {/each}
-            </div>
-            {#if stickerPacks[currentPackIdx]}
-              <div class="ch-stickers-grid">
-                {#each stickerPacks[currentPackIdx].stickers as s}
-                  <button class="ch-sticker-btn" title={s.emoji} onclick={() => sendSticker(s)}>
-                    <img src={s.file_path} alt={s.emoji} />
-                  </button>
-                {/each}
-              </div>
-            {/if}
-            <div class="ch-stickers-import">
-              <input bind:value={tgUrl} placeholder="t.me/addstickers/название" onkeydown={(e) => { if (e.key === 'Enter') importTgPack(); }} />
-              <button class="btn sm" disabled={tgImporting || !tgUrl.trim()} onclick={importTgPack}>
-                {tgImporting ? '...' : '+ TG Пак'}
-              </button>
-            </div>
-          </div>
-        {/if}
-        <p class="muted xs">{app.lang === 'uz' ? 'Xabarlar yuborilishidan oldin chat qoidalariga muvofiq tekshiriladi.' : 'Перед отправкой сообщения проверяются по правилам чата.'}</p>
+        {#if emojiOpen}<EmojiPanel onemoji={insertEmoji} onsticker={sendSticker} onclose={() => (emojiOpen = false)} />{/if}
         {#if hasSel && !editingMsg?.sticker}
           <div class="ch-fmt" role="toolbar" aria-label={wt('ch_format')}>
             <button type="button" title="Ctrl+B" onmousedown={(e) => { e.preventDefault(); mark('**'); }}><b>B</b></button>
@@ -858,9 +1030,9 @@
         {:else}
         <div class="ch-in">
           <input type="file" class="sr" multiple bind:this={fileIn} onchange={attach} accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.mp3,.ogg,.wav,.mp4,.webm,.m4a" />
-          <button class="ch-ib" type="button" title={wt('ch_attach')} aria-label={wt('ch_attach')} disabled={uploading} onclick={() => fileIn?.click()}>{uploading ? '…' : '📎'}</button>
-          <button class="ch-ib" class:on={showStickers} type="button" title={wt('ch_stickers_t')} aria-label={wt('ch_stickers_t')} onclick={toggleStickers}>🎨</button>
+          <button class="ch-ib ch-clip" type="button" title={wt('ch_attach')} aria-label={wt('ch_attach')} disabled={uploading} onclick={() => fileIn?.click()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-2.8-2.8l7.8-7.8" /></svg></button>
           <textarea bind:this={ta} bind:value={text} placeholder={st('c_ph')} maxlength="4096" rows="1" oninput={onInput} onkeydown={onKey} onpaste={onPaste}></textarea>
+          <button class="ch-ib ch-emoji-btn" class:on={emojiOpen} type="button" title={wt('ch_emoji')} aria-label={wt('ch_emoji')} onclick={() => (emojiOpen = !emojiOpen)}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01" /></svg></button>
           {#if !editingMsg && !text.trim() && !pending.length && canRecord()}
             <button class="ch-mic" type="button" title={wt('ch_voice')} aria-label={wt('ch_voice')} disabled={uploading} onclick={startVoice}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
@@ -899,9 +1071,24 @@
 </dialog>
 {#if mediaTab && channel}<ChatMedia channel={channel} start={mediaTab} onclose={() => (mediaTab = null)} onjump={(id) => { mediaTab = null; showInfo = false; void jump(id); }} onphotos={(items, i) => openGallery(items, i)} />{/if}
 
-{#snippet richText(nodes: RichNode[])}{#each nodes as n}{#if n.t === 'text'}{n.s}{:else if n.t === 'url'}<a class="ch-link" href={n.href} target="_blank" rel="noopener noreferrer">{n.s}</a>{:else if n.t === 'mn'}<span class="mn">{n.s}</span>{:else if n.t === 'code'}<code class="ch-code">{n.s}</code>{:else if n.t === 'pre'}<pre class="ch-pre">{n.s}</pre>{:else if n.t === 'b'}<b>{@render richText(n.c)}</b>{:else if n.t === 'i'}<i>{@render richText(n.c)}</i>{:else if n.t === 's'}<s>{@render richText(n.c)}</s>{:else if n.t === 'spoiler'}<span class="ch-spoiler" role="button" tabindex="0" title={wt('ch_fmt_spoiler')} onclick={(e) => e.currentTarget.classList.add('open')} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.currentTarget.classList.add('open'); }}>{@render richText(n.c)}</span>{/if}{/each}{/snippet}
+{#snippet richText(nodes: RichNode[])}{#each nodes as n}{#if n.t === 'text'}{n.s}{:else if n.t === 'url'}<a class="ch-link" href={n.href} target={internalRoute(n.href ?? n.s) ? undefined : '_blank'} rel="noopener noreferrer" onclick={(e) => openLink(e, n.href ?? n.s)}>{n.s}</a>{:else if n.t === 'mn'}<span class="mn">{n.s}</span>{:else if n.t === 'code'}<code class="ch-code">{n.s}</code>{:else if n.t === 'pre'}<pre class="ch-pre">{n.s}</pre>{:else if n.t === 'b'}<b>{@render richText(n.c)}</b>{:else if n.t === 'i'}<i>{@render richText(n.c)}</i>{:else if n.t === 's'}<s>{@render richText(n.c)}</s>{:else if n.t === 'spoiler'}<span class="ch-spoiler" role="button" tabindex="0" title={wt('ch_fmt_spoiler')} onclick={(e) => e.currentTarget.classList.add('open')} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.currentTarget.classList.add('open'); }}>{@render richText(n.c)}</span>{/if}{/each}{/snippet}
 
 <svelte:window onkeydown={(e) => { if (e.key !== 'Escape') return; if (recording) cancelVoice(); else if (sel.length && !fwdIds && !delAsk) sel = []; }} />
+{#if pinAsk}
+  <div class="ch-modal-back" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) pinAsk = null; }}>
+    <div class="ch-modal" role="dialog" aria-modal="true" aria-label={wt('ch_pin')}>
+      <h4>{wt('ch_pin_q_title')}</h4>
+      <p>{wt('ch_pin_q')}</p>
+      {#if pinAsk.all}
+        <label class="ch-chk"><input type="checkbox" bind:checked={pinAsk.both} />{cur?.kind === 'dm' ? wt('ch_pin_for_peer', { n: label(cur) }) : wt('ch_pin_for_all')}</label>
+      {:else}<p class="muted small">{wt('ch_pin_only_me_note')}</p>{/if}
+      <div class="ch-modal-acts">
+        <button class="btn sm" type="button" onclick={() => (pinAsk = null)}>{st('c_cancel')}</button>
+        <button class="btn sm grad" type="button" onclick={doPin}>{wt('ch_pin')}</button>
+      </div>
+    </div>
+  </div>
+{/if}
 {#if fwdIds}<ForwardDialog {channels} ids={fwdIds} onclose={() => (fwdIds = null)} ondone={forwardDone} />{/if}
 {#if delAsk}
   <div class="ch-dlgwrap" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) delAsk = null; }}>

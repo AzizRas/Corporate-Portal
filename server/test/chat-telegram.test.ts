@@ -208,3 +208,41 @@ test('Пересылка пачкой, удаление у себя и у все
   const lid = (await send(op1, 'POST', `/api/chat/${ch}`, { body: long })).json().id;
   assert.equal((await get(op1, `/api/chat/${ch}`)).json().messages.find((m: any) => m.id === lid).body.length, 4096);
 });
+
+test('Быстрый чат: события несут сообщение, закрепить «для себя», выключить на время, очистить историю, прочитано без перезапроса', async () => {
+  const { chatBus } = await import('../src/modules/chat.js');
+  const events: any[] = []; const on = (e: any) => events.push(e);
+  chatBus.on(`chat:${ch}`, on);
+  const id = (await send(op1, 'POST', `/api/chat/${ch}`, { body: 'быстро', client_id: 'tmp-1' })).json().id;
+  await send(op2, 'POST', `/api/chat/message/${id}/react`, { emoji: '👍' });
+  chatBus.off(`chat:${ch}`, on);
+  const nm = events.find((e) => e.type === 'new_msg' && e.messageId === id);
+  assert.equal(nm.message.body, 'быстро'); assert.equal(nm.client_id, 'tmp-1', 'отправитель узнаёт своё сообщение');
+  const rx = events.find((e) => e.type === 'reaction' && e.messageId === id);
+  assert.deepEqual(rx.message.reactions.map((r: any) => [r.emoji, r.users.length]), [['👍', 1]]);
+  // прочитано
+  assert.equal((await send(op2, 'POST', `/api/chat/${ch}/read`, { last_id: id })).statusCode, 200);
+  // закрепить для себя: видно только мне; «для всех» в личке — обоим
+  assert.equal((await send(op2, 'POST', `/api/chat/message/${id}/pin`, { pinned: true, scope: 'me' })).json().scope, 'me');
+  const p2 = (await get(op2, `/api/chat/${ch}/pins`)).json();
+  assert.ok(p2.messages.some((m: any) => m.id === id && m.scope === 'me'));
+  assert.ok(!(await get(op1, `/api/chat/${ch}/pins`)).json().messages.some((m: any) => m.id === id), 'у собеседника не закреплено');
+  assert.ok((await get(op2, `/api/chat/${ch}`)).json().messages.find((m: any) => m.id === id).pinned_me);
+  await send(op2, 'POST', `/api/chat/message/${id}/pin`, { pinned: false, scope: 'me' });
+  assert.ok(!(await get(op2, `/api/chat/${ch}/pins`)).json().messages.some((m: any) => m.id === id));
+  // на время
+  const r = (await send(op2, 'PUT', `/api/chat/${ch}/mute`, { muted: true, for_sec: 3600 })).json();
+  assert.ok(r.until);
+  let c = (await get(op2, '/api/chat/channels')).json().channels.find((x: any) => x.id === ch);
+  assert.equal(c.muted, true); assert.ok(c.muted_until);
+  await pool.query(`UPDATE notify_prefs SET mute_until = jsonb_build_object($2::text, (now() - interval '1 minute')::text) WHERE user_id=$1`, [await uid('op2'), ch]);
+  c = (await get(op2, '/api/chat/channels')).json().channels.find((x: any) => x.id === ch);
+  assert.equal(c.muted, false, 'срок вышел — уведомления снова включены');
+  await send(op2, 'PUT', `/api/chat/${ch}/mute`, { muted: true });
+  assert.equal((await get(op2, '/api/chat/channels')).json().channels.find((x: any) => x.id === ch).muted_until, null, 'навсегда');
+  await send(op2, 'PUT', `/api/chat/${ch}/mute`, { muted: false });
+  // очистить у себя
+  assert.equal((await send(op2, 'POST', `/api/chat/${ch}/clear`)).statusCode, 200);
+  assert.equal((await get(op2, `/api/chat/${ch}`)).json().messages.length, 0);
+  assert.ok((await get(op1, `/api/chat/${ch}`)).json().messages.length > 0, 'у собеседника история на месте');
+});

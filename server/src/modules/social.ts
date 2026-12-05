@@ -4,7 +4,7 @@ import { q } from '../db.js';
 import { requireAuth, type AuthUser } from '../auth.js';
 import { bdaySql } from '../notify.js';
 import { tzDate } from '../settings.js';
-import { channelsFor } from '../chat-core.js';
+import { isMuted, channelsFor } from '../chat-core.js';
 import { SYSTEM_USER_SQL, externalRootOf, orgNodes, subtreeIds } from '../org-core.js';
 
 export { channelsFor } from '../chat-core.js';
@@ -58,8 +58,8 @@ export async function socialRoutes(app: FastifyInstance) {
   app.get('/api/notify', auth, async (req) => {
     const u = req.user!;
     const chans = (await channelsFor(u)).filter((c) => !c.archived);
-    const prefs = (await q(`SELECT chat,mentions,news,to_char(quiet_from,'HH24:MI') AS quiet_from,to_char(quiet_to,'HH24:MI') AS quiet_to,muted FROM notify_prefs WHERE user_id=$1`, [u.id])).rows[0]
-      ?? { chat: true, mentions: true, news: true, quiet_from: null, quiet_to: null, muted: [] };
+    const prefs = (await q(`SELECT chat,mentions,news,to_char(quiet_from,'HH24:MI') AS quiet_from,to_char(quiet_to,'HH24:MI') AS quiet_to,muted,mute_until FROM notify_prefs WHERE user_id=$1`, [u.id])).rows[0]
+      ?? { chat: true, mentions: true, news: true, quiet_from: null, quiet_to: null, muted: [], mute_until: {} };
     // для каналов без отметки о прочтении начинаем с последнего сообщения, чтобы не завалить историей
     await q(
       `INSERT INTO chat_reads(user_id,channel,last_id)
@@ -72,7 +72,7 @@ export async function socialRoutes(app: FastifyInstance) {
         WHERE r.user_id=$1 AND r.channel = ANY($2::text[]) GROUP BY r.channel`, [u.id, chans.map((c) => c.id)]);
     const chat: Record<string, { n: number; mentions: number; muted?: boolean }> = {};
     for (const r of un.rows) {
-      const muted = !prefs.chat || prefs.muted.includes(r.channel);
+      const muted = !prefs.chat || isMuted(prefs, r.channel);
       // отключённый чат считает только упоминания
       const n = muted ? r.mentions : r.n;
       if (n > 0) chat[r.channel] = { n, mentions: r.mentions, muted };
