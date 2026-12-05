@@ -15,7 +15,7 @@
   let d: any = $state(null), failed = $state(false);
   let panel: any = $state(null), panelTo = $state(0), panelNote = $state('');
   let reject: null | { pid: number; from: number; to: number } = $state(null), rejReason = $state(0), rejNote = $state('');
-  let adding = $state(false), batchFirst = $state(false), matches: any = $state(null), closing = $state(false), closeNote = $state(''), over = $state(0);
+  let adding = $state(false), batchFirst = $state(false), closing = $state(false), closeNote = $state(''), over = $state(0);
   type ReviewRow = { pipeline_id: number; applicant_id: number; first_name: string; last_name: string; has_resume: boolean; has_text: boolean; result: any; reviewed_at: string | null; stale: boolean };
   let aiRows = $state<ReviewRow[]>([]), aiOpen = $state(false), aiBusy = $state(false), aiProgress = $state(''), aiError = $state('');
   let aiDestroyed = false;
@@ -87,7 +87,7 @@
   }
   load();
   // live: reload on any hiring change unless a form is open here (it would lose what is typed); the 30 s timer catches up after
-  const idle = () => !panel && !removing && !reject && !gm && !sub && !lateNote && !adding && !matches && !closing && !ask;
+  const idle = () => !panel && !removing && !reject && !gm && !sub && !lateNote && !adding && !closing && !ask;
   onHireChange(() => { if (idle()) void load(); });
   const timer = setInterval(() => { if (idle()) load(); }, 30000);
   onDestroy(() => { aiDestroyed = true; clearInterval(timer); dismiss(undoToast); });
@@ -279,14 +279,6 @@
     const uid = Number((e.currentTarget as HTMLSelectElement).value); if (!uid) return;
     try { await api.put(`/api/hire/vacancies/${id}/members/${uid}`, { role: 'recruiter' }); await load(); } catch (x) { toast(errText(x), true); }
   }
-  async function openMatches() { try { matches = await api.get(`/api/hire/vacancies/${id}/matches`); } catch (e) { toast(errText(e), true); } }
-  async function asCandidate(uid: number) {
-    try {
-      const a = await api.post(`/api/hire/applicants/from-user/${uid}`);
-      try { await api.post(`/api/hire/vacancies/${id}/applicants`, { applicant_id: a.applicant.id }); } catch (e: any) { if (e?.code !== 'already') throw e; }
-      matches = null; await load();
-    } catch (e) { toast(errText(e), true); }
-  }
   // перетаскивание мышью; на телефоне основной путь — панель карточки
   function drop(e: DragEvent, sid: number | string) {
     e.preventDefault(); over = 0;
@@ -396,7 +388,7 @@
         {#if !asked('delete')}<button class="btn sm danger" onclick={() => { ask = 'delete'; askText = ''; }}>{askTitle('delete')}</button>{/if}
       {/if}
       {#if manage}
-        {#if d.vacancy.state !== 'closed'}<button class="btn grad sm" onclick={() => { batchFirst = false; adding = true; }}>+ {ht('hAddCand')}</button><button class="btn sm" onclick={() => { batchFirst = true; adding = true; }}>{app.lang === 'uz' ? 'Rezyumelarni yuklash' : 'Загрузить резюме'}</button><button class="btn sm" onclick={openAiReviews}>{app.lang === 'uz' ? 'Barcha nomzodlarni tahlil qilish' : 'Анализировать всех кандидатов'}</button><button class="btn sm" onclick={openMatches} title={app.lang === 'uz' ? 'Kompaniya xodimlaridan shu lavozimni maqsad qilganlar va ularning tayyorligi — birini nomzod qilib qo‘shish mumkin' : 'Сотрудники компании, которые метят на эту должность, и их готовность — любого можно добавить кандидатом'}>{ht('hMatches')}</button>{/if}
+        {#if d.vacancy.state !== 'closed'}<button class="btn grad sm" onclick={() => { batchFirst = false; adding = true; }}>+ {ht('hAddCand')}</button><button class="btn sm" onclick={() => { batchFirst = true; adding = true; }}>{app.lang === 'uz' ? 'Rezyumelarni yuklash' : 'Загрузить резюме'}</button><button class="btn sm" onclick={openAiReviews}>{app.lang === 'uz' ? 'Barcha nomzodlarni tahlil qilish' : 'Анализировать всех кандидатов'}</button>{/if}
         {#if d.vacancy.state === 'open'}<button class="btn sm" onclick={() => stateAct('hold')}>{ht('hPause')}</button>{/if}
         {#if d.vacancy.state === 'hold'}<button class="btn sm" onclick={() => stateAct('resume')}>{ht('hResume')}</button>{/if}
         {#if d.vacancy.state !== 'closed'}<button class="btn sm danger" onclick={() => (closing = true)}>{ht('hClose')}</button>{:else}<button class="btn sm" onclick={() => stateAct('reopen')}>{ht('hReopen')}</button>{/if}
@@ -668,16 +660,6 @@
 
 {#if adding}<AddCandidate vacancyId={id} {batchFirst} onclose={() => (adding = false)} ondone={() => { adding = false; load(); }} />{/if}
 
-{#if matches}
-  <Modal onclose={() => (matches = null)} wide>
-    <div class="stack"><h2>{ht('hMatches')}</h2><h3 class="card-title">{ht('hInternalMatch')}</h3>
-      {#each matches.internal as m}
-        <div class="row u-ed7b3d8"><div class="u-97445a8"><b>{m.user.name}</b><div class="muted small">{m.pct != null ? `${ht('hReadiness')}: ${m.pct}%` : ht('hNoData')}</div></div>
-          {#if !m.on_vacancy}<button class="btn sm grad" onclick={() => asCandidate(m.user.id)}>{ht('hAsCand')}</button>{/if}</div>
-      {:else}<p class="muted">{ht('hNoInternal')}</p>{/each}
-      <div class="row u-455f8cc"><button class="btn" onclick={() => (matches = null)}>{ht('hCancel')}</button></div></div>
-  </Modal>
-{/if}
 
 <style>
   .ai-results { display:grid; gap:8px; max-height:55vh; overflow:auto; }
