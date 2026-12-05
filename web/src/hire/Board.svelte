@@ -180,7 +180,7 @@
       const kind = c.flow_step === 'resume' ? 'resume' : c.flow_step === 'interview' ? 'hire' : '';
       if (!kind) { toast(uz() ? 'Rahbarga rezyume bosqichidan yoki suhbatdan keyin yuboriladi.' : 'Руководителю передают резюме (из «Резюме»/«Подходят») или кандидата после собеседования.', true); return; }
       if (!d.head) { toast(uz() ? 'Vakansiyada qaror qabul qiluvchi rahbar belgilanmagan.' : 'У вакансии не указан руководитель, который принимает решение.', true); return; }
-      sub = { c, kind }; subText = note; return;
+      sub = { c, kind }; subText = note; subOutcome = ''; return;
     }
     // «Резюме» ↔ «Подходят»: only the category changes (same as «В подходящие» in the candidate card)
     if (c.flow_step === 'resume' && (to === 'match' || to === 'resume')) {
@@ -241,12 +241,12 @@
     try { await api.post(`/api/hire/vacancies/${id}/guided`, { hiring_manager_id: Number(convHead) }); conv = null; toast(uz() ? 'Vakansiya yangi jarayonga o‘tkazildi' : 'Вакансия переведена на новый процесс'); await load(); }
     catch (x) { toast(errText(x), true); } finally { convBusy = false; }
   }
-  let sub: null | { c: any; kind: 'resume' | 'hire' } = $state(null), subText = $state(''), subBusy = $state(false);
+  let sub: null | { c: any; kind: 'resume' | 'hire' } = $state(null), subText = $state(''), subOutcome = $state(''), subBusy = $state(false);
   async function sendToHead(e: Event) {
     e.preventDefault(); if (!sub || subBusy) return; subBusy = true;
     const c = sub.c;
     try {
-      await api.post(`/api/hire/pipeline/${c.id}/approval`, { reviewer_id: d.head.id, summary: subText.trim(), kind: sub.kind });
+      await api.post(`/api/hire/pipeline/${c.id}/approval`, { reviewer_id: d.head.id, summary: subText.trim(), kind: sub.kind, interview_outcome: sub.kind === 'hire' ? subOutcome.trim() : undefined });
       sub = null; toast(`${fullName(c)} → ${d.head.name}`);
     } catch (x) {
       const code = x instanceof ApiError ? x.code : '';
@@ -580,6 +580,7 @@
       <h2>{fullName(sub.c)} → {uz() ? 'Rahbar qarori' : 'Решение руководителя'}</h2>
       {#if sub.kind === 'resume'}<p>{uz() ? 'Rahbar rezyume va AI tahlilini ko‘rib, suhbatga chaqirish yoki chaqirmaslikni hal qiladi. Tasdiqlansa, nomzod «Qo‘ng‘iroq» bosqichiga o‘tadi.' : 'Руководитель посмотрит резюме и анализ ИИ и решит, приглашать ли на собеседование. Если да — кандидат перейдёт в «Звонок».'}</p>{/if}
       <p class="muted">{uz() ? 'Qarorni qabul qiladi' : 'Решение примет'}: <b>{d.head.name}</b><br />{uz() ? 'Nomzod rahbarning «Mening qarorlarim» ro‘yxatida paydo bo‘ladi, u yerda tasdiqlanadi yoki rad etiladi.' : 'Кандидат появится в списке «Мои решения» руководителя — там его одобрят или откажут.'}</p>
+      {#if sub.kind === 'hire'}<label class="f">{uz() ? 'Suhbat natijasi' : 'Итог собеседования'} *<textarea bind:value={subOutcome} required maxlength="2000" placeholder={uz() ? 'Suhbat qanday o‘tdi: bilimi, muloqoti, savollarga javoblari…' : 'Как прошло собеседование: знания, общение, ответы на вопросы…'}></textarea></label>{/if}
       <label class="f">{sub.kind === 'resume' ? (uz() ? 'Rahbar uchun izoh' : 'Комментарий для руководителя') : (uz() ? 'HR xulosasi' : 'Заключение HR')} *<textarea bind:value={subText} required maxlength="4000" placeholder={uz() ? 'Nega tavsiya qilasiz: tajriba, suhbat natijasi, maosh kutilmasi…' : 'Почему рекомендуете: опыт, итог собеседования, ожидания по зарплате…'}></textarea></label>
       <div class="row u-455f8cc"><button type="button" class="btn" onclick={() => (sub = null)}>{ht('hCancel')}</button><button class="btn grad" disabled={subBusy}>{uz() ? 'Rahbarga yuborish' : 'Отправить руководителю'}</button></div>
     </form>

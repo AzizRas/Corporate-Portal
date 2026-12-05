@@ -79,6 +79,21 @@ export async function hireApprovalRoutes(app: FastifyInstance) {
       if (p.guided) {
         if (!hasRole(req.user!,'hr')) return {error:'forbidden',code:403};
         if (p.flow_step !== (kind === 'resume' ? 'resume' : 'interview')) return {error:'guided_workflow',code:409};
+        // the board's «Решение руководителя»: HR writes how the interview went in the same form — the meeting is marked held
+        const ivOutcome = typeof b.interview_outcome === 'string' ? b.interview_outcome.trim().slice(0, 2000) : '';
+        if (kind === 'hire' && ivOutcome) {
+          const held = (await c.query(`UPDATE hire_interviews SET status='done',outcome=$2 WHERE pipeline_id=$1 AND status='planned' AND kind<>'phone' RETURNING id`, [pid, ivOutcome])).rows.length;
+          if (!held) {
+            const last = (await c.query(`SELECT id FROM hire_interviews WHERE pipeline_id=$1 AND status='done' AND kind<>'phone' ORDER BY starts_at DESC LIMIT 1`, [pid])).rows[0];
+            if (last) await c.query('UPDATE hire_interviews SET outcome=$2 WHERE id=$1', [last.id, ivOutcome]);
+            else {
+              const iv = (await c.query(`INSERT INTO hire_interviews(pipeline_id,starts_at,duration_min,place,link,note,created_by,kind,status,outcome)
+                VALUES($1,now(),60,'','','',$2,'office','done',$3) RETURNING id`, [pid, me, ivOutcome])).rows[0].id;
+              await c.query('INSERT INTO hire_interview_people(interview_id,user_id) VALUES($1,$2)', [iv, me]);
+            }
+          }
+          await c.query(`INSERT INTO hire_flow_log(pipeline_id,step,note,by_id) VALUES($1,'interview_done',$2,$3)`, [pid, ivOutcome, me]);
+        }
         if (kind === 'hire' && (!(await c.query(`SELECT 1 FROM hire_interviews WHERE pipeline_id=$1 AND kind<>'phone' AND status='done' AND length(trim(outcome))>0`,[pid])).rows.length
           || (await c.query(`SELECT 1 FROM hire_interviews WHERE pipeline_id=$1 AND status='planned'`,[pid])).rows.length)) return {error:'interview_required',code:409};
         if (p.hiring_head_id !== reviewer || !(await c.query(`SELECT 1 FROM user_roles r JOIN users u ON u.id=r.user_id
