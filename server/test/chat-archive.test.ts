@@ -71,3 +71,20 @@ test('Пересылка: со скрытым именем отправител�
   assert.equal(msgs.find((m: any) => m.id === b).fwd_from ?? null, null);
   assert.equal(msgs.find((m: any) => m.id === b).body, 'исходное');
 });
+
+test('«Избранное»: источники — «Мои заметки» первыми, затем авторы пересланного; чужим и не-избранному нельзя', async () => {
+  const op1 = await login('op1'), op2 = await login('op2');
+  const saved = (await get(op1, '/api/chat/channels')).json().channels.find((c: any) => c.kind === 'saved').id;
+  await send(op1, 'POST', `/api/chat/${encodeURIComponent(saved)}`, { body: 'своя заметка' });
+  const dm = (await send(op1, 'POST', '/api/chat/dm', { user_id: await uid('op2') })).json().channel;
+  const id = (await send(op2, 'POST', `/api/chat/${encodeURIComponent(dm)}`, { body: 'для сохранения' })).json().id;
+  await send(op1, 'POST', '/api/chat/forward', { ids: [id], to: saved });
+  const r = await get(op1, `/api/chat/${encodeURIComponent(saved)}/saved-sources`);
+  assert.equal(r.statusCode, 200);
+  const src = r.json().sources;
+  assert.equal(src[0].src, '', 'свои заметки первыми');
+  const fromOp2 = src.find((x: any) => x.src && x.body === 'для сохранения');
+  assert.ok(fromOp2 && fromOp2.user_id === await uid('op2'));
+  assert.equal((await get(op2, `/api/chat/${encodeURIComponent(saved)}/saved-sources`)).statusCode, 404);
+  assert.equal((await get(op1, `/api/chat/${encodeURIComponent(dm)}/saved-sources`)).statusCode, 404);
+});

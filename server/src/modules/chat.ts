@@ -772,6 +772,20 @@ export async function chatRoutes(app: FastifyInstance) {
     return { ok: true };
   });
   // «Пометить как непрочитанное»: чат получает метку в списке, пока его снова не откроют
+  /* «Избранное», как в Telegram: от кого сохранены сообщения («Мои заметки» — свои, без пересылки), с последним сообщением */
+  app.get('/api/chat/:ch/saved-sources', auth, async (req, reply) => {
+    const ch = (req.params as any).ch, u = req.user!;
+    const c = await chatAccess(u, ch);
+    if (!c || c.kind !== 'saved') return err(reply, 404, 'not_found');
+    const r = await q(`SELECT x.src, x.n, x.at, x.body, u.id AS user_id, u.avatar_v FROM (
+        SELECT COALESCE(m.fwd_from,'') AS src, count(*)::int AS n, max(m.created_at) AS at, (array_agg(COALESCE(NULLIF(m.body,''), f.name, '') ORDER BY m.id DESC))[1] AS body
+          FROM chat_messages m LEFT JOIN LATERAL (SELECT name FROM chat_files cf WHERE cf.message_id=m.id ORDER BY cf.id LIMIT 1) f ON true
+         WHERE m.channel=$1 AND m.system IS NULL AND m.thread_id IS NULL AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$2)
+         GROUP BY 1) x
+      LEFT JOIN LATERAL (SELECT id, avatar_v FROM users WHERE name=x.src AND x.src<>'' ORDER BY active DESC, id LIMIT 1) u ON true
+      ORDER BY (x.src='') DESC, x.at DESC LIMIT 200`, [ch, u.id]);
+    return { sources: r.rows.map((x) => ({ src: x.src, n: x.n, at: x.at, body: String(x.body ?? '').slice(0, 140), user_id: x.user_id ?? null, avatar_v: x.avatar_v ?? 0 })) };
+  });
   app.post('/api/chat/:ch/archive-me', auth, async (req, reply) => {
     const ch = (req.params as any).ch, u = req.user!;
     if (!(await chatAccess(u, ch))) return err(reply, 403, 'forbidden');
