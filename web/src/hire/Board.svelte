@@ -5,7 +5,7 @@
   import Modal from '../components/Modal.svelte';
   import { confirmBox } from '../lib/dialog.svelte';
   import { onHireChange } from './live.svelte';
-  import { hs, isRec, toast, errText, ht, hg, fullName, posName, fmtD, fmtDT, extraLabel, extraHref } from './store.svelte';
+  import { hs, isRec, toast, dismiss, errText, ht, hg, fullName, posName, fmtD, fmtDT, extraLabel, extraHref } from './store.svelte';
   import { hn } from './h18n';
   import AddCandidate from './AddCandidate.svelte';
   import ResumeView from './ResumeView.svelte';
@@ -90,7 +90,7 @@
   const idle = () => !panel && !removing && !reject && !gm && !sub && !lateNote && !adding && !matches && !closing && !ask;
   onHireChange(() => { if (idle()) void load(); });
   const timer = setInterval(() => { if (idle()) load(); }, 30000);
-  onDestroy(() => { aiDestroyed = true; clearInterval(timer); });
+  onDestroy(() => { aiDestroyed = true; clearInterval(timer); dismiss(undoToast); });
   async function loadAiReviews() {
     const result = await api.get<{ reviews: ReviewRow[] }>(`/api/hire/vacancies/${id}/ai-reviews`);
     aiRows = result.reviews;
@@ -165,7 +165,10 @@
     } catch (e: any) { toast(e?.code === 'stale' ? ht('hStale') : errText(e), true); }
     await load();
   }
+  // the «Отменить» toast of the last move: gone once anything else is moved (the undo would no longer apply) or the vacancy is closed
+  let undoToast = 0;
   function askMove(c: any, to: any, note = '') {
+    dismiss(undoToast);
     if (to === c.col) return;
     if (guided) return askGuided(c, to, note);
     const st = d.statuses.find((s: any) => s.id === to);
@@ -207,10 +210,11 @@
       gm = null;
       const text = `${fullName(c)} → ${hn(stOf(m.to))}`;
       // nothing was asked: offer to add a comment or take the move back (the server allows it for r.undo seconds)
-      if (r.undo) toast(text, false, [
+      dismiss(undoToast);
+      if (r.undo) undoToast = toast(text, false, [
         { label: uz() ? 'Izoh qo‘shish' : 'Добавить комментарий', run: () => { lateNote = { c, log: r.log_id }; lateText = ''; } },
         { label: uz() ? 'Bekor qilish' : 'Отменить', run: () => void undo(c, r.log_id) },
-      ], r.undo * 1000 - 5000);
+      ], Math.min(15000, r.undo * 1000 - 5000));
       else toast(text);
     } catch (e) {
       const code = e instanceof ApiError ? e.code : '';

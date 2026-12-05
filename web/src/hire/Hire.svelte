@@ -44,7 +44,8 @@
 <div class="toasts hire-toasts" role="status" aria-live="polite">
   {#each hs.toasts as t (t.id)}
     {#if t.actions?.length}
-      <div class="toast acts">{t.text}<span class="ta">{#each t.actions as a}<button type="button" class="btn sm" onclick={() => { dismiss(t.id); a.run(); }}>{a.label}</button>{/each}</span></div>
+      <div class="toast acts">{t.text}<span class="ta">{#each t.actions as a}<button type="button" class="btn sm" onclick={() => { dismiss(t.id); a.run(); }}>{a.label}</button>{/each}</span>
+        <button type="button" class="tx" aria-label={app.lang === 'uz' ? 'Yopish' : 'Закрыть'} title={app.lang === 'uz' ? 'Yopish' : 'Закрыть'} onclick={() => dismiss(t.id)}>×</button></div>
     {:else}<button type="button" class="toast" class:bad={t.bad} onclick={() => dismiss(t.id)}>{t.text}</button>{/if}
   {/each}
 </div>
@@ -56,4 +57,7 @@
   .hire-toasts { z-index: 1900; }
   .toast.acts { cursor: default; gap: 10px; }
   .ta { display: flex; gap: 8px; flex-wrap: wrap; }
+  .toast.acts { position: relative; padding-right: 36px; }
+  .tx { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border: 0; border-radius: 7px; background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; }
+  .tx:hover { background: var(--card-2); color: var(--text); }
 </style>
