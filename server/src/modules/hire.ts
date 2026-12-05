@@ -129,13 +129,17 @@ const hiddenFrom = async (u: AuthUser, candidateUserId: number | null) => {
   const e = (await q('SELECT node_id,manager_id FROM users WHERE id=$1', [candidateUserId])).rows[0];
   return !!e && (e.manager_id === u.id || (e.node_id != null && u.branch_nodes.includes(e.node_id)));
 };
+// hired from outside, not an employee applying inside: the account came from their own pipeline, or (older hires that did not
+// record it there) was opened after the resume came in
+const HIRED_OUTSIDE = `(EXISTS(SELECT 1 FROM hire_pipeline hp WHERE hp.applicant_id=a.id AND hp.user_id=a.user_id)
+  OR EXISTS(SELECT 1 FROM users hu WHERE hu.id=a.user_id AND hu.created_at > a.created_at))`;
 const appVisible = async (u: AuthUser, aid: number) => {
   if (isRec(u)) return true;
   const a = (await q('SELECT user_id,anonymized FROM hire_applicants WHERE id=$1', [aid])).rows[0];
   if (!a || a.anonymized) return false;
   if (!a.user_id) return true;                       // «База кандидатов»: every head sees every outside candidate
-  // …and an outside candidate stays one after being hired (the account came from their own pipeline)
-  if ((await q('SELECT 1 FROM hire_pipeline WHERE applicant_id=$1 AND user_id=$2', [aid, a.user_id])).rows.length) return true;
+  // …and an outside candidate stays one after being hired
+  if ((await q(`SELECT ${HIRED_OUTSIDE} AS h FROM hire_applicants a WHERE a.id=$1`, [aid])).rows[0]?.h) return true;
 
   const ids = await hmVacIds(u);
   if (!(await q(`SELECT 1 FROM hire_pipeline WHERE applicant_id=$1 AND vacancy_id IN (${inList(ids)})`, [aid])).rows.length) return false;
@@ -1103,7 +1107,7 @@ export async function hireRoutes(app: FastifyInstance) {
     const where = ['NOT a.anonymized'], args: unknown[] = [u.id];
     where.push(view === 'trash' ? 'a.deleted_at IS NOT NULL' : view === 'archive' ? 'a.deleted_at IS NULL AND a.archived_at IS NOT NULL' : 'a.deleted_at IS NULL AND a.archived_at IS NULL');
     // employees applying inside stay out of heads' sight; a candidate hired from outside does not
-    if (!hr) where.push('(a.user_id IS NULL OR EXISTS(SELECT 1 FROM hire_pipeline p WHERE p.applicant_id=a.id AND p.user_id=a.user_id))');
+    if (!hr) where.push(`(a.user_id IS NULL OR ${HIRED_OUTSIDE})`);
     if (qs.q) {
       // name / phone / e-mail / position / company — and the resume's own text («python», «1С», «английский»)
       const raw = S(qs.q, 80), digits = raw.replace(/\D/g, '');
