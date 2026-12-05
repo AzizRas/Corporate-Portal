@@ -282,3 +282,48 @@
   .ch-selbar .btn { padding: 6px 8px; font-size: 12.5px; }
   .ch-selcount { font-size: 13px; white-space: nowrap; }
 }
+
+/* ---- фаза 3: голосовые, альбомы, вложения, перетаскивание, просмотр фото ---- */
+.ch-album { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; width: min(360px, 100%); border-radius: 12px; overflow: hidden; margin-bottom: 4px; }
+.ch-album.n2 { grid-template-columns: repeat(2, 1fr); }
+.ch-album.n3 { grid-template-columns: repeat(2, 1fr); }
+.ch-album.n3 button:first-child { grid-row: span 2; }
+.ch-album button { padding: 0; border: 0; background: #0003; cursor: zoom-in; aspect-ratio: 1; overflow: hidden; }
+.ch-album.n3 button:first-child { aspect-ratio: auto; }
+.ch-album img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .2s; }
+.ch-album button:hover img { transform: scale(1.04); }
+.ch-video { display: block; max-width: min(360px, 100%); max-height: 300px; border-radius: 12px; margin-bottom: 4px; background: #000; }
+.ch-audio { display: flex; flex-direction: column; gap: 4px; margin-bottom: 4px; }
+.ch-audio small { color: var(--muted); }
+.ch-audio audio { width: min(300px, 100%); height: 36px; }
+.ch-pending { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--card-2); }
+.ch-pend-item { position: relative; width: 72px; height: 72px; border-radius: 10px; overflow: hidden; background: var(--card); border: 1px solid var(--border); }
+.ch-pend-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ch-pend-file { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; padding: 4px; gap: 1px; text-align: center; }
+.ch-pend-file svg { width: 22px; height: 22px; stroke: var(--muted); fill: none; stroke-width: 1.8; }
+.ch-pend-file small { font-size: 10px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.ch-pend-x { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border-radius: 50%; border: 0; background: rgba(0,0,0,.6); color: #fff; display: grid; place-items: center; cursor: pointer; padding: 0; }
+.ch-pend-x svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2.4; }
+.ch-pend-note { font-size: 12px; color: var(--muted); }
+.ch-progress { position: relative; height: 22px; border-radius: 11px; background: var(--card-2); overflow: hidden; }
+.ch-progress i { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--accent) 45%, transparent); transition: width .15s; }
+.ch-progress span { position: relative; display: block; text-align: center; font-size: 12px; line-height: 22px; }
+.ch-mic { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--grad, var(--accent)); color: #fff; display: grid; place-items: center; cursor: pointer; }
+.ch-mic:disabled { opacity: .5; cursor: default; }
+.ch-mic svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
+.ch-rec { align-items: center; }
+.ch-rec-dot { width: 12px; height: 12px; border-radius: 50%; background: #ef4444; flex: none; transition: transform .1s; animation: ch-blink 1s infinite; }
+@keyframes ch-blink { 50% { opacity: .45; } }
+.ch-rec-time { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 44px; }
+.ch-rec-hint { flex: 1; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-main .ch-drop { position: absolute; inset: 6px; z-index: 30; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 14px; background: color-mix(in srgb, var(--card) 88%, transparent); pointer-events: none; }
+.ch-drop span { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700; color: var(--accent-ink, var(--accent)); }
+.ch-drop svg { width: 26px; height: 26px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+.ch-main { position: relative; }
+.ch-gal-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(0,0,0,.55); color: #fff; display: grid; place-items: center; cursor: pointer; }
+.ch-gal-nav.prev { left: 14px; }
+.ch-gal-nav.next { right: 14px; }
+.ch-gal-nav svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.ch-gal-bar { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; gap: 14px; align-items: center; padding: 6px 14px; border-radius: 99px; background: rgba(0,0,0,.6); color: #fff; font-size: 13px; }
+.ch-gal-bar button, .ch-gal-bar a { border: 0; background: none; color: #fff; font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.ch-image-dialog > img { height: calc(100% - 30px); }

@@ -16,6 +16,10 @@
   import { stickerSvg, REACTIONS, QUICK_REACTIONS } from './stickers';
   import { parseRich, plainText, toggleMark, type RichNode } from './rich';
   import ForwardDialog from './ForwardDialog.svelte';
+  import VoicePlayer from './VoicePlayer.svelte';
+  import LinkPreview from './LinkPreview.svelte';
+  import ChatMedia from './ChatMedia.svelte';
+  import { canRecord, startRecording, uploadWithProgress, type Recording } from './recorder';
   import './chat.css';
 
   let { channel }: { channel: string | null } = $props();
@@ -34,8 +38,14 @@
   let readers: { user_id: number; last_id: number }[] = $state([]), hasMore = $state(false), canMod = $state(false), pins: any[] = $state([]);
   let panel = $state<'none' | 'search' | 'pins'>('none'), sq = $state(''), results: any[] = $state([]);
   let showNew = $state(false), showInfo = $state(false), uploading = $state(false), loaded = $state(false);
-  let previewImage: { url: string; name: string } | null = $state(null), imageDialog: HTMLDialogElement | undefined = $state();
-  let pasteFile: File | null = $state(null), pasteUrl: string = $state('');
+  // просмотр фото: все картинки чата (или раздела «Медиа») по кругу, стрелками
+  let gallery: { items: { url: string; name: string; message_id?: number }[]; i: number } | null = $state(null), imageDialog: HTMLDialogElement | undefined = $state();
+  // вложения перед отправкой (скрепка, Ctrl+V, перетаскивание): до 10, уходят одним сообщением — альбомом
+  let pending: { file: File; url: string | null }[] = $state([]), uploadPct = $state(0), dragDepth = $state(0);
+  // голосовое
+  let recording: Recording | null = $state(null), recMs = $state(0), recLevel = $state(0), recTimer: ReturnType<typeof setInterval> | null = null;
+  let mediaTab: string | null = $state(null);
+  const MAX_FILES = 10;
   let eventSource: EventSource | null = null;
   let listEventSource: EventSource | null = null;
   let last = 0, since = 0;
@@ -111,11 +121,19 @@
   });
 
   const scroll = async (smooth = false) => { await tick(); box?.scrollTo({ top: box.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }); };
-  async function openImage(url: string, name: string) {
-    previewImage = { url, name };
+  const isImg = (f: any) => /^image\//.test(f?.mime ?? '');
+  const filesOf = (m: any): any[] => m.files ?? (m.file ? [m.file] : []);
+  async function openGallery(items: { url: string; name: string; message_id?: number }[], i: number) {
+    gallery = { items, i };
     await tick();
     if (imageDialog && !imageDialog.open) imageDialog.showModal();
   }
+  // все фото загруженной части чата по порядку — листать как в Telegram
+  function openImage(fileId: number) {
+    const items = msgs.flatMap((m) => filesOf(m).filter(isImg).map((f) => ({ url: `/api/chat/file/${f.id}`, name: f.name, message_id: m.id, id: f.id })));
+    void openGallery(items, Math.max(0, items.findIndex((x) => x.id === fileId)));
+  }
+  const galleryStep = (d: number) => { if (gallery && gallery.items.length > 1) gallery = { ...gallery, i: (gallery.i + d + gallery.items.length) % gallery.items.length }; };
   
   async function poll(reset = false) {
     if (!channel) return;
@@ -189,7 +207,7 @@
 
   $effect(() => {
     channel; last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; panel = 'none'; sq = ''; results = []; msgs = []; readers = [];
-    typers = {}; unreadFrom = 0; newBelow = 0; atBottom = true; hasMore = false; sel = []; pinIdx = 0; delAsk = null; fwdIds = null;
+    typers = {}; unreadFrom = 0; newBelow = 0; atBottom = true; hasMore = false; sel = []; pinIdx = 0; delAsk = null; fwdIds = null; untrack(() => { clearPending(); cancelVoice(); }); mediaTab = null;
     text = channel ? untrack(() => drafts[channel!] ?? '') : '';
     void tick().then(() => { if (ta) { ta.style.height = '44px'; if (text) ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; } });
     poll(true); loadPins(); setupSSE();
@@ -327,23 +345,63 @@
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
   }
 
-  /* Вставка из буфера обмена Ctrl+V (скриншоты) */
-  function onPaste(e: ClipboardEvent) {
-    const items = e.clipboardData?.items;
-    if (!items) return;
-    for (const item of items) {
-      if (item.type.startsWith('image/')) {
-        const file = item.getAsFile();
-        if (file) {
-          e.preventDefault();
-          pasteFile = file;
-          pasteUrl = URL.createObjectURL(file);
-          break;
-        }
-      }
-    }
+  /* Вложения: Ctrl+V (скриншоты), скрепка (можно несколько), перетаскивание в окно чата */
+  function addFiles(list: Iterable<File>) {
+    const room = MAX_FILES - pending.length;
+    const add = [...list].slice(0, Math.max(0, room)).map((file) => ({ file, url: /^image\//.test(file.type) ? URL.createObjectURL(file) : null }));
+    if ([...list].length > room) err = wt('ch_max_files', { n: MAX_FILES });
+    if (add.length) { pending = [...pending, ...add]; ta?.focus(); }
   }
-  function cancelPaste() { pasteFile = null; if (pasteUrl) URL.revokeObjectURL(pasteUrl); pasteUrl = ''; }
+  function removePending(i: number) { const x = pending[i]; if (x?.url) URL.revokeObjectURL(x.url); pending = pending.filter((_, k) => k !== i); }
+  function clearPending() { for (const x of pending) if (x.url) URL.revokeObjectURL(x.url); pending = []; }
+  function onPaste(e: ClipboardEvent) {
+    const files = [...(e.clipboardData?.items ?? [])].filter((it) => it.kind === 'file').map((it) => it.getAsFile()).filter((f): f is File => !!f);
+    if (files.length) { e.preventDefault(); addFiles(files); }
+  }
+  const canDrop = () => !!channel && !archived && !peerGone && !editingMsg;
+  const hasFiles = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+  function onDragEnter(e: DragEvent) { if (!hasFiles(e) || !canDrop()) return; e.preventDefault(); dragDepth++; }
+  function onDragOver(e: DragEvent) { if (!hasFiles(e) || !canDrop()) return; e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; }
+  function onDragLeave(e: DragEvent) { if (!hasFiles(e)) return; dragDepth = Math.max(0, dragDepth - 1); }
+  function onDrop(e: DragEvent) { if (!hasFiles(e) || !canDrop()) return; e.preventDefault(); dragDepth = 0; addFiles(e.dataTransfer?.files ?? []); }
+
+  /* Голосовое: нажали микрофон — пишем; «Отправить» — загружаем, крестик или Esc — отмена */
+  async function startVoice() {
+    if (recording || !channel) return;
+    err = '';
+    try { recording = await startRecording(); }
+    catch { err = wt('ch_mic_denied'); return; }
+    recMs = 0;
+    recTimer = setInterval(() => { if (recording) { recMs = recording.elapsed(); recLevel = recording.level(); } }, 100);
+  }
+  function stopTimer() { if (recTimer) clearInterval(recTimer); recTimer = null; recLevel = 0; }
+  function cancelVoice() { recording?.cancel(); recording = null; stopTimer(); }
+  async function sendVoice() {
+    const r = recording; if (!r || !channel) return;
+    recording = null; stopTimer();
+    const res = await r.stop();
+    if (!res) return;
+    const fd = new FormData();
+    fd.append('voice', '1'); fd.append('duration_ms', String(res.duration_ms)); fd.append('waveform', res.waveform);
+    if (replyTo) fd.append('reply_to', String(replyTo.id));
+    fd.append('file', res.blob, `voice.${res.ext}`);
+    await doUpload(fd, false);
+  }
+  async function doUpload(fd: FormData, withCaption: boolean) {
+    const ch = channel!;
+    uploading = true; uploadPct = 0; err = '';
+    try {
+      await uploadWithProgress(`/api/chat/${encodeURIComponent(ch)}/upload`, fd, (p) => (uploadPct = p));
+      if (ch !== channel) return true;
+      if (withCaption) { text = ''; if (ta) ta.style.height = '44px'; }
+      replyTo = null; unreadFrom = 0;
+      await poll();
+      return true;
+    } catch (error: any) {
+      err = error?.status === 413 ? wt('ch_too_big') : sendError(new ApiError(error?.status ?? 0, error?.code ?? 'error', error?.body), wt('ch_file_err'));
+      return false;
+    } finally { uploading = false; uploadPct = 0; }
+  }
 
   let draftBeforeEdit = '';
   function startEdit(m: any) { if (!editingMsg) draftBeforeEdit = text; editingMsg = m; text = m.body; replyTo = null; if (ta) { ta.focus(); ta.style.height = '44px'; } }
@@ -359,12 +417,10 @@
   }
 
   async function submitMessage() {
-    if (pasteFile) {
-      uploading = true; err = '';
-      const fd = new FormData(); fd.append('body', text.trim()); if (replyTo) fd.append('reply_to', String(replyTo.id)); fd.append('file', pasteFile);
-      const fToCancel = pasteFile; cancelPaste();
-      try { await api.upload(`/api/chat/${encodeURIComponent(channel)}/upload`, fd); text = ''; replyTo = null; if (ta) ta.style.height = '44px'; await poll(); }
-      catch (error) { err = sendError(error, wt('ch_file_err')); pasteFile = fToCancel; } finally { uploading = false; }
+    if (pending.length && !editingMsg) {
+      const fd = new FormData(); fd.append('body', text.trim()); if (replyTo) fd.append('reply_to', String(replyTo.id));
+      for (const x of pending) fd.append('file', x.file, x.file.name);
+      if (await doUpload(fd, true)) clearPending();
       return;
     }
 
@@ -404,13 +460,10 @@
     return [uz ? 'Xabar yuborilmadi' : 'Сообщение не отправлено', ...labels].join(' · ');
   }
 
-  async function attach(e: Event) {
-    const f = (e.currentTarget as HTMLInputElement).files?.[0]; (e.currentTarget as HTMLInputElement).value = '';
-    if (!f) return;
-    uploading = true; err = '';
-    const fd = new FormData(); fd.append('body', text.trim()); if (replyTo) fd.append('reply_to', String(replyTo.id)); fd.append('file', f);
-    try { await api.upload(`/api/chat/${encodeURIComponent(channel)}/upload`, fd); text = ''; replyTo = null; if (ta) ta.style.height = '44px'; await poll(); }
-    catch (error) { err = sendError(error, wt('ch_file_err')); } finally { uploading = false; }
+  function attach(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const files = [...(input.files ?? [])]; input.value = '';
+    if (files.length) addFiles(files);
   }
 
   async function react(m: any, emoji: string) {
@@ -477,6 +530,14 @@
   const dayKey = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date(iso));
   const todayKey = () => dayKey(new Date().toISOString());
   // текст сообщения: разметка, ссылки, упоминания (подсвечиваются только реально отмеченные люди)
+  // превью — по первой ссылке сообщения, не из скрытого текста и не из кода
+  function firstUrl(nodes: RichNode[]): string | null {
+    for (const n of nodes) {
+      if (n.t === 'url') return n.href ?? n.s;
+      if ((n.t === 'b' || n.t === 'i' || n.t === 's') && 'c' in n) { const u = firstUrl(n.c); if (u) return u; }
+    }
+    return null;
+  }
   const rich = (m: any): RichNode[] => parseRich(String(m.body ?? ''), (m.mentions ?? []).map((id: number) => byId.get(id)?.name).filter(Boolean).map((n: string) => '@' + n.replace(/\s+/g, ' ')));
   const unread = (id: string) => notif.chat[id]?.n ?? 0;
   const sysText = (s: any) => wt(`ch_sys_${s.type}`, { a: s.actor ?? '', n: s.name ?? '', names: (s.names ?? []).join(', ') });
@@ -525,7 +586,8 @@
 
 <div class="ch" class:has-chat={!!channel}>
   <ChatList {channels} {channel} {people} {drafts} onnew={() => (showNew = true)} />
-  <section class="ch-main" class:selecting>
+  <section class="ch-main" class:selecting class:drag={dragDepth > 0} ondragenter={onDragEnter} ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} aria-label={cur ? label(cur) : ''}>
+    {#if dragDepth > 0}<div class="ch-drop"><span><Icon name="file" />{wt('ch_drop')}</span></div>{/if}
     {#if selecting}
       <div class="ch-head ch-selbar">
         <button class="ch-ib" type="button" title={wt('ch_close')} aria-label={wt('ch_close')} onclick={() => (sel = [])}><Icon name="close" /></button>
@@ -600,11 +662,28 @@
               {:else if m.sticker}
                 <img class="ch-sticker-img" src={m.sticker.file_path} alt={m.sticker.emoji || wt('ch_pv_sticker')} />
               {/if}
-              {#if m.file}
-                {#if /^image\//.test(m.file.mime)}<button type="button" class="ch-img-open" aria-label={m.file.name} onclick={() => openImage(`/api/chat/file/${m.file.id}`, m.file.name)}><img class="ch-img" src="/api/chat/file/{m.file.id}" alt={m.file.name} loading="lazy" /></button>
-                {:else}<a class="ch-file" href="/api/chat/file/{m.file.id}" download={m.file.name}>📎 <span><b>{m.file.name}</b><small>{sizeL(m.file.size)}</small></span></a>{/if}
+              {#if m.file?.voice}
+                <VoicePlayer file={m.file} />
+              {:else if m.file}
+                {@const fs = filesOf(m)}
+                {@const imgs = fs.filter(isImg)}
+                {#if imgs.length === 1}<button type="button" class="ch-img-open" aria-label={imgs[0].name} onclick={() => openImage(imgs[0].id)}><img class="ch-img" src="/api/chat/file/{imgs[0].id}" alt={imgs[0].name} loading="lazy" /></button>
+                {:else if imgs.length > 1}
+                  <div class="ch-album" class:n2={imgs.length === 2} class:n3={imgs.length === 3}>
+                    {#each imgs as f (f.id)}<button type="button" aria-label={f.name} onclick={() => openImage(f.id)}><img src="/api/chat/file/{f.id}" alt={f.name} loading="lazy" /></button>{/each}
+                  </div>
+                {/if}
+                {#each fs.filter((f) => !isImg(f)) as f (f.id)}
+                  {#if /^video\//.test(f.mime)}<video class="ch-video" src="/api/chat/file/{f.id}" controls preload="metadata"><track kind="captions" /></video>
+                  {:else if /^audio\//.test(f.mime)}<div class="ch-audio"><small>{f.name}</small><audio src="/api/chat/file/{f.id}" controls preload="none"></audio></div>
+                  {:else}<a class="ch-file" href="/api/chat/file/{f.id}" download={f.name}>📎 <span><b>{f.name}</b><small>{sizeL(f.size)}</small></span></a>{/if}
+                {/each}
               {/if}
-              {#if m.body && !m.sticker}<div class="ch-body">{@render richText(rich(m))}</div>{/if}
+              {#if m.body && !m.sticker}
+                {@const nodes = rich(m)}
+                <div class="ch-body">{@render richText(nodes)}</div>
+                {#if !m.file}{@const link = firstUrl(nodes)}{#if link}<LinkPreview url={link} />{/if}{/if}
+              {/if}
               
               <!-- Время, пометка edit и галочки внутри пузыря в стиле Telegram -->
               <div class="ch-meta">
@@ -711,13 +790,18 @@
             <button class="g-act" onclick={() => (replyTo = null)}>✕</button>
           </div>
         {/if}
-        {#if pasteFile}
-          <div class="ch-paste-preview">
-            <img src={pasteUrl} alt={wt('ch_paste')} />
-            <div style="flex: 1;"><b>{wt('ch_paste')}</b><br /><small class="muted">{pasteFile.name} ({sizeL(pasteFile.size)})</small></div>
-            <button class="g-act" aria-label={app.lang === "uz" ? "Rasmni olib tashlash" : "Удалить изображение"} onclick={cancelPaste}>✕</button>
+        {#if pending.length}
+          <div class="ch-pending">
+            {#each pending as x, i (x)}
+              <div class="ch-pend-item" class:img={!!x.url} title={x.file.name}>
+                {#if x.url}<img src={x.url} alt={x.file.name} />{:else}<span class="ch-pend-file"><Icon name="file" /><small>{x.file.name}</small><small>{sizeL(x.file.size)}</small></span>{/if}
+                <button type="button" class="ch-pend-x" aria-label={wt('ch_remove_file')} disabled={uploading} onclick={() => removePending(i)}><Icon name="close" /></button>
+              </div>
+            {/each}
+            <span class="ch-pend-note">{wt('ch_pending_n', { n: pending.length })}{pending.length > 1 ? ` · ${wt('ch_caption_hint')}` : ''}</span>
           </div>
         {/if}
+        {#if uploading}<div class="ch-progress" role="progressbar" aria-valuenow={uploadPct} aria-valuemin={0} aria-valuemax={100}><i style:width="{uploadPct}%"></i><span>{wt('ch_uploading')} {uploadPct}%</span></div>{/if}
         {#if mentionQ !== null && candidates.length}
           <div class="ch-pop">
             {#each candidates as p, i}
@@ -763,30 +847,61 @@
             <button type="button" title="Ctrl+Shift+P" onmousedown={(e) => { e.preventDefault(); mark('||'); }}>{wt('ch_fmt_spoiler')}</button>
           </div>
         {/if}
+        {#if recording}
+        <div class="ch-in ch-rec">
+          <button class="ch-ib" type="button" title={st('c_cancel')} aria-label={st('c_cancel')} onclick={cancelVoice}><Icon name="close" /></button>
+          <span class="ch-rec-dot" style:transform="scale({1 + Math.min(1, recLevel * 6) * 0.6})"></span>
+          <span class="ch-rec-time">{Math.floor(recMs / 60000)}:{String(Math.floor((recMs / 1000) % 60)).padStart(2, '0')}</span>
+          <span class="ch-rec-hint">{wt('ch_rec_hint')}</span>
+          <button class="btn grad ch-send" type="button" onclick={sendVoice} aria-label={st('c_send')}><span class="ch-send-t">{st('c_send')}</span><span class="ch-send-i"><Icon name="send" /></span></button>
+        </div>
+        {:else}
         <div class="ch-in">
-          <input type="file" class="sr" bind:this={fileIn} onchange={attach} accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.mp3,.ogg,.wav,.mp4" />
+          <input type="file" class="sr" multiple bind:this={fileIn} onchange={attach} accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.mp3,.ogg,.wav,.mp4,.webm,.m4a" />
           <button class="ch-ib" type="button" title={wt('ch_attach')} aria-label={wt('ch_attach')} disabled={uploading} onclick={() => fileIn?.click()}>{uploading ? '…' : '📎'}</button>
           <button class="ch-ib" class:on={showStickers} type="button" title={wt('ch_stickers_t')} aria-label={wt('ch_stickers_t')} onclick={toggleStickers}>🎨</button>
           <textarea bind:this={ta} bind:value={text} placeholder={st('c_ph')} maxlength="4096" rows="1" oninput={onInput} onkeydown={onKey} onpaste={onPaste}></textarea>
-          <button class="btn grad ch-send" onclick={send} disabled={sending || uploading || (!text.trim() && !pasteFile)} aria-label={st('c_send')}>
+          {#if !editingMsg && !text.trim() && !pending.length && canRecord()}
+            <button class="ch-mic" type="button" title={wt('ch_voice')} aria-label={wt('ch_voice')} disabled={uploading} onclick={startVoice}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
+            </button>
+          {:else}
+          <button class="btn grad ch-send" onclick={send} disabled={sending || uploading || (!text.trim() && !pending.length)} aria-label={st('c_send')}>
             {#if editingMsg}✓{:else}<span class="ch-send-t">{st('c_send')}</span><span class="ch-send-i"><Icon name="send" /></span>{/if}
           </button>
+          {/if}
         </div>
+        {/if}
       {/if}
     </div>
   </section>
 </div>
 
 {#if showNew}<NewChat {people} onclose={() => (showNew = false)} ondone={loadChannels} />{/if}
-{#if showInfo && cur}<ChatInfo chan={cur} {people} onclose={() => (showInfo = false)} onchange={async (leave) => { await loadChannels(); await loadMembers(); if (leave) { showInfo = false; go('/chat'); } }} />{/if}
-<dialog class="ch-image-dialog" bind:this={imageDialog} aria-label={previewImage?.name ?? ''} onclose={() => (previewImage = null)} onclick={(e) => { if (e.target === e.currentTarget) imageDialog?.close(); }}>
-  <button class="ch-image-close" type="button" aria-label={app.lang === 'uz' ? 'Yopish' : 'Закрыть'} onclick={() => imageDialog?.close()}>×</button>
-  {#if previewImage}<img src={previewImage.url} alt={previewImage.name} />{/if}
+{#if showInfo && cur}<ChatInfo chan={cur} {people} onmedia={(t) => (mediaTab = t)} onclose={() => (showInfo = false)} onchange={async (leave) => { await loadChannels(); await loadMembers(); if (leave) { showInfo = false; go('/chat'); } }} />{/if}
+<dialog class="ch-image-dialog" bind:this={imageDialog} aria-label={gallery?.items[gallery.i]?.name ?? ''} onclose={() => (gallery = null)}
+  onclick={(e) => { if (e.target === e.currentTarget) imageDialog?.close(); }}
+  onkeydown={(e) => { if (e.key === 'ArrowLeft') galleryStep(-1); else if (e.key === 'ArrowRight') galleryStep(1); }}>
+  <button class="ch-image-close" type="button" aria-label={wt('ch_close')} onclick={() => imageDialog?.close()}>×</button>
+  {#if gallery}
+    {@const g = gallery.items[gallery.i]}
+    {#if g}<img src={g.url} alt={g.name} />{/if}
+    {#if gallery.items.length > 1}
+      <button class="ch-gal-nav prev" type="button" aria-label={wt('ch_prev')} onclick={() => galleryStep(-1)}><Icon name="back" /></button>
+      <button class="ch-gal-nav next" type="button" aria-label={wt('ch_next')} onclick={() => galleryStep(1)}><Icon name="chev" /></button>
+    {/if}
+    <div class="ch-gal-bar">
+      <span>{gallery.i + 1} / {gallery.items.length}</span>
+      {#if g?.message_id}<button type="button" onclick={() => { const id = g.message_id!; imageDialog?.close(); void jump(id); }}>{wt('ch_to_msg')}</button>{/if}
+      {#if g}<a href={g.url} download={g.name}>{wt('ch_download')}</a>{/if}
+    </div>
+  {/if}
 </dialog>
+{#if mediaTab && channel}<ChatMedia channel={channel} start={mediaTab} onclose={() => (mediaTab = null)} onjump={(id) => { mediaTab = null; showInfo = false; void jump(id); }} onphotos={(items, i) => openGallery(items, i)} />{/if}
 
 {#snippet richText(nodes: RichNode[])}{#each nodes as n}{#if n.t === 'text'}{n.s}{:else if n.t === 'url'}<a class="ch-link" href={n.href} target="_blank" rel="noopener noreferrer">{n.s}</a>{:else if n.t === 'mn'}<span class="mn">{n.s}</span>{:else if n.t === 'code'}<code class="ch-code">{n.s}</code>{:else if n.t === 'pre'}<pre class="ch-pre">{n.s}</pre>{:else if n.t === 'b'}<b>{@render richText(n.c)}</b>{:else if n.t === 'i'}<i>{@render richText(n.c)}</i>{:else if n.t === 's'}<s>{@render richText(n.c)}</s>{:else if n.t === 'spoiler'}<span class="ch-spoiler" role="button" tabindex="0" title={wt('ch_fmt_spoiler')} onclick={(e) => e.currentTarget.classList.add('open')} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.currentTarget.classList.add('open'); }}>{@render richText(n.c)}</span>{/if}{/each}{/snippet}
 
-<svelte:window onkeydown={(e) => { if (e.key === 'Escape' && sel.length && !fwdIds && !delAsk) sel = []; }} />
+<svelte:window onkeydown={(e) => { if (e.key !== 'Escape') return; if (recording) cancelVoice(); else if (sel.length && !fwdIds && !delAsk) sel = []; }} />
 {#if fwdIds}<ForwardDialog {channels} ids={fwdIds} onclose={() => (fwdIds = null)} ondone={forwardDone} />{/if}
 {#if delAsk}
   <div class="ch-dlgwrap" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) delAsk = null; }}>

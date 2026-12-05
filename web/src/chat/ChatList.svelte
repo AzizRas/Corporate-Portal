@@ -53,6 +53,10 @@
       case 'photo': return body ? `${wt('ch_pv_photo')}, ${body}` : wt('ch_pv_photo');
       case 'file': return body || c.last_file || wt('ch_pv_file');
       case 'sticker': return wt('ch_pv_sticker');
+      case 'voice': return wt('ch_pv_voice');
+      case 'album': return body ? `${wt('ch_pv_album', { n: c.last_files })}, ${body}` : wt('ch_pv_album', { n: c.last_files });
+      case 'video': return body ? `${wt('ch_pv_video')}, ${body}` : wt('ch_pv_video');
+      case 'audio': return body || c.last_file || wt('ch_pv_audio');
       case 'system': return body || wt('ch_pv_event');
       case 'text': return body;
       default: return wt('ch_pv_empty');
