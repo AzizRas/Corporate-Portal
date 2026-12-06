@@ -7,7 +7,7 @@ export type ChatKind = 'company' | 'dept' | 'ext' | 'dm' | 'group' | 'channel' |
 export interface Channel {
   id: string; kind: ChatKind; name_ru: string; name_uz: string; archived: boolean;
   role?: 'owner' | 'admin' | 'member'; peer?: { id: number; name: string; avatar_v: number; active: boolean }; muted: boolean; muted_until?: string | null;
-  perms?: ChatPerms; slow_mode?: number; sign_posts?: boolean; comments?: boolean; photo_v?: number;
+  perms?: ChatPerms; slow_mode?: number; sign_posts?: boolean; comments?: boolean; reactions?: boolean; photo_v?: number;
 }
 /** Права участников группы (как в Telegram); администраторы и владелец могут всё */
 export interface ChatPerms { send_messages: boolean; send_media: boolean; send_stickers: boolean; send_polls: boolean; add_members: boolean; pin_messages: boolean; change_info: boolean }
@@ -45,7 +45,7 @@ export async function channelsFor(u: ChatUser): Promise<Channel[]> {
     for (const n of all) if (n.kind === 'external' && !n.archived) push({ id: `ext:${n.id}`, kind: 'ext', name_ru: n.name_ru, name_uz: n.name_uz || n.name_ru, archived: false });
   }
   const rows = (await q(
-    `SELECT c.channel,c.kind,c.name,c.archived,m.role,c.perms,c.slow_mode,c.sign_posts,c.comments,c.photo_v,
+    `SELECT c.channel,c.kind,c.name,c.archived,m.role,c.perms,c.slow_mode,c.sign_posts,c.comments,c.reactions,c.photo_v,
             p.id AS peer_id,p.name AS peer_name,p.avatar_v AS peer_av,p.active AS peer_active
        FROM chat_members m JOIN chats c ON c.channel=m.channel
        LEFT JOIN chat_members pm ON c.kind='dm' AND pm.channel=c.channel AND pm.user_id<>m.user_id
@@ -61,7 +61,7 @@ export async function channelsFor(u: ChatUser): Promise<Channel[]> {
 export const savedChannel = (uid: number) => `saved:${uid}`;
 const savedOf = (uid: number): Omit<Channel, 'muted'> => ({ id: savedChannel(uid), kind: 'saved', name_ru: 'Избранное', name_uz: 'Saqlangan xabarlar', archived: false, role: 'owner' });
 const roomOf = (r: any): Omit<Channel, 'muted'> => ({ id: r.channel, kind: r.kind === 'channel' ? 'channel' : 'group', name_ru: r.name, name_uz: r.name, archived: r.archived, role: r.role,
-  perms: { ...DEFAULT_PERMS, ...(r.perms ?? {}) }, slow_mode: Number(r.slow_mode ?? 0), sign_posts: !!r.sign_posts, comments: r.comments !== false, photo_v: Number(r.photo_v ?? 0) });
+  perms: { ...DEFAULT_PERMS, ...(r.perms ?? {}) }, slow_mode: Number(r.slow_mode ?? 0), sign_posts: !!r.sign_posts, comments: r.comments !== false, reactions: r.reactions !== false, photo_v: Number(r.photo_v ?? 0) });
 /** Группа или канал: состав хранится в chat_members */
 export const isRoom = (c: { kind: ChatKind } | null | undefined) => !!c && (c.kind === 'group' || c.kind === 'channel');
 
@@ -75,7 +75,7 @@ export async function chatAccess(u: ChatUser, ch: string): Promise<Channel | nul
   }
   if (ch.startsWith('dm:') || ch.startsWith('g:') || ch.startsWith('c:')) {
     const r = (await q(
-      `SELECT c.channel,c.kind,c.name,c.archived,m.role,c.perms,c.slow_mode,c.sign_posts,c.comments,c.photo_v,
+      `SELECT c.channel,c.kind,c.name,c.archived,m.role,c.perms,c.slow_mode,c.sign_posts,c.comments,c.reactions,c.photo_v,
               p.id AS peer_id,p.name AS peer_name,p.avatar_v AS peer_av,p.active AS peer_active,
               n.muted AS pref_muted, n.mute_until AS pref_until
          FROM chat_members m JOIN chats c ON c.channel=m.channel

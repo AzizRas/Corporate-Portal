@@ -281,6 +281,11 @@
 .ch-dlg b { font-size: 16px; }
 .ch-dlg p { margin: 0; color: var(--muted); font-size: 13.5px; }
 .ch-dlg-acts { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+/* удаление как в Telegram: галочка «Также удалить для …» и две кнопки в ряд */
+.ch-delboth { display: flex; align-items: center; gap: 10px; padding: 6px 2px; font-size: 14px; cursor: pointer; user-select: none; }
+.ch-delboth input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
+.ch-dlg-row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.ch-dlg-row .btn { min-width: 92px; }
 @media (max-width: 880px) {
   .ch-selbar { gap: 4px; }
   .ch-selbar .btn { padding: 6px 8px; font-size: 12.5px; }
@@ -342,6 +347,8 @@
 .ch-pinlist svg { width: 22px; height: 22px; }
 .ch-muted-ic { color: var(--muted); display: grid; place-items: center; }
 .ch-muted-ic svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.9; }
+.ch-views { display: inline-flex; align-items: center; gap: 3px; margin-right: 2px; }
+.ch-views svg { font-size: 13px; }
 .ch-meta-pin svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2; vertical-align: -1px; }
 .ch-acts button svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.9; vertical-align: -2px; }
 .ch-clock svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; vertical-align: -2px; }
