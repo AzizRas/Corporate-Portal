@@ -35,6 +35,7 @@ async function login(l: string, p = 'demo12345') {
 }
 const get = (who: any, url: string) => app.inject({ method: 'GET', url, ...who });
 const send = (who: any, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: unknown) => app.inject({ method, url, payload: payload as any, ...who });
+const uid = async (l: string) => (await pool.query(`SELECT id FROM users WHERE login=$1`, [l])).rows[0].id as number;
 
 test('Личка: «в сети» в списке и удаление сообщения собеседника у обоих', async () => {
   const op1 = await login('op1'), op2 = await login('op2');
