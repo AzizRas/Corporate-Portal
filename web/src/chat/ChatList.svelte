@@ -13,8 +13,8 @@
   import { sysText } from './sys';
   import { confirmBox, alertBox } from '../lib/dialog.svelte';
 
-  let { channels, channel, people, drafts, folders, leftChats = [], compact = false, onnew, onchanged, oneditfolders, onremove, onreturn }: {
-    channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; folders: any[]; leftChats?: any[]; compact?: boolean;
+  let { channels, channel, people, drafts, typing = {}, folders, leftChats = [], compact = false, onnew, onchanged, oneditfolders, onremove, onreturn }: {
+    channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; typing?: Record<string, string[]>; folders: any[]; leftChats?: any[]; compact?: boolean;
     onnew: () => void; onchanged: () => void; oneditfolders: (f?: any) => void; onremove?: (c: any) => void; onreturn?: (id: string) => void;
   } = $props();
   // стандартные папки подписываются на языке интерфейса, пока их не переименовали
@@ -205,13 +205,19 @@
     finally { opening = 0; }
   }
   function onKey(e: KeyboardEvent) { if (e.key === 'Escape') q = ''; }
+  // как в Telegram: в личке — «печатает», в группе — «Имя печатает», если несколько — «N человека печатают»
+  function typingText(c: any) {
+    const t = typing[c.id] ?? [];
+    if (c.kind === 'dm' || !t.length) return wt('ch_typing');
+    return t.length > 1 ? wt('ch_typing_many', { n: t.length }) : wt('ch_typing_one', { n: t[0].split(' ')[0] });
+  }
 </script>
 
 {#snippet row(c: any)}
   {@const draft = c.id !== channel ? drafts[c.id]?.trim() : ''}
   <a class="cl-row" class:on={c.id === channel} href={href(c)} onclick={() => (q = '')}
     oncontextmenu={(e) => { e.preventDefault(); openMenu(e, c); }} ontouchstart={(e) => touchStart(e, c)} ontouchend={touchEnd} ontouchmove={() => press && clearTimeout(press)}>
-    <span class="cl-ava" title={compact ? label(c) : undefined}><ChatAva chan={c} />{#if compact && unread(c.id)}<em class="cl-cn" class:quiet={c.muted}>{unread(c.id) > 99 ? '99+' : unread(c.id)}</em>{/if}</span>
+    <span class="cl-ava" title={compact ? label(c) : undefined}><ChatAva chan={c} />{#if c.kind === 'dm' && c.peer?.online}<i class="cl-online" aria-label="online"></i>{/if}{#if compact && unread(c.id)}<em class="cl-cn" class:quiet={c.muted}>{unread(c.id) > 99 ? '99+' : unread(c.id)}</em>{/if}</span>
     <span class="cl-col">
       <span class="cl-r1">
         {#if c.kind === 'group'}<Icon name="users" inline />{:else if c.kind === 'channel'}<Icon name="megaphone" inline />{/if}
@@ -220,7 +226,8 @@
         <time>{when(c.last_at)}</time>
       </span>
       <span class="cl-r2">
-        {#if draft}<span class="cl-pv"><span class="cl-draft">{wt('ch_draft')}:</span> {draft}</span>
+        {#if typing[c.id]?.length}<span class="cl-pv cl-typing">{typingText(c)}<i class="cl-tdots"><i></i><i></i><i></i></i></span>
+        {:else if draft}<span class="cl-pv"><span class="cl-draft">{wt('ch_draft')}:</span> {draft}</span>
         {:else}<span class="cl-pv"><span class="cl-who">{who(c)}</span>{preview(c)}</span>{/if}
         {#if mentions(c.id)}<em class="cl-at" title={wt('ch_mentions')}>@</em>{/if}
         {#if unread(c.id)}<em class="cl-n" class:quiet={c.muted}>{unread(c.id) > 999 ? '999+' : unread(c.id)}</em>{:else if marked(c.id)}<em class="cl-n cl-dot" aria-label={wt('ch_marked_unread')}></em>
@@ -401,6 +408,15 @@
   .cl-pv { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; color: var(--muted); }
   .cl-who { color: var(--text); }
   .cl-draft { color: #e5484d; }
+  .cl-ava { position: relative; }
+  .cl-online { position: absolute; right: 1px; bottom: 1px; width: 13px; height: 13px; border-radius: 50%; background: #3ccf5a; border: 2.5px solid var(--card); box-sizing: border-box; }
+  .cl-row.on .cl-online { border-color: var(--accent, #2bcbe6); }
+  .cl-typing { color: var(--accent, #2bcbe6); }
+  .cl-row.on .cl-typing { color: inherit; }
+  .cl-tdots { display: inline-flex; gap: 2px; margin-left: 3px; vertical-align: middle; }
+  .cl-tdots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: cl-td 1.2s infinite ease-in-out; }
+  .cl-tdots i:nth-child(2) { animation-delay: .2s; } .cl-tdots i:nth-child(3) { animation-delay: .4s; }
+  @keyframes cl-td { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
   em { flex: none; font-style: normal; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--accent); color: #fff; }
   em.quiet { background: color-mix(in srgb, var(--muted) 70%, transparent); }
   .cl-at { padding: 0; width: 22px; }

@@ -7,6 +7,10 @@
   import Avatar from '../components/Avatar.svelte';
   import Icon from '../components/Icon.svelte';
   import { parseRich, plainText, type RichNode } from './rich';
+  import EmojiPanel from './EmojiPanel.svelte';
+  import VoicePlayer from './VoicePlayer.svelte';
+  import type { VoiceItem } from './voice.svelte';
+  import { canRecord, startRecording, uploadWithProgress, type Recording } from './recorder';
   let { channel, postId, bump, onclose, onerror }: { channel: string; postId: number; bump: number; onclose: () => void; onerror: (e: unknown) => string } = $props();
   let post: any = $state(null), comments: any[] = $state([]), canMod = $state(false), text = $state(''), busy = $state(false), err = $state(''), replyTo: any = $state(null);
   let box: HTMLElement | undefined = $state(), ta: HTMLTextAreaElement | undefined = $state();
@@ -28,6 +32,56 @@
       text = ''; replyTo = null; await load(true);
     } catch (e) { err = onerror(e); } finally { busy = false; ta?.focus(); }
   }
+  /* поле как в Telegram: скрепка, свой аватар, текст, смайлик и микрофон (при тексте — «Отправить») */
+  let fileIn: HTMLInputElement | undefined = $state(), emojiOpen = $state(false), uploadPct = $state(-1);
+  let rec: Recording | null = $state(null), recMs = $state(0), recTimer: ReturnType<typeof setInterval> | null = null;
+  async function upload(fd: FormData) {
+    fd.append('thread_id', String(postId)); if (replyTo) fd.append('reply_to', String(replyTo.id));
+    uploadPct = 0; err = '';
+    try { await uploadWithProgress(`/api/chat/${encodeURIComponent(channel)}/upload`, fd, (p) => (uploadPct = p)); replyTo = null; await load(true); }
+    catch (e: any) { err = e?.status === 413 ? wt('ch_too_big') : wt('ch_file_err'); } finally { uploadPct = -1; }
+  }
+  async function pickFiles() {
+    const list = [...(fileIn?.files ?? [])].slice(0, 10);
+    if (fileIn) fileIn.value = '';
+    if (!list.length) return;
+    const fd = new FormData(); fd.append('body', text.trim());
+    for (const f of list) fd.append('file', f, f.name);
+    const had = text; text = '';
+    await upload(fd);
+    if (err) text = had;
+  }
+  async function startVoice() {
+    if (rec) return;
+    err = '';
+    try { rec = await startRecording(); } catch { err = wt('ch_mic_denied'); return; }
+    recMs = 0; recTimer = setInterval(() => { if (rec) recMs = rec.elapsed(); }, 100);
+  }
+  function stopTimer() { if (recTimer) clearInterval(recTimer); recTimer = null; }
+  function cancelVoice() { rec?.cancel(); rec = null; stopTimer(); }
+  async function sendVoice() {
+    const r = rec; if (!r) return;
+    rec = null; stopTimer();
+    const res = await r.stop(); if (!res) return;
+    const fd = new FormData();
+    fd.append('voice', '1'); fd.append('duration_ms', String(res.duration_ms)); fd.append('waveform', res.waveform);
+    fd.append('file', res.blob, `voice.${res.ext}`);
+    await upload(fd);
+  }
+  $effect(() => () => { rec?.cancel(); stopTimer(); });
+  function addEmoji(e: string) {
+    const a = ta?.selectionStart ?? text.length, b = ta?.selectionEnd ?? text.length;
+    text = text.slice(0, a) + e + text.slice(b);
+    queueMicrotask(() => { ta?.focus(); ta?.setSelectionRange(a + e.length, a + e.length); });
+  }
+  function grow() { if (ta) { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; } }
+  $effect(() => { text; queueMicrotask(grow); });
+  const filesOf = (m: any): any[] => m.files ?? (m.file ? [m.file] : []);
+  const isImg = (f: any) => /^image\//.test(f.mime ?? '') && !f.as_doc;
+  const voiceItem = (m: any): VoiceItem => ({ id: m.file.id, msgId: m.id, channel, author: m.author, at: m.created_at, duration_ms: m.file.duration_ms, waveform: m.file.waveform });
+  const voiceQueue = () => comments.filter((x) => x.file?.voice).map(voiceItem);
+  const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+  const views = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M` : n >= 1e4 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, '')}K` : String(n));
   async function del(m: any) {
     try { await api.post('/api/chat/messages/delete', { ids: [m.id], scope: 'all' }); comments = comments.filter((x) => x.id !== m.id); }
     catch (e) { err = onerror(e); }
@@ -46,20 +100,31 @@
   function reply(m: any) { menu = null; replyTo = m; ta?.focus(); }
 </script>
 
+{#snippet media(m: any)}
+  {#if m.file?.voice}<VoicePlayer file={m.file} item={voiceItem(m)} queue={voiceQueue} />
+  {:else}{#each filesOf(m) as f (f.id)}
+    {#if isImg(f)}<a class="tp-img" href="/api/chat/file/{f.id}" target="_blank" rel="noopener"><img src="/api/chat/file/{f.id}" alt={f.name} loading="lazy" /></a>
+    {:else if /^video\//.test(f.mime ?? '') && !f.as_doc}<video class="tp-video" src="/api/chat/file/{f.id}" controls preload="metadata"><track kind="captions" /></video>
+    {:else}<a class="tp-doc" href="/api/chat/file/{f.id}" target="_blank" rel="noopener"><span class="tp-doc-ic"><Icon name="file" inline /></span><span>{f.name}</span></a>{/if}
+  {/each}{/if}
+{/snippet}
+
 {#snippet txt(nodes: RichNode[])}{#each nodes as n}{#if n.t === 'url'}<a href={n.href} target="_blank" rel="noopener noreferrer">{n.s}</a>{:else if n.t === 'text' || n.t === 'mn' || n.t === 'code' || n.t === 'pre'}{n.s}{:else}{@render txt('c' in n ? n.c : [])}{/if}{/each}{/snippet}
 
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape' && menu) { menu = null; e.stopPropagation(); } }} />
 <div class="tp" role="dialog" aria-label={wt('ch_comments')}>
   <div class="tp-head">
     <button type="button" class="ch-ib" aria-label={wt('ch_back')} onclick={onclose}><Icon name="back" /></button>
-    <b>{wt('ch_comments_n', { n: comments.length })}</b>
+    <span class="tp-ttl"><b>{wt('ch_discussion')}</b><small>{comments.length ? wt('ch_comments_n', { n: comments.length }) : wt('ch_comments')}</small></span>
   </div>
   <div class="tp-list" bind:this={box}>
     {#if post}
+      <div class="tp-start"><span>{fmtDate(post.created_at)}</span></div>
       <div class="tp-post">
         <div class="tp-who"><b>{post.author}</b></div>
-        <div class="tp-body">{#if post.poll}{post.poll.question}{:else}{@render txt(parseRich(String(post.body ?? '')))}{/if}{#if post.file}<small class="tp-file">{post.file.name}</small>{/if}</div>
-        <time class="tp-t">{fmtDate(post.created_at)} {fmtTime(post.created_at)}</time>
+        {@render media(post)}
+        <div class="tp-body">{#if post.poll}{post.poll.question}{:else}{@render txt(parseRich(String(post.body ?? '')))}{/if}</div>
+        <span class="tp-meta">{#if post.views}<span class="tp-views"><Icon name="eye" inline />{views(post.views)}</span>{/if}{#if post.edited_at}<span>{wt('ch_edited')}</span>{/if}<time>{fmtTime(post.created_at)}</time></span>
       </div>
       <div class="tp-start"><span>{comments.length ? wt('ch_comments_start') : wt('ch_comments_none')}</span></div>
     {/if}
@@ -71,6 +136,7 @@
         <div class="tp-bub">
           {#if first && !mine(m)}<div class="tp-who"><b>{m.author}</b></div>{/if}
           {#if m.reply_to && m.reply_author}<div class="tp-quote"><b>{m.reply_author}</b><span>{plainText(m.reply_body ?? '')}</span></div>{/if}
+          {@render media(m)}
           <div class="tp-body">{@render txt(parseRich(String(m.body ?? '')))}<time class="tp-t">{fmtTime(m.created_at)}</time></div>
           <button type="button" class="tp-rbtn" title={wt('ch_reply_short')} aria-label={wt('ch_reply_short')} onclick={() => reply(m)}>↩</button>
         </div>
@@ -79,9 +145,24 @@
   </div>
   {#if err}<div class="tp-err" role="alert">{err}</div>{/if}
   {#if replyTo}<div class="tp-rep"><span class="tp-rep-ic">↩</span><span class="tp-rep-t"><b>{wt('ch_reply_to', { n: firstWord(replyTo.author) })}</b><small>{plainText(replyTo.body ?? '')}</small></span><button type="button" class="ch-ib" aria-label={wt('ch_close')} onclick={() => (replyTo = null)}><Icon name="close" /></button></div>{/if}
+  {#if uploadPct >= 0}<div class="tp-prog"><i style:width="{uploadPct}%"></i></div>{/if}
   <div class="tp-in">
-    <textarea bind:this={ta} bind:value={text} rows="1" maxlength="4096" placeholder={wt('ch_comment_ph')} onkeydown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } if (e.key === 'Escape' && replyTo) { replyTo = null; e.stopPropagation(); } }}></textarea>
-    <button type="button" class="tp-send" disabled={busy || !text.trim()} aria-label={wt('ch_send')} onclick={send}><Icon name="send" /></button>
+    {#if rec}
+      <span class="tp-rec"><i></i>{mmss(recMs)}</span>
+      <button type="button" class="tp-ib tp-cancel" onclick={cancelVoice}>{wt('ch_cancel_rec')}</button>
+      <button type="button" class="tp-send" aria-label={wt('ch_send')} onclick={sendVoice}><Icon name="send" inline /></button>
+    {:else}
+      <button type="button" class="tp-ib" title={wt('ch_attach')} aria-label={wt('ch_attach')} disabled={uploadPct >= 0} onclick={() => fileIn?.click()}><Icon name="clip" inline /></button>
+      <input bind:this={fileIn} type="file" multiple hidden onchange={pickFiles} />
+      {#if app.user}<span class="tp-me"><Avatar u={{ id: app.user.id, name: app.user.name, avatar_v: app.user.avatar_v }} size={30} /></span>{/if}
+      <textarea bind:this={ta} bind:value={text} rows="1" maxlength="4096" placeholder={wt('ch_comment_ph')} onkeydown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } if (e.key === 'Escape' && replyTo) { replyTo = null; e.stopPropagation(); } }}></textarea>
+      <span class="tp-emo">
+        <button type="button" class="tp-ib" class:on={emojiOpen} title={wt('ch_emoji')} aria-label={wt('ch_emoji')} onclick={() => (emojiOpen = !emojiOpen)}><Icon name="smile" inline /></button>
+        {#if emojiOpen}<EmojiPanel onemoji={addEmoji} onclose={() => (emojiOpen = false)} />{/if}
+      </span>
+      {#if text.trim() || !canRecord()}<button type="button" class="tp-send" disabled={busy || !text.trim()} aria-label={wt('ch_send')} onclick={send}><Icon name="send" inline /></button>
+      {:else}<button type="button" class="tp-ib" title={wt('ch_voice')} aria-label={wt('ch_voice')} onclick={startVoice}><Icon name="mic" inline /></button>{/if}
+    {/if}
   </div>
 </div>
 {#if menu}
@@ -96,10 +177,12 @@
 
 <style>
   .tp { position: absolute; inset: 0; z-index: 26; display: flex; flex-direction: column; background: var(--card); }
-  .tp-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); font-size: 16px; }
+  .tp-head { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--border); }
+  .tp-ttl { display: flex; flex-direction: column; line-height: 1.25; }
+  .tp-ttl b { font-size: 15px; } .tp-ttl small { font-size: 12.5px; color: var(--muted); }
   .tp-list { flex: 1; overflow-y: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 2px; background: color-mix(in srgb, var(--card-2) 40%, var(--card)); }
   .tp-list::before { content: ''; flex: 1 1 auto; }
-  .tp-post { align-self: flex-start; max-width: min(560px, 90%); border: 1px solid var(--border); background: var(--card); border-radius: 14px; padding: 8px 14px 6px; display: flex; flex-direction: column; }
+  .tp-post { align-self: center; min-width: 220px; max-width: min(560px, 90%); border: 1px solid var(--border); background: var(--card); border-radius: 14px; padding: 8px 14px 6px; display: flex; flex-direction: column; }
   .tp-start { display: flex; justify-content: center; margin: 12px 0 8px; }
   .tp-start span { font-size: 12px; color: var(--muted); background: var(--card); border: 1px solid var(--border); padding: 3px 12px; border-radius: 99px; }
   .tp-c { display: flex; gap: 8px; align-items: flex-end; max-width: min(560px, 86%); }
@@ -114,8 +197,12 @@
   .tp-who b { color: var(--accent-ink, var(--accent)); }
   .tp-body { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .tp-t { float: right; margin: 6px 0 -4px 10px; font-size: 11px; color: var(--muted); }
-  .tp-post .tp-t { align-self: flex-end; float: none; margin: 2px 0 0; }
-  .tp-file { color: var(--muted); display: block; }
+  .tp-meta { align-self: flex-end; display: flex; align-items: center; gap: 8px; margin-top: 2px; font-size: 11.5px; color: var(--muted); }
+  .tp-views { display: inline-flex; align-items: center; gap: 3px; }
+  .tp-img { display: block; margin: 4px 0; } .tp-img img { display: block; max-width: 100%; max-height: 320px; border-radius: 10px; }
+  .tp-video { display: block; max-width: 100%; max-height: 320px; border-radius: 10px; margin: 4px 0; }
+  .tp-doc { display: flex; align-items: center; gap: 10px; margin: 4px 0; color: inherit; text-decoration: none; font-size: 13.5px; }
+  .tp-doc-ic { width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 18px; flex: none; }
   .tp-quote { display: flex; flex-direction: column; font-size: 12.5px; border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 4px; padding: 2px 8px; margin: 2px 0 4px; max-width: 320px; }
   .tp-quote b { color: var(--accent-ink, var(--accent)); }
   .tp-quote span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -130,8 +217,21 @@
   .tp-rep-t { flex: 1; min-width: 0; display: flex; flex-direction: column; border-left: 2px solid var(--accent); padding-left: 8px; }
   .tp-rep-t b { color: var(--accent-ink, var(--accent)); font-size: 12.5px; }
   .tp-rep-t small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tp-in { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); align-items: center; }
-  .tp-in textarea { flex: 1; min-height: 42px; max-height: 120px; padding: 10px 14px; border-radius: 21px; resize: none; background: var(--card-2); border: 1px solid var(--border); font-size: 14px; }
+  /* как в Telegram: плоская полоса без рамки у поля — скрепка, аватар, текст, смайлик, микрофон */
+  .tp-in { display: flex; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--border); align-items: flex-end; background: var(--card); min-height: 54px; box-sizing: border-box; }
+  .tp-in textarea { flex: 1; min-height: 42px; max-height: 140px; padding: 11px 4px; resize: none; background: none; border: 0; outline: none; box-shadow: none; font-size: 14.5px; color: var(--text); }
+  .tp-in textarea::placeholder { color: var(--muted); }
+  .tp-me { display: grid; place-items: center; height: 42px; flex: none; }
+  .tp-ib { width: 42px; height: 42px; flex: none; border: 0; border-radius: 50%; background: none; color: var(--muted); display: grid; place-items: center; cursor: pointer; font-size: 21px; }
+  .tp-ib:hover, .tp-ib.on { color: var(--accent); }
+  .tp-ib:disabled { opacity: .5; cursor: default; }
+  .tp-emo { position: relative; display: flex; }
+  .tp-emo :global(.ep) { right: 0; left: auto; bottom: 48px; }
+  .tp-cancel { width: auto; padding: 0 12px; border-radius: 10px; font-size: 14px; color: var(--accent); margin-left: auto; }
+  .tp-rec { display: flex; align-items: center; gap: 8px; height: 42px; padding-left: 8px; font-variant-numeric: tabular-nums; }
+  .tp-rec i { width: 10px; height: 10px; border-radius: 50%; background: #e5484d; animation: tp-blink 1s infinite; }
+  @keyframes tp-blink { 50% { opacity: .3; } }
+  .tp-prog { height: 3px; background: var(--card-2); } .tp-prog i { display: block; height: 100%; background: var(--accent); transition: width .2s; }
   .tp-send { width: 42px; height: 42px; border: 0; border-radius: 50%; background: none; color: var(--accent); display: grid; place-items: center; cursor: pointer; font-size: 20px; }
   .tp-send:disabled { color: var(--muted); cursor: default; }
   .tp-back { position: fixed; inset: 0; z-index: 60; }

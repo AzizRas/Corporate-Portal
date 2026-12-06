@@ -38,7 +38,7 @@ const ru: Record<string, string> = {
   ch_perm_send: 'Отправлять сообщения', ch_perm_add: 'Добавлять участников', ch_perm_pin: 'Закреплять сообщения', ch_perm_info: 'Изменять информацию о группе',
   ch_everyone: 'доступно всем участникам', ch_admins_only: 'только владельцу и администраторам', ch_admins: 'Администраторы', ch_back: 'Назад',
   ch_about: 'Описание', ch_all_chats: 'Все чаты', ch_attach_file: 'Фото или файл', ch_broadcast_ph: 'Публикация…',
-  ch_channel_hint: 'В канал пишут владелец и администраторы, подписчики читают и оставляют комментарии.', ch_comment_ph: 'Комментарий…', ch_comments: 'Комментарии', ch_comments_n: 'Комментарии: {n}',
+  ch_channel_hint: 'В канал пишут владелец и администраторы, подписчики читают и оставляют комментарии.', ch_comment_ph: 'Комментировать…', ch_comments: 'Комментарии', ch_comments_n: 'Комментарии: {n}',
   ch_comments_none: 'Комментариев пока нет', ch_comments_start: 'Начало обсуждения', ch_leave_comment: 'Оставить комментарий', ch_up: 'Выше', ch_down: 'Ниже', ch_f_chats: 'Чатов: {n}',
   ch_f_groups: 'Группы', ch_f_personal: 'Личные', ch_f_unread: 'Непрочитанные', ch_f_no_muted: 'Без чатов с выключенными уведомлениями', ch_f_no_read: 'Только с непрочитанными',
   ch_folder_chats: 'Выбранные чаты', ch_folder_edit: 'Изменить папку', ch_folder_empty: 'В этой папке пока нет чатов', ch_folder_name: 'Название папки', ch_folder_new: 'Новая папка',
@@ -95,6 +95,11 @@ const ru: Record<string, string> = {
   ch_transfer_q: 'Передать владение {n}? Вы останетесь администратором.', ch_user_info: 'Информация', ch_write: 'Написать', ch_you: 'вы',
   ch_slow_wait: 'Медленный режим: следующее сообщение через {n} сек', ch_no_rights: 'Администраторы ограничили отправку сообщений', ch_no_rights_media: 'Отправка медиа ограничена администраторами',
   ch_comments_off: 'Комментарии выключены', ch_sys_photo: '{a} обновил(а) фото', ch_sys_owner: '{a} передал(а) права владельца: {names}',
+  ch_del_sure: 'Вы точно хотите удалить это сообщение?', ch_del_sure_n: 'Вы точно хотите удалить эти сообщения?', ch_del_also: 'Также удалить для {n}', ch_del_do: 'Удалить',
+  ch_about_opt: 'Описание (необязательно)', ch_about_hint_ch: 'Описание видно всем в сведениях о канале.', ch_about_hint_gr: 'Описание видно всем в сведениях о группе.',
+  ch_reactions: 'Реакции', ch_react_all: 'Все реакции', ch_react_off: 'Без реакций', ch_react_all_hint: 'Подписчики могут ставить любые реакции', ch_react_off_hint: 'Реакции к постам выключены',
+  ch_react_foot: 'Уже поставленные реакции останутся, их можно будет только снять.', ch_subscribers: 'Подписчики', ch_add_subs: 'Добавить подписчиков',
+  ch_discussion: 'Обсуждение', ch_cancel_rec: 'Отмена', ch_views: 'Просмотры: {n}',
 };
 
 const uz: Record<string, string> = {
@@ -136,7 +141,7 @@ const uz: Record<string, string> = {
   ch_perm_add: 'A’zo qo‘shish', ch_perm_pin: 'Xabarni mahkamlash', ch_perm_info: 'Guruh ma’lumotini o‘zgartirish', ch_everyone: 'barcha a’zolarga ruxsat',
   ch_admins_only: 'faqat egasi va administratorlarga', ch_admins: 'Administratorlar', ch_back: 'Orqaga',
   ch_about: 'Tavsif', ch_all_chats: 'Barcha chatlar', ch_attach_file: 'Rasm yoki fayl', ch_broadcast_ph: 'Post…',
-  ch_channel_hint: 'Kanalga egasi va administratorlar yozadi, obunachilar o‘qiydi va izoh qoldiradi.', ch_comment_ph: 'Izoh…', ch_comments: 'Izohlar', ch_comments_n: 'Izohlar: {n}',
+  ch_channel_hint: 'Kanalga egasi va administratorlar yozadi, obunachilar o‘qiydi va izoh qoldiradi.', ch_comment_ph: 'Izoh yozish…', ch_comments: 'Izohlar', ch_comments_n: 'Izohlar: {n}',
   ch_comments_none: 'Hozircha izoh yo‘q', ch_comments_start: 'Muhokama boshlanishi', ch_leave_comment: 'Izoh qoldirish', ch_up: 'Yuqoriga', ch_down: 'Pastga', ch_f_chats: 'Chatlar: {n}',
   ch_f_groups: 'Guruhlar', ch_f_personal: 'Shaxsiy', ch_f_unread: 'O‘qilmaganlar', ch_f_no_muted: 'Ovozi o‘chirilgan chatlarsiz', ch_f_no_read: 'Faqat o‘qilmaganlari borlar',
   ch_folder_chats: 'Tanlangan chatlar', ch_folder_edit: 'Jildni o‘zgartirish', ch_folder_empty: 'Bu jildda hozircha chat yo‘q', ch_folder_name: 'Jild nomi', ch_folder_new: 'Yangi jild',
@@ -194,6 +199,11 @@ const uz: Record<string, string> = {
   ch_transfer_q: 'Egalik {n}ga topshirilsinmi? Siz admin bo‘lib qolasiz.', ch_user_info: 'Ma’lumot', ch_write: 'Yozish', ch_you: 'siz',
   ch_slow_wait: 'Sekin rejim: keyingi xabar {n} soniyadan keyin', ch_no_rights: 'Adminlar xabar yuborishni cheklagan', ch_no_rights_media: 'Media yuborish adminlar tomonidan cheklangan',
   ch_comments_off: 'Izohlar o‘chirilgan', ch_sys_photo: '{a} rasmni yangiladi', ch_sys_owner: '{a} egalikni topshirdi: {names}',
+  ch_del_sure: 'Haqiqatan ham bu xabarni o‘chirmoqchimisiz?', ch_del_sure_n: 'Haqiqatan ham bu xabarlarni o‘chirmoqchimisiz?', ch_del_also: '{n} dan ham o‘chirish', ch_del_do: 'O‘chirish',
+  ch_about_opt: 'Tavsif (ixtiyoriy)', ch_about_hint_ch: 'Tavsif kanal haqidagi ma’lumotda hammaga ko‘rinadi.', ch_about_hint_gr: 'Tavsif guruh haqidagi ma’lumotda hammaga ko‘rinadi.',
+  ch_reactions: 'Reaksiyalar', ch_react_all: 'Barcha reaksiyalar', ch_react_off: 'Reaksiyasiz', ch_react_all_hint: 'Obunachilar istalgan reaksiyani qo‘ya oladi', ch_react_off_hint: 'Postlarga reaksiyalar o‘chirilgan',
+  ch_react_foot: 'Qo‘yilgan reaksiyalar qoladi, ularni faqat olib tashlash mumkin.', ch_subscribers: 'Obunachilar', ch_add_subs: 'Obunachi qo‘shish',
+  ch_discussion: 'Muhokama', ch_cancel_rec: 'Bekor qilish', ch_views: 'Ko‘rishlar: {n}',
 };
 
 addWords(ru, uz);

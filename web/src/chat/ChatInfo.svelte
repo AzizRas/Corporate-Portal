@@ -16,7 +16,7 @@
     chan: any; people: any[]; userId?: number | null; onclose: () => void; onchange: (leave?: boolean) => void; onmedia?: (type: string) => void; onleave?: () => void; onsource?: (src: { key: string; label: string }) => void;
   } = $props();
 
-  type View = 'info' | 'edit' | 'perms' | 'admins' | 'add' | 'user' | 'invites';
+  type View = 'info' | 'edit' | 'perms' | 'admins' | 'add' | 'user' | 'invites' | 'reactions' | 'subs';
   // чью карточку показываем: автора сообщения, собеседника в личном чате или участника из списка
   let who: number | null = $state(untrack(() => userId ?? (chan.kind === 'dm' ? chan.peer?.id ?? null : null)));
   let view = $state<View>(untrack(() => (who ? 'user' : 'info')));
@@ -83,6 +83,7 @@
   const SLOW: [number, string][] = [[0, 'ch_slow_off'], [10, '10 s'], [30, '30 s'], [60, '1 m'], [300, '5 m'], [900, '15 m'], [3600, '1 h']];
   const slowL = (v: string) => (v.startsWith('ch_') ? wt(v) : v.replace(' s', ` ${wt('ch_sec')}`).replace(' m', ` ${wt('ch_min')}`).replace(' h', ` ${wt('ch_hour')}`));
 
+  const dirty = $derived(!!data && !!name.trim() && (name !== chan.name_ru || about !== (data.about ?? '')));
   const toggleMute = () => run(() => api.put(`/api/chat/${enc}/mute`, { muted: !chan.muted }));
   const saveInfo = () => run(() => api.patch(`/api/chat/${enc}`, { name: name.trim(), about }), () => (view = 'info'));
   const setPerm = (k: string, v: boolean) => run(() => api.patch(`/api/chat/${enc}`, { perms: { [k]: v } }));
@@ -125,14 +126,39 @@
   const home = $derived(chan.kind === 'dm' || (!!userId && !isRoom) ? 'user' : 'info');
   const canBack = $derived(view !== home);
   function back() {
-    if (view === 'perms' || view === 'admins' || view === 'invites') { view = 'edit'; return; }
+    if (view === 'perms' || view === 'admins' || view === 'invites' || view === 'reactions' || view === 'subs') { view = 'edit'; find = ''; return; }
     if (view === 'user') { who = null; view = 'info'; return; }
     view = 'info'; find = '';
   }
   const title = $derived(view === 'user' ? wt('ch_user_info') : view === 'edit' ? (isChannel ? wt('ch_edit_channel') : wt('ch_edit_group'))
+    : view === 'reactions' ? wt('ch_reactions') : view === 'subs' ? (isChannel ? wt('ch_subscribers') : wt('ch_members'))
     : view === 'perms' ? wt('ch_permissions') : view === 'admins' ? wt('ch_admins') : view === 'add' ? wt('ch_add') : view === 'invites' ? wt('ch_invites')
     : isChannel ? wt('ch_channel_info') : chan.kind === 'saved' ? label(chan) : wt('ch_chat_info'));
 </script>
+
+{#snippet memberList()}
+  <div class="ci-sec">
+    {#each members as m (m.id)}
+      <div class="ci-mem">
+        <button type="button" class="ci-row link" onclick={() => openUser(m.id)}>
+          <Avatar u={{ ...m, bday: false }} size={40} />
+          <span><b>{m.name}{m.id === app.user?.id ? ` (${wt('ch_you')})` : ''}</b><small class:online={m.online}>{presence(m)}</small></span>
+          {#if m.role !== 'member'}<em class="ci-role">{wt(`ch_role_${m.role}`)}</em>{/if}
+        </button>
+        {#if admin && m.id !== app.user?.id && m.role !== 'owner' && !(m.role === 'admin' && mine !== 'owner')}
+          <button type="button" class="ch-ib" aria-label={wt('ch_more')} onclick={() => (memberMenu = memberMenu === m.id ? null : m.id)}><Icon name="dots-v" /></button>
+          {#if memberMenu === m.id}
+            <div class="ci-pop" role="menu">
+              {#if mine === 'owner'}<button type="button" role="menuitem" onclick={() => { memberMenu = null; void setRole(m, m.role === 'admin' ? 'member' : 'admin'); }}>{m.role === 'admin' ? wt('ch_make_member') : wt('ch_make_admin')}</button>{/if}
+              {#if mine === 'owner'}<button type="button" role="menuitem" onclick={() => { memberMenu = null; void transfer(m); }}>{wt('ch_transfer')}</button>{/if}
+              <button type="button" role="menuitem" class="danger" onclick={() => { memberMenu = null; void removeMember(m); }}>{isChannel ? wt('ch_remove_sub') : wt('ch_remove')}</button>
+            </div>
+          {/if}
+        {/if}
+      </div>
+    {/each}
+  </div>
+{/snippet}
 
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape') { if (memberMenu != null) memberMenu = null; else if (canBack) back(); else onclose(); } }} />
 <div class="ci-back" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onclose(); }}>
@@ -140,6 +166,7 @@
     <header class="ci-head">
       {#if canBack}<button type="button" class="ch-ib" aria-label={wt('ch_back')} onclick={back}><Icon name="back" /></button>{/if}
       <h3>{title}</h3>
+      {#if view === 'edit'}<button type="button" class="ch-ib ci-save" title={wt('ch_save')} aria-label={wt('ch_save')} disabled={busy || !dirty} onclick={saveInfo}><Icon name="check" /></button>{/if}
       {#if view === 'info' && canInfo}<button type="button" class="ch-ib" title={wt('ch_manage')} aria-label={wt('ch_manage')} onclick={() => (view = 'edit')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4" /></svg></button>{/if}
       <button type="button" class="ch-ib" aria-label={wt('ch_close')} onclick={onclose}><Icon name="close" /></button>
     </header>
@@ -224,57 +251,58 @@
           <b>{isChannel && !admin ? wt('ch_admins') : isChannel ? wt('ch_subscribers_n', { n: data.count }) : wt('ch_members_n', { n: data.count })}</b>
           <input type="search" placeholder={wt('ch_search_ppl')} bind:value={find} />
         </div>
-        <div class="ci-sec">
-          {#each members as m (m.id)}
-            <div class="ci-mem">
-              <button type="button" class="ci-row link" onclick={() => openUser(m.id)}>
-                <Avatar u={{ ...m, bday: false }} size={40} />
-                <span><b>{m.name}{m.id === app.user?.id ? ` (${wt('ch_you')})` : ''}</b><small class:online={m.online}>{presence(m)}</small></span>
-                {#if m.role !== 'member'}<em class="ci-role">{wt(`ch_role_${m.role}`)}</em>{/if}
-              </button>
-              {#if admin && m.id !== app.user?.id && m.role !== 'owner' && !(m.role === 'admin' && mine !== 'owner')}
-                <button type="button" class="ch-ib" aria-label={wt('ch_more')} onclick={() => (memberMenu = memberMenu === m.id ? null : m.id)}><Icon name="dots-v" /></button>
-                {#if memberMenu === m.id}
-                  <div class="ci-pop" role="menu">
-                    {#if mine === 'owner'}<button type="button" role="menuitem" onclick={() => { memberMenu = null; void setRole(m, m.role === 'admin' ? 'member' : 'admin'); }}>{m.role === 'admin' ? wt('ch_make_member') : wt('ch_make_admin')}</button>{/if}
-                    {#if mine === 'owner'}<button type="button" role="menuitem" onclick={() => { memberMenu = null; void transfer(m); }}>{wt('ch_transfer')}</button>{/if}
-                    <button type="button" role="menuitem" class="danger" onclick={() => { memberMenu = null; void removeMember(m); }}>{isChannel ? wt('ch_remove_sub') : wt('ch_remove')}</button>
-                  </div>
-                {/if}
-              {/if}
-            </div>
-          {/each}
-        </div>
+        {@render memberList()}
       {/if}
 
     {:else if view === 'edit'}
-      <div class="ci-top">
-        <button type="button" class="ci-photo" disabled={busy} title={wt('ch_set_photo')} onclick={() => fileIn?.click()}><ChatAva {chan} size={96} /><span><Icon name="image" /></span></button>
+      <!-- как в Telegram: фото и название рядом, описание, затем настройки списком со значением справа -->
+      <div class="ci-etop">
+        <button type="button" class="ci-photo" disabled={busy} title={wt('ch_set_photo')} onclick={() => fileIn?.click()}><ChatAva {chan} size={72} /><span><Icon name="image" /></span></button>
         <input type="file" class="sr" accept="image/png,image/jpeg,image/webp,image/gif" bind:this={fileIn} onchange={upload} />
-        {#if chan.photo_v}<button type="button" class="ci-link" disabled={busy} onclick={removePhoto}>{wt('ch_remove_photo')}</button>{/if}
+        <label class="ci-uf"><small>{isChannel ? wt('ch_channel_name') : wt('ch_name')}</small><input bind:value={name} maxlength="60" onkeydown={(e) => { if (e.key === 'Enter' && dirty) void saveInfo(); }} /></label>
       </div>
-      <label class="f">{isChannel ? wt('ch_channel_name') : wt('ch_name')}<input bind:value={name} maxlength="60" /></label>
-      <label class="f">{wt('ch_about')}<textarea bind:value={about} maxlength="255" rows="3"></textarea></label>
-      <button type="button" class="btn grad" disabled={busy || !name.trim() || (name === chan.name_ru && about === (data.about ?? ''))} onclick={saveInfo}>{wt('ch_save')}</button>
+      {#if chan.photo_v}<button type="button" class="ci-link" disabled={busy} onclick={removePhoto}>{wt('ch_remove_photo')}</button>{/if}
+      <label class="ci-uf"><small>{wt('ch_about_opt')}</small><textarea bind:value={about} maxlength="255" rows="2"></textarea></label>
+      <p class="ci-foot">{isChannel ? wt('ch_about_hint_ch') : wt('ch_about_hint_gr')}</p>
       {#if admin}
         <div class="ci-sec">
-          {#if chan.kind === 'group'}
-            <button type="button" class="ci-row link" onclick={() => (view = 'perms')}><Icon name="lock" /><span><b>{wt('ch_permissions')}</b><small>{PERMS.filter(([k]) => data.settings.perms[k]).length}/{PERMS.length}</small></span><Icon name="chev" /></button>
+          <div class="ci-row"><Icon name="lock" /><span><b>{isChannel ? wt('ch_channel_type') : wt('ch_group_type')}</b></span><em>{wt('ch_private')}</em></div>
+          {#if isChannel}
+            <label class="ci-row link"><Icon name="chat" /><span><b>{wt('ch_comments')}</b></span><input type="checkbox" class="ci-sw" checked={data.settings.comments} disabled={busy} onchange={(e) => setOpt({ comments: e.currentTarget.checked })} /></label>
+            <label class="ci-row link"><Icon name="user" /><span><b>{wt('ch_sign_posts')}</b></span><input type="checkbox" class="ci-sw" checked={data.settings.sign_posts} disabled={busy} onchange={(e) => setOpt({ sign_posts: e.currentTarget.checked })} /></label>
+          {:else}
             <label class="ci-row"><Icon name="hourglass" /><span><b>{wt('ch_slow_mode')}</b><small>{wt('ch_slow_hint')}</small></span>
               <select value={data.settings.slow_mode} disabled={busy} onchange={(e) => setOpt({ slow_mode: Number(e.currentTarget.value) })}>{#each SLOW as [v, l] (v)}<option value={v}>{slowL(l)}</option>{/each}</select></label>
+          {/if}
+        </div>
+        <p class="ci-foot">{isChannel ? wt('ch_sign_hint') : wt('ch_invite_only')}</p>
+        <div class="ci-sec">
+          {#if isChannel}
+            <button type="button" class="ci-row link" onclick={() => (view = 'reactions')}><Icon name="heart" /><span><b>{wt('ch_reactions')}</b></span><em>{data.settings.reactions === false ? wt('ch_react_off') : wt('ch_react_all')}</em><Icon name="chev" /></button>
           {:else}
-            <label class="ci-row"><Icon name="user" /><span><b>{wt('ch_sign_posts')}</b><small>{wt('ch_sign_hint')}</small></span><input type="checkbox" class="ci-sw" checked={data.settings.sign_posts} disabled={busy} onchange={(e) => setOpt({ sign_posts: e.currentTarget.checked })} /></label>
-            <label class="ci-row"><Icon name="chat" /><span><b>{wt('ch_comments')}</b><small>{wt('ch_comments_hint')}</small></span><input type="checkbox" class="ci-sw" checked={data.settings.comments} disabled={busy} onchange={(e) => setOpt({ comments: e.currentTarget.checked })} /></label>
+            <button type="button" class="ci-row link" onclick={() => (view = 'perms')}><Icon name="lock" /><span><b>{wt('ch_permissions')}</b></span><em>{PERMS.filter(([k]) => data.settings.perms[k]).length}/{PERMS.length}</em><Icon name="chev" /></button>
           {/if}
           <button type="button" class="ci-row link" onclick={() => (view = 'invites')}><Icon name="link" /><span><b>{wt('ch_invites')}</b>{#if data.requests}<small class="ci-req">{wt('ch_requests_n', { n: data.requests })}</small>{/if}</span><Icon name="chev" /></button>
-          <button type="button" class="ci-row link" onclick={() => (view = 'admins')}><Icon name="id-card" /><span><b>{wt('ch_admins')}</b></span><em>{data.members.filter((m: any) => m.role !== 'member').length}</em><Icon name="chev" /></button>
-          <div class="ci-row"><Icon name="lock" /><span><b>{isChannel ? wt('ch_channel_type') : wt('ch_group_type')}</b><small>{wt('ch_private')} · {wt('ch_invite_only')}</small></span></div>
+          <button type="button" class="ci-row link" onclick={() => (view = 'admins')}><Icon name="admin" /><span><b>{wt('ch_admins')}</b></span><em>{data.members.filter((m: any) => m.role !== 'member').length}</em><Icon name="chev" /></button>
+          <button type="button" class="ci-row link" onclick={() => { find = ''; view = 'subs'; }}><Icon name="users" /><span><b>{isChannel ? wt('ch_subscribers') : wt('ch_members')}</b></span><em>{data.count}</em><Icon name="chev" /></button>
         </div>
         <div class="ci-sec">
           {#if mine === 'owner' || app.user!.roles.includes('admin')}<button type="button" class="ci-row link" disabled={busy} onclick={toggleArchive}><Icon name="archive" /><span><b>{chan.archived ? wt('ch_unarchive') : wt('ch_archive_do')}</b></span></button>{/if}
           {#if mine === 'owner'}<button type="button" class="ci-row link danger" disabled={busy} onclick={del}><Icon name="close" /><span><b>{isChannel ? wt('ch_delete_channel') : wt('ch_delete_group')}</b></span></button>{/if}
         </div>
       {/if}
+
+    {:else if view === 'reactions'}
+      <div class="ci-sec">
+        <label class="ci-row link"><span><b>{wt('ch_react_all')}</b><small>{wt('ch_react_all_hint')}</small></span><input type="radio" class="ci-rd" name="ci-react" checked={data.settings.reactions !== false} disabled={busy} onchange={() => setOpt({ reactions: true })} /></label>
+        <label class="ci-row link"><span><b>{wt('ch_react_off')}</b><small>{wt('ch_react_off_hint')}</small></span><input type="radio" class="ci-rd" name="ci-react" checked={data.settings.reactions === false} disabled={busy} onchange={() => setOpt({ reactions: false })} /></label>
+      </div>
+      <p class="ci-foot">{wt('ch_react_foot')}</p>
+
+    {:else if view === 'subs'}
+      <input type="search" placeholder={wt('ch_search_ppl')} bind:value={find} />
+      {#if canAdd && !chan.archived}<div class="ci-sec"><button type="button" class="ci-row link ci-addrow" onclick={() => { view = 'add'; find = ''; picked = []; }}><Icon name="user-plus" /><span><b>{isChannel ? wt('ch_add_subs') : wt('ch_add')}</b></span></button></div>{/if}
+      {@render memberList()}
 
     {:else if view === 'perms'}
       <p class="ci-note">{wt('ch_perms_hint')}</p>
@@ -383,7 +411,20 @@
   .ci-photo > span { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 50%; background: rgba(0,0,0,.35); color: #fff; opacity: 0; transition: opacity .15s; }
   .ci-photo:hover > span { opacity: 1; }
   .ci-photo :global(svg) { width: 26px; height: 26px; stroke: currentColor; fill: none; stroke-width: 1.8; }
-  .ci-link { border: 0; background: none; color: #ef4444; font: inherit; font-size: 13px; cursor: pointer; }
+  .ci-etop { display: flex; align-items: center; gap: 16px; padding: 16px 0 2px; }
+  .ci-etop .ci-uf { flex: 1; }
+  .ci-uf { display: flex; flex-direction: column; gap: 2px; border-bottom: 2px solid var(--border); transition: border-color .15s; }
+  .ci-uf:focus-within { border-color: var(--accent); }
+  .ci-uf small { font-size: 12.5px; color: var(--accent-ink, var(--accent)); }
+  .ci-uf input, .ci-uf textarea { border: 0; background: none; padding: 4px 0 6px; font-size: 15.5px; color: var(--text); outline: none; box-shadow: none; border-radius: 0; resize: none; }
+  .ci-foot { margin: -4px 4px 2px; font-size: 12.5px; color: var(--muted); }
+  .ci-rd { appearance: none; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--muted); flex: none; cursor: pointer; display: grid; place-items: center; margin: 0; }
+  .ci-rd:checked { border-color: var(--accent); }
+  .ci-rd:checked::after { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+  .ci-addrow, .ci-addrow > :global(svg) { color: var(--accent-ink, var(--accent)) !important; }
+  .ci-save { color: var(--accent-ink, var(--accent)); }
+  .ci-save:disabled { opacity: .35; }
+  .ci-link { align-self: flex-start; border: 0; background: none; color: #ef4444; font: inherit; font-size: 13px; cursor: pointer; padding: 0; }
   .ci-sw { appearance: none; width: 38px; height: 22px; border-radius: 11px; background: color-mix(in srgb, var(--muted) 45%, transparent); position: relative; cursor: pointer; flex: none; transition: background .15s; }
   .ci-sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
   .ci-sw:checked { background: var(--accent); }

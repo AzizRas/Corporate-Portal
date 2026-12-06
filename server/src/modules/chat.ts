@@ -149,13 +149,16 @@ export async function chatRoutes(app: FastifyInstance) {
     const pinnedChats = new Map((await q('SELECT channel,pos FROM chat_pinned_chats WHERE user_id=$1', [req.user!.id])).rows.map((r) => [r.channel as string, Number(r.pos)]));
     const archivedAt = new Map((await q('SELECT channel,at FROM chat_user_archive WHERE user_id=$1', [req.user!.id])).rows.map((r) => [r.channel as string, new Date(r.at).getTime()]));
     // last_kind — чем было последнее сообщение, чтобы список чатов подписал его как в Telegram («Фото», «Файл», «Стикер»)
+    // в сети ли собеседник — точка на аватаре в списке, как в Telegram
+    const peerIds = list.filter((c) => c.peer).map((c) => c.peer!.id);
+    const online = new Set(peerIds.length ? (await q(`SELECT id FROM users WHERE id = ANY($1::int[]) AND show_presence AND activity_at > now() - interval '2 minutes'`, [peerIds])).rows.map((r) => Number(r.id)) : []);
     const kind = (r: any) => (!r ? null : r.sticker ? 'sticker' : r.sys ? 'system' : r.poll ? 'poll' : r.voice ? 'voice' : r.file_n > 1 ? 'album'
       : r.file_mime ? (/^image\//.test(r.file_mime) ? 'photo' : /^video\//.test(r.file_mime) ? 'video' : /^audio\//.test(r.file_mime) ? 'audio' : 'file') : 'text');
     return { channels: list.map((c) => {
       const r = at.get(c.id), a = archivedAt.get(c.id);
       // личный архив: новое сообщение после архивации возвращает незаглушённый чат в основной список
       const in_archive = a != null && (c.muted || !r || new Date(r.at).getTime() <= a || r.user_id === req.user!.id);
-      return { ...c, in_archive, last_at: r?.at ?? null, last_body: r?.sticker ? '🖼 Стикер' : r?.body ?? null, last_user_id: r?.user_id ?? null, last_kind: kind(r), last_system: r?.sys ? r.sysdata : null, last_file: r?.file_name ?? null, last_files: r?.file_n ?? 0, pinned_pos: pinnedChats.get(c.id) ?? null };
+      return { ...c, ...(c.peer ? { peer: { ...c.peer, online: online.has(c.peer.id) } } : {}), in_archive, last_at: r?.at ?? null, last_body: r?.sticker ? '🖼 Стикер' : r?.body ?? null, last_user_id: r?.user_id ?? null, last_kind: kind(r), last_system: r?.sys ? r.sysdata : null, last_file: r?.file_name ?? null, last_files: r?.file_n ?? 0, pinned_pos: pinnedChats.get(c.id) ?? null };
     }) };
   });
 
@@ -193,6 +196,11 @@ export async function chatRoutes(app: FastifyInstance) {
       : [];
     const activeTyping = [...(typing.get(ch)?.keys() ?? [])].filter((id) => id !== u.id);
     const peer = c.peer ? { online: typing.get(ch)?.has(c.peer.id) ?? false } : null;
+    // просмотры постов канала, как в Telegram: сколько подписчиков дочитало канал до поста (автор и сам читающий — тоже)
+    if (c.kind === 'channel' && (msgs.length || updated.length)) {
+      const seen = (await q('SELECT last_id FROM chat_reads WHERE channel=$1', [ch])).rows.map((r) => Number(r.last_id));
+      for (const m of [...msgs, ...updated] as any[]) if (!m.system) m.views = Math.max(1, seen.filter((x) => x >= Number(m.id)).length);
+    }
     return { messages: msgs, updated, now, last_read: lastRead, typing: activeTyping, peer, has_more: more, readers, channel: c, can_moderate: canModerate(u, c), can_post: canPost(u, c) };
   });
 
@@ -539,6 +547,8 @@ export async function chatRoutes(app: FastifyInstance) {
     if (!m) return err(reply, 404, 'not_found');
     const c = await chatAccess(u, m.channel);
     if (!c) return err(reply, 403, 'forbidden');
+    // в канале владелец может выключить реакции; снять свою старую реакцию можно всегда
+    if (c.kind === 'channel' && c.reactions === false && !(await q('SELECT 1 FROM chat_reactions WHERE message_id=$1 AND user_id=$2 AND emoji=$3', [id, u.id, emoji])).rowCount) return err(reply, 403, 'reactions_off');
 
     const on = await tx(async (client) => {
       await client.query('SELECT id FROM chat_messages WHERE id=$1 FOR UPDATE', [id]);
@@ -600,6 +610,8 @@ export async function chatRoutes(app: FastifyInstance) {
     typing.set(ch, users);
     // в поток чата — сразу, без опроса: собеседник видит «печатает…» мгновенно
     chatBus.emit(`chat:${ch}`, { type: 'typing', channel: ch, userId: user.id, name: user.name });
+    // и в общий поток списка чатов — «печатает…» видно в превью, даже когда чат не открыт
+    chatBus.emit('typing', { channel: ch, userId: user.id, name: user.name });
     return { ok: true };
   });
 
@@ -611,8 +623,13 @@ export async function chatRoutes(app: FastifyInstance) {
     res.write('retry: 3000\n\n');
     const onChange = async (ch: string) => { if (res.writableEnded) return; if (await chatAccess(u, ch).catch(() => null)) res.write(`data: ${JSON.stringify({ channel: ch })}\n\n`); };
     chatBus.on('change', onChange);
+    const onTyping = async (ev: { channel: string; userId: number; name: string }) => {
+      if (res.writableEnded || ev.userId === u.id) return;
+      if (await chatAccess(u, ev.channel).catch(() => null)) res.write(`data: ${JSON.stringify({ type: 'typing', ...ev })}\n\n`);
+    };
+    chatBus.on('typing', onTyping);
     const beat = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 25_000);
-    res.on('close', () => { clearInterval(beat); chatBus.off('change', onChange); });
+    res.on('close', () => { clearInterval(beat); chatBus.off('change', onChange); chatBus.off('typing', onTyping); });
   });
 
   // файлы в чат: до 10 файлов по 10 МБ (вместе не больше 40 МБ) одним сообщением — так получается альбом;
@@ -655,7 +672,7 @@ export async function chatRoutes(app: FastifyInstance) {
         recs.push({ name: voice ? `voice.${g.ext}` : g.filename.slice(0, 120), mime: MIME[g.ext] ?? 'application/octet-stream', size: g.buf.length, path: rel, data: useObjectStorage ? null : g.buf, voice, duration_ms: duration, waveform: wave, as_doc: !voice && fields.as_doc === '1' });
       }
     } catch (e) { req.log.error(e); for (const r of recs) await deleteFile(r.path).catch(() => {}); return err(reply, 502, 'storage'); }
-    const res: any = await post(req, reply, ch, { body: voice ? '' : fields.body ?? '', reply_to: Number(fields.reply_to) || undefined }, recs);
+    const res: any = await post(req, reply, ch, { body: voice ? '' : fields.body ?? '', reply_to: Number(fields.reply_to) || undefined, thread_id: Number(fields.thread_id) || undefined }, recs);
     if (!res?.ok) for (const r of recs) await deleteFile(r.path).catch(() => {});
     return res;
   });
@@ -683,7 +700,7 @@ export async function chatRoutes(app: FastifyInstance) {
 
   // чужое удаляют владелец/админ группы; в общих каналах — только HR и админ (руководитель лишь закрепляет)
   const canDeleteAll = (u: AuthUser, m: { user_id: number }, c: Channel | null) =>
-    !!c && (m.user_id === u.id || (isRoom(c) && canModerate(u, c)) || (isStaff(u) && (c.kind === 'company' || c.kind === 'dept' || c.kind === 'ext')));
+    !!c && (m.user_id === u.id || c.kind === 'dm' || (isRoom(c) && canModerate(u, c)) || (isStaff(u) && (c.kind === 'company' || c.kind === 'dept' || c.kind === 'ext')));
   async function removeMessages(req: any, ids: number[]) {
     const files = (await q(`SELECT DISTINCT path FROM chat_files WHERE message_id = ANY($1::bigint[])`, [ids])).rows.map((r) => r.path as string);
     const gone = (await q(`DELETE FROM chat_messages WHERE id = ANY($1::bigint[]) RETURNING id,channel`, [ids])).rows;
@@ -1115,7 +1132,7 @@ export async function chatRoutes(app: FastifyInstance) {
       const admin = canModerate(req.user!, c);
       // в канале список подписчиков видят только администраторы (как в Telegram), остальным — только админы канала
       const shown = c.kind === 'channel' && !admin ? r.rows.filter((m) => m.role !== 'member') : r.rows;
-      const settings = isRoom(c) ? { perms: c.perms, slow_mode: c.slow_mode, sign_posts: c.sign_posts, comments: c.comments, photo_v: c.photo_v } : null;
+      const settings = isRoom(c) ? { perms: c.perms, slow_mode: c.slow_mode, sign_posts: c.sign_posts, comments: c.comments, reactions: c.reactions !== false, photo_v: c.photo_v } : null;
       const requests = admin && isRoom(c) ? Number((await q('SELECT count(*)::int AS n FROM chat_join_requests WHERE channel=$1', [c.id])).rows[0].n) : 0;
       return { virtual: false, about, role: c.role, can_manage: admin, requests, count: r.rows.length, online: r.rows.filter((m) => m.online).length, members: shown, media, settings };
     }
@@ -1220,7 +1237,7 @@ export async function chatRoutes(app: FastifyInstance) {
     const c = await groupOf(req, reply); if (!c) return;
     const u = req.user!, b = (req.body ?? {}) as any, admin = canModerate(u, c);
     if (!admin && !(c.kind === 'group' && c.perms?.change_info)) return err(reply, 403, 'forbidden');
-    const adminOnly = ['perms', 'slow_mode', 'sign_posts', 'comments'].some((k) => k in b);
+    const adminOnly = ['perms', 'slow_mode', 'sign_posts', 'comments', 'reactions'].some((k) => k in b);
     if (adminOnly && !admin) return err(reply, 403, 'forbidden');
     if ('name' in b) {
       const name = String(b.name ?? '').trim().slice(0, 60);
@@ -1242,6 +1259,7 @@ export async function chatRoutes(app: FastifyInstance) {
     }
     if (typeof b.sign_posts === 'boolean') await q('UPDATE chats SET sign_posts=$2 WHERE channel=$1', [c.id, b.sign_posts]);
     if (typeof b.comments === 'boolean') await q('UPDATE chats SET comments=$2 WHERE channel=$1', [c.id, b.comments]);
+    if (typeof b.reactions === 'boolean') await q('UPDATE chats SET reactions=$2 WHERE channel=$1', [c.id, b.reactions]);
     chatChanged(c.id);
     chatBus.emit(`chat:${c.id}`, { type: 'settings', channel: c.id });
     return { ok: true };

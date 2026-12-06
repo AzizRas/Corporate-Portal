@@ -196,11 +196,17 @@ test('Пересылка пачкой, удаление у себя и у все
   assert.ok(!(await get(op2, `/api/chat/${ch}`)).json().messages.some((m: any) => m.id === c), 'у op2 скрыто');
   assert.ok((await get(op1, `/api/chat/${ch}`)).json().messages.some((m: any) => m.id === c), 'у op1 осталось');
   assert.notEqual((await get(op2, '/api/chat/channels')).json().channels.find((x: any) => x.id === ch).last_body, 'скрою у себя', 'превью без скрытого');
-  // у всех: своё — можно, чужое в личке — нет, и тогда пачка не трогается целиком
-  assert.equal((await send(op2, 'POST', '/api/chat/messages/delete', { ids: [a, b], scope: 'all' })).statusCode, 403);
-  assert.ok((await get(op2, `/api/chat/${ch}`)).json().messages.some((m: any) => m.id === b), 'ничего не удалено');
+  // у всех: своё — можно; в группе чужое без прав — нет, и тогда пачка не трогается целиком
+  const g3 = (await send(op3, 'POST', `/api/chat/${g}`, { body: 'от op3' })).json().id;
+  const g2 = (await send(op2, 'POST', `/api/chat/${g}`, { body: 'от op2' })).json().id;
+  assert.equal((await send(op2, 'POST', '/api/chat/messages/delete', { ids: [g2, g3], scope: 'all' })).statusCode, 403);
+  assert.ok((await get(op2, `/api/chat/${g}`)).json().messages.some((m: any) => m.id === g2), 'ничего не удалено');
   assert.equal((await send(op2, 'POST', '/api/chat/messages/delete', { ids: [b], scope: 'all' })).statusCode, 200);
   assert.ok(!(await get(op1, `/api/chat/${ch}`)).json().messages.some((m: any) => m.id === b));
+  // в личке, как в Telegram, можно удалить у обоих и сообщение собеседника
+  const d = (await send(op1, 'POST', `/api/chat/${ch}`, { body: 'удалит собеседник' })).json().id;
+  assert.equal((await send(op2, 'POST', '/api/chat/messages/delete', { ids: [d], scope: 'all' })).statusCode, 200);
+  assert.ok(!(await get(op1, `/api/chat/${ch}`)).json().messages.some((m: any) => m.id === d), 'у автора тоже исчезло');
   assert.equal((await send(op2, 'POST', '/api/chat/messages/delete', { ids: [a], scope: 'x' })).statusCode, 400);
   // реакции из набора Telegram; длинный текст до 4096
   assert.equal((await send(op2, 'POST', `/api/chat/message/${a}/react`, { emoji: '🤝' })).statusCode, 200);

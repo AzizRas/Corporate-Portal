@@ -47,7 +47,7 @@
   let contextMessageId = $state<number | null>(null), contextX = $state(0), contextY = $state(0);
   let messageReaders: any[] = $state([]), readersLoading = $state(false);
   // выбор нескольких сообщений, пересылка, удаление «у меня / у всех», полный набор реакций, закреплённые по кругу
-  let sel: number[] = $state([]), fwdIds: number[] | null = $state(null), delAsk: { ids: number[]; all: boolean } | null = $state(null);
+  let sel: number[] = $state([]), fwdIds: number[] | null = $state(null), delAsk: { ids: number[]; all: boolean } | null = $state(null), delBoth = $state(false);
   let moreReacts = $state(false), pinIdx = $state(0), hasSel = $state(false);
   let selMode = $state(false);
   const selecting = $derived(sel.length > 0 || selMode);
@@ -67,6 +67,9 @@
   const MAX_FILES = 10;
   let eventSource: EventSource | null = null;
   let listEventSource: EventSource | null = null;
+  // кто печатает в чатах списка (канал → пользователь → имя и время): превью «печатает…» видно и в закрытых чатах
+  let listTypers: Record<string, Record<number, { name: string; at: number }>> = $state({});
+  const listTyping = $derived(Object.fromEntries(Object.entries(listTypers).map(([ch, v]) => [ch, Object.values(v).map((x) => x.name)]).filter(([, v]) => v.length)) as Record<string, string[]>);
   let last = 0, since = 0;
   // «печатает…»: кто и когда последний раз прислал сигнал; черта «Непрочитанные»; кнопка «вниз» со счётчиком
   let typers: Record<number, { name: string; at: number }> = $state({}), lastTypingSent = 0;
@@ -374,6 +377,17 @@
     void loadPins(); setupSSE();
   });
   $effect(() => { cur?.id; if (cur) loadMembers(); });
+  // как в Telegram Desktop: открыл чат — можно сразу печатать, без щелчка по полю (на телефоне не трогаем — вылезла бы клавиатура)
+  $effect(() => {
+    channel; const el = ta;
+    if (!el || untrack(() => narrow)) return;
+    void tick().then(() => {
+      if (el !== ta || document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      const a = document.activeElement as HTMLElement | null;
+      if (a && a !== document.body && a.closest('input, textarea, select, [contenteditable="true"]')) return;
+      el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length);
+    });
+  });
   // черновик сохраняется на каждое изменение поля (но не текст правки старого сообщения)
   $effect(() => {
     const t = text, ch = untrack(() => channel);
@@ -442,11 +456,21 @@
     try {
       listEventSource = new EventSource('/api/chat/stream');
       listEventSource.onmessage = (e) => {
-        try { if (JSON.parse(e.data).channel) loadChannelsSoon(); } catch { /* ping or comment */ }
+        try {
+          const ev = JSON.parse(e.data);
+          if (ev.type === 'typing') { if (ev.userId !== app.user?.id) listTypers = { ...listTypers, [ev.channel]: { ...(listTypers[ev.channel] ?? {}), [ev.userId]: { name: ev.name ?? '', at: Date.now() } } }; }
+          else if (ev.channel) {
+            loadChannelsSoon();
+            // пришло сообщение — набор в этом чате закончен
+            if (listTypers[ev.channel]) { const t = { ...listTypers }; delete t[ev.channel]; listTypers = t; }
+          }
+        } catch { /* ping or comment */ }
       };
     } catch { /* channel list still refreshes when the chat page opens */ }
     const t = setInterval(() => { if (!document.hidden && (!eventSource || eventSource.readyState === EventSource.CLOSED)) poll(); }, 3500);
-    const ty = setInterval(() => { const now = Date.now(); if (Object.values(typers).some((v) => now - v.at >= 6000)) typers = Object.fromEntries(Object.entries(typers).filter(([, v]) => now - v.at < 6000)); }, 1500);
+    const ty = setInterval(() => { const now = Date.now(); if (Object.values(typers).some((v) => now - v.at >= 6000)) typers = Object.fromEntries(Object.entries(typers).filter(([, v]) => now - v.at < 6000));
+      if (Object.values(listTypers).some((u) => Object.values(u).some((v) => now - v.at >= 6000)))
+        listTypers = Object.fromEntries(Object.entries(listTypers).map(([ch, u]) => [ch, Object.fromEntries(Object.entries(u).filter(([, v]) => now - v.at < 6000))]).filter(([, u]) => Object.keys(u).length)); }, 1500);
     const onMq = () => (narrow = !!narrowMq?.matches);
     narrowMq?.addEventListener('change', onMq);
     const c = setInterval(() => { if (!document.hidden) { loadChannels(); loadMembers(); } }, 20000);
@@ -534,6 +558,7 @@
       if (contextMessageId != null) { contextMessageId = null; stopEsc(e); return; }
       if (clipMenu) { clipMenu = false; stopEsc(e); return; }
       if (sendMenu) { sendMenu = null; stopEsc(e); return; }
+      if (delAsk) { delAsk = null; stopEsc(e); return; }
       // окна и меню со своим Esc (сведения, медиа, пересылка, удаление, галерея, меню чата, эмодзи, подтверждения) закрываются сами
       if (document.querySelector('dialog[open], [aria-modal="true"], [role="menu"], .ch-read-pop, .ep, .tr-layer, .cl-archhead')) return;
       if (threadFor) { threadFor = null; stopEsc(e); return; }
@@ -551,12 +576,21 @@
       stopEsc(e); closedByEsc = true; ta?.blur(); go('/chat');
     };
     document.addEventListener('keydown', onEsc, true);
+    // буква, нажатая мимо поля ввода (после щелчка по сообщению, списку и т.п.), уходит в поле ввода
+    const onType = (e: KeyboardEvent) => {
+      if (!ta || !channel || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.key.length !== 1) return;
+      const t = e.target as HTMLElement | null;
+      if (t && t.closest('input, textarea, select, button, [contenteditable="true"], [role="menu"]')) return;
+      if (document.querySelector('dialog[open], [aria-modal="true"], .tr-layer') || sel.length) return;
+      ta.focus({ preventScroll: true });
+    };
+    document.addEventListener('keydown', onType);
     document.addEventListener('mousedown', onDown);
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
     document.addEventListener('click', onClickCapture, true);
     return () => { document.removeEventListener('touchstart', onTouchStart); document.removeEventListener('touchmove', onTouchMove); document.removeEventListener('touchend', onTouchEnd); document.removeEventListener('touchcancel', onTouchEnd);
-      document.removeEventListener('visibilitychange', onVis); document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onEsc, true); document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); document.removeEventListener('click', onClickCapture, true);
+      document.removeEventListener('visibilitychange', onVis); document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onEsc, true); document.removeEventListener('keydown', onType); document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); document.removeEventListener('click', onClickCapture, true);
       clearInterval(t); clearInterval(c); clearInterval(ty); narrowMq?.removeEventListener('change', onMq); document.removeEventListener('dblclick', onDoubleClick); document.removeEventListener('contextmenu', onContextMenu); document.removeEventListener('click', onDocumentClick); document.removeEventListener('selectionchange', onSelChange); if (eventSource) eventSource.close(); if (listEventSource) listEventSource.close(); };
   });
 
@@ -795,8 +829,10 @@
     if (r.has_mine) return r.count <= 1 ? list.filter((x) => x !== r) : list.map((x) => (x === r ? { ...x, count: x.count - 1, has_mine: false, names: x.names.filter((n: string) => n !== me) } : x));
     return list.map((x) => (x === r ? { ...x, count: x.count + 1, has_mine: true, names: [...x.names, me] } : x));
   }
+  // в канале с выключенными реакциями — как в Telegram: ни панели, ни двойного щелчка
+  const reactOff = $derived(cur?.kind === 'channel' && cur?.reactions === false);
   async function react(m: any, emoji: string) {
-    if (!m || m.id < 0) return;
+    if (!m || m.id < 0 || (reactOff && !(m.reactions ?? []).some((r: any) => r.emoji === emoji && r.has_mine))) return;
     const i = msgs.findIndex((x) => x.id === m.id);
     if (i < 0) return;
     const before = msgs[i].reactions ?? [];
@@ -812,6 +848,8 @@
     const list = msgs.filter((x) => ids.includes(x.id));
     if (!list.length) return;
     delAsk = { ids: list.map((x) => x.id), all: list.every((x) => !x.system && canDel(x)) };
+    // как в Telegram: в личке галочка «Удалить и у собеседника» стоит сразу, в группе — нет
+    delBoth = delAsk.all && cur?.kind === 'dm';
     contextMessageId = null;
   }
   // выбранный вариант применяется с плашкой «Удалено · Отменить»: сообщения скрыты сразу, на сервер — по истечении срока
@@ -972,7 +1010,9 @@
     if (el) { panel = 'none'; await tick(); (box?.querySelector(`[data-id="${id}"]`) as HTMLElement)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); hit = id; setTimeout(() => (hit = 0), 1600); }
   }
   const mine = (m: any) => m.user_id === app.user!.id;
-  const canDel = (m: any) => mine(m) || (cur?.kind === 'group' ? canMod : app.user!.roles.some((r) => r === 'admin' || r === 'hr') && cur?.kind !== 'dm');
+  // 2582, 12,4K, 1,2M — как счётчик просмотров в Telegram
+  const shortN = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M` : n >= 1e4 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, '')}K` : String(n));
+  const canDel = (m: any) => mine(m) || cur?.kind === 'dm' || (cur?.kind === 'group' ? canMod : app.user!.roles.some((r) => r === 'admin' || r === 'hr') && cur?.kind !== 'dm');
   // закрепить для себя может любой; «для всех» решается в вопросе
   const canPin = (m: any) => !m.system && m.id > 0;
   const dayKey = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date(iso));
@@ -1033,7 +1073,7 @@
 </script>
 
 <div class="ch" class:has-chat={!!channel} class:resizing style:--cl-w="{listW}px">
-  <ChatList {channels} {channel} {people} {drafts} {folders} {leftChats} compact={listW < 200 && !narrow} onremove={(c) => (removeAsk = c)} onreturn={returnTo} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
+  <ChatList {channels} {channel} {people} {drafts} typing={listTyping} {folders} {leftChats} compact={listW < 200 && !narrow} onremove={(c) => (removeAsk = c)} onreturn={returnTo} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
   <div class="ch-resize" role="separator" aria-orientation="vertical" aria-label={wt('ch_resize')} title={wt('ch_resize')} onpointerdown={startResize} ondblclick={resetResize}></div>
   <section class="ch-main" class:selecting class:drag={dragDepth > 0} ondragenter={onDragEnter} ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} aria-label={cur ? label(cur) : ''}>
     {#if !channel}
@@ -1162,6 +1202,7 @@
               
               <!-- Время, пометка edit и галочки внутри пузыря в стиле Telegram -->
               <div class="ch-meta">
+                {#if isChan && !m.system && m.id > 0}<span class="ch-views" title={wt('ch_views', { n: m.views ?? 1 })}><Icon name="eye" inline />{shortN(m.views ?? 1)}</span>{/if}
                 {#if m.pinned}<span class="ch-meta-pin" title={m.pinned_me ? wt('ch_pin_mine') : wt('ch_pinned_msg')}><Icon name="pin" /></span>{/if}
                 {#if isChan && cur?.sign_posts}<span class="ch-sign">{m.author}</span>{/if}
                 {#if m.edited_at}<span class="ch-edited">{wt('ch_edited')}</span>{/if}
@@ -1208,7 +1249,7 @@
 
             <!-- Действия по наведению: реакции, цитата, правка, удаление -->
             <div class="ch-acts">
-              <div class="ch-quick-react">
+              <div class="ch-quick-react" hidden={reactOff}>
                 {#each EMOJIS as em}<button onclick={() => react(m, em)}>{em}</button>{/each}
               </div>
               {#if !archived && !peerGone && canPostHere}<button onclick={() => replyToMessage(m)} title={st('c_reply')}>↩</button>{/if}
@@ -1230,7 +1271,7 @@
     </div>
     {#if contextMessage}
       <div class="ch-context-menu" role="menu" style={`left:${contextX}px;top:${contextY}px`} use:fitMenu>
-        <div class="ch-context-reactions">
+        <div class="ch-context-reactions" hidden={reactOff}>
           {#each EMOJIS as em}<button type="button" title={em} onclick={() => { react(contextMessage, em); contextMessageId = null; }}>{em}</button>{/each}
           <button type="button" class="ch-react-more" class:on={moreReacts} title={wt('ch_more_reacts')} aria-label={wt('ch_more_reacts')} aria-expanded={moreReacts} onclick={() => (moreReacts = !moreReacts)}><Icon name="chev" /></button>
         </div>
@@ -1419,13 +1460,17 @@
   oncancel={() => { fwdDraft = null; fwdOpts = false; }} />{/if}
 {#if delAsk}
   <div class="ch-dlgwrap" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) delAsk = null; }}>
-    <div class="ch-dlg" role="dialog" aria-modal="true" aria-label={wt('ch_del_title', { n: delAsk.ids.length })}>
+    <div class="ch-dlg ch-deldlg" role="dialog" aria-modal="true" aria-label={wt('ch_del_title', { n: delAsk.ids.length })}>
       <b>{delAsk.ids.length > 1 ? wt('ch_del_title', { n: delAsk.ids.length }) : wt('ch_del_one')}</b>
-      <p>{delAsk.all ? (cur?.kind === 'dm' ? wt('ch_del_hint_dm', { n: label(cur) }) : wt('ch_del_hint_all')) : wt('ch_del_hint_me')}</p>
-      <div class="ch-dlg-acts">
-        {#if delAsk.all}<button class="btn ch-danger" type="button" onclick={() => doDelete('all')}>{wt('ch_del_all')}</button>{/if}
-        <button class="btn" type="button" onclick={() => doDelete('me')}>{wt('ch_del_me')}</button>
+      <p>{delAsk.ids.length > 1 ? wt('ch_del_sure_n') : wt('ch_del_sure')}{#if !delAsk.all && cur?.kind !== 'saved'} {wt('ch_del_hint_me')}{/if}</p>
+      {#if delAsk.all && cur?.kind !== 'saved'}
+        <label class="ch-delboth"><input type="checkbox" bind:checked={delBoth} />
+          <span>{cur?.kind === 'dm' ? wt('ch_del_also', { n: label(cur).split(' ')[0] }) : wt('ch_del_all')}</span></label>
+      {/if}
+      <div class="ch-dlg-row">
         <button class="btn" type="button" onclick={() => (delAsk = null)}>{st('c_cancel')}</button>
+        <!-- svelte-ignore a11y_autofocus -->
+        <button class="btn ch-danger" type="button" autofocus onclick={() => doDelete(delAsk!.all && (delBoth || cur?.kind === 'saved') ? 'all' : 'me')}>{wt('ch_del_do')}</button>
       </div>
     </div>
   </div>
