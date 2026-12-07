@@ -163,6 +163,6 @@
   {#if Wellness}<Wellness />{/if}
   <!-- «Спросить ИИ»: штатным с помощником оператора или базой знаний (HR — по базе), не внешним и не в мессенджере -->
   {#if Tour}<Tour />{/if}
-  {#if !app.user!.external && (can('assist') || can('kb')) && head !== 'chat'}<AssistChat />{/if}
+  {#if !app.user!.external && (can('assist') || can('kb')) && head !== 'chat' && !app.route.startsWith('/training/lesson/')}<AssistChat />{/if}
   <Dialogs />
 </div>

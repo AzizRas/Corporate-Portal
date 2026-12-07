@@ -13,6 +13,14 @@ const ru: Record<string, string> = {
   ai_off: 'ИИ не подключён', ai_off_note: 'Работает встроенный режим: готовые вопросы и сверка по ключевым словам.', ai_on: 'ИИ следит и проверяет', ai_note: 'ИИ опирается только на текст урока.',
   tile_trainer: 'Тренажёр диалогов', tile_trainer_v: '{n} из {m} сценариев пробовали, лучший ответ — {b}', tile_ready: 'Готовность к линии', tile_ready_none: 'Интервью ещё не проходили', tile_ready_v: 'Последний результат: {n}%',
   verdict_ready: 'Готов к линии', verdict_almost: 'Почти готов', verdict_not_ready: 'Пока не готов',
+  // новый вид (стажёр / линия)
+  day_of_h: 'День {n} из {m}', stage_learn: 'Обучение', stage_interview: 'Интервью', stage_clear: 'Допуск на линию', stage_now: 'сейчас', path_h: 'Путь стажёра',
+  today_h: 'Сегодня', days_done: 'Дни {a}–{b} · пройдены', day_done1: 'День {a} · пройден', avg_score: 'средний балл {n}%', lessons_n: 'уроков: {n}', next_mark: 'следующий',
+  write: 'Написать', mentor_role: 'ваш наставник', mentor_none_t: 'Наставника назначит руководитель — мы сообщим.', plan_dates: 'Начало {a} · последний день плана {b}', deadline_h: 'Срок',
+  close_lesson: 'Закрыть урок', lesson_pos: 'День {d} · урок {i} из {n}', studied_next: 'Изучил — дальше', studied: 'Изучено', to_plan: 'К плану',
+  my_courses: 'Мои курсы', my_courses_sub: 'Ваши курсы, обучение по желанию и пройденное.', in_progress: 'В процессе', optional: 'По желанию', passed_h: 'Пройдено',
+  line_since: 'на линии с {d}', internship: 'стажировка', materials: 'Материалы', hide: 'Скрыть', enroll_short: 'Записаться', open_plan: 'Открыть план',
+  more_h: 'Ещё в обучении', more_trainer: 'Тренажёр диалогов', more_tests: 'Проверка знаний', more_library: 'Библиотека', empty_courses: 'Пока нет назначенных курсов.',
   // виды уроков
   k_read: 'Материал', k_video: 'Видео', k_task: 'Задание', k_quiz: 'Тест', k_scenario: 'Тренажёр', k_practice: 'Практика', k_exam: 'Экзамен',
   st_done: 'пройден', st_failed: 'не сдан', st_progress: 'начат', st_new: 'не начат',
@@ -58,6 +66,13 @@ const uz: Record<string, string> = {
   ai_off: 'AI ulanmagan', ai_off_note: 'Ichki rejim ishlaydi: tayyor savollar va kalit so‘zlar bo‘yicha tekshirish.', ai_on: 'AI kuzatadi va tekshiradi', ai_note: 'AI faqat dars matniga tayanadi.',
   tile_trainer: 'Dialog trenajyori', tile_trainer_v: '{m} ssenariydan {n} tasi sinab ko‘rilgan, eng yaxshi javob — {b}', tile_ready: 'Liniyaga tayyorlik', tile_ready_none: 'Intervyudan hali o‘tilmagan', tile_ready_v: 'Oxirgi natija: {n}%',
   verdict_ready: 'Liniyaga tayyor', verdict_almost: 'Deyarli tayyor', verdict_not_ready: 'Hali tayyor emas',
+  day_of_h: '{m} kundan {n}-kun', stage_learn: 'O‘qish', stage_interview: 'Intervyu', stage_clear: 'Liniyaga ruxsat', stage_now: 'hozir', path_h: 'Stajyor yo‘li',
+  today_h: 'Bugun', days_done: '{a}–{b}-kunlar · o‘tildi', day_done1: '{a}-kun · o‘tildi', avg_score: 'o‘rtacha ball {n}%', lessons_n: 'darslar: {n}', next_mark: 'keyingi',
+  write: 'Yozish', mentor_role: 'murabbiyingiz', mentor_none_t: 'Murabbiyni rahbar tayinlaydi — xabar beramiz.', plan_dates: 'Boshlanish {a} · rejaning oxirgi kuni {b}', deadline_h: 'Muddat',
+  close_lesson: 'Darsni yopish', lesson_pos: '{d}-kun · {n} tadan {i}-dars', studied_next: 'O‘rgandim — keyingisi', studied: 'O‘rganildi', to_plan: 'Rejaga',
+  my_courses: 'Mening kurslarim', my_courses_sub: 'Kurslaringiz, ixtiyoriy o‘qish va o‘tilganlar.', in_progress: 'Jarayonda', optional: 'Ixtiyoriy', passed_h: 'O‘tilgan',
+  line_since: '{d} dan liniyada', internship: 'stajirovka', materials: 'Materiallar', hide: 'Yashirish', enroll_short: 'Yozilish', open_plan: 'Rejani ochish',
+  more_h: 'O‘qishda yana', more_trainer: 'Dialog trenajyori', more_tests: 'Bilimni tekshirish', more_library: 'Kutubxona', empty_courses: 'Hozircha tayinlangan kurslar yo‘q.',
   k_read: 'Material', k_video: 'Video', k_task: 'Topshiriq', k_quiz: 'Test', k_scenario: 'Trenajyor', k_practice: 'Amaliyot', k_exam: 'Imtihon',
   st_done: 'o‘tilgan', st_failed: 'topshirilmagan', st_progress: 'boshlangan', st_new: 'boshlanmagan',
   lesson_day: '{n}-kun', open_assist: 'Yordamchida ochish', open_link: 'Materialni ochish', video_none: 'Video hali qo‘shilmagan', video_open: 'Videoni ochish',
@@ -96,4 +111,6 @@ export function tt(key: string, vars?: Record<string, string | number>): string 
 export const lf = (o: Record<string, any> | null | undefined, base: string): string => (o ? (app.lang === 'uz' && o[`${base}_uz`]) || o[`${base}_ru`] || '' : '');
 export const tkind = (k: string) => tt(`k_${k}`);
 export const KIND_ICON: Record<string, string> = { read: '≡', video: '▶', task: '✎', quiz: '?', scenario: '“”', practice: '☎', exam: '★' };
+/** Линейная иконка вида урока (имя из Icon.svelte). */
+export const KIND_SVG: Record<string, string> = { read: 'news', video: 'video', task: 'pencil', quiz: 'tests', scenario: 'chat-bubbles', practice: 'phone', exam: 'trophy' };
 export const verdictLabel = (v: string | null | undefined) => (v ? tt(`verdict_${v}`) : '');

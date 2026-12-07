@@ -1346,8 +1346,9 @@ test('E5 «Спросить ИИ»: подпись и значок вместо 
   assert.match(ac, /class="ac-fab"[^>]*aria-label=\{wt\('ac_title'\)\}/, 'на телефоне подпись — в aria-label');
   assert.match(ac, /\.ac-fab-t \{ display: none; \}/); assert.match(ac, /width: 52px; height: 52px;/); assert.match(ac, /bottom: calc\(96px \+ env\(safe-area-inset-bottom\)\)/);
   assert.match(ac, /color: var\(--grad-ink\)/, 'надпись в паре grad-ink/grad, которую проверяет contrast.mjs'); assert.doesNotMatch(ac, /style="/);
-  // условия показа: не внешнему, раздел assist ИЛИ kb (HR видит кнопку), не на /chat — и в оболочке, и в самом компоненте
-  assert.match(shell, /\{#if !app\.user!\.external && \(can\('assist'\) \|\| can\('kb'\)\) && head !== 'chat'\}<AssistChat \/>\{\/if\}/);
+  // условия показа: не внешнему, раздел assist ИЛИ kb (HR видит кнопку), не на /chat — и в оболочке, и в самом компоненте;
+  // в уроке обучения кнопки нет: внизу своя панель «Изучил — дальше», и в тесте ответ не подсказывают
+  assert.match(shell, /\{#if !app\.user!\.external && \(can\('assist'\) \|\| can\('kb'\)\) && head !== 'chat' && !app\.route\.startsWith\('\/training\/lesson\/'\)\}<AssistChat \/>\{\/if\}/);
   assert.match(ac, /app\.route\.split\('\?'\)\[0\]\.split\('\/'\)\.filter\(Boolean\)\[0\] === 'chat'/); assert.match(ac, /\{#if app\.user && !app\.user\.external && !onChat\}/);
   const { PAIRS } = await import('../../web/scripts/contrast.mjs');
   assert.ok((PAIRS as unknown[][]).some((p) => p[0] === 'grad-ink' && p[1] === 'grad' && p[2] === 4.5));

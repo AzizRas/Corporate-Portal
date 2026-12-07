@@ -11,7 +11,17 @@ const MONTHS_UZ_FULL = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun', 'Iyu
 export const monthShort = (ym: string) => (app.lang === 'uz' ? MONTHS_UZ : MONTHS_RU)[Number(ym.slice(5, 7)) - 1];
 export const monthLong = (ym: string) => `${(app.lang === 'uz' ? MONTHS_UZ_FULL : MONTHS_RU_FULL)[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
 export const fmtTime = (iso: string) => new Intl.DateTimeFormat('ru', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
-export const fmtDate = (iso: string) => new Intl.DateTimeFormat(app.lang === 'uz' ? 'uz' : 'ru', { timeZone: 'Asia/Tashkent', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(iso));
+// дата по Ташкенту [год, месяц, день]; в браузерах нет узбекских названий месяцев (выходит «2026 M12 6»), поэтому для uz собираем строку сами
+const tkYmd = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso)).split('-').map(Number);
+export const fmtDate = (iso: string) => {
+  if (app.lang !== 'uz') return new Intl.DateTimeFormat('ru', { timeZone: 'Asia/Tashkent', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(iso));
+  const [y, m, d] = tkYmd(iso); return `${d} ${MONTHS_UZ[m - 1]} ${y}`;
+};
+/** Короткая дата без года: «7 дек.» / «7 dek». */
+export const fmtDay = (iso: string) => {
+  if (app.lang !== 'uz') return new Intl.DateTimeFormat('ru', { timeZone: 'Asia/Tashkent', day: 'numeric', month: 'short' }).format(new Date(iso));
+  const [, m, d] = tkYmd(iso); return `${d} ${MONTHS_UZ[m - 1]}`;
+};
 export const fmtDateTime = (iso: string) => `${fmtDate(iso)} ${fmtTime(iso)}`;
 export const initials = (n: string) => n.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 export const nowMonth = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date()).slice(0, 7);
