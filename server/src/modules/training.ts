@@ -185,6 +185,31 @@ async function autoDone(userId: number, seedKey: string) {
   for (const l of ls) await setDone(userId, l.id, null, { auto: true });
 }
 
+/* ============================== значки ============================== */
+/** Значки стажёра (идея «уровни и значки»): считаются из прогресса, без своей таблицы. at — когда получен (если известно).
+ *  Порядок — как их обычно получают по плану. Рейтинга и сравнения с другими нет. */
+export function badgesOf(rows: any[], x: { behind: number; cleared: boolean; ready: boolean; trainerBest: number }) {
+  const done = (r: any) => r.status === 'done';
+  const lastAt = (rs: any[]) => rs.filter(done).map((r) => r.done_at).filter(Boolean).sort((a: any, b: any) => +new Date(a) - +new Date(b)).pop() ?? null;
+  const days = [...new Set(rows.map((r) => r.day))].sort((a, b) => a - b);
+  const ofDay = (d: number) => rows.filter((r) => r.day === d);
+  const dayDone = (d: number) => ofDay(d).length > 0 && ofDay(d).every(done);
+  const quizzes = (area: string) => rows.filter((r) => r.area === area && (r.kind === 'quiz' || r.kind === 'exam'));
+  const out: { key: string; got: boolean; at: string | null }[] = [];
+  const add = (key: string, got: unknown, at: string | null = null) => out.push({ key, got: !!got, at: got ? at : null });
+  add('welcome', days.length && dayDone(days[0]), days.length ? lastAt(ofDay(days[0])) : null);
+  for (const a of ['crm', 'safety', 'product']) { const qz = quizzes(a); add(`area_${a}`, qz.length && qz.every((r) => done(r) && (r.score ?? 0) >= 90), lastAt(qz)); }
+  const full = days.filter(dayDone);
+  add('on_plan', full.length >= 3 && x.behind === 0);
+  add('half', rows.length && rows.filter(done).length * 2 >= rows.length);
+  add('trainer', x.trainerBest >= 5);
+  const exam = rows.filter((r) => r.kind === 'exam');
+  add('exam', exam.length && exam.every(done), lastAt(exam));
+  add('ready', x.ready);
+  add('line', x.cleared);
+  return out;
+}
+
 /* ============================== вопросы ============================== */
 interface QuizQ { q_ru: string; q_uz: string; o_ru: string[]; o_uz: string[]; a: number; e_ru: string; e_uz: string }
 const cleanQuiz = (v: unknown): QuizQ[] => {
@@ -251,13 +276,15 @@ export async function trainingRoutes(app: FastifyInstance) {
       `SELECT (SELECT count(*) FROM trainer_scenarios WHERE active)::int AS total,
               count(DISTINCT a.scenario_id)::int AS tried, count(DISTINCT a.scenario_id) FILTER (WHERE a.rating='best')::int AS best
          FROM trainer_attempts a JOIN trainer_scenarios s ON s.id=a.scenario_id AND s.active WHERE a.user_id=$1`, [u.id])).rows[0];
+    const probation_end = (await q('SELECT ends_on FROM probations WHERE user_id=$1 ORDER BY ends_on DESC LIMIT 1', [u.id])).rows[0]?.ends_on ?? null;
+    const badges = badgesOf(rows, { behind: plan.behind, cleared: !!en.cleared_at, ready: last?.verdict === 'ready', trainerBest: tr.best });
     return {
       ...base,
       course: { id: en.course_id, title_ru: en.c_title_ru, title_uz: en.c_title_uz, descr_ru: en.c_descr_ru, descr_uz: en.c_descr_uz },
       enrollment: { started_at: en.started_at, ready_at: en.ready_at, cleared_at: en.cleared_at, cleared_by: en.cleared_name, recommended_at: en.recommended_at, recommended_by: en.recommended_name, mentor: en.mentor_id ? { id: en.mentor_id, name: en.mentor_name } : null },
       progress: { total: sm.total, done: sm.done, pct: sm.pct, day: sm.day, days_total: sm.days_total },
       next: sm.next ? { id: sm.next.id, day: sm.next.day, kind: sm.next.kind, title_ru: sm.next.title_ru, title_uz: sm.next.title_uz } : null,
-      days, plan, readiness: last, trainer: tr,
+      days, plan, readiness: last, trainer: tr, badges, probation_end: probation_end ? tzDate(new Date(probation_end)) : null,
     };
   });
 
