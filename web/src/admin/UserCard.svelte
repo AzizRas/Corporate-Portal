@@ -44,7 +44,7 @@
     {#if u.active && u.id !== app.user?.id}<button type="button" class="uc-act" disabled={busy} onclick={write}><Icon name="chat" /><small>{T('Написать', 'Yozish')}</small></button>{/if}
     <a class="uc-act" href={`#/people/${u.id}?tab=profile`} onclick={onclose}><Icon name="user" /><small>{T('Профиль', 'Profil')}</small></a>
     {#if phone}<a class="uc-act" href="tel:{phone}"><Icon name="phone" /><small>{T('Позвонить', 'Qo‘ng‘iroq')}</small></a>{/if}
-    {#if onedit}<button type="button" class="uc-act" onclick={() => { onedit?.(); onclose(); }}><Icon name="gear" /><small>{T('Править', 'Tahrirlash')}</small></button>{/if}
+    {#if onedit}<button type="button" class="uc-act" onclick={() => { onedit?.(); onclose(); }}><Icon name="pencil" /><small>{T('Править', 'Tahrirlash')}</small></button>{/if}
   </div>
 
   <div class="uc-rows">
@@ -91,12 +91,14 @@
   .uc-act { flex: 1; max-width: 92px; display: grid; justify-items: center; gap: 4px; padding: 10px 6px; border: 0; border-radius: 14px; background: var(--card-2); color: var(--accent-ink, var(--accent)); font: inherit; cursor: pointer; text-decoration: none; }
   .uc-act:hover { background: color-mix(in srgb, var(--accent) 14%, var(--card-2)); }
   .uc-act small { font-size: 12px; font-weight: 600; }
+  /* значки — линии цвета текста (в тёмной теме светлые, в светлой тёмные), как в профиле мессенджера */
+  .uc :global(svg) { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .uc-act :global(svg) { width: 22px; height: 22px; }
   h4 { margin: 16px 6px 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
   .uc-rows { display: grid; gap: 2px; border-radius: 14px; background: var(--card-2); padding: 4px; }
   .uc-row { display: flex; align-items: center; gap: 14px; padding: 8px 10px; border-radius: 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; width: 100%; }
   .uc-row.link { cursor: pointer; } .uc-row.link:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
-  .uc-row > :global(svg) { width: 20px; height: 20px; color: var(--muted); flex: none; }
+  .uc-row > :global(svg) { width: 20px; height: 20px; color: color-mix(in srgb, var(--text) 70%, transparent); flex: none; }
   .uc-row span { display: flex; flex-direction: column; min-width: 0; }
   .uc-row b { font-weight: 500; overflow-wrap: anywhere; }
   .uc-row small { color: var(--muted); font-size: 12px; }
