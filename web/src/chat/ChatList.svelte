@@ -17,11 +17,12 @@
   import { hscroll } from '../lib/hscroll';
   import { flip } from 'svelte/animate';
   import { bump } from '../lib/motion';
+  import Skeleton from '../components/Skeleton.svelte';
   import { presenceText } from '../lib/presence';
   import { fmtDate } from '../lib/format';
 
-  let { channels, channel, people, drafts, typing = {}, folders, leftChats = [], compact = false, replies = null, onnew, onchanged, oneditfolders, onremove, onreturn }: {
-    channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; typing?: Record<string, string[]>; folders: any[]; leftChats?: any[]; compact?: boolean; replies?: { last: any; unread: number; muted?: boolean } | null;
+  let { channels, channel, people, drafts, typing = {}, folders, leftChats = [], compact = false, loading = false, replies = null, onnew, onchanged, oneditfolders, onremove, onreturn }: {
+    channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; typing?: Record<string, string[]>; folders: any[]; leftChats?: any[]; compact?: boolean; loading?: boolean; replies?: { last: any; unread: number; muted?: boolean } | null;
     onnew: () => void; onchanged: () => void; oneditfolders: (f?: any) => void; onremove?: (c: any) => void; onreturn?: (id: string) => void;
   } = $props();
   // стандартные папки подписываются на языке интерфейса, пока их не переименовали
@@ -517,7 +518,7 @@
           </span>
         </button>
       {/if}
-      {#each sorted as c (c.id)}<div class="cl-it" animate:flip={{ duration: 160 }}>{#if c.kind === 'replies'}{@render repliesRow()}{:else}{@render row(c)}{/if}</div>{:else}<p class="cl-empty">{folder ? wt('ch_folder_empty') : wt('ch_no_chats')}</p>{/each}
+      {#each sorted as c (c.id)}<div class="cl-it" animate:flip={{ duration: 160 }}>{#if c.kind === 'replies'}{@render repliesRow()}{:else}{@render row(c)}{/if}</div>{:else}{#if loading}<Skeleton chats={8} />{:else}<p class="cl-empty">{folder ? wt('ch_folder_empty') : wt('ch_no_chats')}</p>{/if}{/each}
       {#if leftChats.length && !folder}
         <!-- свои группы и каналы, из которых вышли: создатель может вернуться с правами владельца -->
         <button type="button" class="cl-arch" aria-expanded={showLeft} onclick={() => (showLeft = !showLeft)}>

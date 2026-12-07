@@ -90,6 +90,24 @@ dialog[open]::backdrop { animation: backdrop-in var(--dur-2) var(--ease-out); }
 @keyframes mo-pop { 0% { scale: .5; } 100% { scale: 1; } }
 @keyframes mo-rx { 0% { scale: .3; opacity: 0; } 70% { scale: 1.12; opacity: 1; } 100% { scale: 1; } }
 
+/* ============ F. Загрузка ============ */
+/* пришли данные — ряды списков, таблиц и карточки появляются друг за другом (по 25 мс, первые 10), а не разом.
+   Анимация CSS играет только при вставке элемента: перерисовка тех же рядов её не повторяет. Сообщения чата здесь не участвуют. */
+:where(.main .list, .main .table tbody, .main .grid) > *, :where(.cl-it) { animation: row-in 240ms var(--ease-out) backwards; }
+:where(.main .list > :nth-child(2), .main .table tbody > :nth-child(2), .main .grid > :nth-child(2), .cl-it:nth-child(2)) { animation-delay: 25ms; }
+:where(.main .list > :nth-child(3), .main .table tbody > :nth-child(3), .main .grid > :nth-child(3), .cl-it:nth-child(3)) { animation-delay: 50ms; }
+:where(.main .list > :nth-child(4), .main .table tbody > :nth-child(4), .main .grid > :nth-child(4), .cl-it:nth-child(4)) { animation-delay: 75ms; }
+:where(.main .list > :nth-child(5), .main .table tbody > :nth-child(5), .main .grid > :nth-child(5), .cl-it:nth-child(5)) { animation-delay: 100ms; }
+:where(.main .list > :nth-child(6), .main .table tbody > :nth-child(6), .main .grid > :nth-child(6), .cl-it:nth-child(6)) { animation-delay: 125ms; }
+:where(.main .list > :nth-child(7), .main .table tbody > :nth-child(7), .main .grid > :nth-child(7), .cl-it:nth-child(7)) { animation-delay: 150ms; }
+:where(.main .list > :nth-child(8), .main .table tbody > :nth-child(8), .main .grid > :nth-child(8), .cl-it:nth-child(8)) { animation-delay: 175ms; }
+:where(.main .list > :nth-child(9), .main .table tbody > :nth-child(9), .main .grid > :nth-child(9), .cl-it:nth-child(9)) { animation-delay: 200ms; }
+:where(.main .list > :nth-child(10), .main .table tbody > :nth-child(10), .main .grid > :nth-child(10), .cl-it:nth-child(10)) { animation-delay: 225ms; }
+@keyframes row-in { from { opacity: 0; translate: 0 6px; } }
+/* заглушка сменяется содержимым мягко, сама заглушка проявляется с задержкой — на быстрой сети её не видно вовсе */
+:where(.sk) { animation: sk-in 300ms 150ms var(--ease-out) backwards; }
+@keyframes sk-in { from { opacity: 0; } }
+
 @media (prefers-reduced-motion: reduce) {
   .rp-host { display: none; }
   html[data-nav] .main { view-transition-name: none; }
