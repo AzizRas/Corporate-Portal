@@ -28,7 +28,7 @@
   async function share() {
     if (!fresh || !ch || sharing) return;
     sharing = true;
-    try { await api.post(`/api/chat/${encodeURIComponent(ch)}`, { body: `🏅 ${tt('share_text', { t: tt(`b_${fresh.key}`) })}` }); shared = fresh.key; }
+    try { await api.post(`/api/chat/${encodeURIComponent(ch)}`, { body: `${tt('share_text', { t: tt(`b_${fresh.key}`) })}` }); shared = fresh.key; }
     catch { /* нет права писать в чат — кнопка останется */ } finally { sharing = false; }
   }
 </script>
