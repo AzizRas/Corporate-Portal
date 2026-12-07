@@ -370,3 +370,6 @@ input[type='tel'], input[type='email'], input[type='url'], input[type='datetime-
 .app--admin .side .nv.on svg { stroke: currentColor; }
 .app--admin .side .nv.on { font-weight: 700; }
 .app--admin .topbar { padding: 8px 12px; border-radius: var(--r-2); margin-bottom: 12px; }
+/* мессенджер внутри «Управления» — в фиолетовом цвете режима: свои пузыри, кнопки, вкладки, ссылки */
+.app--admin .ch { --accent: #8b7cf6; --accent-ink: #b8acfd; --grad: linear-gradient(135deg, #8b7cf6, #6c5ce7); --grad-ink: #fff; }
+:root[data-theme='light'] .app--admin .ch { --accent: #6c5ce7; --accent-ink: #5545c9; --grad: linear-gradient(135deg, #7c6cf0, #5b4bd6); }

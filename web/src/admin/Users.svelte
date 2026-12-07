@@ -3,6 +3,7 @@
   import Modal from '../components/Modal.svelte';
   import { fmtDate } from '../lib/format';
   import { app } from '../lib/state.svelte';
+  import Avatar from '../components/Avatar.svelte';
   import { roleLabel } from '../lib/w18n';
   const amAdmin = $derived(!!app.user?.roles.includes('admin'));
   const uz = $derived(app.lang === 'uz');
@@ -80,7 +81,7 @@
     <thead><tr><th>Таб.</th><th>ФИО</th><th>Должность</th><th>Отдел</th><th>Роли</th><th></th></tr></thead>
     <tbody>
       {#each shown as u (u.id)}
-        <tr style:opacity={u.active ? 1 : .5}><td>{u.tab_number ?? ''}</td><td><b>{u.name}</b><div class="muted xs">{u.login}</div></td><td>{u.position}</td><td>{nodePath(u.node_id) || deptName(u.dept_id)}{#if u.employment === 'intern'} <span class="chip">стажёр</span>{/if}</td>
+        <tr style:opacity={u.active ? 1 : .5}><td>{u.tab_number ?? ''}</td><td><button type="button" class="u-who" title={uz ? 'Profilni ko‘rish' : 'Посмотреть профиль'} onclick={() => (profile = u)}><Avatar u={{ id: u.id, name: u.name, avatar_v: u.avatar_v }} size={36} /><span><b>{u.name}</b><span class="muted xs">{u.login}</span></span></button></td><td>{u.position}</td><td>{nodePath(u.node_id) || deptName(u.dept_id)}{#if u.employment === 'intern'} <span class="chip">стажёр</span>{/if}</td>
           <td>{#each u.roles as r}<span class="chip u-ec1174f">{roleLabel(r)}</span>{/each}</td>
           <td><div class="row wrap">
             <button class="btn sm" onclick={() => (profile = u)}>{uz ? 'Profilni ko‘rish' : 'Посмотреть профиль'}</button>
@@ -95,7 +96,7 @@
 
 {#if profile}
   <Modal onclose={() => (profile = null)}>
-    <h2>{profile.name}</h2>
+    <div class="u-phead"><Avatar u={{ id: profile.id, name: profile.name, avatar_v: profile.avatar_v }} size={64} /><h2>{profile.name}</h2></div>
     <p class="muted">@{profile.login} · {profile.active ? (uz ? 'Faol' : 'Активен') : (uz ? 'Faol emas' : 'Неактивен')}</p>
     <dl class="profile-details">
       <dt>{uz ? 'Tabel raqami' : 'Табельный №'}</dt><dd>{profile.tab_number || '—'}</dd>
@@ -106,6 +107,7 @@
       <dt>{uz ? 'Telefon' : 'Телефон'}</dt><dd>{profile.phone || '—'}</dd>
       <dt>{uz ? 'Rollar' : 'Роли'}</dt><dd>{profile.roles.map(roleLabel).join(', ') || '—'}</dd>
     </dl>
+    {#if !deleteTarget}<a class="btn" href={`#/people/${profile.id}?tab=profile`} onclick={() => (profile = null)}>{uz ? 'Sahifasini ochish' : 'Открыть страницу сотрудника'}</a>{/if}
     <button class="btn" onclick={() => (profile = null)}>{deleteTarget ? (uz ? 'Orqaga' : 'Назад') : (uz ? 'Yopish' : 'Закрыть')}</button>
   </Modal>
 {:else if deleteTarget}
@@ -157,6 +159,11 @@
   .profile-details { display: grid; grid-template-columns: minmax(7rem, auto) 1fr; gap: 8px 16px; margin: 16px 0; }
   .profile-details dt { color: var(--muted); }
   .profile-details dd { margin: 0; overflow-wrap: anywhere; }
+  /* сотрудник в списке: аватар и имя — одна кнопка, открывает карточку учётной записи */
+  .u-who { display: flex; align-items: center; gap: 10px; border: 0; background: none; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 10px; }
+  .u-who > span { display: flex; flex-direction: column; }
+  .u-who:hover b { color: var(--accent-ink, var(--accent)); text-decoration: underline; text-underline-offset: 2px; }
+  .u-phead { display: flex; align-items: center; gap: 14px; margin-bottom: 4px; }
 </style>
 
 {#if imp}
