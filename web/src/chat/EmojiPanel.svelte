@@ -1,6 +1,7 @@
 <script lang="ts">
   // Панель «смайлик» у поля ввода, как в Telegram: вкладки «Эмодзи» и «Стикеры»; недавние эмодзи — первыми.
   import { api } from '../lib/api';
+  import { fitMenu } from '../lib/fit';
   import { wt } from '../lib/w18n';
   import { EMOJI_GROUPS } from './stickers';
   let { onemoji, onsticker, onclose }: { onemoji: (e: string) => void; onsticker?: (s: any) => void; onclose: () => void } = $props();
@@ -22,7 +23,7 @@
 </script>
 
 <svelte:window onmousedown={(e) => { if (root && !root.contains(e.target as Node) && !(e.target as HTMLElement)?.closest('.ch-emoji-btn')) onclose(); }} onkeydown={(e) => { if (e.key === 'Escape') onclose(); }} />
-<div class="ep" bind:this={root}>
+<div class="ep" bind:this={root} use:fitMenu>
   <div class="ep-tabs" role="tablist">
     <button type="button" role="tab" aria-selected={tab === 'emoji'} class:on={tab === 'emoji'} onclick={() => (tab = 'emoji')}>{wt('ch_emoji')}</button>
     {#if onsticker}<button type="button" role="tab" aria-selected={tab === 'stickers'} class:on={tab === 'stickers'} onclick={() => (tab = 'stickers')}>{wt('ch_stickers_t')}</button>{/if}

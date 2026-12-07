@@ -100,6 +100,7 @@ const ru: Record<string, string> = {
   ch_reactions: 'Реакции', ch_react_all: 'Все реакции', ch_react_off: 'Без реакций', ch_react_all_hint: 'Подписчики могут ставить любые реакции', ch_react_off_hint: 'Реакции к постам выключены',
   ch_react_foot: 'Уже поставленные реакции останутся, их можно будет только снять.', ch_subscribers: 'Подписчики', ch_add_subs: 'Добавить подписчиков',
   ch_discussion: 'Обсуждение', ch_cancel_rec: 'Отмена', ch_views: 'Просмотры: {n}',
+  ch_sent: 'Отправлено', ch_replies: 'Ответы', ch_replies_sub: 'Ответы на ваши комментарии', ch_replies_empty: 'Когда на ваш комментарий к посту канала ответят, ответ появится здесь.', ch_view_in_chat: 'Открыть в обсуждении',
 };
 
 const uz: Record<string, string> = {
@@ -204,6 +205,7 @@ const uz: Record<string, string> = {
   ch_reactions: 'Reaksiyalar', ch_react_all: 'Barcha reaksiyalar', ch_react_off: 'Reaksiyasiz', ch_react_all_hint: 'Obunachilar istalgan reaksiyani qo‘ya oladi', ch_react_off_hint: 'Postlarga reaksiyalar o‘chirilgan',
   ch_react_foot: 'Qo‘yilgan reaksiyalar qoladi, ularni faqat olib tashlash mumkin.', ch_subscribers: 'Obunachilar', ch_add_subs: 'Obunachi qo‘shish',
   ch_discussion: 'Muhokama', ch_cancel_rec: 'Bekor qilish', ch_views: 'Ko‘rishlar: {n}',
+  ch_sent: 'Yuborildi', ch_replies: 'Javoblar', ch_replies_sub: 'Izohlaringizga javoblar', ch_replies_empty: 'Kanal postlaridagi izohlaringizga javob yozishsa, ular shu yerda ko‘rinadi.', ch_view_in_chat: 'Muhokamada ko‘rish',
 };
 
 addWords(ru, uz);

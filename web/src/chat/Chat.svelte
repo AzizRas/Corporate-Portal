@@ -34,12 +34,22 @@
   import PollView from './PollView.svelte';
   import PollCreate from './PollCreate.svelte';
   import ThreadPanel from './ThreadPanel.svelte';
+  import RepliesView from './RepliesView.svelte';
+  import { fitMenu } from '../lib/fit';
   import Scheduled from './Scheduled.svelte';
   import type { VoiceItem } from './voice.svelte';
   import { canRecord, startRecording, uploadWithProgress, type Recording } from './recorder';
   import './chat.css';
 
-  let { channel, join = null }: { channel: string | null; join?: string | null } = $props();
+  let { channel: routeCh, join = null }: { channel: string | null; join?: string | null } = $props();
+  // «Ответы» (#/chat/replies) — не настоящий чат: своя лента ответов на ваши комментарии в каналах
+  const isReplies = $derived(routeCh === 'replies');
+  const channel = $derived(isReplies ? null : routeCh);
+  let replies: { last: any; unread: number } = $state({ last: null, unread: 0 }), repliesBump = $state(0), threadFocus = $state(0);
+  async function loadReplies() {
+    try { const r = await api.get('/api/chat/replies?limit=1'); replies = { last: r.messages[r.messages.length - 1] ?? null, unread: Number(r.unread ?? 0) }; } catch { /* нет доступа к каналам — ряда не будет */ }
+  }
+  const openThread = (ch: string, thread: number, comment: number) => go(`/chat/${encodeURIComponent(ch)}?message=${thread}&thread=${thread}&comment=${comment}`);
   let channels: any[] = $state([]), msgs: any[] = $state([]), people: any[] = $state([]), members: any[] = $state([]);
   let text = $state(''), box: HTMLElement | undefined = $state(), ta: HTMLTextAreaElement | undefined = $state(), fileIn: HTMLInputElement | undefined = $state();
   let err = $state(''), replyTo: any = $state(null), picked: { id: number; name: string }[] = $state([]);
@@ -156,15 +166,6 @@
   // в канале пишут владелец и админы, подписчики — только комментарии
   // канал как в Telegram: посты слева, без аватаров и имён (подпись автора — если включена в настройках)
   // меню целиком в окне: если снизу не помещается — поднимаем (как в Telegram, пункты не обрезаются)
-  function fitMenu(el: HTMLElement) {
-    const fit = () => {
-      const r = el.getBoundingClientRect(), H = window.innerHeight;
-      if (r.bottom > H - 8) el.style.top = `${Math.max(8, H - r.height - 8)}px`;
-    };
-    requestAnimationFrame(fit);
-    const ro = new ResizeObserver(fit); ro.observe(el);
-    return { destroy: () => ro.disconnect() };
-  }
   const isChan = $derived(cur?.kind === 'channel');
   // «Избранное» как в Telegram: пересланное лежит слева, от имени и с аватаром исходного автора
   const sf = (m: any) => cur?.kind === 'saved' && !!m.fwd_from;
@@ -200,7 +201,7 @@
   let closedByEsc = $state(false);
   $effect(() => { if (channel) closedByEsc = false; });
   $effect(() => {
-    if (!loaded || !channels.length || cur) return;
+    if (!loaded || !channels.length || cur || isReplies) return;
     if (!channel) { if (!narrow && !join && !closedByEsc) go(`/chat/${encodeURIComponent(firstChat().id)}`); return; }
     if (retried !== channel) { retried = channel; loadChannels(); return; }
     go(narrow ? '/chat' : `/chat/${encodeURIComponent(firstChat().id)}`);
@@ -411,6 +412,15 @@
     untrack(() => void jump(target));
   });
 
+  // ссылка из «Ответов» или уведомления: ?thread=<пост>&comment=<комментарий> — сразу открыть обсуждение на нём
+  let threadedFor = '';
+  $effect(() => {
+    const route = app.route, p = new URLSearchParams(route.split('?')[1] ?? ''), t = Number(p.get('thread'));
+    if (!t || !channel || threadedFor === `${channel}|${route}`) return;
+    threadedFor = `${channel}|${route}`;
+    untrack(() => { threadFor = t; threadFocus = Number(p.get('comment')) || 0; });
+  });
+
   onMount(() => {
     const onDoubleClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
@@ -458,7 +468,8 @@
       listEventSource.onmessage = (e) => {
         try {
           const ev = JSON.parse(e.data);
-          if (ev.type === 'typing') { if (ev.userId !== app.user?.id) listTypers = { ...listTypers, [ev.channel]: { ...(listTypers[ev.channel] ?? {}), [ev.userId]: { name: ev.name ?? '', at: Date.now() } } }; }
+          if (ev.type === 'replies') { void loadReplies(); if (untrack(() => isReplies)) repliesBump++; }
+          else if (ev.type === 'typing') { if (ev.userId !== app.user?.id) listTypers = { ...listTypers, [ev.channel]: { ...(listTypers[ev.channel] ?? {}), [ev.userId]: { name: ev.name ?? '', at: Date.now() } } }; }
           else if (ev.channel) {
             loadChannelsSoon();
             // пришло сообщение — набор в этом чате закончен
@@ -474,7 +485,7 @@
     const onMq = () => (narrow = !!narrowMq?.matches);
     narrowMq?.addEventListener('change', onMq);
     const c = setInterval(() => { if (!document.hidden) { loadChannels(); loadMembers(); } }, 20000);
-    void loadFolders();
+    void loadFolders(); void loadReplies();
     // на телефоне: потянуть сообщение влево — ответить на него (как в Telegram)
     let sw: { row: HTMLElement; m: any; x: number; y: number; dx: number; lock: 'h' | 'v' | null } | null = null;
     const onTouchStart = (e: TouchEvent) => {
@@ -572,7 +583,7 @@
       if (panel !== 'none') { panel = 'none'; sq = ''; results = []; stopEsc(e); return; }
       const t = e.target as HTMLElement | null;
       if (t && t !== ta && t.closest('input, textarea, select, [contenteditable="true"]')) return; // поиск по списку и прочие поля
-      if (!channel) return;
+      if (!channel && !isReplies) return;
       stopEsc(e); closedByEsc = true; ta?.blur(); go('/chat');
     };
     document.addEventListener('keydown', onEsc, true);
@@ -1072,11 +1083,13 @@
   const EMOJIS = QUICK_REACTIONS;
 </script>
 
-<div class="ch" class:has-chat={!!channel} class:resizing style:--cl-w="{listW}px">
-  <ChatList {channels} {channel} {people} {drafts} typing={listTyping} {folders} {leftChats} compact={listW < 200 && !narrow} onremove={(c) => (removeAsk = c)} onreturn={returnTo} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
+<div class="ch" class:has-chat={!!routeCh} class:resizing style:--cl-w="{listW}px">
+  <ChatList {channels} channel={routeCh} {replies} {people} {drafts} typing={listTyping} {folders} {leftChats} compact={listW < 200 && !narrow} onremove={(c) => (removeAsk = c)} onreturn={returnTo} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
   <div class="ch-resize" role="separator" aria-orientation="vertical" aria-label={wt('ch_resize')} title={wt('ch_resize')} onpointerdown={startResize} ondblclick={resetResize}></div>
   <section class="ch-main" class:selecting class:drag={dragDepth > 0} ondragenter={onDragEnter} ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} aria-label={cur ? label(cur) : ''}>
-    {#if !channel}
+    {#if isReplies}
+      <RepliesView bump={repliesBump} onback={() => go('/chat')} onopen={openThread} onuser={(id) => go(`/people/${id}?tab=profile`)} onread={() => (replies = { ...replies, unread: 0 })} />
+    {:else if !channel}
       <div class="ch-pickone"><span>{wt('ch_pick_chat')}</span></div>
     {:else}
     {#if dragDepth > 0}<div class="ch-drop"><span><Icon name="file" />{wt('ch_drop')}</span></div>{/if}
@@ -1135,7 +1148,7 @@
         {/if}
       </div>
     {/if}
-    {#if threadFor && channel}<ThreadPanel {channel} postId={threadFor} bump={threadBump} onclose={() => (threadFor = null)} onerror={(e) => sendError(e)} />{/if}
+    {#if threadFor && channel}<ThreadPanel {channel} postId={threadFor} bump={threadBump} focus={threadFocus} onclose={() => { threadFor = null; threadFocus = 0; }} onerror={(e) => sendError(e)} onuser={(id) => { infoUser = id; showInfo = true; }} />{/if}
     {#if pinsOpen}<PinsPanel {pins} canAll={canPinAll} onclose={() => (pinsOpen = false)} onjump={(id) => { pinsOpen = false; void jump(id); }} onunpin={(m) => unpin(m)} onclear={unpinAll} />{/if}
 
     <div class="ch-listwrap">
@@ -1215,7 +1228,7 @@
                       <button type="button" class="tick ch-read-trigger" class:seen={readN(m) > 0} aria-label={app.lang === 'uz' ? `Xabarni ${readN(m)} kishi ko‘rgan` : `Просмотрели: ${readN(m)}`} aria-expanded={readInfoId === m.id} onclick={(e) => { e.stopPropagation(); readInfoId = readInfoId === m.id ? null : m.id; }}>{readN(m) ? '✓✓' : '✓'}</button>
                       {#if readInfoId === m.id}
                         {@const seen = readBy(m)}
-                        <div class="ch-read-pop" role="dialog" aria-label={app.lang === 'uz' ? 'Xabarni ko‘rganlar' : 'Кто прочитал сообщение'}>
+                        <div class="ch-read-pop" use:fitMenu role="dialog" aria-label={app.lang === 'uz' ? 'Xabarni ko‘rganlar' : 'Кто прочитал сообщение'}>
                           <div class="ch-read-title">{app.lang === 'uz' ? `Ko‘rganlar · ${seen.length}` : `Просмотрели · ${seen.length}`}<button type="button" aria-label={app.lang === 'uz' ? 'Yopish' : 'Закрыть'} onclick={(e) => { e.stopPropagation(); readInfoId = null; }}>×</button></div>
                           {#if seen.length}
                             {#each seen as member (member.id)}<div class="ch-read-person"><Avatar u={{ id: member.id, name: member.name, avatar_v: member.avatar_v }} size={28} /><span>{member.name}</span><small>{app.lang === 'uz' ? 'ko‘rdi' : 'прочитал(а)'}</small></div>{/each}
@@ -1369,7 +1382,7 @@
             onclick={() => { if (clipT) clearTimeout(clipT); if (mayHere('send_media')) { clipMenu = false; fileIn?.click(); } else clipMenu = !clipMenu; }}
             onmouseenter={() => clipHover(true)} onmouseleave={() => clipHover(false)} aria-haspopup="menu" aria-expanded={clipMenu}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-2.8-2.8l7.8-7.8" /></svg></button>{/if}
           {#if clipMenu}
-            <div class="ch-popmenu ch-clipmenu" role="menu" tabindex="-1" onmouseenter={() => clipHover(true)} onmouseleave={() => clipHover(false)}>
+            <div class="ch-popmenu ch-clipmenu" role="menu" tabindex="-1" use:fitMenu onmouseenter={() => clipHover(true)} onmouseleave={() => clipHover(false)}>
               {#if mayHere('send_media')}<button type="button" role="menuitem" onclick={() => { clipMenu = false; mediaIn?.click(); }}><Icon name="image" />{wt('ch_attach_media')}</button>
               <button type="button" role="menuitem" onclick={() => { clipMenu = false; fileIn?.click(); }}><Icon name="file" />{wt('ch_attach_doc')}</button>{/if}
               {#if mayHere('send_polls')}<button type="button" role="menuitem" onclick={() => { clipMenu = false; pollNew = true; }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7" /></svg>{wt('ch_poll_new')}</button>{/if}
@@ -1399,7 +1412,7 @@
 
 {#if sendMenu}
   <div class="ch-menu-back" role="presentation" onclick={() => (sendMenu = null)} oncontextmenu={(e) => { e.preventDefault(); sendMenu = null; }}></div>
-  <div class="ch-popmenu ch-sendmenu" role="menu" style:left="{sendMenu.x}px" style:bottom="{window.innerHeight - sendMenu.y + 12}px">
+  <div class="ch-popmenu ch-sendmenu" role="menu" use:fitMenu style:left="{sendMenu.x}px" style:bottom="{window.innerHeight - sendMenu.y + 12}px">
     <button type="button" role="menuitem" onclick={() => send({ silent: true })}><Icon name="mute" />{wt('ch_send_silent')}</button>
     <button type="button" role="menuitem" onclick={() => { sendMenu = null; schedMode = 'pick'; }}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>{wt('ch_schedule')}</button>
   </div>

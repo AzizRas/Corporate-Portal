@@ -8,20 +8,26 @@
   import Icon from '../components/Icon.svelte';
   import { parseRich, plainText, type RichNode } from './rich';
   import EmojiPanel from './EmojiPanel.svelte';
+  import { fitMenu } from '../lib/fit';
   import VoicePlayer from './VoicePlayer.svelte';
   import type { VoiceItem } from './voice.svelte';
   import { canRecord, startRecording, uploadWithProgress, type Recording } from './recorder';
-  let { channel, postId, bump, onclose, onerror }: { channel: string; postId: number; bump: number; onclose: () => void; onerror: (e: unknown) => string } = $props();
+  let { channel, postId, bump, focus = 0, onclose, onerror, onuser }: { channel: string; postId: number; bump: number; focus?: number; onclose: () => void; onerror: (e: unknown) => string; onuser?: (id: number) => void } = $props();
   let post: any = $state(null), comments: any[] = $state([]), canMod = $state(false), text = $state(''), busy = $state(false), err = $state(''), replyTo: any = $state(null);
-  let box: HTMLElement | undefined = $state(), ta: HTMLTextAreaElement | undefined = $state();
+  let box: HTMLElement | undefined = $state(), ta: HTMLTextAreaElement | undefined = $state(), hit = $state(0), focused = 0;
   async function load(scroll = false) {
     try {
       const r = await api.get(`/api/chat/message/${postId}/comments`);
       post = r.post; comments = r.comments; canMod = r.can_moderate; err = '';
       if (scroll) queueMicrotask(() => { if (box) box.scrollTop = box.scrollHeight; });
+      // пришли из «Ответов» или уведомления — показать нужный комментарий и подсветить его
+      if (focus && focused !== focus && comments.some((x) => x.id === focus)) {
+        focused = focus;
+        setTimeout(() => { box?.querySelector(`[data-id="${focus}"]`)?.scrollIntoView({ block: 'center' }); hit = focus; setTimeout(() => (hit = 0), 1600); }, 0);
+      }
     } catch { err = wt('ch_err'); }
   }
-  $effect(() => { postId; void load(true); });
+  $effect(() => { postId; focus; void load(true); });
   $effect(() => { if (bump) void load(box ? box.scrollHeight - box.scrollTop - box.clientHeight < 80 : false); });
   async function send() {
     const b = text.trim();
@@ -88,7 +94,8 @@
   }
   const mine = (m: any) => m.user_id === app.user?.id;
   const firstWord = (n: string) => n.split(/\s+/)[0];
-  // как в Telegram: поле ввода сразу в фокусе, свои — справа без аватара, имя у первого в серии, аватар у последнего
+  // как в Telegram: поле ввода сразу в фокусе, свои — справа без аватара, имя у первого в серии, аватар у последнего;
+  // у своих — галочка: одна, пока никто не открыл обсуждение после комментария, две — когда прочитали
   $effect(() => { if (ta) queueMicrotask(() => ta?.focus()); });
   const same = (a: any, b: any) => a && b && a.user_id === b.user_id && Math.abs(new Date(b.created_at).getTime() - new Date(a.created_at).getTime()) < 5 * 60_000;
   let menu: { m: any; x: number; y: number } | null = $state(null);
@@ -131,13 +138,13 @@
     {#each comments as m, i (m.id)}
       {@const first = !same(comments[i - 1], m)}
       {@const last = !same(m, comments[i + 1])}
-      <div class="tp-c" class:me={mine(m)} class:first class:last role="article" oncontextmenu={(e) => openMenu(e, m)}>
-        {#if !mine(m)}{#if last}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v }} size={34} />{:else}<span class="tp-sp"></span>{/if}{/if}
+      <div class="tp-c" class:me={mine(m)} class:first class:last class:hit={hit === m.id} data-id={m.id} role="article" oncontextmenu={(e) => openMenu(e, m)}>
+        {#if !mine(m)}{#if last}<button type="button" class="tp-av" aria-label={m.author} onclick={() => onuser?.(m.user_id)}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v }} size={34} /></button>{:else}<span class="tp-sp"></span>{/if}{/if}
         <div class="tp-bub">
-          {#if first && !mine(m)}<div class="tp-who"><b>{m.author}</b></div>{/if}
+          {#if first && !mine(m)}<div class="tp-who"><button type="button" class="tp-name" onclick={() => onuser?.(m.user_id)}>{m.author}</button></div>{/if}
           {#if m.reply_to && m.reply_author}<div class="tp-quote"><b>{m.reply_author}</b><span>{plainText(m.reply_body ?? '')}</span></div>{/if}
           {@render media(m)}
-          <div class="tp-body">{@render txt(parseRich(String(m.body ?? '')))}<time class="tp-t">{fmtTime(m.created_at)}</time></div>
+          <div class="tp-body">{@render txt(parseRich(String(m.body ?? '')))}<span class="tp-t"><time>{fmtTime(m.created_at)}</time>{#if mine(m)}<span class="tp-tick" class:seen={m.seen} aria-label={m.seen ? wt('ch_read') : wt('ch_sent')}>{m.seen ? '✓✓' : '✓'}</span>{/if}</span></div>
           <button type="button" class="tp-rbtn" title={wt('ch_reply_short')} aria-label={wt('ch_reply_short')} onclick={() => reply(m)}>↩</button>
         </div>
       </div>
@@ -154,7 +161,6 @@
     {:else}
       <button type="button" class="tp-ib" title={wt('ch_attach')} aria-label={wt('ch_attach')} disabled={uploadPct >= 0} onclick={() => fileIn?.click()}><Icon name="clip" inline /></button>
       <input bind:this={fileIn} type="file" multiple hidden onchange={pickFiles} />
-      {#if app.user}<span class="tp-me"><Avatar u={{ id: app.user.id, name: app.user.name, avatar_v: app.user.avatar_v }} size={30} /></span>{/if}
       <textarea bind:this={ta} bind:value={text} rows="1" maxlength="4096" placeholder={wt('ch_comment_ph')} onkeydown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } if (e.key === 'Escape' && replyTo) { replyTo = null; e.stopPropagation(); } }}></textarea>
       <span class="tp-emo">
         <button type="button" class="tp-ib" class:on={emojiOpen} title={wt('ch_emoji')} aria-label={wt('ch_emoji')} onclick={() => (emojiOpen = !emojiOpen)}><Icon name="smile" inline /></button>
@@ -168,7 +174,7 @@
 {#if menu}
   {@const m = menu.m}
   <div class="tp-back" role="presentation" onclick={() => (menu = null)} oncontextmenu={(e) => { e.preventDefault(); menu = null; }}></div>
-  <div class="tp-menu" role="menu" style:left="{menu.x}px" style:top="{menu.y}px">
+  <div class="tp-menu" role="menu" style:left="{menu.x}px" style:top="{menu.y}px" use:fitMenu>
     <button type="button" role="menuitem" onclick={() => reply(m)}>↩ <span>{wt('ch_reply_short')}</span></button>
     <button type="button" role="menuitem" onclick={() => copy(m)}>▢ <span>{wt('ch_copy_text')}</span></button>
     {#if mine(m) || canMod}<button type="button" role="menuitem" class="danger" onclick={() => { menu = null; void del(m); }}>▤ <span>{wt('ch_delete')}</span></button>{/if}
@@ -196,7 +202,14 @@
   .tp-who { font-size: 13px; }
   .tp-who b { color: var(--accent-ink, var(--accent)); }
   .tp-body { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .tp-t { float: right; margin: 6px 0 -4px 10px; font-size: 11px; color: var(--muted); }
+  .tp-t { float: right; display: inline-flex; align-items: center; gap: 3px; margin: 6px 0 -4px 10px; font-size: 11px; color: var(--muted); }
+  .tp-tick { letter-spacing: -3px; padding-right: 3px; font-weight: 700; }
+  .tp-tick.seen { color: #7cc5ff; }
+  :global([data-theme='light']) .tp-tick.seen { color: #2fb344; }
+  .tp-av { border: 0; padding: 0; background: none; border-radius: 50%; cursor: pointer; flex: none; display: grid; }
+  .tp-name { border: 0; padding: 0; background: none; font: inherit; font-weight: 700; color: var(--accent-ink, var(--accent)); cursor: pointer; }
+  .tp-name:hover { text-decoration: underline; }
+  .tp-c.hit .tp-bub { box-shadow: 0 0 0 2px var(--accent); transition: box-shadow .3s; }
   .tp-meta { align-self: flex-end; display: flex; align-items: center; gap: 8px; margin-top: 2px; font-size: 11.5px; color: var(--muted); }
   .tp-views { display: inline-flex; align-items: center; gap: 3px; }
   .tp-img { display: block; margin: 4px 0; } .tp-img img { display: block; max-width: 100%; max-height: 320px; border-radius: 10px; }
@@ -221,7 +234,6 @@
   .tp-in { display: flex; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--border); align-items: flex-end; background: var(--card); min-height: 54px; box-sizing: border-box; }
   .tp-in textarea { flex: 1; min-height: 42px; max-height: 140px; padding: 11px 4px; resize: none; background: none; border: 0; outline: none; box-shadow: none; font-size: 14.5px; color: var(--text); }
   .tp-in textarea::placeholder { color: var(--muted); }
-  .tp-me { display: grid; place-items: center; height: 42px; flex: none; }
   .tp-ib { width: 42px; height: 42px; flex: none; border: 0; border-radius: 50%; background: none; color: var(--muted); display: grid; place-items: center; cursor: pointer; font-size: 21px; }
   .tp-ib:hover, .tp-ib.on { color: var(--accent); }
   .tp-ib:disabled { opacity: .5; cursor: default; }

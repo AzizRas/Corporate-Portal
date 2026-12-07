@@ -4,6 +4,7 @@
   import { api } from '../lib/api';
   import { app, go } from '../lib/state.svelte';
   import { st } from '../lib/s18n';
+  import { untrack } from 'svelte';
   import { wt } from '../lib/w18n';
   import { notif } from '../lib/notify.svelte';
   import Avatar from '../components/Avatar.svelte';
@@ -12,9 +13,11 @@
   import ChatAva from './ChatAva.svelte';
   import { sysText } from './sys';
   import { confirmBox, alertBox } from '../lib/dialog.svelte';
+  import { fitMenu } from '../lib/fit';
+  import { flip } from 'svelte/animate';
 
-  let { channels, channel, people, drafts, typing = {}, folders, leftChats = [], compact = false, onnew, onchanged, oneditfolders, onremove, onreturn }: {
-    channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; typing?: Record<string, string[]>; folders: any[]; leftChats?: any[]; compact?: boolean;
+  let { channels, channel, people, drafts, typing = {}, folders, leftChats = [], compact = false, replies = null, onnew, onchanged, oneditfolders, onremove, onreturn }: {
+    channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; typing?: Record<string, string[]>; folders: any[]; leftChats?: any[]; compact?: boolean; replies?: { last: any; unread: number } | null;
     onnew: () => void; onchanged: () => void; oneditfolders: (f?: any) => void; onremove?: (c: any) => void; onreturn?: (id: string) => void;
   } = $props();
   // стандартные папки подписываются на языке интерфейса, пока их не переименовали
@@ -91,8 +94,49 @@
   const hasDraft = (c: any) => !!drafts[c.id]?.trim();
   const listed = (c: any) => c.kind !== 'dm' || !!c.last_at || c.id === channel || hasDraft(c) || c.pinned_pos != null;
   const ts2 = (c: any) => ts(c) || (hasDraft(c) ? Date.now() : 0);
-  const sorted = $derived([...channels].filter((c) => !isArch(c) && inFolder(folder, c) && listed(c)).sort((a, b) =>
-    (a.pinned_pos ?? 1e9) - (b.pinned_pos ?? 1e9) || ts2(b) - ts2(a)));
+  // «Ответы», как в Telegram: ряд появляется с первым ответом на ваш комментарий и стоит среди чатов по времени
+  const repliesChat = $derived(replies?.last ? { id: 'replies', kind: 'replies', last_at: replies.last.created_at } : null);
+  // закреплённые можно перетаскивать мышью (как в Telegram Desktop): пока порядок не сохранился, держим его у себя
+  let localOrder: string[] | null = $state(null);
+  const pinPos = (c: any) => (c.pinned_pos == null ? 1e9 : localOrder ? (localOrder.indexOf(c.id) + 1 || 1e8) : c.pinned_pos);
+  const sorted = $derived([...channels, ...(repliesChat && !folder ? [repliesChat] : [])].filter((c) => !isArch(c) && inFolder(folder, c) && listed(c)).sort((a, b) =>
+    pinPos(a) - pinPos(b) || ts2(b) - ts2(a)));
+  const pinnedIds = () => channels.filter((c) => c.pinned_pos != null).sort((a, b) => a.pinned_pos - b.pinned_pos).map((c) => c.id as string);
+  // список с сервера пришёл уже в новом порядке — свой порядок больше не нужен
+  $effect(() => { const ids = pinnedIds().join(); if (untrack(() => localOrder?.join() === ids)) localOrder = null; });
+  let drag: { id: string; y: number; moved: boolean } | null = $state(null), dragSwallow = false;
+  function pinDown(e: PointerEvent, c: any) {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || c.pinned_pos == null || needle) return;
+    drag = { id: c.id, y: e.clientY, moved: false };
+    const start = localOrder ?? pinnedIds();
+    const move = (ev: PointerEvent) => {
+      if (!drag) return;
+      if (!drag.moved && Math.abs(ev.clientY - drag.y) < 6) return;
+      drag.moved = true; ev.preventDefault();
+      // место — по середине рядов закреплённых, видимых в списке
+      const rows = [...document.querySelectorAll<HTMLElement>('.cl-scroll [data-pin]')];
+      const over = rows.find((r) => { const b = r.getBoundingClientRect(); return ev.clientY < b.top + b.height / 2; });
+      const visible = rows.map((r) => r.dataset.pin!);
+      const cur = (localOrder ?? start).filter((id) => id !== drag!.id);
+      const before = over ? over.dataset.pin! : null;
+      let at: number;
+      if (before && before !== drag.id) at = cur.indexOf(before);
+      else if (before === drag.id) return;
+      else { const rest = visible.filter((id) => id !== drag!.id), lastVis = rest[rest.length - 1]; at = lastVis ? cur.indexOf(lastVis) + 1 : cur.length; }
+      const next = [...cur.slice(0, at), drag.id, ...cur.slice(at)];
+      if (next.join() !== (localOrder ?? start).join()) localOrder = next;
+    };
+    const up = async () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+      const d = drag; drag = null;
+      if (!d?.moved) return;
+      dragSwallow = true; setTimeout(() => (dragSwallow = false), 0);
+      if (!localOrder || localOrder.join() === start.join()) { localOrder = null; return; }
+      try { await api.put('/api/chat/pinned-order', { channels: localOrder }); onchanged(); }
+      catch { localOrder = null; err = wt('ch_err'); setTimeout(() => (err = ''), 3000); }
+    };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  }
   const arch = $derived(channels.filter(isArch).sort((a, b) => (a.pinned_pos ?? 1e9) - (b.pinned_pos ?? 1e9) || ts(b) - ts(a)));
   const archN = $derived(arch.reduce((s, c) => s + ((notif.chat[c.id]?.n ?? 0) || (marked(c.id) ? 1 : 0)), 0));
   // открытый чат ушёл из архива (пришло сообщение) — раздел закрывается сам, когда пустеет
@@ -215,7 +259,8 @@
 
 {#snippet row(c: any)}
   {@const draft = c.id !== channel ? drafts[c.id]?.trim() : ''}
-  <a class="cl-row" class:on={c.id === channel} href={href(c)} onclick={() => (q = '')}
+  <a class="cl-row" class:on={c.id === channel} class:dragging={drag?.moved && drag.id === c.id} href={href(c)} draggable="false" data-pin={c.pinned_pos != null && !needle ? c.id : undefined}
+    onpointerdown={(e) => pinDown(e, c)} onclick={(e) => { if (dragSwallow) { e.preventDefault(); return; } q = ''; }}
     oncontextmenu={(e) => { e.preventDefault(); openMenu(e, c); }} ontouchstart={(e) => touchStart(e, c)} ontouchend={touchEnd} ontouchmove={() => press && clearTimeout(press)}>
     <span class="cl-ava" title={compact ? label(c) : undefined}><ChatAva chan={c} />{#if c.kind === 'dm' && c.peer?.online}<i class="cl-online" aria-label="online"></i>{/if}{#if compact && unread(c.id)}<em class="cl-cn" class:quiet={c.muted}>{unread(c.id) > 99 ? '99+' : unread(c.id)}</em>{/if}</span>
     <span class="cl-col">
@@ -233,6 +278,18 @@
         {#if unread(c.id)}<em class="cl-n" class:quiet={c.muted}>{unread(c.id) > 999 ? '999+' : unread(c.id)}</em>{:else if marked(c.id)}<em class="cl-n cl-dot" aria-label={wt('ch_marked_unread')}></em>
         {:else if c.pinned_pos != null}<span class="cl-pin" title={wt('ch_pinned_chat')}><Icon name="pin" inline /></span>{/if}
       </span>
+    </span>
+  </a>
+{/snippet}
+
+{#snippet repliesRow()}
+  {@const m = replies!.last}
+  <a class="cl-row" class:on={channel === 'replies'} href="#/chat/replies" onclick={() => (q = '')}>
+    <span class="cl-ava" title={compact ? wt('ch_replies') : undefined}><span class="cl-ph cl-rep"><Icon name="reply" /></span>{#if compact && replies!.unread}<em class="cl-cn">{replies!.unread > 99 ? '99+' : replies!.unread}</em>{/if}</span>
+    <span class="cl-col">
+      <span class="cl-r1"><span class="cl-nm">{wt('ch_replies')}</span><time>{when(m.created_at)}</time></span>
+      <span class="cl-r2"><span class="cl-pv"><span class="cl-who">{m.author.split(/\s+/)[0]}: </span>{plainText(m.body ?? '').replace(/\s+/g, ' ').trim() || (m.file?.voice ? wt('ch_pv_voice') : m.file ? wt('ch_pv_file') : '')}</span>
+        {#if replies!.unread}<em class="cl-n">{replies!.unread > 999 ? '999+' : replies!.unread}</em>{/if}</span>
     </span>
   </a>
 {/snippet}
@@ -309,7 +366,7 @@
           </span>
         </button>
       {/if}
-      {#each sorted as c (c.id)}{@render row(c)}{:else}<p class="cl-empty">{folder ? wt('ch_folder_empty') : wt('ch_no_chats')}</p>{/each}
+      {#each sorted as c (c.id)}<div class="cl-it" animate:flip={{ duration: 160 }}>{#if c.kind === 'replies'}{@render repliesRow()}{:else}{@render row(c)}{/if}</div>{:else}<p class="cl-empty">{folder ? wt('ch_folder_empty') : wt('ch_no_chats')}</p>{/each}
       {#if leftChats.length && !folder}
         <!-- свои группы и каналы, из которых вышли: создатель может вернуться с правами владельца -->
         <button type="button" class="cl-arch" aria-expanded={showLeft} onclick={() => (showLeft = !showLeft)}>
@@ -330,7 +387,7 @@
 </aside>
 {#if archMenu}
   <div class="cl-menu-back" role="presentation" onclick={() => (archMenu = null)} oncontextmenu={(e) => { e.preventDefault(); archMenu = null; }}></div>
-  <div class="cl-menu" role="menu" style:left="{archMenu.x}px" style:top="{archMenu.y}px">
+  <div class="cl-menu" role="menu" style:left="{archMenu.x}px" style:top="{archMenu.y}px" use:fitMenu>
     {#if archMode === 'collapsed'}<button type="button" role="menuitem" onclick={() => setArchMode('full')}><Icon name="chev" inline />{wt('ch_arch_expand')}</button>
     {:else if archMode === 'full'}<button type="button" role="menuitem" onclick={() => setArchMode('collapsed')}><Icon name="arrow-down" inline />{wt('ch_arch_collapse')}</button>{/if}
     {#if archMode === 'menu'}<button type="button" role="menuitem" onclick={() => setArchMode('full')}><Icon name="back" inline />{wt('ch_arch_to_list')}</button>
@@ -342,7 +399,7 @@
 {#if menu}
   {@const c = menu.c}
   <div class="cl-menu-back" role="presentation" onclick={() => (menu = null)} oncontextmenu={(e) => { e.preventDefault(); menu = null; }}></div>
-  <div class="cl-menu" role="menu" style:left="{menu.x}px" style:top="{menu.y}px">
+  <div class="cl-menu" role="menu" style:left="{menu.x}px" style:top="{menu.y}px" use:fitMenu>
     <button type="button" role="menuitem" onclick={() => pinChat(c, c.pinned_pos == null)}><Icon name="pin" inline />{c.pinned_pos == null ? wt('ch_pin_chat') : wt('ch_unpin_chat')}</button>
     {#if c.kind !== 'saved'}<button type="button" role="menuitem" onclick={() => muteChat(c, !c.muted)}><Icon name={c.muted ? 'bell' : 'mute'} inline />{c.muted ? wt('ch_unmute') : wt('ch_mute')}</button>{/if}
     {#if unread(c.id) || marked(c.id)}<button type="button" role="menuitem" onclick={() => markRead(c)}><Icon name="check" inline />{wt('ch_mark_read')}</button>
@@ -454,5 +511,8 @@
   .cl-menu { position: fixed; z-index: 71; min-width: 220px; padding: 6px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 14px 40px rgba(0,0,0,.35); display: flex; flex-direction: column; }
   .cl-menu button { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
   .cl-menu button:hover { background: var(--card-2); }
+  .cl-ph.cl-rep { background: linear-gradient(160deg, #5aa9f0, #3a7fd5); font-size: 20px; }
+  .cl-row.dragging { background: var(--card-2); box-shadow: 0 6px 18px rgba(0,0,0,.3); cursor: grabbing; position: relative; z-index: 2; }
+  .cl-row[data-pin] { -webkit-user-drag: none; user-select: none; }
   .cl-empty { color: var(--muted); text-align: center; margin: 24px 8px; font-size: 13px; }
 </style>
