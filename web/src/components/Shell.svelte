@@ -16,6 +16,7 @@
   import Dialogs from './Dialogs.svelte';
   import { maybeAutoStart, visit } from '../lib/tour.svelte';
   import Icon from './Icon.svelte';
+  import LangSwitch from './LangSwitch.svelte';
   import Avatar from './Avatar.svelte';
   import NotifyBell from './NotifyBell.svelte';
   import CheckIn from './CheckIn.svelte';
@@ -113,7 +114,8 @@
         </div>
       </a>
       <a class="nv" class:on={active === 'help'} href="#/help" title={collapsed ? wt('ut_help') : undefined}><i><Icon name="help" /></i><span class="lbl">{wt('ut_help')}</span></a>
-      <button class="nv" onclick={logout} title={wt('ut_logout')}><i><Icon name="logout" /></i><span class="lbl">{wt('ut_logout')}</span></button>
+      <!-- «Выйти» и язык интерфейса в одном ряду: RU | UZ переключается прямо здесь -->
+      <div class="nv-row"><button class="nv" onclick={logout} title={wt('ut_logout')}><i><Icon name="logout" /></i><span class="lbl">{wt('ut_logout')}</span></button><LangSwitch compact={collapsed} /></div>
     </div>
   </aside>
 
