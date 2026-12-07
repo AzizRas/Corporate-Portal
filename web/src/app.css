@@ -163,9 +163,8 @@ a:hover { text-decoration: underline; }
 .card h3, .card-title { font-size: 15px; font-weight: 500; color: var(--muted); }
 .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 18px; }
 .card-head .aside { font-size: 14px; color: var(--muted); }
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--border); background: var(--chip); color: var(--text); padding: 11px 20px; border-radius: 999px; font-weight: 600; cursor: pointer; transition: transform .08s, filter .15s; white-space: nowrap; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--border); background: var(--chip); color: var(--text); padding: 11px 20px; border-radius: 999px; font-weight: 600; cursor: pointer; transition: scale var(--dur-1) var(--ease-out), filter .15s, background-color var(--dur-2), border-color var(--dur-2); white-space: nowrap; }
 .btn:hover { filter: brightness(1.08); }
-.btn:active { transform: scale(.98); }
 .btn.primary { background: #e7e0ff; color: #2b1f5c; border-color: transparent; }
 :root[data-theme='light'] .btn.primary { background: var(--grad); color: #fff; }
 .btn.grad { background: var(--grad); color: #fff; border-color: transparent; }
