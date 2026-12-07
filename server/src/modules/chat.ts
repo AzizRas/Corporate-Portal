@@ -151,14 +151,20 @@ export async function chatRoutes(app: FastifyInstance) {
     // last_kind — чем было последнее сообщение, чтобы список чатов подписал его как в Telegram («Фото», «Файл», «Стикер»)
     // в сети ли собеседник — точка на аватаре в списке, как в Telegram
     const peerIds = list.filter((c) => c.peer).map((c) => c.peer!.id);
-    const online = new Set(peerIds.length ? (await q(`SELECT id FROM users WHERE id = ANY($1::int[]) AND show_presence AND activity_at > now() - interval '2 minutes'`, [peerIds])).rows.map((r) => Number(r.id)) : []);
+    const pres = peerIds.length ? (await q(`SELECT id,(show_presence AND activity_at > now() - interval '2 minutes') AS online,NOT show_presence AS recently,
+        CASE WHEN show_presence THEN date_trunc('minute',COALESCE(last_active_at,activity_at)) END AS last_active_at FROM users WHERE id = ANY($1::int[])`, [peerIds])).rows : [];
+    const online = new Set(pres.filter((r) => r.online).map((r) => Number(r.id)));
+    const seen = new Map(pres.map((r) => [Number(r.id), { recently: !!r.recently, last_active_at: r.last_active_at }]));
+    // в поиске, как в Telegram: «N подписчиков» у канала, «N участников» у группы
+    const rooms = list.filter((c) => isRoom(c)).map((c) => c.id);
+    const counts = new Map(rooms.length ? (await q('SELECT channel,count(*)::int n FROM chat_members WHERE channel = ANY($1::text[]) AND left_at IS NULL GROUP BY channel', [rooms])).rows.map((r) => [r.channel as string, Number(r.n)]) : []);
     const kind = (r: any) => (!r ? null : r.sticker ? 'sticker' : r.sys ? 'system' : r.poll ? 'poll' : r.voice ? 'voice' : r.file_n > 1 ? 'album'
       : r.file_mime ? (/^image\//.test(r.file_mime) ? 'photo' : /^video\//.test(r.file_mime) ? 'video' : /^audio\//.test(r.file_mime) ? 'audio' : 'file') : 'text');
     return { channels: list.map((c) => {
       const r = at.get(c.id), a = archivedAt.get(c.id);
       // личный архив: новое сообщение после архивации возвращает незаглушённый чат в основной список
       const in_archive = a != null && (c.muted || !r || new Date(r.at).getTime() <= a || r.user_id === req.user!.id);
-      return { ...c, ...(c.peer ? { peer: { ...c.peer, online: online.has(c.peer.id) } } : {}), in_archive, last_at: r?.at ?? null, last_body: r?.sticker ? '🖼 Стикер' : r?.body ?? null, last_user_id: r?.user_id ?? null, last_kind: kind(r), last_system: r?.sys ? r.sysdata : null, last_file: r?.file_name ?? null, last_files: r?.file_n ?? 0, pinned_pos: pinnedChats.get(c.id) ?? null };
+      return { ...c, ...(c.peer ? { peer: { ...c.peer, online: online.has(c.peer.id), ...(seen.get(c.peer.id) ?? {}) } } : {}), ...(counts.has(c.id) ? { members_n: counts.get(c.id) } : {}), in_archive, last_at: r?.at ?? null, last_body: r?.sticker ? '🖼 Стикер' : r?.body ?? null, last_user_id: r?.user_id ?? null, last_kind: kind(r), last_system: r?.sys ? r.sysdata : null, last_file: r?.file_name ?? null, last_files: r?.file_n ?? 0, pinned_pos: pinnedChats.get(c.id) ?? null };
     }) };
   });
 
@@ -1014,7 +1020,16 @@ export async function chatRoutes(app: FastifyInstance) {
   app.get('/api/chat/search', auth, async (req) => {
     const u = req.user!, qs = req.query as any;
     const text = String(qs.q ?? '').trim().slice(0, 100);
-    if (text.length < 2) return { messages: [] };
+    // вкладки поиска, как в Telegram: фото, видео, файлы, ссылки, голосовые — по всем чатам, можно без текста
+    const TYPES: Record<string, string> = {
+      photo: `EXISTS (SELECT 1 FROM chat_files tf WHERE tf.message_id=m.id AND tf.mime LIKE 'image/%' AND NOT tf.as_doc)`,
+      video: `EXISTS (SELECT 1 FROM chat_files tf WHERE tf.message_id=m.id AND tf.mime LIKE 'video/%' AND NOT tf.as_doc)`,
+      file: `EXISTS (SELECT 1 FROM chat_files tf WHERE tf.message_id=m.id AND NOT tf.voice AND (tf.as_doc OR (tf.mime NOT LIKE 'image/%' AND tf.mime NOT LIKE 'video/%')))`,
+      voice: `EXISTS (SELECT 1 FROM chat_files tf WHERE tf.message_id=m.id AND tf.voice)`,
+      link: `m.body ~* '(https?://|www\\.)'`
+    };
+    const typeSql = TYPES[String(qs.type ?? '')] ?? null;
+    if (text.length < 2 && !typeSql) return { messages: [] };
     const chans = (await channelsFor(u));
     const byId = new Map(chans.map((c) => [c.id, c]));
     const only = qs.chat && byId.has(String(qs.chat)) ? [String(qs.chat)] : [...byId.keys()];
@@ -1023,11 +1038,11 @@ export async function chatRoutes(app: FastifyInstance) {
     const toD = /^\d{4}-\d{2}-\d{2}$/.test(String(qs.to ?? '')) ? String(qs.to) : null;
     const before = Number(qs.before) || 2147483647;
     const rows = (await q(`${MSG_SELECT} WHERE m.channel = ANY($1::text[]) AND m.system IS NULL AND m.thread_id IS NULL AND m.id < $6
-        AND (m.body ILIKE $2 OR EXISTS (SELECT 1 FROM chat_files sf WHERE sf.message_id=m.id AND sf.name ILIKE $2))
+        AND ($7::boolean OR m.body ILIKE $2 OR EXISTS (SELECT 1 FROM chat_files sf WHERE sf.message_id=m.id AND sf.name ILIKE $2))${typeSql ? ` AND ${typeSql}` : ''}
         AND ($4::date IS NULL OR m.created_at >= ($4::date::timestamp AT TIME ZONE 'Asia/Tashkent'))
         AND ($5::date IS NULL OR m.created_at < (($5::date + 1)::timestamp AT TIME ZONE 'Asia/Tashkent'))
         AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$3)
-        ORDER BY m.id DESC LIMIT 40`, [only, pat, u.id, fromD, toD, before])).rows;
+        ORDER BY m.id DESC LIMIT 40`, [only, pat, u.id, fromD, toD, before, text.length < 2])).rows;
     return {
       messages: rows.map((m) => {
         const c = byId.get(m.channel)!;
@@ -1035,6 +1050,13 @@ export async function chatRoutes(app: FastifyInstance) {
       }),
       more: rows.length === 40,
     };
+  });
+  // «Собеседники» в поиске, как в Telegram: с кем я чаще всего переписывался лично за последние 60 дней
+  app.get('/api/chat/frequent', auth, async (req) => {
+    const u = req.user!, ids = (await channelsFor(u)).filter((c) => c.kind === 'dm' && c.peer).map((c) => c.id);
+    const rows = (await q(`SELECT channel,count(*)::int n FROM chat_messages WHERE user_id=$1 AND channel = ANY($2::text[]) AND system IS NULL
+        AND created_at > now() - interval '60 days' GROUP BY channel ORDER BY n DESC, max(id) DESC LIMIT 20`, [u.id, ids])).rows;
+    return { channels: rows.map((r) => r.channel as string) };
   });
   // переход к дате: первое сообщение этого дня или позже (иначе последнее перед ним)
   app.get('/api/chat/:ch/date', auth, async (req, reply) => {

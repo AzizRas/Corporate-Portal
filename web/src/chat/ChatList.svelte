@@ -15,6 +15,8 @@
   import { confirmBox, alertBox } from '../lib/dialog.svelte';
   import { fitMenu } from '../lib/fit';
   import { flip } from 'svelte/animate';
+  import { presenceText } from '../lib/presence';
+  import { fmtDate } from '../lib/format';
 
   let { channels, channel, people, drafts, typing = {}, folders, leftChats = [], compact = false, replies = null, onnew, onchanged, oneditfolders, onremove, onreturn }: {
     channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; typing?: Record<string, string[]>; folders: any[]; leftChats?: any[]; compact?: boolean; replies?: { last: any; unread: number; muted?: boolean } | null;
@@ -244,11 +246,59 @@
   async function startDm(p: any) {
     if (opening) return;
     opening = p.id;
-    try { const r = await api.post('/api/chat/dm', { user_id: p.id }); q = ''; go(`/chat/${encodeURIComponent(r.channel)}`); }
+    try { const r = await api.post('/api/chat/dm', { user_id: p.id }); if (sOpen) picked(r.channel); q = ''; go(`/chat/${encodeURIComponent(r.channel)}`); }
     catch { /* человек недоступен — ряд просто не откроется */ }
     finally { opening = 0; }
   }
-  function onKey(e: KeyboardEvent) { if (e.key === 'Escape') q = ''; }
+  /* Поиск, как в Telegram: по щелчку — вкладки (чаты, каналы, фото, видео, ссылки, файлы, голосовые),
+     «Собеседники» — с кем чаще всего переписывались лично — и «Недавние» — что открывали из поиска */
+  type STab = 'chats' | 'channels' | 'photo' | 'video' | 'link' | 'file' | 'voice';
+  const STABS: STab[] = ['chats', 'channels', 'photo', 'video', 'link', 'file', 'voice'];
+  const stabName = (t: STab) => (t === 'chats' ? wt('ch_st_chats') : t === 'channels' ? wt('ch_st_channels') : wt(`ch_mt_${t}`));
+  let sOpen = $state(false), sTab = $state<STab>('chats'), partners: string[] = $state([]), partnersMore = $state(false), sInput: HTMLInputElement | undefined = $state();
+  const RECENT_KEY = 'chat-search-recent';
+  let recent: string[] = $state((() => { try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]'); } catch { return []; } })());
+  const saveRecent = (v: string[]) => { recent = v; try { localStorage.setItem(RECENT_KEY, JSON.stringify(v)); } catch { /* приватный режим */ } };
+  const remember = (id: string) => saveRecent([id, ...recent.filter((x) => x !== id)].slice(0, 20));
+  const byChan = $derived(new Map(channels.map((c) => [c.id, c])));
+  const recentChats = $derived(recent.map((id) => byChan.get(id)).filter(Boolean) as any[]);
+  const partnerChats = $derived(partners.map((id) => byChan.get(id)).filter(Boolean) as any[]);
+  const chanList = $derived(channels.filter((c) => c.kind === 'channel' && (!needle || label(c).toLowerCase().includes(needle))));
+  let partnersLoaded = false;
+  function openSearch() {
+    sOpen = true;
+    if (!partnersLoaded) { partnersLoaded = true; void api.get('/api/chat/frequent').then((r) => (partners = r.channels)).catch(() => {}); }
+  }
+  function closeSearch() { sOpen = false; q = ''; sTab = 'chats'; partnersMore = false; sInput?.blur(); }
+  function picked(id: string) { remember(id); closeSearch(); }
+  function onKey(e: KeyboardEvent) { if (e.key === 'Escape') { e.stopPropagation(); if (q) q = ''; else closeSearch(); } }
+  // подпись в поиске: «в сети» / «был(а) недавно» у человека, число подписчиков или участников у канала и группы
+  function subOf(c: any) {
+    if (c.kind === 'dm') return c.peer?.online ? wt('ch_online') : presenceText(c.peer?.last_active_at, !!c.peer?.recently, app.lang).toLowerCase();
+    if (c.kind === 'channel') return c.members_n != null ? wt('ch_subscribers_n', { n: c.members_n }) : wt('ch_k_channel');
+    if (c.kind === 'group') return c.members_n != null ? wt('ch_members_n', { n: c.members_n }) : wt('ch_k_group');
+    return '';
+  }
+  // вкладки с медиа: поиск по всем чатам, текст необязателен
+  let mHits: any[] = $state([]), mBusy = $state(false), mMore = $state(false), mSeq = 0;
+  async function findMedia(more = false) {
+    if (sTab === 'chats' || sTab === 'channels') return;
+    const my = ++mSeq, t = sTab;
+    mBusy = true;
+    try {
+      const qs = new URLSearchParams({ type: t, q: needle });
+      if (more && mHits.length) qs.set('before', String(mHits[mHits.length - 1].id));
+      const r = await api.get(`/api/chat/search?${qs}`);
+      if (my !== mSeq) return;
+      mHits = more ? [...mHits, ...r.messages] : r.messages; mMore = r.more;
+    } catch { if (my === mSeq && !more) mHits = []; }
+    finally { if (my === mSeq) mBusy = false; }
+  }
+  $effect(() => { void sTab; void needle; if (!sOpen) return; mHits = []; const t = setTimeout(() => findMedia(), 200); return () => clearTimeout(t); });
+  const mFiles = (m: any): any[] => m.files ?? (m.file ? [m.file] : []);
+  const mUrl = (b: string) => (b?.match(/(https?:\/\/|www\.)[^\s<>"']+/i)?.[0] ?? '');
+  const mHost = (u: string) => { try { return new URL(u.startsWith('www.') ? `https://${u}` : u).hostname.replace(/^www\./, ''); } catch { return u; } };
+  const openHit = (m: any) => { remember(m.chat.id); closeSearch(); go(`/chat/${encodeURIComponent(m.chat.id)}?message=${m.id}`); };
   // как в Telegram: в личке — «печатает», в группе — «Имя печатает», если несколько — «N человека печатают»
   function typingText(c: any) {
     const t = typing[c.id] ?? [];
@@ -260,7 +310,7 @@
 {#snippet row(c: any)}
   {@const draft = c.id !== channel ? drafts[c.id]?.trim() : ''}
   <a class="cl-row" class:on={c.id === channel} class:dragging={drag?.moved && drag.id === c.id} href={href(c)} draggable="false" data-pin={c.pinned_pos != null && !needle ? c.id : undefined}
-    onpointerdown={(e) => pinDown(e, c)} onclick={(e) => { if (dragSwallow) { e.preventDefault(); return; } q = ''; }}
+    onpointerdown={(e) => pinDown(e, c)} onclick={(e) => { if (dragSwallow) { e.preventDefault(); return; } if (sOpen) picked(c.id); q = ''; }}
     oncontextmenu={(e) => { e.preventDefault(); openMenu(e, c); }} ontouchstart={(e) => touchStart(e, c)} ontouchend={touchEnd} ontouchmove={() => press && clearTimeout(press)}>
     <span class="cl-ava" title={compact ? label(c) : undefined}><ChatAva chan={c} />{#if c.kind === 'dm' && c.peer?.online}<i class="cl-online" aria-label="online"></i>{/if}{#if compact && unread(c.id)}<em class="cl-cn" class:quiet={c.muted}>{unread(c.id) > 99 ? '99+' : unread(c.id)}</em>{/if}</span>
     <span class="cl-col">
@@ -282,6 +332,13 @@
   </a>
 {/snippet}
 
+{#snippet srow(c: any)}
+  <a class="cl-row" class:on={c.id === channel} href={href(c)} onclick={() => picked(c.id)}>
+    <span class="cl-ava"><ChatAva chan={c} />{#if c.kind === 'dm' && c.peer?.online}<i class="cl-online"></i>{/if}</span>
+    <span class="cl-col"><span class="cl-r1"><span class="cl-nm">{label(c)}</span></span><span class="cl-r2"><span class="cl-pv" class:cl-on={c.kind === 'dm' && c.peer?.online}>{subOf(c)}</span></span></span>
+  </a>
+{/snippet}
+
 {#snippet repliesRow()}
   {@const m = replies!.last}
   <a class="cl-row" class:on={channel === 'replies'} href="#/chat/replies" onclick={() => (q = '')}>
@@ -298,12 +355,16 @@
   <div class="cl-top">
     <label class="cl-search">
       <Icon name="search" inline />
-      <input bind:value={q} placeholder={wt('ch_list_search')} onkeydown={onKey} aria-label={wt('ch_list_search')} />
-      {#if q}<button type="button" class="cl-clear" aria-label={wt('ch_close')} onclick={() => (q = '')}><Icon name="close" inline /></button>{/if}
+      <input bind:this={sInput} bind:value={q} placeholder={wt('ch_list_search')} onkeydown={onKey} onfocus={openSearch} aria-label={wt('ch_list_search')} />
+      {#if q || sOpen}<button type="button" class="cl-clear" aria-label={wt('ch_close')} onclick={closeSearch}><Icon name="close" inline /></button>{/if}
     </label>
     <button type="button" class="cl-new" title={wt('ch_new')} aria-label={wt('ch_new')} onclick={onnew}>+</button>
   </div>
-  {#if showArch && !needle}
+  {#if sOpen}
+    <div class="cl-stabs" role="tablist">
+      {#each STABS as t (t)}<button type="button" role="tab" aria-selected={sTab === t} class:on={sTab === t} onclick={() => (sTab = t)}>{stabName(t)}</button>{/each}
+    </div>
+  {:else if showArch && !needle}
     <div class="cl-archhead"><button type="button" class="cl-farr-b" aria-label={wt('ch_back')} onclick={() => (showArch = false)}><Icon name="back" inline /></button><b>{wt('ch_archive')}</b></div>
   {:else if folders.length && !needle}
     <div class="cl-fbar">
@@ -322,7 +383,48 @@
   {/if}
   {#if err}<div class="cl-err" role="alert">{err}</div>{/if}
   <div class="cl-scroll">
-    {#if needle}
+    {#if sOpen && sTab === 'channels'}
+      {#each chanList as c (c.id)}{@render srow(c)}{:else}<p class="cl-empty">{wt('ch_none_found')}</p>{/each}
+    {:else if sOpen && sTab !== 'chats'}
+      {#if sTab === 'photo' || sTab === 'video'}
+        <div class="cl-mgrid">
+          {#each mHits as m (m.id)}{#each mFiles(m).slice(0, 1) as f (f.id)}
+            <button type="button" title={`${label(m.chat)} · ${fmtDate(m.created_at)}`} onclick={() => openHit(m)}>
+              {#if sTab === 'photo'}<img src="/api/chat/file/{f.id}" alt={f.name} loading="lazy" />{:else}<video src="/api/chat/file/{f.id}#t=0.1" preload="metadata" muted></video><i class="cl-play"><Icon name="video" inline /></i>{/if}
+            </button>
+          {/each}{/each}
+        </div>
+      {:else}
+        {#each mHits as m (m.id)}
+          {@const f = mFiles(m)[0]}
+          <button type="button" class="cl-row" onclick={() => openHit(m)}>
+            <span class="cl-ava"><span class="cl-mic"><Icon name={sTab === 'link' ? 'link' : sTab === 'voice' ? 'mic' : 'file'} /></span></span>
+            <span class="cl-col">
+              <span class="cl-r1"><span class="cl-nm">{sTab === 'link' ? mHost(mUrl(m.body)) : sTab === 'voice' ? m.author : f?.name}</span><time>{when(m.created_at)}</time></span>
+              <span class="cl-r2"><span class="cl-pv">{sTab === 'link' ? mUrl(m.body) : `${m.author} · ${label(m.chat)}`}</span></span>
+            </span>
+          </button>
+        {/each}
+      {/if}
+      {#if mMore}<button type="button" class="cl-more" disabled={mBusy} onclick={() => findMedia(true)}>{wt('ch_show_more')}</button>{/if}
+      {#if !mHits.length && !mBusy}<p class="cl-empty">{wt('ch_none_found')}</p>{/if}
+    {:else if sOpen && !needle}
+      {#if partnerChats.length}
+        <div class="cl-shead"><span>{wt('ch_partners')}</span>{#if partnerChats.length > 5}<button type="button" onclick={() => (partnersMore = !partnersMore)}>{partnersMore ? wt('ch_show_less') : wt('ch_show_more')}</button>{/if}</div>
+        <div class="cl-partners" class:wrap={partnersMore}>
+          {#each partnerChats as c (c.id)}
+            <a class="cl-pt" href={href(c)} onclick={() => picked(c.id)} title={label(c)}>
+              <span class="cl-ava"><ChatAva chan={c} />{#if c.peer?.online}<i class="cl-online"></i>{/if}</span>
+              <span class="cl-ptn">{label(c).split(/\s+/)[0]}</span>
+            </a>
+          {/each}
+        </div>
+      {/if}
+      {#if recentChats.length}
+        <div class="cl-shead"><span>{wt('ch_recent')}</span><button type="button" onclick={() => saveRecent([])}>{wt('ch_clear_recent')}</button></div>
+        {#each recentChats as c (c.id)}{@render srow(c)}{/each}
+      {:else if !partnerChats.length}<p class="cl-empty">{wt('ch_search_hint')}</p>{/if}
+    {:else if needle}
       {#if found.length}<h4>{wt('ch_found_chats')}</h4>{#each found as c (c.id)}{@render row(c)}{/each}{/if}
       {#if foundPeople.length}
         <h4>{wt('ch_found_people')}</h4>
@@ -341,7 +443,7 @@
             {#if dFrom || dTo}<button type="button" class="cl-dclear" onclick={() => { dFrom = ''; dTo = ''; }}>{wt('ch_reset')}</button>{/if}</div>
         {/if}
         {#each hits as m (m.id)}
-          <button type="button" class="cl-row" class:on={m.chat.id === channel} onclick={() => go(`/chat/${encodeURIComponent(m.chat.id)}?message=${m.id}`)}>
+          <button type="button" class="cl-row" class:on={m.chat.id === channel} onclick={() => openHit(m)}>
             <span class="cl-ava"><ChatAva chan={m.chat} /></span>
             <span class="cl-col"><span class="cl-r1"><span class="cl-nm">{label(m.chat)}</span><span class="cl-at">{when(m.created_at)}</span></span>
               <span class="cl-r2"><span class="cl-pv">{#if m.chat.kind !== 'dm' || m.user_id === me}<b class="cl-who">{m.user_id === me ? wt('ch_you_short') : m.author}:</b>&nbsp;{/if}{hitText(m)}</span></span></span>
@@ -515,5 +617,24 @@
   .cl-ph.cl-rep :global(svg) { stroke: #fff; fill: none; }
   .cl-row.dragging { background: var(--card-2); box-shadow: 0 6px 18px rgba(0,0,0,.3); cursor: grabbing; position: relative; z-index: 2; }
   .cl-row[data-pin] { -webkit-user-drag: none; user-select: none; }
+  .cl-stabs { display: flex; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; flex: none; }
+  .cl-stabs::-webkit-scrollbar { display: none; }
+  .cl-stabs button { flex: none; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 600; font-size: 13.5px; padding: 8px 10px; border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
+  .cl-stabs button.on { color: var(--accent-ink, var(--accent)); border-bottom-color: var(--accent); }
+  .cl-stabs button:hover { color: var(--text); }
+  .cl-shead { display: flex; align-items: center; justify-content: space-between; margin: 6px -6px 2px; padding: 5px 16px; background: var(--card-2); font-size: 13px; font-weight: 600; color: var(--muted); }
+  .cl-shead button { border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; padding: 0; }
+  .cl-shead button:hover { color: var(--accent-ink, var(--accent)); }
+  .cl-partners { display: flex; gap: 4px; overflow-x: auto; padding: 6px 2px; scrollbar-width: thin; }
+  .cl-partners.wrap { flex-wrap: wrap; overflow: visible; }
+  .cl-pt { flex: none; width: 70px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px; border-radius: 12px; color: var(--text); text-decoration: none; }
+  .cl-pt:hover { background: var(--card-2); text-decoration: none; }
+  .cl-ptn { max-width: 66px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cl-pv.cl-on { color: var(--accent-ink, var(--accent)); }
+  .cl-mgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding-top: 6px; }
+  .cl-mgrid button { position: relative; padding: 0; border: 0; background: var(--card-2); aspect-ratio: 1; cursor: pointer; overflow: hidden; }
+  .cl-mgrid img, .cl-mgrid video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cl-play { position: absolute; left: 6px; bottom: 6px; color: #fff; font-size: 14px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
+  .cl-mic { width: 46px; height: 46px; border-radius: 12px; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 20px; }
   .cl-empty { color: var(--muted); text-align: center; margin: 24px 8px; font-size: 13px; }
 </style>
