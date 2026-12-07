@@ -74,6 +74,13 @@
   .uc { position: fixed; inset: 0; margin: auto; width: min(420px, calc(100% - 32px)); max-height: 92dvh; overflow: auto; padding: 28px 18px 18px;
     border: 1px solid var(--border); border-radius: 24px; color: var(--text); background: var(--card); box-shadow: 0 18px 64px #0005; }
   .uc::backdrop { background: #12121485; }
+  /* тонкая полоса прокрутки как в мессенджере: без стрелок, видна только под курсором */
+  .uc::-webkit-scrollbar { width: 6px; }
+  .uc::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+  .uc::-webkit-scrollbar-track { background: transparent; margin: 20px 0; }   /* не заходит на скруглённые углы */
+  .uc::-webkit-scrollbar-thumb { background: transparent; border-radius: 3px; }
+  .uc:hover::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 22%, transparent); }
+  @supports not selector(::-webkit-scrollbar) { .uc { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 22%, transparent) transparent; } }
   .uc-x { position: absolute; top: 12px; right: 12px; }
   .uc-x button { display: grid; place-items: center; min-width: 40px; min-height: 40px; padding: 0; }
   .uc-top { display: grid; justify-items: center; gap: 6px; text-align: center; padding: 0 30px; }
