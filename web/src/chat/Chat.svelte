@@ -37,6 +37,7 @@
   import RepliesView from './RepliesView.svelte';
   import { fitMenu } from '../lib/fit';
   import { bump, reacts } from '../lib/motion';
+  import { replay } from '../lib/motion-ui';
   import Skeleton from '../components/Skeleton.svelte';
   import { live, startLive, useLive, type LiveEvent } from '../lib/live.svelte';
   import Scheduled from './Scheduled.svelte';
@@ -122,13 +123,15 @@
     if (ch === channel) scheduled = r.items;
   }
   // ширина списка чатов тянется мышью (как в Telegram); совсем узко — остаются только аватары; двойной щелчок — как было
-  let listW = $state(Number(localStorage.getItem('chat-list-w')) || 340), resizing = $state(false);
+  // ширина списка: либо узкий (только аватары, 80 px), либо 260…560 px — промежуточных значений нет (и сохранённые ранее приводим к ним)
+  const fitW = (w: number) => (w < 190 ? 80 : Math.min(560, Math.max(260, w)));
+  let listW = $state(fitW(Number(localStorage.getItem('chat-list-w')) || 340)), resizing = $state(false);
   function startResize(e: PointerEvent) {
     if (narrow || e.button !== 0) return;
     e.preventDefault();
     const x0 = e.clientX, w0 = listW;
     resizing = true;
-    const move = (ev: PointerEvent) => { const w = w0 + ev.clientX - x0; listW = w < 190 ? 76 : Math.min(560, Math.max(260, w)); };
+    const move = (ev: PointerEvent) => { const w = w0 + ev.clientX - x0; listW = fitW(w); };
     const up = () => { resizing = false; window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); try { localStorage.setItem('chat-list-w', String(listW)); } catch { /* приватный режим */ } };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   }
@@ -1178,7 +1181,7 @@
     {#if savedSrc != null && cur?.kind === 'saved'}
       <div class="ch-srcbar"><button type="button" class="ch-ib" aria-label={wt('ch_back')} onclick={() => (savedSrc = null)}><Icon name="back" /></button><b>{savedSrc.label || wt('ch_my_notes')}</b><small>{wt('ch_saved_from_n', { n: shownMsgs.length })}</small></div>
     {/if}
-    <div class="ch-list" bind:this={box} onscroll={onListScroll}>
+    <div class="ch-list" bind:this={box} onscroll={onListScroll} use:replay={{ v: channel, cls: 'ch-fadein' }}>
       {#if loadingOlder}<div class="ch-loading">{wt('ch_loading')}</div>{/if}
       {#each shownMsgs as m, i (m.id)}
         {@const prev = shownMsgs[i - 1]}

@@ -17,6 +17,7 @@
   import { hscroll } from '../lib/hscroll';
   import { flip } from 'svelte/animate';
   import { bump } from '../lib/motion';
+  import { replay, tabInk } from '../lib/motion-ui';
   import Skeleton from '../components/Skeleton.svelte';
   import { presenceText } from '../lib/presence';
   import { fmtDate } from '../lib/format';
@@ -402,7 +403,7 @@
 {/snippet}
 
 <aside class="cl" class:compact>
-  <div class="cl-top">
+  <div class="cl-top" class:s-on={sOpen}>
     <label class="cl-search">
       <Icon name="search" inline />
       <input bind:this={sInput} bind:value={q} placeholder={wt('ch_list_search')} onkeydown={onKey} onfocus={openSearch} aria-label={wt('ch_list_search')} />
@@ -411,7 +412,7 @@
     <button type="button" class="cl-new" title={wt('ch_new')} aria-label={wt('ch_new')} onclick={onnew}>+</button>
   </div>
   {#if sOpen}
-    <div class="cl-stabs" role="tablist" use:hscroll>
+    <div class="cl-stabs" role="tablist" use:hscroll use:tabInk={sTab}>
       {#each STABS as t (t)}<button type="button" role="tab" aria-selected={sTab === t} class:on={sTab === t} onclick={(e) => { sTab = t; e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); }}>{stabName(t)}</button>{/each}
     </div>
   {:else if showArch && !needle}
@@ -419,7 +420,7 @@
   {:else if folders.length && !needle}
     <div class="cl-fbar">
     {#if fCanL}<button type="button" class="cl-farr l" tabindex="-1" aria-label="&lt;" onclick={() => fScrollBy(-1)}><Icon name="back" inline /></button>{/if}
-    <div class="cl-folders" role="tablist" tabindex="-1" bind:this={fBox} onscroll={fUpd} onpointerdown={fDown} onclickcapture={fClick}>
+    <div class="cl-folders" role="tablist" tabindex="-1" use:tabInk={folderId} bind:this={fBox} onscroll={fUpd} onpointerdown={fDown} onclickcapture={fClick}>
       <button type="button" role="tab" aria-selected={!folder} class:on={!folder} onclick={() => (folderId = 0)}>{wt('ch_all_chats')}{#if allU.n}<em class="fb" class:quiet={!allU.active}>{big(allU.n)}</em>{/if}</button>
       {#each folders as f (f.id)}
         {@const u = tabUnread(f)}
@@ -432,7 +433,7 @@
     </div>
   {/if}
   {#if err}<div class="cl-err" role="alert">{err}</div>{/if}
-  <div class="cl-scroll">
+  <div class="cl-scroll" use:replay={{ v: `${sOpen}|${sTab}|${folderId}|${showArch}`, cls: showArch ? 'cl-swap-in' : 'cl-swap' }}>
     {#if sOpen && sTab === 'channels'}
       {#each chanList as c (c.id)}{@render srow(c)}{:else}<p class="cl-empty">{wt('ch_none_found')}</p>{/each}
     {:else if sOpen && sTab !== 'chats'}
@@ -588,6 +589,18 @@
   .cl-search input { flex: 1; min-width: 0; border: 0; background: none; padding: 0; height: 100%; color: var(--text); font: inherit; font-size: 14px; outline: none; box-shadow: none; }
   .cl-clear { border: 0; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; padding: 2px; }
   .cl-new { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; font-size: 22px; line-height: 1; cursor: pointer; }
+  /* открыли поиск, как в Telegram: поле плавно растягивается на всю ширину, кнопка «+» сжимается и уходит,
+     под полем выезжают вкладки поиска, список сменяется результатами (motion.css: cl-swap) */
+  .cl-search { transition: border-color var(--dur-2) var(--ease-out), background-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
+  .cl-search:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+  .cl-search > :global(svg) { transition: color var(--dur-2), scale var(--dur-2) var(--ease-spring); }
+  .cl-search:focus-within > :global(svg) { color: var(--accent); scale: 1.08; }
+  .cl-new { transition: scale var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out), width var(--dur-3) var(--ease-out), margin var(--dur-3) var(--ease-out), rotate var(--dur-3) var(--ease-out); }
+  .cl-top.s-on .cl-new { width: 0; margin-left: -8px; scale: 0; opacity: 0; rotate: 90deg; pointer-events: none; }
+  .cl-clear { animation: cl-pop var(--dur-2) var(--ease-spring); }
+  .cl-stabs, .cl-fbar, .cl-archhead { animation: cl-drop var(--dur-3) var(--ease-out); }
+  @keyframes cl-pop { from { scale: .4; opacity: 0; } }
+  @keyframes cl-drop { from { opacity: 0; translate: 0 -6px; } }
   .cl-scroll { flex: 1; overflow-y: auto; padding: 0 6px 8px; display: flex; flex-direction: column; gap: 1px; }
   h4 { margin: 10px 10px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
   .cl-row { display: flex; align-items: center; gap: 12px; padding: 7px 10px; border-radius: 12px; color: var(--text); text-decoration: none; border: 0; background: none; font: inherit; text-align: left; width: 100%; cursor: pointer; }
@@ -613,6 +626,10 @@
   .cl.compact .cl-top { justify-content: center; padding: 10px 4px 8px; }
   .cl.compact .cl-row { justify-content: center; padding-left: 0; padding-right: 0; }
   .cl.compact .cl-ava { position: relative; }
+  /* узкий список: только аватары — подпись «Архив» и горизонтальная прокрутка не нужны */
+  .cl.compact .cl-scroll { overflow-x: hidden; padding: 0 4px 8px; }
+  .cl.compact .cl-archmini { justify-content: center; padding: 8px 0; }
+  .cl.compact .cl-archmini > span, .cl.compact .cl-archmini > em { display: none; }
   .cl-cn { position: absolute; right: -4px; bottom: -2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; font-style: normal; font-weight: 700; display: grid; place-items: center; border: 2px solid var(--card); }
   .cl-cn.quiet { background: var(--muted); }
   .cl-dot { min-width: 12px !important; width: 12px; height: 12px; padding: 0 !important; }
@@ -654,7 +671,7 @@
   .cl-farr.l { left: 4px; background: linear-gradient(90deg, var(--card) 55%, transparent); justify-items: start; }
   .cl-farr.r { right: 34px; background: linear-gradient(270deg, var(--card) 55%, transparent); justify-items: end; }
   .cl-folders button { flex: none; display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 600; font-size: 13.5px; padding: 7px 10px; border-radius: 10px; cursor: pointer; white-space: nowrap; border-bottom: 2px solid transparent; }
-  .cl-folders button.on { color: var(--accent-ink, var(--accent)); border-bottom-color: var(--accent); border-radius: 10px 10px 0 0; }
+  .cl-folders button.on { color: var(--accent-ink, var(--accent)); border-radius: 10px 10px 0 0; }
   .cl-folders button:hover { background: var(--card-2); }
   .cl-folders em { min-width: 18px; height: 18px; font-size: 11px; padding: 0 5px; }
   .cl-folders em.fb { display: inline-grid; place-items: center; border-radius: 9px; background: var(--accent); color: #fff; font-style: normal; font-weight: 700; }
@@ -685,7 +702,12 @@
   .cl-stabs { user-select: none; display: flex; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; flex: none; }
   .cl-stabs::-webkit-scrollbar { display: none; }
   .cl-stabs button { flex: none; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 600; font-size: 13.5px; padding: 8px 10px; border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
-  .cl-stabs button.on { color: var(--accent-ink, var(--accent)); border-bottom-color: var(--accent); }
+  .cl-stabs button.on { color: var(--accent-ink, var(--accent)); }
+  .cl-stabs, .cl-folders { position: relative; }
+  .cl-stabs button, .cl-folders button { transition: color var(--dur-2) var(--ease-out), background-color var(--dur-2); }
+  /* полоска активной вкладки (lib/motion.ts tabInk) — переезжает между вкладками */
+  :global(.tab-ink) { position: absolute; left: 0; bottom: 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--accent); pointer-events: none;
+    transition: translate var(--dur-3) var(--ease-out), width var(--dur-3) var(--ease-out), opacity var(--dur-2); }
   .cl-stabs button:hover { color: var(--text); }
   .cl-shead { display: flex; align-items: center; justify-content: space-between; margin: 6px -6px 2px; padding: 5px 16px; background: var(--card-2); font-size: 13px; font-weight: 600; color: var(--muted); }
   .cl-shead button { border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; padding: 0; }

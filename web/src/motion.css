@@ -90,6 +90,15 @@ dialog[open]::backdrop { animation: backdrop-in var(--dur-2) var(--ease-out); }
 @keyframes mo-pop { 0% { scale: .5; } 100% { scale: 1; } }
 @keyframes mo-rx { 0% { scale: .3; opacity: 0; } 70% { scale: 1.12; opacity: 1; } 100% { scale: 1; } }
 
+/* смена содержимого списка чатов (поиск, вкладка, папка) — мягкая подмена; вход в архив — въезд справа */
+.cl-swap { animation: cl-swap var(--dur-2) var(--ease-out); }
+.cl-swap-in { animation: cl-swap-in var(--dur-3) var(--ease-out); }
+@keyframes cl-swap { from { opacity: 0; translate: 0 6px; } }
+@keyframes cl-swap-in { from { opacity: 0; translate: 24px 0; } }
+/* другой чат открыт — переписка проявляется */
+.ch-fadein { animation: ch-fadein var(--dur-2) var(--ease-out); }
+@keyframes ch-fadein { from { opacity: 0; } }
+
 /* ============ F. Загрузка ============ */
 /* пришли данные — ряды списков, таблиц и карточки появляются друг за другом (по 25 мс, первые 10), а не разом.
    Анимация CSS играет только при вставке элемента: перерисовка тех же рядов её не повторяет. Сообщения чата здесь не участвуют. */
