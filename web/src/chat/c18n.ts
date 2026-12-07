@@ -102,6 +102,7 @@ const ru: Record<string, string> = {
   ch_discussion: 'Обсуждение', ch_cancel_rec: 'Отмена', ch_views: 'Просмотры: {n}',
   ch_sent: 'Отправлено', ch_replies: 'Ответы', ch_replies_sub: 'Ответы на ваши комментарии', ch_replies_empty: 'Когда на ваш комментарий к посту канала ответят, ответ появится здесь.', ch_view_in_chat: 'Открыть в обсуждении',
   ch_shared_media: 'Общие медиа', ch_rm_no_photo: 'Здесь пока нет фото', ch_rm_no_video: 'Здесь пока нет видео', ch_rm_no_file: 'Здесь пока нет файлов', ch_rm_no_audio: 'Здесь пока нет аудио', ch_rm_no_voice: 'Здесь пока нет голосовых', ch_rm_no_link: 'Здесь пока нет ссылок',
+  ch_st_chats: 'Чаты', ch_st_channels: 'Каналы', ch_partners: 'Собеседники', ch_recent: 'Недавние', ch_clear_recent: 'Очистить', ch_show_less: 'Свернуть', ch_search_hint: 'Ищите чаты, людей, сообщения, фото и файлы',
 };
 
 const uz: Record<string, string> = {
@@ -208,6 +209,7 @@ const uz: Record<string, string> = {
   ch_discussion: 'Muhokama', ch_cancel_rec: 'Bekor qilish', ch_views: 'Ko‘rishlar: {n}',
   ch_sent: 'Yuborildi', ch_replies: 'Javoblar', ch_replies_sub: 'Izohlaringizga javoblar', ch_replies_empty: 'Kanal postlaridagi izohlaringizga javob yozishsa, ular shu yerda ko‘rinadi.', ch_view_in_chat: 'Muhokamada ko‘rish',
   ch_shared_media: 'Umumiy media', ch_rm_no_photo: 'Hozircha rasm yo‘q', ch_rm_no_video: 'Hozircha video yo‘q', ch_rm_no_file: 'Hozircha fayl yo‘q', ch_rm_no_audio: 'Hozircha audio yo‘q', ch_rm_no_voice: 'Hozircha ovozli xabar yo‘q', ch_rm_no_link: 'Hozircha havola yo‘q',
+  ch_st_chats: 'Chatlar', ch_st_channels: 'Kanallar', ch_partners: 'Suhbatdoshlar', ch_recent: 'Yaqinda', ch_clear_recent: 'Tozalash', ch_show_less: 'Yig‘ish', ch_search_hint: 'Chatlar, odamlar, xabarlar, rasm va fayllarni qidiring',
 };
 
 addWords(ru, uz);
