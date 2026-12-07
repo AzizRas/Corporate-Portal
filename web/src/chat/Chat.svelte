@@ -556,7 +556,7 @@
     const onDown = (e: MouseEvent) => {
       if (e.button !== 0 || e.detail > 1) return;
       const t = e.target as HTMLElement | null;
-      if (!t || !box?.contains(t) || t.closest('a,button,input,textarea,select,video,audio,img,.ch-spoiler,.vp,.ch-acts,.ch-reacts,.poll')) return;
+      if (!t || !box?.contains(t) || t.closest('a,button,input,textarea,select,video,audio,img,.ch-spoiler,.vp,.ch-qr,.ch-reacts,.poll')) return;
       const id = Number(t.closest<HTMLElement>('.ch-m[data-id]')?.dataset.id ?? 0) || rowAtY(e.clientY);
       if (!id || id < 0) return;
       drag = { start: id, x: e.clientX, y: e.clientY, add: !sel.includes(id), base: [...sel], moved: false, bub: t.closest<HTMLElement>('.ch-bub') };
@@ -1107,6 +1107,25 @@
     pinIdx = (i + 1) % pins.length;
   }
   const EMOJIS = QUICK_REACTIONS;
+  /* Быстрая реакция, как в Telegram Desktop: при наведении на сообщение у угла пузыря — кнопка 👍 (щелчок ставит её),
+     задержали курсор на кнопке — она вытягивается в столбик со всеми реакциями (прокручивается колесом).
+     Остальные действия (ответ, правка, закрепить, выделить, удалить) — в меню по правой кнопке. */
+  const QR_ALL = [...QUICK_REACTIONS.slice(1), ...REACTIONS.filter((e) => !(QUICK_REACTIONS as readonly string[]).includes(e))];
+  let qrFor = $state(0), qrDown = $state(false);
+  let qrT: ReturnType<typeof setTimeout> | undefined;
+  function qrEnter(e: MouseEvent, id: number) {
+    clearTimeout(qrT);
+    if (qrFor === id) return;
+    const el = e.currentTarget as HTMLElement;
+    qrT = setTimeout(() => {
+      // сверху мало места — столбик раскрывается вниз, чтобы не обрезался краем переписки
+      const top = box?.getBoundingClientRect().top ?? 0;
+      qrDown = el.getBoundingClientRect().bottom - top < 250;
+      qrFor = id;
+    }, 260);
+  }
+  function qrLeave() { clearTimeout(qrT); qrT = setTimeout(() => (qrFor = 0), 220); }
+  function qrPick(m: any, em: string) { clearTimeout(qrT); qrFor = 0; void react(m, em); }
 </script>
 
 <div class="ch" class:has-chat={!!routeCh} class:resizing style:--cl-w="{listW}px">
@@ -1199,6 +1218,15 @@
             {#if sf(m)}<span class="ch-av">{#if m.fwd_chat?.kind === 'channel'}<ChatAva chan={{ id: m.fwd_channel, kind: 'channel', name_ru: m.fwd_chat.name, photo_v: m.fwd_chat.photo_v }} size={36} />{:else}<Avatar u={{ id: m.fwd_user_id ?? 0, name: m.fwd_from, avatar_v: m.fwd_avatar_v ?? 0 }} size={36} />{/if}</span>
             {:else if mine(m) || isChan}{:else if !tail}<span class="sp-av"></span>{:else if !m.former}<a class="ch-av" href="#/people/{m.user_id}?tab=profile" aria-label={m.author} onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: m.bday }} size={36} /></a>{:else}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: false }} size={36} />{/if}
             <div class="ch-bub" class:sticker-bubble={!!m.sticker} use:reacts={m.reactions}>
+              {#if !reactOff && m.id > 0 && !selecting && !m.system}
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <div class="ch-qr" class:open={qrFor === m.id} class:down={qrFor === m.id && qrDown} onmouseenter={(e) => qrEnter(e, m.id)} onmouseleave={qrLeave}>
+                  {#if qrFor === m.id}
+                    <div class="ch-qr-list" role="menu" aria-label={wt('ch_more_reacts')}>{#each QR_ALL as em (em)}<button type="button" role="menuitem" title={em} onclick={() => qrPick(m, em)}>{em}</button>{/each}</div>
+                  {/if}
+                  <button type="button" class="ch-qr-main" title={EMOJIS[0]} aria-label={`${wt('ch_react')} ${EMOJIS[0]}`} onclick={() => qrPick(m, EMOJIS[0])}>{EMOJIS[0]}</button>
+                </div>
+              {/if}
               {#if !cont && !mine(m) && !isChan}<div class="ch-who">{#if m.former}{m.author}{:else}<a href="#/people/{m.user_id}?tab=profile" onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}>{m.author}</a>{/if}{#if m.former}<small class="former">{wt('ch_former')}</small>{:else if m.bday}<small>🎂 {st('c_birthday')}</small>{:else if m.status}<small>{m.status}</small>{/if}</div>{/if}
               {#if sf(m)}<div class="ch-who"><span>{m.fwd_from}</span></div>
               {:else if m.fwd_from}{#if origin(m)}<button type="button" class="ch-fwd link" onclick={() => go(origin(m)!)}>{wt('ch_fwd_from', { n: m.fwd_from })}</button>{:else}<div class="ch-fwd">{wt('ch_fwd_from', { n: m.fwd_from })}</div>{/if}{/if}
@@ -1286,17 +1314,6 @@
             {#if sf(m) && origin(m) && !selecting}<button type="button" class="ch-share" title={wt('ch_to_original')} aria-label={wt('ch_to_original')} onclick={() => go(origin(m)!)}><svg viewBox="0 0 24 24" aria-hidden="true" class="ch-share-go"><path d="M5 12h14M13 6l6 6-6 6" /></svg></button>
             {:else if (isChan || sf(m)) && m.id > 0 && !selecting}<button type="button" class="ch-share" title={wt('ch_forward')} aria-label={wt('ch_forward')} onclick={() => (fwdIds = [m.id])}><Icon name="send" /></button>{/if}
 
-            <!-- Действия по наведению: реакции, цитата, правка, удаление -->
-            <div class="ch-acts">
-              <div class="ch-quick-react" hidden={reactOff}>
-                {#each EMOJIS as em}<button onclick={() => react(m, em)}>{em}</button>{/each}
-              </div>
-              {#if !archived && !peerGone && canPostHere}<button onclick={() => replyToMessage(m)} title={st('c_reply')}>↩</button>{/if}
-              {#if mine(m) && !m.system && !m.file && !m.poll}<button onclick={() => startEdit(m)} title={wt('ch_edit')}>✎</button>{/if}
-              {#if canPin(m)}<button onclick={() => pin(m)} title={m.pinned ? wt('ch_unpin') : wt('ch_pin')}><Icon name="pin" /></button>{/if}
-              {#if !mine(m) && cur?.kind !== 'dm' && byId.get(m.user_id)}<button onclick={() => addMention(byId.get(m.user_id))} title={st('c_mention')}>＠</button>{/if}
-              <button onclick={() => del(m)} title={st('c_del')}>✕</button>
-            </div>
           </div>
         {/if}
       {:else}{#if !msgsReady && channel && !err}<Skeleton bubbles={7} />{:else if loaded && !hasMore}<p class="muted" style="text-align: center; margin: 40px 0;">{st('c_empty')}</p>{/if}{/each}
