@@ -463,3 +463,23 @@ a.tr-course:hover { text-decoration: none; border-color: var(--accent); }
 .tr-pins h3 { margin: 0 0 4px; font-size: 16px; }
 .tr-pins a { color: var(--accent-ink); }
 @media (max-width: 860px) { .tr-cols { grid-template-columns: 1fr; } }
+
+/* ---------- правила тестов ---------- */
+.tr-segs i.ans { background: color-mix(in srgb, var(--accent) 55%, var(--track)); }
+.tr-segs i.ans.cur, .tr-segs i.cur { background: var(--accent); }
+.tr-opt.chosen { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
+.tr-hist { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.tr-hist li { display: grid; grid-template-columns: 110px 60px 1fr; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 10px; background: var(--card-2); }
+.tr-hist li span { font-weight: 700; color: var(--bad); } .tr-hist li.ok span { color: var(--good); }
+.tr-bad { color: var(--bad); }
+.tr-dlock { display: flex; gap: 16px; align-items: flex-start; max-width: 560px; margin: 24px auto; }
+.tr-dlock .tr-badge-i { background: var(--card-2); color: var(--muted); }
+.tr-dlock p { margin: 4px 0 14px; }
+.trd-ls.lk .trd-l { opacity: .55; pointer-events: none; }
+.trd-lockt { display: flex; gap: 6px; align-items: center; margin: 4px 0 6px; }
+.trd-lockt svg { width: 14px; height: 14px; }
+.tr-tries { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.tr-tries span { padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--bad) 14%, var(--card)); color: var(--bad); }
+.tr-tries span.ok { background: color-mix(in srgb, var(--good) 14%, var(--card)); color: var(--good); }
+.tr-unlock { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+@media (max-width: 520px) { .tr-hist li { grid-template-columns: 1fr auto; } .tr-hist li small { grid-column: 1 / -1; } }

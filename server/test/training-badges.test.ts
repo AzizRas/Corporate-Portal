@@ -38,3 +38,29 @@ test('«Обратная связь» — после первого пульс-�
   assert.deepEqual(got(b), ['feedback']);
   assert.equal(b.find((x) => x.key === 'feedback')!.at, '2026-12-05T10:00:00Z');
 });
+
+const { drawQuestions, askOf, minReadSec } = await import('../src/modules/training.js');
+
+test('новая попытка: вопрос с ошибкой заменяется не виденным, верные остаются', () => {
+  const first = drawQuestions(10, 4, [], 1);
+  assert.equal(first.length, 4); assert.equal(new Set(first).size, 4);
+  const next = drawQuestions(10, 4, [{ qs: first, wrong: [first[0], first[2]] }], 2);
+  assert.equal(next.length, 4);
+  assert.ok(!next.includes(first[0]) && !next.includes(first[2]));
+  assert.ok(next.includes(first[1]) && next.includes(first[3]));
+  // без запаса — те же вопросы, в другом порядке
+  assert.deepEqual([...drawQuestions(5, 5, [{ qs: [0, 1, 2, 3, 4], wrong: [0] }], 3)].sort(), [0, 1, 2, 3, 4]);
+  // запас кончился — ошибочные возвращаются, но дубликатов нет
+  const tight = drawQuestions(5, 4, [{ qs: [0, 1, 2, 3], wrong: [0, 1] }], 4);
+  assert.equal(new Set(tight).size, 4); assert.ok(tight.includes(4) && tight.includes(2) && tight.includes(3));
+});
+
+test('сколько вопросов в попытке и сколько читать урок', () => {
+  assert.equal(askOf({ kind: 'quiz', quiz: Array(5) }), 5);
+  assert.equal(askOf({ kind: 'quiz', quiz: Array(13) }), 8);
+  assert.equal(askOf({ kind: 'exam', quiz: Array(13) }), 13);
+  assert.equal(askOf({ kind: 'quiz', ask: 3, quiz: Array(5) }), 3);
+  assert.equal(minReadSec({ kind: 'read', body_ru: 'слово '.repeat(400) }), 50);
+  assert.equal(minReadSec({ kind: 'read', body_ru: 'коротко' }), 5);
+  assert.equal(minReadSec({ kind: 'video', body_ru: '', video_url: 'https://youtu.be/x' }), 20);
+});

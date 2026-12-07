@@ -3,61 +3,83 @@
   import { md } from '../lib/md';
   import { app, go } from '../lib/state.svelte';
   import { tick } from 'svelte';
+  import { fmtDateTime } from '../lib/format';
   import Icon from '../components/Icon.svelte';
   import { tt, lf, tkind, KIND_SVG } from './tr18n';
   import { T, loadMe } from './store.svelte';
   import Video from './Video.svelte';
 
   let { id }: { id: number } = $props();
-  let data: any = $state(null), err = $state(''), busy = $state(false);
-  let cur = $state(0);                                  // текущий вопрос теста
-  let picked: Record<number, any> = $state({});         // ответы с разбором
-  let result: any = $state(null);                       // итог теста
+  let data: any = $state(null), err = $state(''), busy = $state(false), lockedDay = $state<number | null>(null);
+  let cur = $state(0);                                  // текущий вопрос попытки
+  let picked: Record<number, number> = $state({});      // выбор в текущей попытке (верно или нет — не показываем до конца)
   let note = $state(''), noteSaved = $state(false);
 
   const L = $derived(data?.lesson);
-  const isQuiz = $derived(L && (L.kind === 'quiz' || L.kind === 'exam') && L.quiz.length > 0);
+  const QS = $derived(data?.quiz_state);                 // попытки: attempt, fails, tries, wait_until, locked, passed, history
+  const result = $derived(data?.result);
+  const isQuiz = $derived(L && (L.kind === 'quiz' || L.kind === 'exam') && L.quiz_n > 0);
+  const inAttempt = $derived(!!QS?.attempt);
   const done = $derived(data?.progress?.status === 'done');
-  const failed = $derived(data?.progress?.status === 'failed');
-  const finished = $derived(done || failed || !!result);
+  const failed = $derived(isQuiz ? !!result && !result.passed && !inAttempt : data?.progress?.status === 'failed');
   const nAnswered = $derived(Object.keys(picked).length);
   const isInternal = $derived(!!L?.link && L.link.startsWith('#'));
 
   async function load() {
     try {
       const r = await api.get(`/api/training/lessons/${id}`);
-      data = r; picked = {}; result = null;
-      r.lesson.quiz.forEach((q: any, i: number) => { if (q.answered) picked[i] = q.answered; });
+      data = r; picked = {}; lockedDay = null;
+      if (r.quiz_state?.attempt) r.lesson.quiz.forEach((q: any, i: number) => { if (q.answered) picked[i] = q.answered.choice; });
       const first = r.lesson.quiz.findIndex((q: any) => !q.answered);
       cur = first < 0 ? Math.max(0, r.lesson.quiz.length - 1) : first;
       note = r.progress?.note ?? '';
-      if (r.progress && (r.progress.status === 'done' || r.progress.status === 'failed') && r.progress.score != null)
-        result = { score: r.progress.score, passed: r.progress.status === 'done', correct: Object.values(picked).filter((p: any) => p.correct).length, total: r.lesson.quiz.length, pass_score: r.lesson.pass_score };
-    } catch { err = tt('error'); }
+      readUntil = Date.now() + (r.read_wait ?? 0) * 1000;
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'day_locked') lockedDay = e.body?.day ?? null;
+      else err = tt('error');
+    }
   }
   load();
 
   async function pick(i: number, k: number) {
-    if (picked[i] || busy) return;
+    if (picked[i] !== undefined || busy) return;
     busy = true;
-    try { picked[i] = await api.post(`/api/training/lessons/${id}/answer`, { i, choice: k }); }
+    try { const r = await api.post(`/api/training/lessons/${id}/answer`, { i, choice: k }); picked[i] = r.choice; if (i < L.quiz.length - 1) setTimeout(() => { if (cur === i) cur = i + 1; }, 350); }
     catch (e) { err = e instanceof ApiError && e.code === 'finished' ? '' : tt('error'); }
     finally { busy = false; }
   }
   async function finish() {
     busy = true; err = '';
-    try { result = await api.post(`/api/training/lessons/${id}/finish`); await load(); await loadMe(true); }
+    try { await api.post(`/api/training/lessons/${id}/finish`); await load(); await loadMe(true); }
     catch { err = tt('error'); } finally { busy = false; }
   }
-  async function retake() { busy = true; try { await api.post(`/api/training/lessons/${id}/retry`); await load(); } catch { err = tt('error'); } finally { busy = false; } }
+  async function retake() {
+    busy = true; err = '';
+    try { await api.post(`/api/training/lessons/${id}/retry`); await load(); }
+    catch (e) { if (e instanceof ApiError && (e.code === 'wait' || e.code === 'locked')) await load(); else err = tt('error'); }
+    finally { busy = false; }
+  }
   async function complete() {
     busy = true; err = '';
-    try { await api.post(`/api/training/lessons/${id}/complete`, { note }); noteSaved = true; await load(); await loadMe(true); }
-    catch { err = tt('error'); } finally { busy = false; }
+    try { await api.post(`/api/training/lessons/${id}/complete`, { note, read: true }); noteSaved = true; await load(); await loadMe(true); }
+    catch (e) {
+      if (e instanceof ApiError && e.code === 'too_fast') readUntil = Date.now() + (e.body?.wait ?? 5) * 1000;
+      else if (e instanceof ApiError && e.code === 'not_read') reachedEnd = false;
+      else err = tt('error');
+    } finally { busy = false; }
   }
+
+  // часы — для паузы между попытками и «ещё N сек» чтения
+  let now = $state(Date.now()), readUntil = $state(0);
+  $effect(() => { const t = setInterval(() => (now = Date.now()), 1000); return () => clearInterval(t); });
+  const waitLeft = $derived(QS?.wait_until ? Math.max(0, Math.ceil((+new Date(QS.wait_until) - now) / 1000)) : 0);
+  $effect(() => { if (QS?.wait_until && waitLeft === 0 && !inAttempt) load(); });   // пауза кончилась — кнопка сама станет доступной
+  const readLeft = $derived(Math.max(0, Math.ceil((readUntil - now) / 1000)));
+  const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   const showNote = $derived(L && (L.kind === 'task' || L.kind === 'practice'));
   /** «Изучил — дальше»: отмечает урок и сразу открывает следующий. */
   async function studyNext() {
+    if (!reachedEnd || readLeft > 0) return;
     await complete();
     if (data?.progress?.status === 'done' && data.next) go(`/training/lesson/${data.next}`);
   }
@@ -68,13 +90,14 @@
     return d ? { d: d.day, i: d.lessons.findIndex((l: any) => l.id === id) + 1, n: d.lessons.length } : null;
   });
   // полоса сверху: сколько урока прочитано (прокрутка страницы); у теста — сколько вопросов отвечено
-  let readPct = $state(0);
+  let readPct = $state(0), reachedEnd = $state(false);   // «прочитан до конца» — страница хоть раз долистана вниз
   function onScroll() {
     const h = document.documentElement, max = h.scrollHeight - h.clientHeight;
     readPct = max > 8 ? Math.min(100, Math.round((h.scrollTop / max) * 100)) : 100;
+    if (readPct >= 97) reachedEnd = true;
   }
   $effect(() => { if (data) tick().then(onScroll); });
-  const barPct = $derived(!L ? 0 : done ? 100 : isQuiz ? Math.round((nAnswered / L.quiz.length) * 100) : readPct);
+  const barPct = $derived(!L ? 0 : done ? 100 : isQuiz ? (inAttempt ? Math.round((nAnswered / L.quiz.length) * 100) : 0) : readPct);
 
   /* ---------- проверка «своими словами» ---------- */
   let oq: { i: number | null; q: string; a: string; res: any; busy: boolean }[] = $state([]);
@@ -105,14 +128,17 @@
   </div>
 </div>
 
-{#if err && !data}<div class="card"><p class="muted">{err}</p></div>
+{#if lockedDay != null}
+  <div class="card tr-dlock"><span class="tr-badge-i lg" aria-hidden="true"><Icon name="lock" /></span>
+    <div><b>{tt('day_locked_h')}</b><p class="muted">{tt('day_locked_t', { n: lockedDay })}</p><a class="btn grad" href="#/training/course">{tt('to_plan')}</a></div></div>
+{:else if err && !data}<div class="card"><p class="muted">{err}</p></div>
 {:else if !data}<div class="tr-center"><span class="spin"></span></div>
 {:else}
   <article class="tr-lesson">
     <header class="tr-lhead">
       <div class="row wrap u-33fcd4c">
         <span class="chip">{tt('lesson_day', { n: L.day })}</span><span class="chip tr-kchip"><Icon name={KIND_SVG[L.kind] ?? 'news'} inline /> {tkind(L.kind)}</span>
-        {#if done}<span class="chip tr-chip-ok">✓ {tt('st_done')}</span>{:else if failed}<span class="chip tr-chip-bad">{tt('st_failed')}</span>{/if}
+        {#if done}<span class="chip tr-chip-ok"><Icon name="check" inline /> {tt('st_done')}</span>{:else if failed}<span class="chip tr-chip-bad">{tt('st_failed')}</span>{/if}
       </div>
       <h2>{lf(L, 'title')}</h2>
     </header>
@@ -126,59 +152,71 @@
       </div>
     {/if}
 
-    <!-- тест / экзамен: разбор после каждого ответа -->
+    <!-- тест / экзамен: без подсказок во время попытки, правильные ответы — только после сдачи -->
     {#if isQuiz}
       <section class="card tr-quiz">
-        {#if finished && result}
-          <div class="tr-res" class:ok={result.passed}>
-            <div class="big-num">{result.score}%</div>
-            <div>
-              <b>{result.passed ? tt('score_pass', { n: result.score }) : tt('score_fail', { n: result.score, p: result.pass_score })}</b>
-              <div class="muted small">{tt('correct_n', { n: result.correct, m: result.total })} · {tt('pass_need', { n: result.pass_score })}</div>
-            </div>
-          </div>
-          <div class="row wrap u-72373b5">
-            {#if !result.passed}<button class="btn grad" disabled={busy} onclick={retake}>{tt('retake')}</button>{/if}
-            {#if data.next}<a class="btn" class:grad={result.passed} href="#/training/lesson/{data.next}">{tt('next_lesson')} →</a>{/if}
-          </div>
-          <h3>{tt('review')}</h3>
-          <ol class="tr-rev">
-            {#each L.quiz as q, i}
-              {@const p = picked[i]}
-              <li class:okq={p?.correct} class:badq={p && !p.correct}>
-                <b>{lf(q, 'q')}</b>
-                {#if p}
-                  <div class="small">{tt('right_is')}: {q.opts.find((o: any) => o.k === p.a)?.[app.lang === 'uz' ? 'uz' : 'ru']}</div>
-                  <div class="muted small">{app.lang === 'uz' ? p.e_uz : p.e_ru}</div>
-                {/if}
-              </li>
-            {/each}
-          </ol>
-        {:else}
+        {#if inAttempt}
           {@const q = L.quiz[cur]}
-          {@const p = picked[cur]}
-          <div class="tr-qhead"><span class="muted small">{tt('q_of', { n: cur + 1, m: L.quiz.length })} · {tt('pass_need', { n: L.pass_score })}</span>
-            <div class="tr-segs" aria-hidden="true">{#each L.quiz as _, i}<i class:ok={picked[i]?.correct} class:bad={picked[i] && !picked[i].correct} class:cur={i === cur && !picked[i]}></i>{/each}</div></div>
+          <div class="tr-qhead"><span class="muted small">{tt('q_of', { n: cur + 1, m: L.quiz.length })} · {tt('try_of', { n: QS.attempt, m: QS.tries })} · {tt('pass_need', { n: L.pass_score })}</span>
+            <div class="tr-segs" aria-hidden="true">{#each L.quiz as _, i}<i class:ans={picked[i] !== undefined} class:cur={i === cur}></i>{/each}</div></div>
           <h3 class="tr-q">{lf(q, 'q')}</h3>
-          <div class="tr-opts" role="group">
+          <div class="tr-opts" role="radiogroup">
             {#each q.opts as o}
-              <button class="tr-opt" disabled={!!p || busy} class:right={p && o.k === p.a} class:wrong={p && o.k === p.choice && !p.correct} class:chosen={p && o.k === p.choice}
+              <button class="tr-opt" role="radio" aria-checked={picked[cur] === o.k} disabled={picked[cur] !== undefined || busy} class:chosen={picked[cur] === o.k}
                 onclick={() => pick(cur, o.k)}>
-                <span class="tr-mark" aria-hidden="true">{#if p && o.k === p.a}<Icon name="check" />{:else if p && o.k === p.choice}<Icon name="close" />{/if}</span><span>{app.lang === 'uz' ? o.uz : o.ru}</span>
+                <span class="tr-mark" aria-hidden="true">{#if picked[cur] === o.k}<Icon name="check" />{/if}</span><span>{app.lang === 'uz' ? o.uz : o.ru}</span>
               </button>
             {/each}
           </div>
-          {#if p}
-            <div class="tr-explain" class:ok={p.correct}>
-              <b>{p.correct ? tt('right') : tt('wrong')}</b>
-              <p>{app.lang === 'uz' ? p.e_uz : p.e_ru}</p>
+          <p class="muted xs">{tt('quiz_rules')}</p>
+          <div class="row wrap">
+            {#if cur > 0}<button class="btn" onclick={() => (cur -= 1)}>{tt('prev')}</button>{/if}
+            {#if cur < L.quiz.length - 1}<button class="btn" class:grad={picked[cur] !== undefined} disabled={picked[cur] === undefined} onclick={() => (cur += 1)}>{tt('next')} →</button>
+            {:else}<button class="btn grad" disabled={busy || nAnswered < L.quiz.length} onclick={finish}>{tt('finish')}</button>{/if}
+          </div>
+        {:else if result}
+          <div class="tr-res" class:ok={result.passed}>
+            <div class="big-num">{result.score}%</div>
+            <div>
+              <b>{result.passed ? tt('score_pass', { n: result.score }) : tt('score_fail2', { n: result.score, p: result.pass_score })}</b>
+              <div class="muted small">{tt('correct_n', { n: result.correct, m: result.total })} · {tt('pass_need', { n: result.pass_score })}</div>
             </div>
-            <div class="row wrap">
-              {#if cur < L.quiz.length - 1}<button class="btn grad" onclick={() => (cur += 1)}>{tt('next')} →</button>
-              {:else if nAnswered === L.quiz.length}<button class="btn grad" disabled={busy} onclick={finish}>{tt('finish')}</button>{/if}
-            </div>
-          {:else if nAnswered === L.quiz.length}
-            <button class="btn grad" disabled={busy} onclick={finish}>{tt('finish')}</button>
+          </div>
+          {#if !result.passed}
+            {#if QS.locked}
+              <div class="alert">{tt('quiz_locked', { n: QS.fails })}</div>
+            {:else}
+              <p class="muted small">{tt('tries_left', { n: QS.tries - QS.fails, m: QS.tries })} {tt('quiz_swap')}</p>
+            {/if}
+          {/if}
+          <div class="row wrap u-72373b5">
+            {#if !result.passed && !QS.locked}
+              <button class="btn grad" disabled={busy || waitLeft > 0} onclick={retake}>{waitLeft > 0 ? tt('retake_in', { t: mmss(waitLeft) }) : tt('retake')}</button>
+              <a class="btn" href="#/training/course">{tt('reread')}</a>
+            {/if}
+            {#if result.passed && data.next}<a class="btn grad" href="#/training/lesson/{data.next}">{tt('next_lesson')} →</a>{/if}
+          </div>
+          {#if result.passed && L.quiz.length}
+            <h3>{tt('review')}</h3>
+            <ol class="tr-rev">
+              {#each L.quiz as q}
+                {@const p = q.answered}
+                <li class:okq={p?.correct} class:badq={p && !p.correct}>
+                  <b>{lf(q, 'q')}</b>
+                  {#if p}
+                    {#if !p.correct}<div class="small tr-bad">{tt('your_answer')}: {q.opts.find((o: any) => o.k === p.choice)?.[app.lang === 'uz' ? 'uz' : 'ru']}</div>{/if}
+                    <div class="small">{tt('right_is')}: {q.opts.find((o: any) => o.k === p.a)?.[app.lang === 'uz' ? 'uz' : 'ru']}</div>
+                    <div class="muted small">{app.lang === 'uz' ? p.e_uz : p.e_ru}</div>
+                  {/if}
+                </li>
+              {/each}
+            </ol>
+          {/if}
+          {#if QS.history.length > 1 || !result.passed}
+            <h3>{tt('tries_h')}</h3>
+            <ul class="tr-hist">
+              {#each QS.history as h}<li class:ok={h.passed}><b>{tt('try_n', { n: h.n })}</b><span>{h.score}%</span><small class="muted">{fmtDateTime(h.at)}</small></li>{/each}
+            </ul>
           {/if}
         {/if}
       </section>
@@ -197,7 +235,7 @@
     {/if}
 
     <!-- ИИ «следит и проверяет» -->
-    {#if (L.has_open || data.ai) && (!isQuiz || finished || nAnswered > 0)}
+    {#if (L.has_open || data.ai) && (!isQuiz || result?.passed)}
       <section class="card tr-ai">
         <div class="row wrap u-f3d7ce7">
           <h3 class="u-1169661">{tt('open_h')}</h3>
@@ -231,7 +269,7 @@
     <nav class="tr-lbar">
       {#if data.prev}<a class="btn" href="#/training/lesson/{data.prev}">{tt('prev_lesson')}</a>{/if}
       <span class="tr-lbar-sp"></span>
-      {#if !isQuiz && !showNote && !done}<button class="btn grad" disabled={busy} onclick={studyNext}>{tt('studied_next')}</button>
+      {#if !isQuiz && !showNote && !done}<button class="btn grad" disabled={busy || !reachedEnd || readLeft > 0} onclick={studyNext}>{!reachedEnd ? tt('read_to_end') : readLeft > 0 ? tt('read_wait', { n: readLeft }) : tt('studied_next')}</button>
       {:else if data.next}<a class="btn" class:grad={done} href="#/training/lesson/{data.next}">{tt('next_lesson')}</a>
       {:else}<a class="btn" class:grad={done} href="#/training/course">{tt('to_plan')}</a>{/if}
     </nav>

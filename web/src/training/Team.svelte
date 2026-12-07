@@ -5,6 +5,7 @@
   import Avatar from '../components/Avatar.svelte';
   import Modal from '../components/Modal.svelte';
   import { tt, lf, tkind, verdictLabel } from './tr18n';
+  import './training.css';
 
   let data: any = $state(null), err = $state(''), filter: 'all' | 'wait' | 'cleared' = $state('all');
   let det: any = $state(null), busy = $state(false);
@@ -30,6 +31,15 @@
     if (kind === 'revoke' && !await confirmBox(tt('tm_confirm_revoke', { name: r.user.name }))) return;
     busy = true;
     try { await api.post(`/api/training/team/${r.user.id}/${kind}`); await load(); det = await api.get(`/api/training/team/${r.user.id}`); }
+    catch { err = tt('error'); } finally { busy = false; }
+  }
+  // попытки теста: история и «ещё попытка», когда 3 попытки закончились
+  const triesOf = (lid: number) => (det?.attempts ?? []).filter((a: any) => a.lesson_id === lid);
+  const isLocked = (l: any) => (l.kind === 'quiz' || l.kind === 'exam') && l.status === 'failed' && l.fails >= (det?.tries ?? 3) + (l.extra_tries ?? 0);
+  async function unlock(l: any) {
+    if (!det || busy) return;
+    busy = true;
+    try { await api.post(`/api/training/team/${det.row.user.id}/lessons/${l.id}/unlock`); det = await api.get(`/api/training/team/${det.row.user.id}`); }
     catch { err = tt('error'); } finally { busy = false; }
   }
   const days = $derived<number[]>(det ? ([...new Set<number>(det.lessons.map((l: any) => l.day as number))] as number[]).sort((a, b) => a - b) : []);
@@ -111,7 +121,10 @@
         <div class="tr-mday"><b class="small">{tt('day', { n: d })}</b>
           {#each det.lessons.filter((l: any) => l.day === d) as l}
             <div class="tr-mles small"><span class="tr-st {l.status === 'done' ? 'done' : l.status === 'failed' ? 'fail' : l.status === 'in_progress' ? 'prog' : 'new'}">{l.status === 'done' ? '✓' : l.status === 'failed' ? '!' : l.status === 'in_progress' ? '•' : ''}</span>
-              <span>{lf(l, 'title')}<small class="muted"> · {tkind(l.kind)}{#if l.score != null} · {l.score}%{/if}</small></span></div>
+              <span>{lf(l, 'title')}<small class="muted"> · {tkind(l.kind)}{#if l.score != null} · {l.score}%{/if}</small>
+                {#if triesOf(l.id).length > 1 || l.status === 'failed'}<small class="tr-tries">{#each triesOf(l.id) as a}<span class:ok={a.passed} title={fmtDateTime(a.finished_at)}>{tt('try_n', { n: a.n })}: {a.score}%</span>{/each}</small>{/if}
+                {#if isLocked(l)}<span class="tr-unlock"><small class="tr-bad">{tt('tm_locked', { n: l.fails })}</small><button class="btn sm grad" disabled={busy} onclick={() => unlock(l)}>{tt('tm_unlock')}</button></span>{/if}
+              </span></div>
           {/each}
         </div>
       {/each}
