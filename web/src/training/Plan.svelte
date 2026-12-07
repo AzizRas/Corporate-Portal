@@ -1,11 +1,16 @@
 <script lang="ts">
   import { api } from '../lib/api';
+  import { fmtDate } from '../lib/format';
+  import { app } from '../lib/state.svelte';
   import { tt, lf, tkind, KIND_ICON, verdictLabel } from './tr18n';
   import { T, loadMe } from './store.svelte';
 
   const me = $derived(T.me);
   const en = $derived(me?.enrollment);
   const pr = $derived(me?.progress);
+  const plan = $derived(me?.plan);
+  // дата дня плана коротко: «3 мар.»
+  const dm = (d: string) => new Intl.DateTimeFormat(app.lang === 'uz' ? 'uz' : 'ru', { timeZone: 'Asia/Tashkent', day: 'numeric', month: 'short' }).format(new Date(d));
   let busy = $state(false);
   async function enroll() { busy = true; try { await api.post('/api/training/enroll'); await loadMe(true); } finally { busy = false; } }
 
@@ -22,17 +27,24 @@
     <button class="btn grad" disabled={busy || !me.default_course} onclick={enroll}>{tt('enroll_btn')}</button>
   </div>
 {:else}
+  {#if plan && !plan.started}
+    <section class="card tr-soon">
+      <h2>{tt('starts_h', { d: fmtDate(plan.starts_on) })}</h2>
+      <p class="muted">{tt('starts_t', { n: pr.days_total })}</p>
+    </section>
+  {/if}
   <section class="card hl tr-hero">
     <div class="tr-hero-top">
       <div>
         <span class="tag">{lf(me.course, 'title')}</span>
         <div class="tr-pct"><span class="big-num">{pr.pct}%</span><span class="muted">{tt('day_of', { n: pr.day, m: pr.days_total })}</span></div>
-        <p class="muted small">{tt('lessons_done', { n: pr.done, m: pr.total })}</p>
+        <p class="muted small">{tt('lessons_done', { n: pr.done, m: pr.total })}{#if plan?.started && !en.cleared_at} · {tt('plan_today', { n: plan.day })}{/if}</p>
       </div>
       <div class="tr-chips">
         {#if en.cleared_at}<span class="chip tr-chip-ok">✓ {tt('cleared')}</span>
         {:else if en.recommended_at}<span class="chip tr-chip-warn">★ {tt('recommended')}</span>
         {:else}<span class="chip">{tt('waiting_clear')}</span>{/if}
+        {#if plan?.started && !en.cleared_at && me.next}{#if plan.behind > 0}<span class="chip tr-chip-warn">{tt('behind', { n: plan.behind })}</span>{:else}<span class="chip tr-chip-ok">{tt('on_plan')}</span>{/if}{/if}
         <span class="chip">{tt('mentor')}: {en.mentor ? en.mentor.name : tt('no_mentor')}</span>
         {#if me.ai}<span class="chip tr-chip-ai">✦ {tt('ai_on')}</span>{:else}<span class="chip" title={tt('ai_off_note')}>{tt('ai_off')}</span>{/if}
       </div>
@@ -74,7 +86,7 @@
       {@const s = dayStat(d)}
       <section class="card tr-day" class:cur={d.day === pr.day} class:full={s.done === s.total}>
         <header>
-          <h3>{tt('day', { n: d.day })}</h3>
+          <h3>{tt('day', { n: d.day })}{#if d.date} <small class="muted tr-date">{dm(d.date)}</small>{/if}</h3>
           <span class="muted small">{s.done}/{s.total}</span>
         </header>
         <div class="tr-bar sm"><i style:width={`${s.total ? (s.done / s.total) * 100 : 0}%`}></i></div>

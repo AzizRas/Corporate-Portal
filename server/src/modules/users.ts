@@ -1,3 +1,4 @@
+import { startInternship } from '../internship.js';
 import type { FastifyInstance } from 'fastify';
 import { q, tx } from '../db.js';
 import { ALL_ROLES, audit, requireRole } from '../auth.js';
@@ -89,6 +90,7 @@ export async function usersRoutes(app: FastifyInstance) {
       });
       await placeUser(id);
       if (b.node_id) await syncManager(id);
+      await startInternship(id, { start: b.hired_at || null, by: req.user!.id });   // стажёр — сразу на обучение (не стажёр — ничего не делает)
       await audit(req, 'user_create', String(id));
       return { id, password };   // временный пароль показывается один раз
     } catch (e: any) {
@@ -152,6 +154,7 @@ export async function usersRoutes(app: FastifyInstance) {
     }
     if (b.active === true) await q(`UPDATE users SET employment=CASE WHEN EXISTS(SELECT 1 FROM user_roles WHERE user_id=$1 AND role='newbie') THEN 'intern' ELSE 'staff' END, dismissed_at=NULL, dismiss_reason=NULL WHERE id=$1`, [id]);
     if ('is_system' in b) { const { ensureOrg } = await import('../org-core.js'); await ensureOrg(); }
+    await startInternship(id, { by: req.user!.id });     // стал стажёром / восстановлен стажёром — на обучение (уже записан — ничего не меняется)
     await audit(req, 'user_update', String(id), { fields: Object.keys(b), ...(b.roles ? { roles_before: before, roles_after: rolesOf(b) } : {}) });
     return { ok: true };
   });

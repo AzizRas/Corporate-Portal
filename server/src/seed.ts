@@ -3,6 +3,7 @@ import { config } from './config.js';
 import { hashPassword, randomPassword } from './security.js';
 import { seedAssist } from './modules/assist.js';
 import { ensureTraining } from './modules/training.js';
+import { backfillInternships } from './internship.js';
 import { ensureTests } from './modules/tests.js';
 import { ensureLibrary } from './modules/library.js';
 import { ensureWellness } from './modules/wellness.js';
@@ -100,6 +101,9 @@ export async function ensureBase() {
   await ensureLibrary();
   await ensureWellness();
   await ensureOrg();
+  // стажёры без записи на курс (оформлены до единой стажировки, импорт и т. п.) — записываются, наставник — их супервайзер
+  const n = await backfillInternships();
+  if (n) console.log(`[portal] стажировка начата у ${n} стажёров без записи на курс`);
 }
 
 interface NewUser {
@@ -200,6 +204,7 @@ export async function seedDemo() {
   const extUser = await createUser({ login: 'ext1', name: 'Фарход (подрядчик)', roles: ['employee'], password: pw, tab: '9001', position: 'Мастер подрядчика', code: 'op' });
   await q('UPDATE users SET node_id=$2 WHERE id=$1', [extUser, ext]);
   invalidateOrg();
+  await backfillInternships();     // демо-стажёры op1…op4 сразу на обучении, наставник — супервайзер Рустам
   console.log(`[seed] готово. Входы (пароль ${pw}): dilnoza, rustam (руководитель), hr, buh, editor, op1…op4`);
 }
 

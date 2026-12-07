@@ -55,17 +55,19 @@ test('A2: GET /api/me отдаёт onboarding — у новичка (роль ne
   }
 });
 
-test('A2: до первого захода в «Обучение» записи на курс нет — день и число дней нулевые; после — день плана и его длина', async () => {
-  // op2 ещё не открывал обучение
+test('A2: стажёр на обучении с момента оформления — до первого захода в «Обучение» уже день плана и его длина', async () => {
+  // op2 ещё не открывал обучение, но стажировка начата (internship.ts): курс по умолчанию, наставник — супервайзер
   const op2 = await login('op2');
   const before = (await me(op2)).onboarding;
-  assert.deepEqual([before.active, before.day, before.days_total], [true, 0, 0], 'без записи на курс');
-  // первый заход записывает новичка на курс по умолчанию (10 рабочих дней)
-  assert.equal((await get(op2, '/api/training/me')).statusCode, 200);
-  const after = (await me(op2)).onboarding;
-  assert.equal(after.active, true);
-  assert.ok(after.days_total >= 5, `в плане несколько дней: ${after.days_total}`);
-  assert.equal(after.day, 1, 'первый невыполненный урок — день 1');
+  assert.equal(before.active, true);
+  assert.ok(before.days_total >= 5, `в плане несколько дней: ${before.days_total}`);
+  assert.equal(before.day, 1, 'первый невыполненный урок — день 1');
+  const t = (await get(op2, '/api/training/me')).json();
+  assert.equal(t.enrolled, true);
+  assert.equal(t.enrollment.mentor.id, await uid('rustam'), 'наставник — супервайзер');
+  assert.equal(t.plan.started, true); assert.equal(t.plan.day, 1); assert.equal(t.plan.behind, 0);
+  assert.ok(t.days[0].date >= t.plan.starts_on, 'день 1 — дата выхода или ближайший рабочий день после неё');
+  assert.match(t.days[0].date, /^\d{4}-\d{2}-\d{2}$/);
 });
 
 test('A2: допуск на линию снимает признак «новичок» (active=false, cleared=true) и возвращается обратно при отзыве допуска', async () => {

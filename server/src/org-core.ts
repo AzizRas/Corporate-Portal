@@ -179,21 +179,27 @@ export async function placeUser(userId: number) {
 }
 
 /** Пересчитать прямого руководителя у всех (страховка от рассинхрона: источник правды — структура). Возвращает число исправленных. */
+/** Сменился руководитель стажёра — сменился и наставник незавершённой стажировки (наставник = супервайзер, см. internship.ts). */
+async function mentorFollowsManager(userId: number, head: number | null) {
+  await q(`UPDATE enrollments e SET mentor_id=$2 FROM users x
+     WHERE x.id=e.user_id AND e.user_id=$1 AND x.employment='intern' AND e.cleared_at IS NULL AND e.mentor_id IS DISTINCT FROM $2`, [userId, head]);
+}
 export async function syncAllManagers(): Promise<number> {
   const all = await orgNodes();
   const rows = (await q('SELECT id,node_id,manager_id FROM users WHERE active AND node_id IS NOT NULL')).rows;
   let fixed = 0;
   for (const u of rows) {
     const head = [...chainOf(all, u.node_id)].reverse().find((n) => n.head_user_id != null && n.head_user_id !== u.id)?.head_user_id ?? null;
-    if (head !== u.manager_id) { await q('UPDATE users SET manager_id=$2 WHERE id=$1', [u.id, head]); fixed++; }
+    if (head !== u.manager_id) { await q('UPDATE users SET manager_id=$2 WHERE id=$1', [u.id, head]); await mentorFollowsManager(u.id, head); fixed++; }
   }
   return fixed;
 }
 
 /** Прямой руководитель сотрудника — ближайший глава узла выше него (сам себе не руководит). */
 export async function syncManager(userId: number) {
-  const u = (await q('SELECT node_id FROM users WHERE id=$1', [userId])).rows[0];
+  const u = (await q('SELECT node_id,manager_id FROM users WHERE id=$1', [userId])).rows[0];
   if (!u?.node_id) return;
   const head = [...chainOf(await orgNodes(), u.node_id)].reverse().find((n) => n.head_user_id != null && n.head_user_id !== userId)?.head_user_id ?? null;
   await q('UPDATE users SET manager_id=$2 WHERE id=$1', [userId, head]);
+  if (head !== u.manager_id) await mentorFollowsManager(userId, head);
 }

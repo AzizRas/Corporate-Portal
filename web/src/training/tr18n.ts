@@ -7,6 +7,7 @@ const ru: Record<string, string> = {
   // план
   progress: 'Прогресс', day_of: 'день {n} из {m}', lessons_done: 'пройдено уроков: {n} из {m}', day: 'День {n}', day_short: 'д.', next_step: 'Следующий шаг', continue: 'Продолжить', start: 'Начать',
   all_done: 'План пройден. Осталось пройти интервью «готов ли к линии» и получить допуск.', go_ready: 'Пройти интервью', mentor: 'Наставник', no_mentor: 'не назначен',
+  starts_h: 'Обучение начнётся {d}', starts_t: 'В день выхода откроется план: {n} рабочих дней, уроки, тренажёр и интервью «готов ли к линии». Можно заглянуть в материалы заранее.', on_plan: 'по плану', behind: 'отстаёт на {n} дн.', plan_today: 'по плану сегодня день {n}',
   cleared: 'Допущен на линию', cleared_by: 'допуск выдал(а) {name}', recommended: 'Рекомендован к допуску', recommended_by: 'рекомендует {name}', waiting_clear: 'Допуск на линию ещё не выдан',
   enroll_h: 'Хотите пройти обучение?', enroll_t: 'Вы не записаны на курс. План доступен всем — можно пройти его для себя.', enroll_btn: 'Записаться на курс',
   ai_off: 'ИИ не подключён', ai_off_note: 'Работает встроенный режим: готовые вопросы и сверка по ключевым словам.', ai_on: 'ИИ следит и проверяет', ai_note: 'ИИ опирается только на текст урока.',
@@ -51,6 +52,7 @@ const uz: Record<string, string> = {
   back_plan: 'Rejaga', loading: 'Yuklanmoqda…', error: 'Bajarilmadi. Qayta urinib ko‘ring.', retry: 'Qayta', next: 'Keyingi', prev: 'Orqaga', open: 'Ochish', save: 'Saqlash', close: 'Yopish',
   progress: 'Jarayon', day_of: '{m} kundan {n}-kun', lessons_done: 'o‘tilgan darslar: {m} tadan {n}', day: '{n}-kun', day_short: 'k.', next_step: 'Keyingi qadam', continue: 'Davom etish', start: 'Boshlash',
   all_done: 'Reja o‘tildi. «Liniyaga tayyormisiz» intervyusidan o‘tish va ruxsat olish qoldi.', go_ready: 'Intervyuga o‘tish', mentor: 'Murabbiy', no_mentor: 'tayinlanmagan',
+  starts_h: 'O‘qish {d} kuni boshlanadi', starts_t: 'Ishga chiqqan kuni reja ochiladi: {n} ish kuni, darslar, trenajyor va «liniyaga tayyormisiz» intervyusi. Materiallarni oldindan ko‘rib chiqish mumkin.', on_plan: 'reja bo‘yicha', behind: '{n} kun orqada', plan_today: 'reja bo‘yicha bugun {n}-kun',
   cleared: 'Liniyaga ruxsat berilgan', cleared_by: 'ruxsatni {name} berdi', recommended: 'Ruxsatga tavsiya qilingan', recommended_by: '{name} tavsiya qiladi', waiting_clear: 'Liniyaga ruxsat hali berilmagan',
   enroll_h: 'O‘qishni xohlaysizmi?', enroll_t: 'Siz kursga yozilmagansiz. Reja hammaga ochiq — o‘zingiz uchun o‘tishingiz mumkin.', enroll_btn: 'Kursga yozilish',
   ai_off: 'AI ulanmagan', ai_off_note: 'Ichki rejim ishlaydi: tayyor savollar va kalit so‘zlar bo‘yicha tekshirish.', ai_on: 'AI kuzatadi va tekshiradi', ai_note: 'AI faqat dars matniga tayanadi.',

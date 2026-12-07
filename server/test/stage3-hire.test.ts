@@ -72,7 +72,15 @@ test('E1: форма оформления подставляет данные в
   assert.ok(roles.includes('newbie') && !roles.includes('employee'), 'стажёр');
   assert.equal(Number((await pool.query(`SELECT base_salary FROM employee_compensation WHERE user_id=$1`, [newUser])).rows[0].base_salary), 4500000);
   assert.equal((await pool.query(`SELECT status FROM probations WHERE user_id=$1`, [newUser])).rows[0].status, 'active');
-  if (course) assert.equal((await pool.query(`SELECT mentor_id FROM enrollments WHERE user_id=$1 AND course_id=$2`, [newUser, course])).rows[0].mentor_id, await uid('dilnoza'));
+  // стажировка начата при оформлении: курс, отсчёт с даты выхода, наставник — супервайзер группы (= руководитель), а не выбранный в форме человек
+  const en = (await pool.query(`SELECT course_id, mentor_id, to_char(started_at,'YYYY-MM-DD') s FROM enrollments WHERE user_id=$1`, [newUser])).rows;
+  assert.equal(en.length, 1, 'одна запись на курс');
+  assert.equal(en[0].course_id, course); assert.equal(en[0].s, '2026-11-02', 'план считается с даты выхода');
+  assert.equal(en[0].mentor_id, u.manager_id, 'наставник — супервайзер');
+  assert.equal(u.manager_id, await uid('rustam'));
+  assert.equal(out.mentor.id, u.manager_id); assert.equal(out.mentor.supervisor, true);
+  assert.ok((await pool.query(`SELECT count(*)::int n FROM tasks WHERE user_id=$1 AND title LIKE 'Стажёр Юсупова%'`, [u.manager_id])).rows[0].n === 3, 'задачи наставнику: 1-й день, 5-й день, допуск');
+  assert.equal((await pool.query(`SELECT count(*)::int n FROM employment_log WHERE user_id=$1 AND event='internship_start'`, [newUser])).rows[0].n, 1);
   assert.ok((await pool.query(`SELECT count(*)::int n FROM tasks WHERE user_id=$1 AND title LIKE '%Юсупова%'`, [u.manager_id])).rows[0].n >= 2, 'задачи руководителю');
   assert.equal((await pool.query(`SELECT s.type FROM hire_pipeline p JOIN hire_statuses s ON s.id=p.status_id WHERE p.id=$1`, [pid])).rows[0].type, 'hired');
   assert.equal((await pool.query(`SELECT user_id FROM hire_applicants WHERE id=$1`, [aid])).rows[0].user_id, newUser);

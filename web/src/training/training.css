@@ -38,6 +38,10 @@
 .tr-day { padding: 20px; }
 .tr-day header { display: flex; justify-content: space-between; align-items: baseline; }
 .tr-day h3 { color: var(--text); font-size: 17px; }
+.tr-date { font-size: 13px; font-weight: 500; margin-left: 4px; }
+/* стажировка ещё не началась: дата выхода в будущем */
+.tr-soon { margin-bottom: 16px; border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+.tr-soon h2 { margin: 0 0 6px; }
 .tr-day.cur { border-color: color-mix(in srgb, var(--accent) 65%, var(--border)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
 .tr-day.full .tr-bar > i { background: linear-gradient(90deg, #34d399, #38bdf8); }
 .tr-day ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
