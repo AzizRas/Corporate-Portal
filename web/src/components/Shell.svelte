@@ -7,7 +7,7 @@
   import { wt } from '../lib/w18n';
   import { enhanceTables } from '../lib/table-cards';
   import { notif, startNotify } from '../lib/notify.svelte';
-  import { activeItem, landing, navHubs, adminHubs, adminHome, canManage, hubLabel, mobileTabDefs } from '../lib/nav';
+  import { activeItem, landing, navHubs, adminHubs, adminHome, canManage, hubLabel, mobileTabDefs, ADMIN_SHARED } from '../lib/nav';
   import { hubOfActive, activeTab } from '../lib/nav-core';
   import HubTabs from './HubTabs.svelte';
   import Search, { openSearch } from './Search.svelte';
@@ -56,7 +56,14 @@
   $effect(() => { if (app.user) visit(app.route); });
 
   // Режим «Управление»: первый сегмент адреса admin или hire. У человека без нужных ролей колонка остаётся обычной — страницу закроет роутер («Нет доступа»).
-  const adminMode = $derived(['admin', 'hire'].includes(head) && canManage());
+  // «Чаты» и «Моя команда» есть и в колонке «Управления»: пришли туда из «Управления» — колонка и цвет режима остаются, пока не ушли в другой раздел портала.
+  let stayAdmin = $state((() => { try { return sessionStorage.getItem('admin-stay') === '1'; } catch { return false; } })());
+  $effect(() => {
+    const v = ['admin', 'hire'].includes(head) ? true : ADMIN_SHARED.includes(head) ? stayAdmin : false;
+    if (v !== stayAdmin) stayAdmin = v;
+    try { sessionStorage.setItem('admin-stay', v ? '1' : '0'); } catch { /* приватный режим */ }
+  });
+  const adminMode = $derived(canManage() && (['admin', 'hire'].includes(head) || (stayAdmin && ADMIN_SHARED.includes(head))));
   const hubs = $derived(adminMode ? adminHubs() : navHubs());
   const active = $derived(activeItem(app.route));
   const curHub = $derived(hubOfActive(hubs, active));

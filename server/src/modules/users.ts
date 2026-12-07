@@ -59,7 +59,7 @@ export async function usersRoutes(app: FastifyInstance) {
   app.get('/api/admin/users', pre, async () => {
     const r = await q(
       `SELECT u.id,u.tab_number,u.login,u.name,u.position,u.position_code,u.dept_id,u.manager_id,u.node_id,u.employment,u.is_system,u.lang,u.active,
-              u.hired_at,u.shift_start,u.shift_end,u.phone,u.locked_until,
+              u.hired_at,u.shift_start,u.shift_end,u.phone,u.locked_until,u.avatar_v,
               COALESCE((SELECT array_agg(role) FROM user_roles WHERE user_id=u.id),'{}') AS roles
          FROM users u ORDER BY u.name`,
     );

@@ -111,13 +111,24 @@ const toHubItem = (i: NavItemDef): HubItem => ({ id: i.id, label: i.label(), hre
 /** Разделы боковой колонки и вкладок: только видимые пункты, пустые разделы пропускаются (7 пунктов первого уровня). */
 export const navHubs = (): Hub[] => buildHubs(visibleItems().map(toHubItem), HUBS);
 /** Группы режима «Управление»: у рекрутёра — «Найм», у бухгалтера — «Зарплата», у админа — все. */
-export const adminHubs = (): Hub[] => buildHubs(visibleItems().map(toHubItem), ADMIN_HUBS);
+const manageHubs = (): Hub[] => buildHubs(visibleItems().map(toHubItem), ADMIN_HUBS);
+/** Колонка режима «Управление»: сверху «Чаты», как в портале; вместо группы «Найм» — «Моя команда» из портала (там же «Моя команда → Найм»).
+ *  Группа «Найм» остаётся только у рекрутёра без роли админа — иначе ему некуда было бы зайти в подбор. Пункты те же, что в портале: адреса, права и счётчики общие. */
+export const adminHubs = (): Hub[] => {
+  const portal = navHubs(), chat = portal.find((h) => h.id === 'chat'), team = portal.find((h) => h.id === 'team');
+  const keepHire = !(app.user?.roles ?? []).includes('admin');
+  const groups = manageHubs().flatMap((h) => (h.id !== 'm_hire' ? [h] : keepHire ? [h] : team ? [team] : []));
+  if (team && !groups.includes(team)) groups.splice(1, 0, team);
+  return chat ? [chat, ...groups] : groups;
+};
+/** Разделы, которые колонка «Управления» берёт из портала: на их страницах колонка остаётся «Управлением», если пришли из него. */
+export const ADMIN_SHARED = ['chat', 'team'];
 /** Утилиты внизу колонки: профиль, настройки, помощь. */
 export const utilItems = (): NavItemDef[] => visibleItems().filter((i) => UTIL.includes(i.id));
 /** Кнопка «Управление» видна только тем, у кого есть собственная роль admin, hr, recruiter, accountant или editor (не через has()). */
 export const canManage = (): boolean => hasOwn(...MANAGE_ROLES);
 /** Куда ведёт кнопка «Управление»: первая видимая вкладка режима. */
-export const adminHome = (): string | null => adminHubs()[0]?.items[0]?.href ?? null;
+export const adminHome = (): string | null => manageHubs()[0]?.items[0]?.href ?? null;
 
 /* ---------- Нижняя панель телефона и «Ещё» (ТЗ №4, G1 и G2) ---------- */
 export interface TabDef { id: string; href: string; icon: string; label: string; badge: number }
