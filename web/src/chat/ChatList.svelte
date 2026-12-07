@@ -27,7 +27,7 @@
   const fname = (f: any) => (f.preset ? wt(`ch_fp_${f.preset}`) : f.name);
   const marked = (id: string) => !!notif.chat[id]?.marked;
   let showLeft = $state(false), folderSub = $state(false);
-  $effect(() => { if (!menu) folderSub = false; });
+  $effect(() => { if (!menu && !sMenu) folderSub = false; });
   // папки сверху (как в Telegram): «Все чаты» и свои; выбранная помнится
   let folderId = $state(Number(localStorage.getItem('chat-folder') ?? 0) || 0);
   $effect(() => { try { localStorage.setItem('chat-folder', String(folderId)); } catch { /* приватный режим */ } });
@@ -63,7 +63,7 @@
   function touchEnd(e: TouchEvent) { if (press) clearTimeout(press); press = null; if (pressed) { e.preventDefault(); pressed = false; } }
   let err = $state('');
   async function act(fn: () => Promise<unknown>) {
-    menu = null; err = '';
+    menu = null; sMenu = null; err = '';
     try { await fn(); onchanged(); }
     catch (e: any) { err = e?.code === 'pin_limit' ? wt('ch_pin_limit') : wt('ch_err'); setTimeout(() => (err = ''), 3000); }
   }
@@ -263,13 +263,46 @@
   const remember = (id: string) => saveRecent([id, ...recent.filter((x) => x !== id)].slice(0, 20));
   const byChan = $derived(new Map(channels.map((c) => [c.id, c])));
   const recentChats = $derived(recent.map((id) => byChan.get(id)).filter(Boolean) as any[]);
-  const partnerChats = $derived(partners.map((id) => byChan.get(id)).filter(Boolean) as any[]);
   const chanList = $derived(channels.filter((c) => c.kind === 'channel' && (!needle || label(c).toLowerCase().includes(needle))));
   let partnersLoaded = false;
   function openSearch() {
     sOpen = true;
     if (!partnersLoaded) { partnersLoaded = true; void api.get('/api/chat/frequent').then((r) => (partners = r.channels)).catch(() => {}); }
   }
+  // правая кнопка по собеседнику или недавнему, как в Telegram: открыть, в папку, профиль, убрать из списка
+  let sMenu: { c: any; x: number; y: number; from: 'partner' | 'recent' } | null = $state(null);
+  const PARTNERS_KEY = 'chat-partners-hidden', PARTNERS_OFF = 'chat-partners-off';
+  let partnersHidden: string[] = $state((() => { try { return JSON.parse(localStorage.getItem(PARTNERS_KEY) ?? '[]'); } catch { return []; } })());
+  let partnersOff = $state((() => { try { return localStorage.getItem(PARTNERS_OFF) === '1'; } catch { return false; } })());
+  const partnerChats = $derived(partnersOff ? [] : partners.filter((id) => !partnersHidden.includes(id)).map((id) => byChan.get(id)).filter(Boolean) as any[]);
+  const keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* приватный режим */ } };
+  function openSMenu(e: MouseEvent, c: any, from: 'partner' | 'recent') { e.preventDefault(); sMenu = { c, x: e.clientX, y: e.clientY, from }; }
+  function sGo(c: any, info = false) { sMenu = null; picked(c.id); go(`/chat/${encodeURIComponent(c.id)}${info ? '?info=1' : ''}`); }
+  function sNewWindow(c: any) { sMenu = null; window.open(`${location.pathname}${location.search}#/chat/${encodeURIComponent(c.id)}`, '_blank', 'noopener'); }
+  function sRemove(m: { c: any; from: string }) {
+    sMenu = null;
+    if (m.from === 'recent') saveRecent(recent.filter((x) => x !== m.c.id));
+    else { partnersHidden = [...partnersHidden, m.c.id]; keep(PARTNERS_KEY, JSON.stringify(partnersHidden)); }
+  }
+  async function sRemoveAll(from: 'partner' | 'recent') {
+    sMenu = null;
+    if (from === 'recent') { await clearRecent(); return; }
+    if (!(await confirmBox(wt('ch_partners_off_q'), { ok: wt('ch_partners_off'), danger: true }))) return;
+    partnersOff = true; keep(PARTNERS_OFF, '1');
+  }
+  async function clearRecent() {
+    if (await confirmBox(wt('ch_clear_recent_q'), { ok: 'OK' })) saveRecent([]);
+  }
+  const openLabel = (c: any) => (c.kind === 'dm' ? wt('ch_write') : c.kind === 'channel' ? wt('ch_open_channel') : wt('ch_open_group'));
+  const infoLabel = (c: any) => (c.kind === 'dm' ? wt('ch_view_profile') : c.kind === 'channel' ? wt('ch_channel_info') : wt('ch_chat_info'));
+  // «Показать ещё» — когда собеседники не помещаются в одну строку
+  let pBox: HTMLElement | undefined = $state(), pOver = $state(false);
+  $effect(() => {
+    if (!pBox) return;
+    const el = pBox, upd = () => { pOver = el.scrollWidth > el.clientWidth + 2; };
+    const ro = new ResizeObserver(upd); ro.observe(el); upd();
+    return () => ro.disconnect();
+  });
   function closeSearch() { sOpen = false; q = ''; sTab = 'chats'; partnersMore = false; sInput?.blur(); }
   function picked(id: string) { remember(id); closeSearch(); }
   function onKey(e: KeyboardEvent) { if (e.key === 'Escape') { e.stopPropagation(); if (q) q = ''; else closeSearch(); } }
@@ -333,8 +366,22 @@
   </a>
 {/snippet}
 
-{#snippet srow(c: any)}
-  <a class="cl-row" class:on={c.id === channel} href={href(c)} onclick={() => picked(c.id)}>
+{#snippet folderItem(c: any)}
+  <!-- «Добавить в папку», как в Telegram: список папок раскрывается сбоку при наведении -->
+  {#if folders.length}
+    <div class="cl-subwrap" role="none" onmouseenter={() => (folderSub = true)} onmouseleave={() => (folderSub = false)}>
+      <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={folderSub} onclick={() => (folderSub = !folderSub)}><Icon name="archive" inline />{wt('ch_add_to_folder')}<span class="cl-sub-arr"><Icon name="chev" inline /></span></button>
+      {#if folderSub}
+        <div class="cl-menu cl-sub" role="menu" use:fitMenu>
+          {#each folders as f (f.id)}<button type="button" role="menuitemcheckbox" aria-checked={f.channels.includes(c.id)} onclick={() => toFolder(c, f)}><span class="cl-ck">{#if f.channels.includes(c.id)}<Icon name="check" inline />{/if}</span>{fname(f)}</button>{/each}
+        </div>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet srow(c: any, isRecent = false)}
+  <a class="cl-row" class:on={c.id === channel} href={href(c)} onclick={() => picked(c.id)} oncontextmenu={(e) => isRecent && openSMenu(e, c, 'recent')}>
     <span class="cl-ava"><ChatAva chan={c} />{#if c.kind === 'dm' && c.peer?.online}<i class="cl-online"></i>{/if}</span>
     <span class="cl-col"><span class="cl-r1"><span class="cl-nm">{label(c)}</span></span><span class="cl-r2"><span class="cl-pv" class:cl-on={c.kind === 'dm' && c.peer?.online}>{subOf(c)}</span></span></span>
   </a>
@@ -411,10 +458,10 @@
       {#if !mHits.length && !mBusy}<p class="cl-empty">{wt('ch_none_found')}</p>{/if}
     {:else if sOpen && !needle}
       {#if partnerChats.length}
-        <div class="cl-shead"><span>{wt('ch_partners')}</span>{#if partnerChats.length > 5}<button type="button" onclick={() => (partnersMore = !partnersMore)}>{partnersMore ? wt('ch_show_less') : wt('ch_show_more')}</button>{/if}</div>
-        <div class="cl-partners" class:wrap={partnersMore} use:hscroll>
+        <div class="cl-shead"><span>{wt('ch_partners')}</span>{#if pOver || partnersMore}<button type="button" onclick={() => (partnersMore = !partnersMore)}>{partnersMore ? wt('ch_show_less') : wt('ch_show_more')}</button>{/if}</div>
+        <div class="cl-partners" class:wrap={partnersMore} use:hscroll bind:this={pBox}>
           {#each partnerChats as c (c.id)}
-            <a class="cl-pt" href={href(c)} onclick={() => picked(c.id)} title={label(c)}>
+            <a class="cl-pt" href={href(c)} onclick={() => picked(c.id)} oncontextmenu={(e) => openSMenu(e, c, 'partner')} title={label(c)}>
               <span class="cl-ava"><ChatAva chan={c} />{#if c.peer?.online}<i class="cl-online"></i>{/if}</span>
               <span class="cl-ptn">{label(c).split(/\s+/)[0]}</span>
             </a>
@@ -422,8 +469,8 @@
         </div>
       {/if}
       {#if recentChats.length}
-        <div class="cl-shead"><span>{wt('ch_recent')}</span><button type="button" onclick={() => saveRecent([])}>{wt('ch_clear_recent')}</button></div>
-        {#each recentChats as c (c.id)}{@render srow(c)}{/each}
+        <div class="cl-shead"><span>{wt('ch_recent')}</span><button type="button" onclick={clearRecent}>{wt('ch_clear_recent')}</button></div>
+        {#each recentChats as c (c.id)}{@render srow(c, true)}{/each}
       {:else if !partnerChats.length}<p class="cl-empty">{wt('ch_search_hint')}</p>{/if}
     {:else if needle}
       {#if found.length}<h4>{wt('ch_found_chats')}</h4>{#each found as c (c.id)}{@render row(c)}{/each}{/if}
@@ -498,7 +545,22 @@
     <button type="button" role="menuitem" onclick={archHelp}><Icon name="help" inline />{wt('ch_arch_how')}</button>
   </div>
 {/if}
-<svelte:window onkeydown={(e) => { if (e.key !== 'Escape') return; if (archMenu) { archMenu = null; e.stopPropagation(); } else if (menu) { menu = null; e.stopPropagation(); } else if (showArch && !document.querySelector('[aria-modal="true"], dialog[open]')) { showArch = false; e.stopPropagation(); } }} />
+<svelte:window onkeydown={(e) => { if (e.key !== 'Escape') return; if (sMenu) { sMenu = null; e.stopPropagation(); } else if (sOpen && !menu && !archMenu && !document.querySelector('[aria-modal="true"], dialog[open]')) { closeSearch(); e.stopPropagation(); } else if (archMenu) { archMenu = null; e.stopPropagation(); } else if (menu) { menu = null; e.stopPropagation(); } else if (showArch && !document.querySelector('[aria-modal="true"], dialog[open]')) { showArch = false; e.stopPropagation(); } }} />
+{#if sMenu}
+  {@const c = sMenu.c}
+  {@const m = sMenu}
+  <div class="cl-menu-back" role="presentation" onclick={() => (sMenu = null)} oncontextmenu={(e) => { e.preventDefault(); sMenu = null; }}></div>
+  <div class="cl-menu" role="menu" style:left="{sMenu.x}px" style:top="{sMenu.y}px" use:fitMenu>
+    <button type="button" role="menuitem" onclick={() => sNewWindow(c)}><Icon name="link" inline />{wt('ch_open_new_window')}</button>
+    <div class="cl-sep"></div>
+    <button type="button" role="menuitem" onclick={() => sGo(c)}><Icon name="chat" inline />{openLabel(c)}</button>
+    {@render folderItem(c)}
+    <button type="button" role="menuitem" onclick={() => sGo(c, true)}><Icon name={c.kind === 'dm' ? 'user' : 'info'} inline />{infoLabel(c)}</button>
+    <div class="cl-sep"></div>
+    <button type="button" role="menuitem" class="danger" onclick={() => sRemove(m)}><Icon name="close" inline />{m.from === 'recent' ? wt('ch_remove_recent') : wt('ch_remove_partner')}</button>
+    <button type="button" role="menuitem" class="danger" onclick={() => sRemoveAll(m.from)}><Icon name="close" inline />{m.from === 'recent' ? wt('ch_clear_all') : wt('ch_partners_off')}</button>
+  </div>
+{/if}
 {#if menu}
   {@const c = menu.c}
   <div class="cl-menu-back" role="presentation" onclick={() => (menu = null)} oncontextmenu={(e) => { e.preventDefault(); menu = null; }}></div>
@@ -507,9 +569,7 @@
     {#if c.kind !== 'saved'}<button type="button" role="menuitem" onclick={() => muteChat(c, !c.muted)}><Icon name={c.muted ? 'bell' : 'mute'} inline />{c.muted ? wt('ch_unmute') : wt('ch_mute')}</button>{/if}
     {#if unread(c.id) || marked(c.id)}<button type="button" role="menuitem" onclick={() => markRead(c)}><Icon name="check" inline />{wt('ch_mark_read')}</button>
     {:else}<button type="button" role="menuitem" onclick={() => markUnread(c)}><Icon name="chat" inline />{wt('ch_mark_unread')}</button>{/if}
-    {#if folders.length}<button type="button" role="menuitem" aria-expanded={folderSub} onclick={() => (folderSub = !folderSub)}><Icon name="archive" inline />{wt('ch_add_to_folder')}<span class="cl-sub-arr"><Icon name="chev" inline /></span></button>
-      {#if folderSub}<div class="cl-sub">{#each folders as f (f.id)}<button type="button" role="menuitemcheckbox" aria-checked={f.channels.includes(c.id)} onclick={() => toFolder(c, f)}><span class="cl-ck">{#if f.channels.includes(c.id)}<Icon name="check" inline />{/if}</span>{fname(f)}</button>{/each}</div>{/if}
-    {/if}
+    {@render folderItem(c)}
     <button type="button" role="menuitem" onclick={() => { menu = null; oneditfolders(); }}><Icon name="gear" inline />{wt('ch_folders')}</button>
     {#if !c.archived}<button type="button" role="menuitem" onclick={() => archChat(c, !c.in_archive)}><Icon name="archive" inline />{c.in_archive ? wt('ch_unarchive_chat') : wt('ch_archive_chat')}</button>{/if}
     {#if c.kind !== 'saved'}<button type="button" role="menuitem" onclick={() => clearChat(c)}><Icon name="archive" inline />{wt('ch_clear')}</button>{/if}
@@ -542,7 +602,9 @@
   .cl-dclear, .cl-more { border: 0; background: none; color: var(--accent-ink, var(--accent)); font: inherit; font-size: 13px; cursor: pointer; padding: 6px 12px; }
   .cl-more { width: 100%; }
   .cl-sub-arr { margin-left: auto; opacity: .6; }
-  .cl-sub { padding-left: 14px; border-left: 2px solid var(--border); margin: 0 0 4px 12px; }
+  .cl-subwrap { position: relative; display: flex; flex-direction: column; }
+  .cl-menu.cl-sub { position: absolute; left: 100%; top: -6px; min-width: 200px; max-height: 320px; overflow-y: auto; }
+  .cl-sep { height: 1px; background: var(--border); margin: 4px 6px; }
   .cl-ck { width: 16px; display: inline-grid; color: var(--accent); }
   /* узкий список, как в Telegram: только аватары с числом непрочитанных */
   .cl.compact .cl-search, .cl.compact .cl-fbar, .cl.compact .cl-col, .cl.compact h4, .cl.compact .cl-arch > span:not(.cl-ph), .cl.compact .cl-arch small, .cl.compact .cl-empty, .cl.compact .cl-leftrow .btn { display: none; }
