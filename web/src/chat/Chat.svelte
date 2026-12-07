@@ -37,6 +37,7 @@
   import RepliesView from './RepliesView.svelte';
   import { fitMenu } from '../lib/fit';
   import { bump, reacts } from '../lib/motion';
+  import Skeleton from '../components/Skeleton.svelte';
   import { live, startLive, useLive, type LiveEvent } from '../lib/live.svelte';
   import Scheduled from './Scheduled.svelte';
   import type { VoiceItem } from './voice.svelte';
@@ -69,6 +70,7 @@
   let panel = $state<'none' | 'search'>('none'), sq = $state(''), results: any[] = $state([]);
   let infoUser: number | null = $state(null);
   let showNew = $state(false), showInfo = $state(false), uploading = $state(false), loaded = $state(false);
+  let msgsReady = $state(false);   // переписка открытого чата загружена: до этого — заглушка-пузыри
   // просмотр фото: все картинки чата (или раздела «Медиа») по кругу, стрелками
   let gallery: { items: { url: string; name: string; message_id?: number }[]; i: number } | null = $state(null), imageDialog: HTMLDialogElement | undefined = $state();
   // вложения перед отправкой (скрепка, Ctrl+V, перетаскивание): до 10, уходят одним сообщением — альбомом
@@ -232,7 +234,7 @@
       err = '';
       const nearEnd = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 140;
       if (reset) {
-        msgs = r.messages; hasMore = r.has_more;
+        msgs = r.messages; hasMore = r.has_more; msgsReady = true;
         const lr = r.last_read;
         unreadFrom = lr != null ? (r.messages.find((m: any) => m.id > lr && m.user_id !== app.user!.id && !m.system)?.id ?? 0) : 0;
       }
@@ -380,7 +382,7 @@
       }
       shownCh = channel;
     });
-    last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; panel = 'none'; sq = ''; results = []; msgs = []; readers = [];
+    last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; panel = 'none'; sq = ''; results = []; msgs = []; readers = []; msgsReady = false;
     showInfo = false; infoUser = null; typers = {}; unreadFrom = 0; newBelow = 0; atBottom = true; hasMore = false; sel = []; selMode = false; pinIdx = 0; delAsk = null; fwdIds = null; untrack(() => { clearPending(); cancelVoice(); }); mediaTab = null;
     pinsOpen = false; pinAsk = null; emojiOpen = false; pins = []; threadFor = null; scheduled = []; sendMenu = null; clipMenu = false;
     void loadScheduled();
@@ -388,7 +390,7 @@
     void tick().then(() => { if (ta) { ta.style.height = '44px'; if (text) ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; } });
     const hit = channel ? cache.get(channel) : undefined;
     if (hit) {
-      msgs = hit.msgs; last = hit.last; since = hit.since; hasMore = hit.hasMore; readers = hit.readers; canMod = hit.canMod;
+      msgsReady = true; msgs = hit.msgs; last = hit.last; since = hit.since; hasMore = hit.hasMore; readers = hit.readers; canMod = hit.canMod;
       void tick().then(() => { if (!box) return; if (hit.bottom) box.scrollTop = box.scrollHeight; else box.scrollTop = hit.top; onListScroll(); });
       void poll(false, true);
     } else void poll(true);
@@ -1105,7 +1107,7 @@
 </script>
 
 <div class="ch" class:has-chat={!!routeCh} class:resizing style:--cl-w="{listW}px">
-  <ChatList {channels} channel={routeCh} {replies} {people} {drafts} typing={listTyping} {folders} {leftChats} compact={listW < 200 && !narrow} onremove={(c) => (removeAsk = c)} onreturn={returnTo} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
+  <ChatList {channels} loading={!loaded} channel={routeCh} {replies} {people} {drafts} typing={listTyping} {folders} {leftChats} compact={listW < 200 && !narrow} onremove={(c) => (removeAsk = c)} onreturn={returnTo} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
   <div class="ch-resize" role="separator" aria-orientation="vertical" aria-label={wt('ch_resize')} title={wt('ch_resize')} onpointerdown={startResize} ondblclick={resetResize}></div>
   <section class="ch-main" class:selecting class:drag={dragDepth > 0} ondragenter={onDragEnter} ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} aria-label={cur ? label(cur) : ''}>
     {#if isReplies}
@@ -1294,7 +1296,7 @@
             </div>
           </div>
         {/if}
-      {:else}{#if loaded && !hasMore}<p class="muted" style="text-align: center; margin: 40px 0;">{st('c_empty')}</p>{/if}{/each}
+      {:else}{#if !msgsReady && channel && !err}<Skeleton bubbles={7} />{:else if loaded && !hasMore}<p class="muted" style="text-align: center; margin: 40px 0;">{st('c_empty')}</p>{/if}{/each}
     </div>
 
     {#if !atBottom}
