@@ -289,12 +289,14 @@ export async function chatRoutes(app: FastifyInstance) {
     for (const f of files) await q('INSERT INTO chat_files(message_id,name,mime,size,path,data,voice,duration_ms,waveform,as_doc) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
       [id, f.name, f.mime, f.size, f.path, f.data ?? null, !!f.voice, f.duration_ms ?? null, f.waveform ?? null, !!f.as_doc]);
     if (!threadId) await markRead(u.id, ch, id);
-    const link = `#/chat/${encodeURIComponent(ch)}${threadId ? `?message=${threadId}` : ''}`, preview = (fields.poll ? `📊 ${fields.poll.question}` : body || (fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : file?.voice ? '🎤 Голосовое сообщение' : files.length > 1 ? `📎 Файлы: ${files.length}` : `📎 ${file?.name ?? ''}`)).slice(0, 160);
+    const link = `#/chat/${encodeURIComponent(ch)}${threadId ? `?message=${threadId}&thread=${threadId}&comment=${id}` : ''}`, preview = (fields.poll ? `📊 ${fields.poll.question}` : body || (fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : file?.voice ? '🎤 Голосовое сообщение' : files.length > 1 ? `📎 Файлы: ${files.length}` : `📎 ${file?.name ?? ''}`)).slice(0, 160);
     await notify(mentions, 'mention', `@ ${u.name}`, preview, link, { silent });
     if (replyOwner && replyOwner !== u.id && !mentions.includes(replyOwner)) await notify([replyOwner], 'reply', `↩ ${u.name}`, preview, link, { silent });
     if (c.kind === 'dm' && c.peer && c.peer.id !== replyOwner && !mentions.includes(c.peer.id)) {
       void pushTo([c.peer.id], { title: u.name, body: preview, url: `/${link}`, silent }, { kind: 'chat', channel: ch });
     }
+    // ответ на чужой комментарий попадает в его «Ответы», как в Telegram
+    if (threadId && replyOwner && replyOwner !== u.id) chatBus.emit('replies', { userId: replyOwner });
     if (threadId) await emitMsg('edit_msg', ch, threadId);   // у поста вырос счётчик комментариев
     else chatChanged(ch);
     await emitMsg('new_msg', ch, id, { client_id: typeof fields.client_id === 'string' ? fields.client_id.slice(0, 40) : undefined });
@@ -422,7 +424,41 @@ export async function chatRoutes(app: FastifyInstance) {
     const c = ch ? await chatAccess(u, ch) : null;
     if (!c) return err(reply, 404, 'not_found');
     const rows = (await q(`SELECT * FROM (${MSG_SELECT} WHERE m.thread_id=$1 AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$2) ORDER BY m.id DESC LIMIT 300) x ORDER BY id`, [id, u.id])).rows;
-    return { post: await oneMessage(id, u.id), comments: rows.map((m) => shape(m, u.id)), can_moderate: canModerate(u, c) };
+    // открыл обсуждение — прочитал чужие комментарии: у авторов галочка становится двойной
+    const fresh = (await q(`INSERT INTO chat_message_reads(message_id,user_id,read_at)
+        SELECT m.id,$2,now() FROM chat_messages m WHERE m.thread_id=$1 AND m.user_id<>$2
+        ON CONFLICT(message_id,user_id) DO NOTHING RETURNING message_id`, [id, u.id])).rowCount;
+    if (fresh) chatBus.emit(`chat:${ch}`, { type: 'read', channel: ch, thread_id: id, userId: u.id });
+    const mineIds = rows.filter((m) => m.user_id === u.id).map((m) => m.id);
+    const seen = new Set(mineIds.length ? (await q('SELECT DISTINCT message_id FROM chat_message_reads WHERE message_id = ANY($1::bigint[]) AND user_id<>$2', [mineIds, u.id])).rows.map((r) => Number(r.message_id)) : []);
+    return { post: await oneMessage(id, u.id), comments: rows.map((m) => ({ ...shape(m, u.id), ...(m.user_id === u.id ? { seen: seen.has(Number(m.id)) } : {}) })), can_moderate: canModerate(u, c) };
+  });
+
+  /* ----- «Ответы», как в Telegram: чужие ответы на мои комментарии к постам каналов ----- */
+  const repliesWhere = `m.thread_id IS NOT NULL AND m.user_id<>$1 AND m.channel = ANY($2::text[])
+      AND EXISTS (SELECT 1 FROM chat_messages t WHERE t.id=m.reply_to AND t.user_id=$1)
+      AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$1)`;
+  const repliesState = async (u: AuthUser) => {
+    const list = (await channelsFor(u)).filter((c) => c.kind === 'channel');
+    const seenUpTo = Number((await q('SELECT chat_replies_read FROM users WHERE id=$1', [u.id])).rows[0]?.chat_replies_read ?? 0);
+    return { list, ids: list.map((c) => c.id), seenUpTo };
+  };
+  app.get('/api/chat/replies', auth, async (req) => {
+    const u = req.user!, before = Number((req.query as any).before) || 0, limit = Math.min(Number((req.query as any).limit) || 40, 100);
+    const { list, ids, seenUpTo } = await repliesState(u);
+    if (!ids.length) return { messages: [], unread: 0, last_read: seenUpTo, has_more: false };
+    const rows = (await q(`SELECT * FROM (${MSG_SELECT} WHERE ${repliesWhere} AND ($3::bigint = 0 OR m.id < $3) ORDER BY m.id DESC LIMIT $4) x ORDER BY id`, [u.id, ids, before, limit + 1])).rows;
+    const more = rows.length > limit;
+    if (more) rows.shift();
+    const unread = Number((await q(`SELECT count(*)::int n FROM chat_messages m WHERE ${repliesWhere} AND m.id > $3`, [u.id, ids, seenUpTo])).rows[0].n);
+    const chats = new Map(list.map((c) => [c.id, { id: c.id, kind: c.kind, name_ru: c.name_ru, name_uz: c.name_uz, photo_v: c.photo_v }]));
+    return { messages: rows.map((m) => ({ ...shape(m, u.id), chat: chats.get(m.channel) ?? null })), unread, last_read: seenUpTo, has_more: more };
+  });
+  app.post('/api/chat/replies/read', auth, async (req) => {
+    const u = req.user!, upTo = Number((req.body as any)?.last_id) || 0;
+    await q('UPDATE users SET chat_replies_read=GREATEST(chat_replies_read,$2) WHERE id=$1', [u.id, upTo]);
+    chatBus.emit('replies', { userId: u.id });
+    return { ok: true };
   });
 
   /* ----- закреплённые чаты (до 5, свой порядок) и папки ----- */
@@ -628,8 +664,10 @@ export async function chatRoutes(app: FastifyInstance) {
       if (await chatAccess(u, ev.channel).catch(() => null)) res.write(`data: ${JSON.stringify({ type: 'typing', ...ev })}\n\n`);
     };
     chatBus.on('typing', onTyping);
+    const onReplies = (ev: { userId: number }) => { if (!res.writableEnded && ev.userId === u.id) res.write(`data: ${JSON.stringify({ type: 'replies' })}\n\n`); };
+    chatBus.on('replies', onReplies);
     const beat = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 25_000);
-    res.on('close', () => { clearInterval(beat); chatBus.off('change', onChange); chatBus.off('typing', onTyping); });
+    res.on('close', () => { clearInterval(beat); chatBus.off('change', onChange); chatBus.off('typing', onTyping); chatBus.off('replies', onReplies); });
   });
 
   // файлы в чат: до 10 файлов по 10 МБ (вместе не больше 40 МБ) одним сообщением — так получается альбом;
