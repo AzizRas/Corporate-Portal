@@ -35,7 +35,51 @@ input[type='checkbox']:checked, input[type='radio']:checked { animation: ck-pop 
 /* ---- фокус с клавиатуры: рамка подъезжает, а не мигает ---- */
 :focus-visible { transition: outline-offset var(--dur-1) var(--ease-out); }
 
+/* ============ C. Смена экрана (View Transitions, lib/state.svelte.ts) ============
+   Анимируется только содержимое (.main), боковое меню стоит на месте. */
+html[data-nav] .main { view-transition-name: page; }   /* имя только на время перехода, иначе .main постоянно отдельный слой */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+::view-transition-group(page) { animation-duration: var(--dur-3); animation-timing-function: var(--ease-out); }
+html[data-nav='section']::view-transition-old(page) { animation: vt-fade-out 140ms var(--ease-in) both; }
+html[data-nav='section']::view-transition-new(page) { animation: vt-rise var(--dur-3) var(--ease-out) both; }
+html[data-nav='forward']::view-transition-old(page) { animation: vt-push-old var(--dur-3) var(--ease-out) both; }
+html[data-nav='forward']::view-transition-new(page) { animation: vt-push-new var(--dur-3) var(--ease-out) both; }
+html[data-nav='back']::view-transition-old(page) { animation: vt-pop-old var(--dur-3) var(--ease-out) both; }
+html[data-nav='back']::view-transition-new(page) { animation: vt-pop-new var(--dur-3) var(--ease-out) both; }
+@keyframes vt-fade-out { to { opacity: 0; } }
+@keyframes vt-rise { from { opacity: 0; translate: 0 10px; } }
+@keyframes vt-push-old { to { opacity: 0; translate: -24px 0; } }
+@keyframes vt-push-new { from { opacity: 0; translate: 48px 0; } }
+@keyframes vt-pop-old { to { opacity: 0; translate: 48px 0; } }
+@keyframes vt-pop-new { from { opacity: 0; translate: -24px 0; } }
+/* на телефоне шаг вглубь — полноэкранный сдвиг, как в Telegram для iOS */
+@media (max-width: 880px) {
+  @keyframes vt-push-new { from { translate: 100% 0; } }
+  @keyframes vt-push-old { to { translate: -30% 0; opacity: .4; } }
+  @keyframes vt-pop-old { to { translate: 100% 0; } }
+  @keyframes vt-pop-new { from { translate: -30% 0; opacity: .4; } }
+}
+
+/* ============ D. Меню, окна, панели: появляются из точки, где их вызвали ============ */
+/* меню: из угла (у контекстных — от курсора), чуть увеличиваясь; только scale и прозрачность — translate занят подгонкой в окно (lib/fit.ts) */
+:where([role='menu']) { transform-origin: top left; animation: menu-in var(--dur-2) var(--ease-out); }
+:where(.cm-menu) { transform-origin: top right; }
+:where(.ep) { transform-origin: bottom right; animation: menu-in var(--dur-2) var(--ease-out); }
+@keyframes menu-in { from { opacity: 0; scale: .92; } }
+/* окна: подложка темнеет, окно поднимается и «садится» */
+:where([aria-modal='true']:not(.tr-layer), dialog[open]) { animation: dlg-in var(--dur-3) var(--ease-out); }
+:where([role='presentation']:has(> [aria-modal='true']:not(.tr-layer))) { animation: backdrop-in var(--dur-2) var(--ease-out); }
+dialog[open]::backdrop { animation: backdrop-in var(--dur-2) var(--ease-out); }
+@keyframes dlg-in { from { opacity: 0; translate: 0 14px; scale: .97; } }
+@keyframes backdrop-in { from { opacity: 0; } }
+/* боковые панели (обсуждение, «Ответы», закреплённые) въезжают справа */
+:where(.tp, .pp) { animation: panel-in var(--dur-3) var(--ease-out); }
+@keyframes panel-in { from { opacity: 0; translate: 32px 0; } }
+/* всплывающие подсказки и счётчики «прочитали» — как меню */
+:where(.ch-read-pop) { transform-origin: bottom right; animation: menu-in var(--dur-2) var(--ease-out); }
+
 @media (prefers-reduced-motion: reduce) {
   .rp-host { display: none; }
+  html[data-nav] .main { view-transition-name: none; }
   :where(button, .btn, [role], a, summary, input):active { scale: 1 !important; }
 }
