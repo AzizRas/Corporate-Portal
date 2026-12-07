@@ -45,9 +45,9 @@
   // «Ответы» (#/chat/replies) — не настоящий чат: своя лента ответов на ваши комментарии в каналах
   const isReplies = $derived(routeCh === 'replies');
   const channel = $derived(isReplies ? null : routeCh);
-  let replies: { last: any; unread: number } = $state({ last: null, unread: 0 }), repliesBump = $state(0), threadFocus = $state(0);
+  let replies: { last: any; unread: number; muted?: boolean } = $state({ last: null, unread: 0 }), repliesBump = $state(0), threadFocus = $state(0);
   async function loadReplies() {
-    try { const r = await api.get('/api/chat/replies?limit=1'); replies = { last: r.messages[r.messages.length - 1] ?? null, unread: Number(r.unread ?? 0) }; } catch { /* нет доступа к каналам — ряда не будет */ }
+    try { const r = await api.get('/api/chat/replies?limit=1'); replies = { last: r.messages[r.messages.length - 1] ?? null, unread: Number(r.unread ?? 0), muted: !!r.muted }; } catch { /* нет доступа к каналам — ряда не будет */ }
   }
   const openThread = (ch: string, thread: number, comment: number) => go(`/chat/${encodeURIComponent(ch)}?message=${thread}&thread=${thread}&comment=${comment}`);
   let channels: any[] = $state([]), msgs: any[] = $state([]), people: any[] = $state([]), members: any[] = $state([]);

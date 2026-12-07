@@ -101,6 +101,7 @@ const ru: Record<string, string> = {
   ch_react_foot: 'Уже поставленные реакции останутся, их можно будет только снять.', ch_subscribers: 'Подписчики', ch_add_subs: 'Добавить подписчиков',
   ch_discussion: 'Обсуждение', ch_cancel_rec: 'Отмена', ch_views: 'Просмотры: {n}',
   ch_sent: 'Отправлено', ch_replies: 'Ответы', ch_replies_sub: 'Ответы на ваши комментарии', ch_replies_empty: 'Когда на ваш комментарий к посту канала ответят, ответ появится здесь.', ch_view_in_chat: 'Открыть в обсуждении',
+  ch_shared_media: 'Общие медиа', ch_rm_no_photo: 'Здесь пока нет фото', ch_rm_no_video: 'Здесь пока нет видео', ch_rm_no_file: 'Здесь пока нет файлов', ch_rm_no_audio: 'Здесь пока нет аудио', ch_rm_no_voice: 'Здесь пока нет голосовых', ch_rm_no_link: 'Здесь пока нет ссылок',
 };
 
 const uz: Record<string, string> = {
@@ -206,6 +207,7 @@ const uz: Record<string, string> = {
   ch_react_foot: 'Qo‘yilgan reaksiyalar qoladi, ularni faqat olib tashlash mumkin.', ch_subscribers: 'Obunachilar', ch_add_subs: 'Obunachi qo‘shish',
   ch_discussion: 'Muhokama', ch_cancel_rec: 'Bekor qilish', ch_views: 'Ko‘rishlar: {n}',
   ch_sent: 'Yuborildi', ch_replies: 'Javoblar', ch_replies_sub: 'Izohlaringizga javoblar', ch_replies_empty: 'Kanal postlaridagi izohlaringizga javob yozishsa, ular shu yerda ko‘rinadi.', ch_view_in_chat: 'Muhokamada ko‘rish',
+  ch_shared_media: 'Umumiy media', ch_rm_no_photo: 'Hozircha rasm yo‘q', ch_rm_no_video: 'Hozircha video yo‘q', ch_rm_no_file: 'Hozircha fayl yo‘q', ch_rm_no_audio: 'Hozircha audio yo‘q', ch_rm_no_voice: 'Hozircha ovozli xabar yo‘q', ch_rm_no_link: 'Hozircha havola yo‘q',
 };
 
 addWords(ru, uz);

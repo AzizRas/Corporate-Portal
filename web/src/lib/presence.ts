@@ -1,7 +1,8 @@
 /** Telegram-like last-seen text, using Tashkent calendar dates. */
 export function presenceText(at: string | null | undefined, hidden: boolean, lang: string, now = Date.now()): string {
   if (hidden) return lang === 'uz' ? 'Yaqinda faol edi' : 'Был(а) недавно';
-  if (!at) return lang === 'uz' ? 'Faol emas' : 'Не в сети';
+  // времени нет (давно не заходил) — как в Telegram «был(а) давно», а не «не в сети»
+  if (!at) return lang === 'uz' ? 'Ancha oldin faol edi' : 'Был(а) давно';
 
   const date = new Date(at);
   const locale = lang === 'uz' ? 'uz-UZ' : 'ru-RU';
