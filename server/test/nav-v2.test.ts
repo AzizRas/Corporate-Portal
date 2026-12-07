@@ -57,7 +57,7 @@ test('A1 «Реестр»: 7 разделов в фиксированном по
   assert.deepEqual(nav.HUBS.map((h: any) => h.id), ['home', 'chat', 'team', 'work', 'learn', 'grow', 'company']);
   assert.deepEqual(nav.ADMIN_HUBS.map((h: any) => h.id), ['m_staff', 'm_hire', 'm_talent', 'm_learn', 'm_content', 'm_pay', 'm_system']);
   assert.deepEqual(nav.UTIL, ['profile', 'settings', 'help']);
-  assert.deepEqual(nav.HUBS.find((h: any) => h.id === 'learn').items, ['start', 'courses', 'trainer', 'tests', 'library', 'lead_school']);
+  assert.deepEqual(nav.HUBS.find((h: any) => h.id === 'learn').items, ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school']);
   assert.deepEqual(nav.HUBS.find((h: any) => h.id === 'team').items, ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire']);
   const bad: string[] = [];
   for (const f of walk(dirOf(webUrl('src/'))).filter((x) => /\.(svelte|ts)$/.test(x))) {
@@ -127,12 +127,12 @@ test('A1 «Реестр»: сборка разделов — пустые про
 test('A1 «Меню по персонам»: оператор — 6 разделов; в колонке нет «Моей команды» и «Управления»', () => {
   const t = tabsOf(FIX.operator);
   assert.deepEqual(t, {
-    home: ['today', 'inbox'], chat: ['chat'], work: ['schedule', 'requests', 'pay'], learn: ['courses', 'trainer', 'tests', 'library'], grow: GROW, company: COMPANY,
+    home: ['today', 'inbox'], chat: ['chat'], work: ['schedule', 'requests', 'pay'], learn: ['courses', 'reference', 'trainer', 'tests', 'library'], grow: GROW, company: COMPANY,
   });
   assert.deepEqual(adminTabsOf(FIX.operator), {}, 'в режиме «Управление» у оператора ничего нет');
   assert.deepEqual(visibleIds(FIX.operator).filter((i) => ['profile', 'settings', 'help'].includes(i)), ['profile', 'settings', 'help']);
   // у сервиса и склада тренажёра нет (матрица), «Помощник оператора» остаётся, пока раздел не закрыт
-  assert.deepEqual(tabsOf(FIX.operator, (s) => !['trainer', 'ready'].includes(s)).learn, ['courses', 'tests', 'library']);
+  assert.deepEqual(tabsOf(FIX.operator, (s) => !['trainer', 'ready'].includes(s)).learn, ['courses', 'reference', 'tests', 'library']);
   assert.ok(tabsOf(FIX.operator, (s) => !['trainer', 'ready'].includes(s)).company.includes('assist'));
   assert.ok(!tabsOf(FIX.operator, (s) => s !== 'assist').company.includes('assist'), 'раздел закрыт админом — пункта нет вовсе');
   // закрытый раздел матрицы убирает вкладку, а пустой раздел исчезает
@@ -143,7 +143,7 @@ test('A1 «Меню по персонам»: оператор — 6 раздел
 test('A1 «Меню по персонам»: новичок — 5 разделов, «Мой старт» первым, «Рост» открывается после допуска; стажёр без зарплаты', () => {
   const t = tabsOf(FIX.newbie);
   assert.deepEqual(t, {
-    home: ['today', 'inbox'], chat: ['chat'], work: ['schedule', 'requests'], learn: ['start', 'courses', 'trainer', 'tests', 'library'], company: COMPANY,
+    home: ['today', 'inbox'], chat: ['chat'], work: ['schedule', 'requests'], learn: ['start', 'courses', 'reference', 'trainer', 'tests', 'library'], company: COMPANY,
   });
   assert.ok(!('grow' in t), 'до допуска на линию раздела «Рост» нет');
   assert.ok(!('team' in t));
@@ -159,10 +159,10 @@ test('A1 «Меню по персонам»: руководитель — 7 ра
   assert.deepEqual(Object.keys(lead), ['home', 'chat', 'team', 'work', 'learn', 'grow', 'company']);
   assert.deepEqual(lead.team, ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks']);
   assert.deepEqual(tabsOf(user(['employee','head'])).team,['team_hire']);
-  assert.deepEqual(lead.learn, ['courses', 'trainer', 'tests', 'library', 'lead_school']);
+  assert.deepEqual(lead.learn, ['courses', 'reference', 'trainer', 'tests', 'library', 'lead_school']);
   for (const who of [FIX.senior, FIX.mentor]) {
     const t = tabsOf(who);
-    assert.deepEqual(t.team, ['team_newbies'], `${who.roles}`); assert.deepEqual(t.learn, ['courses', 'trainer', 'tests', 'library']);
+    assert.deepEqual(t.team, ['team_newbies'], `${who.roles}`); assert.deepEqual(t.learn, ['courses', 'reference', 'trainer', 'tests', 'library']);
   }
   // роли manager и head без узла «Моей команды» не дают: раньше они открывали меню руководителя, но данные не отдавались
   for (const r of ['manager']) assert.ok(!('team' in tabsOf(user(['employee', r]))), r);
@@ -174,7 +174,7 @@ test('A1 «Меню по персонам»: HR, админ и офисные р
   const hrCan = (s: string) => ['home', 'news', 'plan', 'growth', 'chat', 'team', 'structure', 'schedule', 'tasks', 'help', 'pay', 'library', 'tests', 'kb', 'path'].includes(s);
   const hr = tabsOf(FIX.hr, hrCan);
   assert.deepEqual(Object.keys(hr), ['home', 'chat', 'team', 'work', 'learn', 'grow', 'company']);
-  assert.deepEqual(hr.learn, ['courses', 'tests', 'library', 'lead_school']);
+  assert.deepEqual(hr.learn, ['courses', 'reference', 'tests', 'library', 'lead_school']);
   assert.deepEqual(hr.grow, GROW, '«Карьера» у HR есть всегда: пустое состояние, если модели для должности нет');
   assert.deepEqual(hr.company, ['news', 'people', 'kb', 'surveys']);
   assert.deepEqual(hr.team,['team_hire'],'HR sees recruitment without heading a team');
@@ -197,9 +197,9 @@ test('A1 «Меню по персонам»: HR, админ и офисные р
 });
 
 test('A1 «Меню по персонам»: внешнее подразделение видит только разрешённые узлу разделы', () => {
-  assert.deepEqual(tabsOf(FIX.external), { chat: ['chat'], learn: ['courses'] });
+  assert.deepEqual(tabsOf(FIX.external), { chat: ['chat'], learn: ['courses', 'reference'] });
   const ext = user(['employee'], { external: ['chat', 'training', 'tests', 'library', 'schedule', 'kb', 'news'] });
-  assert.deepEqual(tabsOf(ext), { chat: ['chat'], work: ['schedule'], learn: ['courses', 'tests', 'library'], company: ['news', 'kb'] });
+  assert.deepEqual(tabsOf(ext), { chat: ['chat'], work: ['schedule'], learn: ['courses', 'reference', 'tests', 'library'], company: ['news', 'kb'] });
   assert.deepEqual(tabsOf(user(['employee'], { external: ['kb'] })), { company: ['kb'] });
   // запрещённое внешнему не видно ни при каких разделах матрицы
   const hidden = ['today', 'inbox', 'team', 'requests', 'pay', 'trainer', 'lead_school', 'path', 'talks', 'reviews', 'self', 'advisor', 'people', 'assist', 'surveys', 'a_users', 'h_vac'];
@@ -917,11 +917,11 @@ test('G2 «Ещё»: сборка списка — чистая функция m
   assert.deepEqual(more(FIX.operator), { work: ['requests', 'pay'], grow: GROW, company: COMPANY });
   assert.deepEqual(nav.moreSections([{ id: 'home', items: ['today', 'inbox'] }, { id: 'work', items: ['schedule', 'requests', 'pay'] }, { id: 'learn', items: ['courses', 'trainer'] }], OP_TABS),
     [{ id: 'work', items: ['requests', 'pay'] }], 'раздел, целиком попавший в панель, пропускается; у частично показанного остаются недостающие вкладки');
-  assert.deepEqual(more(FIX.newbie), { work: ['requests'], learn: ['courses', 'trainer', 'tests', 'library'], company: COMPANY });
-  assert.deepEqual(more(FIX.lead), { work: ['schedule', 'requests', 'pay'], learn: ['courses', 'trainer', 'tests', 'library', 'lead_school'], grow: GROW, company: COMPANY });
+  assert.deepEqual(more(FIX.newbie), { work: ['requests'], learn: ['courses', 'reference', 'trainer', 'tests', 'library'], company: COMPANY });
+  assert.deepEqual(more(FIX.lead), { work: ['schedule', 'requests', 'pay'], learn: ['courses', 'reference', 'trainer', 'tests', 'library', 'lead_school'], grow: GROW, company: COMPANY });
   const hrCan = (s: string) => !['assist', 'trainer', 'ready'].includes(s);
-  assert.deepEqual(more(FIX.hr, hrCan), { team:['team_hire'], work: ['schedule', 'requests', 'pay'], learn: ['courses', 'tests', 'library', 'lead_school'], grow: GROW, company: ['news', 'kb', 'surveys'] }, 'у HR «Люди» уже в панели');
-  assert.deepEqual(more(FIX.admin), { team:['team_hire'], work: ['schedule', 'requests', 'pay'], learn: ['courses', 'trainer', 'tests', 'library'], grow: GROW, company: COMPANY });
+  assert.deepEqual(more(FIX.hr, hrCan), { team:['team_hire'], work: ['schedule', 'requests', 'pay'], learn: ['courses', 'reference', 'tests', 'library', 'lead_school'], grow: GROW, company: ['news', 'kb', 'surveys'] }, 'у HR «Люди» уже в панели');
+  assert.deepEqual(more(FIX.admin), { team:['team_hire'], work: ['schedule', 'requests', 'pay'], learn: ['courses', 'reference', 'trainer', 'tests', 'library'], grow: GROW, company: COMPANY });
   assert.deepEqual(more(FIX.external), {}, 'у внешнего с чатом и обучением всё уже в панели: в «Ещё» остаются профиль, помощь и выход');
   const ext = user(['employee'], { external: ['chat', 'training', 'tests', 'news'] });
   assert.deepEqual(more(ext), { company: ['news'] }, 'вкладка «Обучение» покрывает и «Проверку знаний»; «Новости» в панель внешнего не входят — они в «Ещё»');
@@ -972,7 +972,7 @@ test('E1 «Словари»: у каждого раздела, вкладки, �
   for (const u of nav.UTIL) keys.push(`i2_${u}`);
   for (const t of [...Object.keys(nav.TAB_ITEMS), 'more']) keys.push(`mt_${t}`);
   keys.push('am_enter', 'am_back', 'ut_profile_settings', 'ut_help', 'ut_logout', 'na_title', 'na_text', 'na_home', 'no_node');
-  assert.equal(keys.length, 108, 'разделы (7 × 2) + вкладки (29) + группы «Управления» (7) + их вкладки (33) + утилиты (3) + панель телефона (13) + 9 общих ключей');
+  assert.equal(keys.length, 109, 'разделы (7 × 2) + вкладки (30) + группы «Управления» (7) + их вкладки (33) + утилиты (3) + панель телефона (13) + 9 общих ключей');
   assert.deepEqual(keys.filter((k) => !d.ru[k] || !d.uz[k]), [], 'нет ключа в блоке ru или uz');
   assert.deepEqual(keys.filter((k) => /[А-Яа-яЁё]/.test(d.uz[k])), [], 'узбекский — латиница, без кириллицы');
   assert.deepEqual(keys.filter((k) => /[A-Za-z]/.test(d.ru[k].replace(/KPI|9-box|Jev|HR/g, ''))), [], 'русские подписи без латиницы (кроме KPI, 9-box, Jev, HR)');
@@ -996,7 +996,7 @@ test('E1 «Словари»: у каждого раздела, вкладки, �
 test('E1 «Словари»: запрещённые слова не называют ни раздел, ни вкладку, ни группу, ни вкладку нижней панели; «O‘qitish» нигде в словарях меню', () => {
   const src = web('lib/w18n.ts'), d = dictOf(src);
   const family = (blk: Record<string, string>) => Object.keys(blk).filter(menuKey);
-  assert.equal(family(d.ru).length, 99, 'n2_ 7 + hs_ 7 + i2_ 32 + ai_ 33 + m_ 7 + mt_ 13'); assert.equal(family(d.uz).length, 99);
+  assert.equal(family(d.ru).length, 100, 'n2_ 7 + hs_ 7 + i2_ 33 + ai_ 33 + m_ 7 + mt_ 13'); assert.equal(family(d.uz).length, 100);
   assert.deepEqual(family(d.ru).filter((k) => RETIRED_RU.includes(d.ru[k])), [], 'ru: старое название среди подписей меню');
   assert.deepEqual(family(d.uz).filter((k) => RETIRED_UZ.includes(d.uz[k])), [], 'uz: старое название среди подписей меню');
   assert.deepEqual(family(d.ru).filter((k) => /ЧАВО|Админк|ИИ-наставник|Очередь вопросов|Помощник руководителя|Развити|Сводк/.test(d.ru[k])), [], 'ru: старое название внутри подписи');

@@ -471,3 +471,38 @@ test('ИИ (подмена fetch): оценка свободного ответ�
     delete process.env.ANTHROPIC_API_KEY;
   }
 });
+
+test('пульс-опрос: не раньше дня 3, один раз, низкая оценка — сигнал HR; даёт значок «Обратная связь»', async () => {
+  const op1 = await login('op1'), id = await uid('op1');
+  assert.equal((await send(op1, 'POST', '/api/training/pulse', { day: 3, answers: [5, 5, 5] })).json().error, 'too_early');
+  assert.equal((await get(op1, '/api/training/me')).json().pulse.due, null);
+  await pool.query(`UPDATE enrollments SET started_at=now()-interval '5 days' WHERE user_id=$1`, [id]);
+  const me = (await get(op1, '/api/training/me')).json();
+  assert.equal(me.pulse.due, 3);
+  assert.equal(me.badges.find((b: any) => b.key === 'feedback').got, false);
+  assert.equal((await send(op1, 'POST', '/api/training/pulse', { day: 3, answers: [5, 9, 1] })).statusCode, 400, 'шкала 1–5');
+  assert.equal((await send(op1, 'POST', '/api/training/pulse', { day: 7, answers: [5, 5, 5] })).json().error, 'too_early');
+  const r = await send(op1, 'POST', '/api/training/pulse', { day: 3, answers: [2, 4, 5], comment: 'мало практики' });
+  assert.equal(r.statusCode, 200); assert.equal(r.json().low, true);
+  assert.equal((await send(op1, 'POST', '/api/training/pulse', { day: 3, answers: [5, 5, 5] })).json().error, 'already');
+  const hrSeen = (await pool.query(`SELECT count(*)::int n FROM notifications n JOIN user_roles r ON r.user_id=n.user_id AND r.role='hr' WHERE n.title LIKE 'Стажёру нужна помощь%'`)).rows[0].n;
+  assert.ok(hrSeen > 0, 'HR получил сигнал');
+  const after = (await get(op1, '/api/training/me')).json();
+  assert.equal(after.pulse.due, null);
+  assert.deepEqual(after.pulse.done, [3]);
+  assert.equal(after.badges.find((b: any) => b.key === 'feedback').got, true);
+});
+
+test('справочник: только мои курсы, поиск по основе слова, скрипты тренажёра', async () => {
+  const op1 = await login('op1');
+  const all = (await get(op1, '/api/training/reference')).json();
+  assert.ok(all.items.filter((i: any) => i.type === 'lesson').length >= 20, 'без запроса — все уроки курса');
+  const crm = (await get(op1, `/api/training/reference?q=${encodeURIComponent('CRM')}`)).json();
+  assert.ok(crm.items.length > 0 && crm.items.length < all.items.length);
+  assert.ok(crm.items.every((i: any) => i.type !== 'lesson' || /crm/i.test(i.title + i.snippet)), 'сниппет показывает совпадение');
+  assert.equal((await get(op1, `/api/training/reference?q=${encodeURIComponent('zzqqxx')}`)).json().items.length, 0);
+  const scripts = all.items.filter((i: any) => i.type === 'script');
+  assert.ok(scripts.length > 0 && scripts.every((s: any) => s.text), 'скрипт можно скопировать');
+  const ed = (await get(await login('editor'), '/api/training/reference')).json();   // не записан на курсы — уроков нет
+  assert.equal(ed.items.filter((i: any) => i.type === 'lesson').length, 0);
+});

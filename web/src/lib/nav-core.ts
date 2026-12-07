@@ -30,7 +30,7 @@ export const HUBS: HubDef[] = [
   { id: 'chat', icon: 'chat', items: ['chat'] },
   { id: 'team', icon: 'team', items: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire'] },
   { id: 'work', icon: 'briefcase', items: ['schedule', 'requests', 'pay'] },
-  { id: 'learn', icon: 'training', items: ['start', 'courses', 'trainer', 'tests', 'library', 'lead_school'] },
+  { id: 'learn', icon: 'training', items: ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school'] },
   { id: 'grow', icon: 'growth', items: ['path', 'talks', 'reviews', 'self', 'advisor'] },
   { id: 'company', icon: 'building', items: ['news', 'people', 'kb', 'assist', 'surveys'] },
 ];
@@ -68,7 +68,7 @@ export const hubOfActive = (hubs: Hub[], itemId: string | null | undefined): Hub
 export const TAB_ITEMS: Record<string, string[]> = {
   home: ['today', 'inbox'], chat: ['chat'], schedule: ['schedule'], start: ['start'], inbox: ['inbox'], people: ['people'],
   news: ['news'], kb: ['kb'], help: ['help'],
-  learn: ['start', 'courses', 'trainer', 'tests', 'library', 'lead_school'],
+  learn: ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school'],
   team: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire'],
   manage: ADMIN_HUBS.flatMap((h) => h.items),
 };
@@ -194,6 +194,7 @@ const RULES: Record<string, (c: VisCtx) => boolean> = {
   pay: (c) => c.can('pay') && !c.intern && inner(c) && c.staff,
   start: (c) => c.onboarding && c.staff && c.can('plan') && ext(c, 'training'),
   courses: (c) => c.can('plan') && c.staff && ext(c, 'training'),
+  reference: (c) => c.can('plan') && c.staff && ext(c, 'training'),
   trainer: (c) => c.can('trainer') && c.staff && inner(c),
   tests: (c) => c.can('tests') && c.staff && ext(c, 'tests'),
   library: (c) => c.can('library') && c.staff && ext(c, 'library'),
@@ -294,7 +295,7 @@ export function REDIRECTS(path: string, query: string, c: NavCtx): string | null
 export function ROUTE_ALIASES(path: string, c: NavCtx, extra?: { testArea?: 'learn' | 'self' | 'pulse' }): string | null {
   const s = path.split('/').filter(Boolean);
   const a = s[0], b = s[1];
-  if (a === 'training' && (b === 'lesson' || b === 'course' || b === 'badges')) return c.onboarding ? 'start' : 'courses';   // урок, страница курса и значки — внутри «Мой старт» или «Курсы»
+  if (a === 'training' && (b === 'lesson' || b === 'course' || b === 'badges' || b === 'pulse')) return c.onboarding ? 'start' : 'courses';   // урок, страница курса и значки — внутри «Мой старт» или «Курсы»
   if (a === 'training' && b === 'ready') return s.length > 2 && (c.hasTeam || c.roles.includes('senior') || c.roles.includes('mentor')) ? 'team_newbies' : 'start';
   if (a === 'tests' && (b === 'take' || b === 'result')) return extra?.testArea === 'self' ? 'self' : extra?.testArea === 'pulse' ? 'surveys' : 'tests';
   if (a === 'att') return 'schedule';

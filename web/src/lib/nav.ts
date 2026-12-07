@@ -35,6 +35,7 @@ export const ITEMS: NavItemDef[] = [
   // Обучение
   { id: 'start', hub: 'learn', href: '/training', icon: 'flag', label: () => wt('i2_start'), visible: vis('start') },
   { id: 'courses', hub: 'learn', href: '/training/courses', icon: 'training', label: () => wt('i2_courses'), visible: vis('courses') },
+  { id: 'reference', hub: 'learn', href: '/training/reference', icon: 'search', label: () => wt('i2_reference'), visible: vis('reference') },
   { id: 'trainer', hub: 'learn', href: '/training/trainer', icon: 'chat-bubbles', label: () => wt('i2_trainer'), visible: vis('trainer') },
   { id: 'tests', hub: 'learn', href: '/tests', icon: 'tests', label: () => wt('i2_tests'), visible: vis('tests') },
   { id: 'library', hub: 'learn', href: '/library', icon: 'library', label: () => wt('i2_library'), visible: vis('library') },

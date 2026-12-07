@@ -81,6 +81,14 @@
     </ol>
   </section>
 
+  {#if me.pulse?.due}
+    <a class="card tr-pulsecard" href="#/training/pulse">
+      <span class="tr-badge-i lg tr-bc-r" aria-hidden="true"><Icon name="heart" /></span>
+      <span><b>{tt('pulse_card_h')}</b><small class="muted">{tt('pulse_card_t', { n: me.pulse.due })}</small></span>
+      <span class="btn grad">{tt('pulse_go')}</span>
+    </a>
+  {/if}
+
   {#if badges.length}
     <a class="tr-ach" href="#/training/badges">
       <span class="tr-ach-m">
