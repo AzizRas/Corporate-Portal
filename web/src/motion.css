@@ -1,0 +1,41 @@
+/* ============ Движение Qadam (как в Telegram и iOS): коротко, осмысленно, одинаково везде ============
+   Длительности: 120 мс — нажатие, 200 мс — меню и панели, 280 мс — смена экрана.
+   Кривые: «выход» — быстро стартует и мягко садится; «уход» — разгоняется, чтобы закрытие не задерживало; «пружина» — для мелких наград (галочка, реакция).
+   При «уменьшить движение» в системе всё это выключается правилом в tokens.css. */
+:root {
+  --dur-1: 120ms; --dur-2: 200ms; --dur-3: 280ms;
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --ease-in: cubic-bezier(.4, 0, 1, 1);
+  --ease-spring: cubic-bezier(.34, 1.56, .64, 1);
+}
+
+/* ---- нажатие: всё, что нажимается, чуть «проседает» (свойство scale не трогает их собственный transform) ---- */
+:where(button, .btn, [role='button'], [role='menuitem'], [role='menuitemcheckbox'], [role='tab'], a.cl-row, a.nv, .tabbar a, .ci-row.link, summary) {
+  transition: scale var(--dur-1) var(--ease-out), background-color var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out);
+}
+:where(button, .btn, [role='button'], [role='tab'], .tabbar a, summary):not(:disabled):active { scale: .96; }
+/* длинные ряды (чаты, пункты меню) проседают едва заметно, иначе «прыгает» текст */
+:where([role='menuitem'], [role='menuitemcheckbox'], a.cl-row, a.nv, .ci-row.link, .cl-row):not(:disabled):active { scale: .985; }
+/* у пунктов и рядов подсветка наведения появляется плавно */
+:where(.cl-row, [role='menuitem'], [role='menuitemcheckbox'], .ci-row, .nv) { transition-property: scale, background-color, color, opacity; }
+
+/* ---- волна от точки нажатия (lib/ripple.ts): круг расходится и гаснет ---- */
+.rp-host { position: fixed; pointer-events: none; overflow: hidden; z-index: 2147483000; transition: scale var(--dur-1) var(--ease-out); }
+.rp-wave { position: absolute; border-radius: 50%; background: currentColor; opacity: .16; transform: scale(0); animation: rp-grow 520ms var(--ease-out) forwards; }
+.rp-host.out .rp-wave { animation: rp-grow 520ms var(--ease-out) forwards, rp-fade 320ms var(--ease-in) forwards; }
+@keyframes rp-grow { to { transform: scale(1); } }
+@keyframes rp-fade { to { opacity: 0; } }
+
+/* ---- флажки и переключатели: отметка «встаёт» с пружиной ---- */
+input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); transition: scale var(--dur-1) var(--ease-out); }
+input[type='checkbox']:active, input[type='radio']:active { scale: .88; }
+input[type='checkbox']:checked, input[type='radio']:checked { animation: ck-pop 260ms var(--ease-spring); }
+@keyframes ck-pop { 0% { scale: .7; } 100% { scale: 1; } }
+
+/* ---- фокус с клавиатуры: рамка подъезжает, а не мигает ---- */
+:focus-visible { transition: outline-offset var(--dur-1) var(--ease-out); }
+
+@media (prefers-reduced-motion: reduce) {
+  .rp-host { display: none; }
+  :where(button, .btn, [role], a, summary, input):active { scale: 1 !important; }
+}
