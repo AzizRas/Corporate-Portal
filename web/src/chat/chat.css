@@ -122,11 +122,6 @@
 .ch-reaction-btn.mine { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, var(--card)); }
 
 /* Меню действий при наведении */
-.ch-acts { display: none; gap: 2px; position: absolute; top: -14px; right: 8px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 2px; z-index: 2; box-shadow: 0 4px 12px rgba(0,0,0,.1); }
-.ch-m.me .ch-acts { right: auto; left: 8px; }
-.ch-m:hover .ch-acts, .ch-m:focus-within .ch-acts { display: flex; }
-.ch-acts button { border: 0; background: none; cursor: pointer; color: var(--muted); padding: 4px 8px; border-radius: 9px; font-size: 13px; font-weight: 600; }
-.ch-acts button:hover { background: var(--card-2); color: var(--text); }
 
 /* Быстрая плашка эмодзи при наведении */
 .ch-quick-react { display: inline-flex; gap: 2px; border-right: 1px solid var(--border); padding-right: 4px; margin-right: 2px; }
@@ -157,8 +152,6 @@
   .ch-resize { display: none; }
   .ch:not(.has-chat) > .ch-main { display: none; }
   .ch-m { max-width: 90%; }
-  .ch-acts { display: none; top: auto; bottom: -14px; }
-  .ch-m:focus-within .ch-acts, .ch-m:focus .ch-acts { display: flex; }
   .ch-m { outline: none; }
   .ch-list { padding: 14px; }
 }
@@ -248,7 +241,6 @@
 .ch-main.selecting .ch-bub { max-width: 78%; pointer-events: none; }
 .ch-main.selecting .ch-m.ctx-selected { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .ch-main.selecting .ch-m.ctx-selected .ch-bub { outline: none; }
-.ch-main.selecting .ch-acts { display: none !important; }
 .ch-check { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--muted); display: grid; place-items: center; color: #fff; }
 .ch-check.on { background: var(--accent); border-color: var(--accent); }
 .ch-check svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
@@ -350,7 +342,6 @@
 .ch-views { display: inline-flex; align-items: center; gap: 3px; margin-right: 2px; }
 .ch-views svg { font-size: 13px; }
 .ch-meta-pin svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2; vertical-align: -1px; }
-.ch-acts button svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.9; vertical-align: -2px; }
 .ch-clock svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; vertical-align: -2px; }
 .ch-m.sending .ch-bub { opacity: .82; }
 .ch-form { position: relative; }
@@ -478,3 +469,29 @@ button.ch-fwd.link:hover { text-decoration: underline; }
 @keyframes ch-down { from { opacity: 0; translate: 0 -8px; } }
 @keyframes ch-pop { from { opacity: 0; scale: .5; } }
 @keyframes ch-fade { from { opacity: 0; } }
+
+/* ============ Быстрая реакция у угла пузыря (как в Telegram Desktop) ============
+   Кнопка снаружи пузыря у нижнего угла: у чужих — справа, у своих — слева. Задержали курсор — столбик реакций вытягивается вверх
+   (или вниз, если сверху мало места) и прокручивается колесом. На сенсорных экранах — не показываем: там долгое нажатие. */
+.ch-qr { position: absolute; bottom: 0; left: 100%; padding-left: 8px; z-index: 6; opacity: 0; pointer-events: none; translate: -4px 0;
+  transition: opacity var(--dur-2) var(--ease-out) 60ms, translate var(--dur-2) var(--ease-out) 60ms; }
+.ch-m.me .ch-qr { left: auto; right: 100%; padding-left: 0; padding-right: 8px; translate: 4px 0; }
+.ch-bub:has(~ .ch-share) .ch-qr { bottom: 42px; }
+.ch-m:hover .ch-qr, .ch-qr.open { opacity: 1; pointer-events: auto; translate: 0 0; }
+.ch-qr-main, .ch-qr-list { background: var(--card); border: 1px solid var(--border); box-shadow: 0 4px 14px rgba(0,0,0,.18); }
+.ch-qr-main { position: relative; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; padding: 0; font-size: 18px; line-height: 1; cursor: pointer; }
+.ch-qr-main:hover { scale: 1.12; }
+.ch-qr.open .ch-qr-main { border-radius: 0 0 17px 17px; border-top-color: transparent; box-shadow: 0 6px 14px rgba(0,0,0,.18); }
+/* столбик: снизу вверх (ближайшие к кнопке — частые), прокрутка не уводит переписку */
+.ch-qr-list { position: absolute; left: 8px; bottom: 34px; width: 34px; max-height: 220px; display: flex; flex-direction: column-reverse; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: none; border-radius: 17px 17px 0 0; border-bottom: 0; padding-top: 4px; transform-origin: bottom center; animation: qr-grow var(--dur-3) var(--ease-out); }
+.ch-m.me .ch-qr-list { left: 0; }
+.ch-qr-list::-webkit-scrollbar { display: none; }
+.ch-qr-list button { flex: none; width: 32px; height: 32px; border: 0; background: none; padding: 0; font-size: 19px; line-height: 1; cursor: pointer; border-radius: 50%; transition: scale var(--dur-1) var(--ease-out); }
+.ch-qr-list button:hover { scale: 1.25; }
+/* раскрытие вниз */
+.ch-qr.down .ch-qr-main { border-radius: 17px 17px 0 0; border-top-color: var(--border); border-bottom-color: transparent; }
+.ch-qr.down .ch-qr-list { bottom: auto; top: 34px; flex-direction: column; border-radius: 0 0 17px 17px; border-top: 0; border-bottom: 1px solid var(--border); padding: 0 0 4px; transform-origin: top center; }
+@keyframes qr-grow { from { opacity: 0; scale: 1 .3; } }
+@media (hover: none) { .ch-qr { display: none; } }
+@media (prefers-reduced-motion: reduce) { .ch-qr-list { animation: none; } }
