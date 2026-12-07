@@ -16,6 +16,7 @@
   import { fitMenu } from '../lib/fit';
   import { hscroll } from '../lib/hscroll';
   import { flip } from 'svelte/animate';
+  import { bump } from '../lib/motion';
   import { presenceText } from '../lib/presence';
   import { fmtDate } from '../lib/format';
 
@@ -359,7 +360,7 @@
         {:else if draft}<span class="cl-pv"><span class="cl-draft">{wt('ch_draft')}:</span> {draft}</span>
         {:else}<span class="cl-pv"><span class="cl-who">{who(c)}</span>{preview(c)}</span>{/if}
         {#if mentions(c.id)}<em class="cl-at" title={wt('ch_mentions')}>@</em>{/if}
-        {#if unread(c.id)}<em class="cl-n" class:quiet={c.muted}>{unread(c.id) > 999 ? '999+' : unread(c.id)}</em>{:else if marked(c.id)}<em class="cl-n cl-dot" aria-label={wt('ch_marked_unread')}></em>
+        {#if unread(c.id)}<em class="cl-n" class:quiet={c.muted} use:bump={{ k: `cl${c.id}`, v: unread(c.id) }}>{unread(c.id) > 999 ? '999+' : unread(c.id)}</em>{:else if marked(c.id)}<em class="cl-n cl-dot" aria-label={wt('ch_marked_unread')}></em>
         {:else if c.pinned_pos != null}<span class="cl-pin" title={wt('ch_pinned_chat')}><Icon name="pin" inline /></span>{/if}
       </span>
     </span>
@@ -394,7 +395,7 @@
     <span class="cl-col">
       <span class="cl-r1"><span class="cl-nm">{wt('ch_replies')}</span>{#if replies!.muted}<span class="cl-mute"><Icon name="mute" inline /></span>{/if}<time>{when(m.created_at)}</time></span>
       <span class="cl-r2"><span class="cl-pv"><span class="cl-who">{m.author.split(/\s+/)[0]}: </span>{plainText(m.body ?? '').replace(/\s+/g, ' ').trim() || (m.file?.voice ? wt('ch_pv_voice') : m.file ? wt('ch_pv_file') : '')}</span>
-        {#if replies!.unread}<em class="cl-n" class:quiet={replies!.muted}>{replies!.unread > 999 ? '999+' : replies!.unread}</em>{/if}</span>
+        {#if replies!.unread}<em class="cl-n" class:quiet={replies!.muted} use:bump={{ k: 'clreplies', v: replies!.unread }}>{replies!.unread > 999 ? '999+' : replies!.unread}</em>{/if}</span>
     </span>
   </a>
 {/snippet}

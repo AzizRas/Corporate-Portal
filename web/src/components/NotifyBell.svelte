@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { bump } from '../lib/motion';
   import { notif, markRead, enableBrowserNotifications } from '../lib/notify.svelte';
   import { st } from '../lib/s18n';
   import { wt } from '../lib/w18n';
@@ -46,7 +47,7 @@
 {:else}
   <button class="bell" bind:this={btn} aria-label={st('nt_title')} aria-expanded={open} onclick={toggle}>
     <i><Icon name="bell" /></i>
-    {#if total}<b>{total > 99 ? '99+' : total}</b>{/if}
+    {#if total}<b use:bump={{ k: 'bell', v: total }}>{total > 99 ? '99+' : total}</b>{/if}
   </button>
 {/if}
 

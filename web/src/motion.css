@@ -78,6 +78,18 @@ dialog[open]::backdrop { animation: backdrop-in var(--dur-2) var(--ease-out); }
 /* всплывающие подсказки и счётчики «прочитали» — как меню */
 :where(.ch-read-pop) { transform-origin: bottom right; animation: menu-in var(--dur-2) var(--ease-out); }
 
+/* ============ E. Чат ============ */
+/* новое сообщение в открытом чате: чужое всплывает снизу, своё «вылетает» из поля ввода — растёт от правого нижнего угла */
+:where(.ch-m.fresh) { animation: msg-in var(--dur-3) var(--ease-out); }
+:where(.ch-m.fresh.me) .ch-bub { transform-origin: 100% 100%; animation: msg-out 320ms var(--ease-spring); }
+@keyframes msg-in { from { opacity: 0; translate: 0 14px; } }
+@keyframes msg-out { from { scale: .6; opacity: 0; } 60% { opacity: 1; } }
+/* счётчики, галочки, реакции (lib/motion.ts: класс на время анимации) */
+.mo-pop { animation: mo-pop 300ms var(--ease-spring); }
+.mo-rx { animation: mo-rx 380ms var(--ease-spring); }
+@keyframes mo-pop { 0% { scale: .5; } 100% { scale: 1; } }
+@keyframes mo-rx { 0% { scale: .3; opacity: 0; } 70% { scale: 1.12; opacity: 1; } 100% { scale: 1; } }
+
 @media (prefers-reduced-motion: reduce) {
   .rp-host { display: none; }
   html[data-nav] .main { view-transition-name: none; }

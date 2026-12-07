@@ -36,6 +36,7 @@
   import ThreadPanel from './ThreadPanel.svelte';
   import RepliesView from './RepliesView.svelte';
   import { fitMenu } from '../lib/fit';
+  import { bump, reacts } from '../lib/motion';
   import { live, startLive, useLive, type LiveEvent } from '../lib/live.svelte';
   import Scheduled from './Scheduled.svelte';
   import type { VoiceItem } from './voice.svelte';
@@ -310,7 +311,7 @@
     }
     if (type !== 'new_msg') return;
     const nearEnd = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 140;
-    msgs = [...msgs, m];
+    msgs = [...msgs, { ...m, fresh: true }];   // пришло в открытый чат — пузырь всплывает (motion.css)
     last = Math.max(last, m.id);
     if (typers[m.user_id]) { const t = { ...typers }; delete t[m.user_id]; typers = t; }
     if (m.user_id === meId() || nearEnd) void scroll(true); else newBelow++;
@@ -808,7 +809,7 @@
     // сразу показываем сообщение «отправляется» (часики), сервер подтверждает — меняем на настоящее
     const client_id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
     const payload = { body: b, reply_to: rt, mentions: ids, client_id, silent: !!opts.silent };
-    const temp = { id: -Date.now(), client_id, sending: true, channel: ch, user_id: app.user!.id, author: app.user!.name, avatar_v: (app.user as any)?.avatar_v ?? 0, body: b, mentions: ids,
+    const temp = { id: -Date.now(), client_id, sending: true, fresh: true, channel: ch, user_id: app.user!.id, author: app.user!.name, avatar_v: (app.user as any)?.avatar_v ?? 0, body: b, mentions: ids,
       reply_to: rt ?? null, reply_author: replyTo?.author ?? null, reply_body: replyTo ? String(replyTo.body ?? '').slice(0, 140) : null, created_at: new Date().toISOString(), reactions: [] };
     text = ''; replyTo = null; picked = []; mentionQ = null; unreadFrom = 0; lastTypingSent = 0;
     if (ta) ta.style.height = '44px';
@@ -818,7 +819,7 @@
       const r = await api.post(channelUrl, payload);
       if (ch !== channel) return;
       const i = msgs.findIndex((m) => m.client_id === client_id);
-      if (i >= 0 && msgs[i].sending) msgs[i] = { ...msgs[i], id: r.id, sending: false };
+      if (i >= 0 && msgs[i].sending) msgs[i] = { ...msgs[i], id: r.id, sending: false, fresh: false };   // новый id пересоздаёт ряд — второй раз не всплываем
       // если событие с этим же id уже пришло — убираем дубль
       msgs = msgs.filter((m, k) => !(m.id === r.id && msgs.findIndex((x) => x.id === r.id) !== k));
       last = Math.max(last, r.id);
@@ -1187,12 +1188,12 @@
           {@const cont = prev && !prev.system && prev.user_id === m.user_id && dayKey(prev.created_at) === dayKey(m.created_at) && !m.reply_to}
           {@const next = shownMsgs[i + 1]}
           {@const tail = !(next && !next.system && next.user_id === m.user_id && dayKey(next.created_at) === dayKey(m.created_at) && !next.reply_to)}
-          <div class="ch-m" class:me={mine(m) && !isChan && !sf(m)} class:post={isChan} class:sfwd={sf(m)} class:cont={cont && !sf(m)} class:tail={tail || sf(m)} class:hit={hit === m.id} class:ctx-selected={sel.includes(m.id)} class:sending={m.sending} data-id={m.id} role="group" aria-label={wt('ch_message')}>
+          <div class="ch-m" class:me={mine(m) && !isChan && !sf(m)} class:post={isChan} class:sfwd={sf(m)} class:cont={cont && !sf(m)} class:tail={tail || sf(m)} class:hit={hit === m.id} class:ctx-selected={sel.includes(m.id)} class:sending={m.sending} class:fresh={m.fresh} data-id={m.id} role="group" aria-label={wt('ch_message')}>
             {#if selecting}<span class="ch-check" class:on={sel.includes(m.id)} aria-hidden="true">{#if sel.includes(m.id)}<Icon name="check" />{/if}</span>{/if}
             <!-- свои сообщения — без аватара; у собеседника аватар стоит у последнего сообщения серии, как в Telegram -->
             {#if sf(m)}<span class="ch-av">{#if m.fwd_chat?.kind === 'channel'}<ChatAva chan={{ id: m.fwd_channel, kind: 'channel', name_ru: m.fwd_chat.name, photo_v: m.fwd_chat.photo_v }} size={36} />{:else}<Avatar u={{ id: m.fwd_user_id ?? 0, name: m.fwd_from, avatar_v: m.fwd_avatar_v ?? 0 }} size={36} />{/if}</span>
             {:else if mine(m) || isChan}{:else if !tail}<span class="sp-av"></span>{:else if !m.former}<a class="ch-av" href="#/people/{m.user_id}?tab=profile" aria-label={m.author} onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: m.bday }} size={36} /></a>{:else}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: false }} size={36} />{/if}
-            <div class="ch-bub" class:sticker-bubble={!!m.sticker}>
+            <div class="ch-bub" class:sticker-bubble={!!m.sticker} use:reacts={m.reactions}>
               {#if !cont && !mine(m) && !isChan}<div class="ch-who">{#if m.former}{m.author}{:else}<a href="#/people/{m.user_id}?tab=profile" onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}>{m.author}</a>{/if}{#if m.former}<small class="former">{wt('ch_former')}</small>{:else if m.bday}<small>🎂 {st('c_birthday')}</small>{:else if m.status}<small>{m.status}</small>{/if}</div>{/if}
               {#if sf(m)}<div class="ch-who"><span>{m.fwd_from}</span></div>
               {:else if m.fwd_from}{#if origin(m)}<button type="button" class="ch-fwd link" onclick={() => go(origin(m)!)}>{wt('ch_fwd_from', { n: m.fwd_from })}</button>{:else}<div class="ch-fwd">{wt('ch_fwd_from', { n: m.fwd_from })}</div>{/if}{/if}
@@ -1240,12 +1241,12 @@
                 {#if isChan && cur?.sign_posts}<span class="ch-sign">{m.author}</span>{/if}
                 {#if m.edited_at}<span class="ch-edited">{wt('ch_edited')}</span>{/if}
                 <span>{fmtTime(m.created_at)}</span>
-                {#if m.sending}<span class="ch-clock" title={wt('ch_sending')}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" /></svg></span>
+                {#if m.sending}<span class="ch-clock" title={wt('ch_sending')} use:bump={{ k: `t${m.client_id ?? m.id}`, v: 0 }}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" /></svg></span>
                 {:else if mine(m) && (cur?.kind === 'group' || readers.length)}
-                  {#if cur?.kind === 'dm'}<span class="tick" class:seen={readN(m) > 0}>{readN(m) ? '✓✓' : '✓'}</span>
+                  {#if cur?.kind === 'dm'}<span class="tick" class:seen={readN(m) > 0} use:bump={{ k: `t${m.client_id ?? m.id}`, v: readN(m) > 0 ? 2 : 1 }}>{readN(m) ? '✓✓' : '✓'}</span>
                   {:else if cur?.kind === 'group'}
                     <span class="ch-read-wrap">
-                      <button type="button" class="tick ch-read-trigger" class:seen={readN(m) > 0} aria-label={app.lang === 'uz' ? `Xabarni ${readN(m)} kishi ko‘rgan` : `Просмотрели: ${readN(m)}`} aria-expanded={readInfoId === m.id} onclick={(e) => { e.stopPropagation(); readInfoId = readInfoId === m.id ? null : m.id; }}>{readN(m) ? '✓✓' : '✓'}</button>
+                      <button type="button" class="tick ch-read-trigger" class:seen={readN(m) > 0} use:bump={{ k: `t${m.client_id ?? m.id}`, v: readN(m) > 0 ? 2 : 1 }} aria-label={app.lang === 'uz' ? `Xabarni ${readN(m)} kishi ko‘rgan` : `Просмотрели: ${readN(m)}`} aria-expanded={readInfoId === m.id} onclick={(e) => { e.stopPropagation(); readInfoId = readInfoId === m.id ? null : m.id; }}>{readN(m) ? '✓✓' : '✓'}</button>
                       {#if readInfoId === m.id}
                         {@const seen = readBy(m)}
                         <div class="ch-read-pop" use:fitMenu role="dialog" aria-label={app.lang === 'uz' ? 'Xabarni ko‘rganlar' : 'Кто прочитал сообщение'}>
@@ -1264,7 +1265,7 @@
               {#if m.reactions && m.reactions.length}
                 <div class="ch-reactions">
                   {#each m.reactions as r}
-                    <button class="ch-reaction-btn" class:mine={r.has_mine} title={r.names.join(', ')} onclick={() => react(m, r.emoji)}>
+                    <button class="ch-reaction-btn" data-rx={r.emoji} class:mine={r.has_mine} title={r.names.join(', ')} onclick={() => react(m, r.emoji)}>
                       <span>{r.emoji}</span><span>{r.count}</span>
                     </button>
                   {/each}
