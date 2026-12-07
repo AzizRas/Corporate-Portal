@@ -25,9 +25,6 @@ const ru: Record<string, string> = {
   ai_l_time: 'Время', ai_l_user: 'Пользователь', ai_l_model: 'Модель', ai_l_tokens: 'Токены (вх/вых)', ai_l_cost: 'Стоимость, $', ai_l_cached: 'Кэш', ai_l_error: 'Ошибка', ai_l_none: 'Журнал пуст.', ai_l_yes: 'да', ai_l_system: 'система',
   ai_b_none: 'Негативных оценок нет.', ai_b_hint: 'Ответы, которые сотрудники отметили как «не помогло».', ai_b_nocomment: 'без комментария',
   // настроение
-  md_title: 'Как вы себя чувствуете на этой неделе?', md_thanks: 'Спасибо! Ответ на этой неделе:', md_change: 'можно изменить', md_err: 'Не получилось сохранить. Попробуйте ещё раз.',
-  md_privacy: 'Опрос добровольный. Ваши ответы руководитель не видит; они лишь одна из причин общего мягкого сигнала «стоит поговорить» вместе с другими рабочими показателями — и только у прямого руководителя и HR.',
-  md_1: 'Очень плохо', md_2: 'Плохо', md_3: 'Нормально', md_4: 'Хорошо', md_5: 'Отлично',
   // наставник
   mn_reason_budget: 'Лимит ИИ на этот месяц исчерпан. Чат вернётся в начале следующего месяца.', mn_reason_role_off: 'ИИ-советник временно выключен администратором.', mn_reason_no_key: 'ИИ пока не подключён.',
 };
@@ -54,9 +51,6 @@ const uz: Record<string, string> = {
   ai_u_fb: 'Javoblarga baholar', ai_u_fb_none: 'Hozircha baholar yo‘q.', ai_u_yes: 'Foydali', ai_u_no: 'Yordam bermadi',
   ai_l_time: 'Vaqt', ai_l_user: 'Foydalanuvchi', ai_l_model: 'Model', ai_l_tokens: 'Tokenlar (kir/chiq)', ai_l_cost: 'Narxi, $', ai_l_cached: 'Kesh', ai_l_error: 'Xato', ai_l_none: 'Jurnal bo‘sh.', ai_l_yes: 'ha', ai_l_system: 'tizim',
   ai_b_none: 'Salbiy baholar yo‘q.', ai_b_hint: 'Xodimlar «yordam bermadi» deb belgilagan javoblar.', ai_b_nocomment: 'izohsiz',
-  md_title: 'Bu hafta o‘zingizni qanday his qilyapsiz?', md_thanks: 'Rahmat! Shu haftadagi javob:', md_change: 'o‘zgartirish mumkin', md_err: 'Saqlab bo‘lmadi. Qayta urinib ko‘ring.',
-  md_privacy: 'So‘rovnoma ixtiyoriy. Javoblaringizni rahbar ko‘rmaydi; ular boshqa ish ko‘rsatkichlari bilan birga «gaplashish kerak» degan umumiy yumshoq signalning sabablaridan biri xolos — va faqat to‘g‘ridan-to‘g‘ri rahbar hamda HR uchun.',
-  md_1: 'Juda yomon', md_2: 'Yomon', md_3: 'Normal', md_4: 'Yaxshi', md_5: 'Ajoyib',
   mn_reason_budget: 'Shu oy uchun AI limiti tugadi. Chat keyingi oy boshida qaytadi.', mn_reason_role_off: 'AI-maslahatchi administrator tomonidan vaqtincha o‘chirilgan.', mn_reason_no_key: 'AI hali ulanmagan.',
 };
 export const at = (k: string, v?: Record<string, string | number>) => {
