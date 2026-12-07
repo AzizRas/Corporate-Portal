@@ -294,7 +294,7 @@ export function REDIRECTS(path: string, query: string, c: NavCtx): string | null
 export function ROUTE_ALIASES(path: string, c: NavCtx, extra?: { testArea?: 'learn' | 'self' | 'pulse' }): string | null {
   const s = path.split('/').filter(Boolean);
   const a = s[0], b = s[1];
-  if (a === 'training' && b === 'lesson') return c.onboarding ? 'start' : 'courses';
+  if (a === 'training' && (b === 'lesson' || b === 'course' || b === 'badges')) return c.onboarding ? 'start' : 'courses';   // урок, страница курса и значки — внутри «Мой старт» или «Курсы»
   if (a === 'training' && b === 'ready') return s.length > 2 && (c.hasTeam || c.roles.includes('senior') || c.roles.includes('mentor')) ? 'team_newbies' : 'start';
   if (a === 'tests' && (b === 'take' || b === 'result')) return extra?.testArea === 'self' ? 'self' : extra?.testArea === 'pulse' ? 'surveys' : 'tests';
   if (a === 'att') return 'schedule';

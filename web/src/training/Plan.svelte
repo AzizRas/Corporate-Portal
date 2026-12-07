@@ -1,31 +1,38 @@
 <script lang="ts">
   import Icon from '../components/Icon.svelte';
   import { api } from '../lib/api';
-  import { fmtDate, initials } from '../lib/format';
-  import { go } from '../lib/state.svelte';
-  import { tt, lf, tkind, verdictLabel, KIND_SVG } from './tr18n';
+  import { fmtDate, fmtDay } from '../lib/format';
+  import { tt, lf, BADGE_LOOK } from './tr18n';
   import { T, loadMe } from './store.svelte';
-  import Days from './Days.svelte';
 
-  // «Мой старт» стажёра: где я сейчас, что делать дальше, кто наставник, дни плана.
+  // «Мой старт» стажёра (макет 1a): стажировка с кольцом прогресса и путём из 5 этапов, достижения, все мои курсы.
+  // Дни и уроки — на странице курса (#/training/course), значки — #/training/badges.
   const me = $derived(T.me);
   const en = $derived(me?.enrollment);
   const pr = $derived(me?.progress);
   const plan = $derived(me?.plan);
-  let busy = $state(false), dmBusy = $state(false);
+  let busy = $state(false);
   async function enroll() { busy = true; try { await api.post('/api/training/enroll'); await loadMe(true); } finally { busy = false; } }
-  async function writeMentor() {
-    if (!en?.mentor || dmBusy) return;
-    dmBusy = true;
-    try { const r = await api.post<{ channel: string }>('/api/chat/dm', { user_id: en.mentor.id }); go(`/chat/${encodeURIComponent(r.channel)}`); }
-    finally { dmBusy = false; }
-  }
 
-  // этап пути: 0 — уроки, 1 — интервью «готов ли к линии», 2 — ждёт допуска, 3 — допущен
-  const stage = $derived(!en ? 0 : en.cleared_at ? 3 : me.next ? 0 : me.readiness?.verdict === 'ready' || en.recommended_at ? 2 : 1);
-  const STAGES = ['stage_learn', 'stage_interview', 'stage_clear'];
-  const R = 34, C = 2 * Math.PI * R;
-  const lastDate = $derived(me?.days?.length ? me.days[me.days.length - 1].date : null);
+  const R = 44, C = 2 * Math.PI * R;
+  const today = new Date().toISOString();
+  const interviewDone = $derived(!!en && (me.readiness?.verdict === 'ready' || !!en.recommended_at || !!en.cleared_at));
+  // этапы пути: состояние done / now / next и подпись под полосой
+  const steps = $derived.by(() => {
+    if (!en) return [];
+    const learnDone = !me.next;
+    return [
+      { t: tt('stage_learn'), st: learnDone ? 'done' : 'now', sub: learnDone ? tt('st_learn_done') : tt('st_learn_now', { n: pr.day, m: pr.days_total }), href: '#/training/course' },
+      { t: tt('stage_interview'), st: interviewDone ? 'done' : learnDone ? 'now' : 'next',
+        sub: me.readiness ? tt('st_int_done', { n: me.readiness.score }) : learnDone ? tt('st_int_now') : tt('st_int_wait'), href: '#/training/ready' },
+      { t: tt('stage_clear'), st: en.cleared_at ? 'done' : interviewDone ? 'now' : 'next', sub: en.cleared_at ? tt('st_clear_done') : tt('st_clear_wait'), href: null },
+      { t: tt('stage_prob'), st: en.cleared_at ? 'now' : 'next', sub: me.probation_end ? tt('st_prob', { d: fmtDay(me.probation_end) }) : tt('st_prob_none'), href: null },
+      { t: tt('stage_staff'), st: 'next', sub: '', href: null },
+    ];
+  });
+  const badges = $derived((me?.badges ?? []) as { key: string; got: boolean; at: string | null }[]);
+  const got = $derived(badges.filter((b) => b.got));
+  const fullDays = $derived((me?.days ?? []).filter((d: any) => d.lessons.length && d.lessons.every((l: any) => l.status === 'done')).length);
 </script>
 
 {#if !me.enrolled}
@@ -43,71 +50,63 @@
     </section>
   {/if}
 
-  <section class="card hl tr-hero2">
-    <div class="tr-ring" role="img" aria-label="{pr.pct}%">
-      <svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r={R} class="bg" /><circle cx="40" cy="40" r={R} class="fg" stroke-dasharray={C} stroke-dashoffset={C * (1 - pr.pct / 100)} /></svg>
-      <b>{pr.pct}%</b>
-    </div>
-    <div class="tr-hero2-main">
-      <span class="muted small">{lf(me.course, 'title')}</span>
-      <h2>{en.cleared_at ? tt('cleared') : tt('day_of_h', { n: pr.day, m: pr.days_total })}</h2>
-      <div class="tr-chips2">
-        {#if plan?.started && !en.cleared_at && me.next}{#if plan.behind > 0}<span class="chip tr-chip-warn">{tt('behind', { n: plan.behind })}</span>{:else}<span class="chip tr-chip-ok">{tt('on_plan')}</span>{/if}{/if}
-        {#if en.recommended_at && !en.cleared_at}<span class="chip tr-chip-warn">{tt('recommended')}</span>{/if}
-        <span class="chip">{tt('lessons_done', { n: pr.done, m: pr.total })}</span>
-        {#if me.ai}<span class="chip tr-chip-ai">✦ {tt('ai_on')}</span>{/if}
+  <section class="tr-intern" aria-label={tt('chip_intern')}>
+    <div class="tr-intern-top">
+      <div class="tr-ring" role="img" aria-label="{pr.pct}%">
+        <svg viewBox="0 0 104 104" aria-hidden="true"><circle cx="52" cy="52" r={R} class="bg" /><circle cx="52" cy="52" r={R} class="fg" stroke-dasharray={C} stroke-dashoffset={C * (1 - pr.pct / 100)} /></svg>
+        <span><b>{pr.pct}%</b><small>{pr.done}/{pr.total}</small></span>
       </div>
-    </div>
-    <div class="tr-hero2-go">
+      <div class="tr-intern-m">
+        <div class="tr-tags">
+          <span class="tr-tag a">{tt('chip_intern')}</span>
+          {#if plan?.started && !en.cleared_at && me.next}{#if plan.behind > 0}<span class="tr-tag y">{tt('behind', { n: plan.behind })}</span>{:else}<span class="tr-tag g">{tt('on_plan')}</span>{/if}{/if}
+          {#if en.recommended_at && !en.cleared_at}<span class="tr-tag y">{tt('recommended')}</span>{/if}
+        </div>
+        <h2>{lf(me.course, 'title')}</h2>
+        <p class="muted">{tt('day_of_h', { n: pr.day, m: pr.days_total })}{' · '}{tt('today_d', { d: fmtDay(today) })}{#if en.mentor}{' · '}{tt('mentor_is', { name: '' })}<b class="tr-strong">{en.mentor.name}</b>{/if}</p>
+      </div>
       {#if me.next}
-        <a class="tr-nextcard" href="#/training/lesson/{me.next.id}">
-          <span class="tr-i" aria-hidden="true"><Icon name={KIND_SVG[me.next.kind] ?? 'news'} /></span>
-          <span class="tr-nextcard-t"><small class="muted">{tt('next_step')} · {tt('day', { n: me.next.day })} · {tkind(me.next.kind)}</small><b>{lf(me.next, 'title')}</b></span>
-        </a>
-        <a class="btn grad" href="#/training/lesson/{me.next.id}">{pr.done ? tt('continue') : tt('start')}</a>
+        <a class="tr-cta" href="#/training/lesson/{me.next.id}"><small>{pr.done ? tt('cont_short') : tt('start')}</small><b>{lf(me.next, 'title')}</b></a>
       {:else if !en.cleared_at}
-        <p class="small">{tt('all_done')}</p>
-        <a class="btn grad" href="#/training/ready">{tt('go_ready')}</a>
+        <a class="tr-cta" href="#/training/ready"><small>{tt('stage_interview')}</small><b>{tt('go_ready')}</b></a>
       {/if}
     </div>
+    <ol class="tr-steps" aria-label={tt('path_h')}>
+      {#each steps as s}
+        <li class={s.st}>
+          {#if s.href}<a href={s.href}><i></i><b>{s.t}</b><small>{s.sub}&nbsp;</small></a>
+          {:else}<i></i><b>{s.t}</b><small>{s.sub}&nbsp;</small>{/if}
+        </li>
+      {/each}
+    </ol>
   </section>
 
-  <ol class="tr-path" aria-label={tt('path_h')}>
-    {#each STAGES as s, i}
-      <li class:done={stage > i} class:now={stage === i}>
-        <span class="tr-path-dot" aria-hidden="true">{#if stage > i}<Icon name="check" />{:else}{i + 1}{/if}</span>
-        <span><b>{tt(s)}</b>{#if stage === i}<small>{tt('stage_now')}</small>{/if}</span>
-      </li>
-    {/each}
-  </ol>
+  {#if badges.length}
+    <a class="tr-ach" href="#/training/badges">
+      <span class="tr-ach-m">
+        <b>{tt('ach_h')} · {tt('level_of', { n: Math.min(fullDays + 1, pr.days_total), m: pr.days_total })}</b>
+        <span class="tr-lvl" aria-hidden="true">{#each me.days as _, i}<i class:ok={i < fullDays} class:cur={i === fullDays}></i>{/each}</span>
+        <small class="muted">{tt('badges_n', { n: got.length, m: badges.length })}</small>
+      </span>
+      <span class="tr-ach-b" aria-hidden="true">
+        {#each got.slice(-4) as b}<span class="tr-badge-i tr-bc-{BADGE_LOOK[b.key]?.c ?? 'a'}"><Icon name={BADGE_LOOK[b.key]?.icon ?? 'trophy'} /></span>{/each}
+      </span>
+      <span class="tr-ach-go">{tt('all_badges')}<Icon name="chev" /></span>
+    </a>
+  {/if}
 
-  <div class="tr-cols">
-    <div class="tr-main">
-      <Days days={me.days} cur={pr.day} nextId={me.next?.id ?? null} />
+  <section class="tr-csec">
+    <h3>{tt('all_courses')}</h3>
+    <div class="tr-cgrid">
+      <a class="tr-ccard" href="#/training/course">
+        <span class="tr-cover a" aria-hidden="true"><Icon name="training" /></span>
+        <span class="tr-ccard-b">
+          <b>{lf(me.course, 'title')}</b>
+          <small class="muted">{tt('lessons_n', { n: pr.total })}</small>
+          <span class="tr-bar sm"><i style:width={`${pr.pct}%`}></i></span>
+          <small class="muted">{tt('pct_day', { p: pr.pct, n: pr.day })}</small>
+        </span>
+      </a>
     </div>
-    <aside class="tr-side">
-      <section class="card tr-mentor">
-        <h3>{tt('mentor')}</h3>
-        {#if en.mentor}
-          <div class="tr-mentor-p"><span class="tr-ava" aria-hidden="true">{initials(en.mentor.name)}</span><span><b>{en.mentor.name}</b><small class="muted">{tt('mentor_role')}</small></span></div>
-          <button class="btn" disabled={dmBusy} onclick={writeMentor}><span class="tr-i sm" aria-hidden="true"><Icon name="chat" /></span>{tt('write')}</button>
-        {:else}<p class="muted small">{tt('mentor_none_t')}</p>{/if}
-      </section>
-      <a class="card tr-tile2" href="#/training/trainer">
-        <span class="tr-i" aria-hidden="true"><Icon name="chat-bubbles" /></span>
-        <span><b>{tt('tile_trainer')}</b><small class="muted">{tt('tile_trainer_v', { n: me.trainer.tried, m: me.trainer.total, b: me.trainer.best })}</small></span>
-      </a>
-      <a class="card tr-tile2" href="#/training/ready">
-        <span class="tr-i" aria-hidden="true"><Icon name="target" /></span>
-        <span><b>{tt('tile_ready')}</b>
-          {#if me.readiness}<small><b class="tr-v-{me.readiness.verdict}">{verdictLabel(me.readiness.verdict)}</b> · {tt('tile_ready_v', { n: me.readiness.score })}</small>
-          {:else}<small class="muted">{tt('tile_ready_none')}</small>{/if}</span>
-      </a>
-      {#if plan && lastDate}
-        <section class="card tr-dates"><h3>{tt('deadline_h')}</h3><p class="small">{tt('plan_dates', { a: fmtDate(plan.starts_on), b: fmtDate(lastDate) })}</p>
-          {#if en.cleared_at && en.cleared_by}<p class="muted small">{tt('cleared_by', { name: en.cleared_by })}</p>{:else if en.recommended_at && en.recommended_by}<p class="muted small">{tt('recommended_by', { name: en.recommended_by })}</p>{/if}
-        </section>
-      {/if}
-    </aside>
-  </div>
+  </section>
 {/if}

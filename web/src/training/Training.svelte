@@ -7,12 +7,15 @@
   import { T, loadMe } from './store.svelte';
   import Plan from './Plan.svelte';
   import Courses from './Courses.svelte';
+  import Course from './Course.svelte';
+  import Badges from './Badges.svelte';
   import Lesson from './Lesson.svelte';
   import Trainer from './Trainer.svelte';
   import Ready from './Ready.svelte';
   import './training.css';
 
-  // маршруты: #/training («Мой старт» у новичка), #/training/courses («Курсы»), #/training/lesson/<id>, #/training/trainer, #/training/ready;
+  // маршруты: #/training («Мой старт» у стажёра), #/training/courses («Курсы» сотрудника на линии), #/training/course (дни курса), #/training/badges (значки),
+  // #/training/lesson/<id>, #/training/trainer, #/training/ready;
   // #/training/team переехал в «Мою команду» (REDIRECTS). Вкладки раздела «Обучение» рисует HubTabs, своих рядов вкладок у страницы нет.
   const parts = $derived(app.route.split('?')[0].split('/').filter(Boolean).slice(1).map(decodeURIComponent));
   const sec = $derived(parts[0] || 'plan');
@@ -20,7 +23,7 @@
 </script>
 
 <div class="tr">
-  {#if sec !== 'lesson'}
+  {#if sec !== 'lesson' && sec !== 'course' && sec !== 'badges'}
     <header class="page-head">
       <div><h1>{pageTitle(app.route, wt('n2_learn'))}<PageHelp topic="training_plan" /></h1></div>
     </header>
@@ -34,5 +37,7 @@
   {:else if sec === 'trainer'}<Trainer />
   {:else if sec === 'ready'}<Ready />
   {:else if sec === 'courses'}<Courses />
+  {:else if sec === 'course'}<Course />
+  {:else if sec === 'badges'}<Badges />
   {:else}<Plan />{/if}
 </div>
