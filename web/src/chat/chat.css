@@ -458,3 +458,23 @@
 .ch-share-go { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 button.ch-fwd.link { border: 0; background: none; padding: 0; font: inherit; text-align: left; cursor: pointer; display: block; }
 button.ch-fwd.link:hover { text-decoration: underline; }
+
+/* ============ Движение в чате (токены — motion.css) ============
+   Всё, что появляется по ходу работы, появляется оттуда, откуда «приходит»: полосы над полем ввода — снизу,
+   полосы под шапкой — сверху, кнопки — с пружиной. Нулевая специфичность: собственные анимации элементов важнее. */
+:where(.ch .rep) { animation: ch-up var(--dur-2) var(--ease-out); }
+:where(.ch-pop, .ch-fmt) { transform-origin: bottom left; animation: menu-in var(--dur-2) var(--ease-out); }
+:where(.ch-selbar, .ch-panel, .ch-pinbar, .ch-srcbar) { animation: ch-down var(--dur-2) var(--ease-out); }
+:where(.ch-down) { animation: ch-pop var(--dur-2) var(--ease-spring); }
+:where(.ch-mic, .ch-send) { animation: ch-pop var(--dur-2) var(--ease-spring); }
+:where(.ch-rec) { animation: ch-up var(--dur-2) var(--ease-out); }
+:where(.ch-drop) { animation: backdrop-in var(--dur-2) var(--ease-out); }
+:where(.ch-drop > span) { animation: ch-pop var(--dur-3) var(--ease-spring); }
+:where(.ch-toast) { animation: ch-up var(--dur-3) var(--ease-spring); }
+:where(.ch-typing) { animation: ch-fade var(--dur-2) var(--ease-out); }
+:where(.ch-unread, .ch-loading) { animation: ch-fade var(--dur-3) var(--ease-out); }
+:where(.ch-progress i) { transition: width var(--dur-2) var(--ease-out); }
+@keyframes ch-up { from { opacity: 0; translate: 0 8px; } }
+@keyframes ch-down { from { opacity: 0; translate: 0 -8px; } }
+@keyframes ch-pop { from { opacity: 0; scale: .5; } }
+@keyframes ch-fade { from { opacity: 0; } }

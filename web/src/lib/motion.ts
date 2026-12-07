@@ -2,7 +2,7 @@
 // Анимируется только изменение, а не первая отрисовка: открыть чат или список — спокойно, пришло новое — заметно.
 const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-function play(el: Element, cls = 'mo-pop') {
+export function play(el: Element, cls = 'mo-pop') {
   if (reduced()) return;
   el.classList.remove(cls);
   void (el as HTMLElement).offsetWidth;   // перезапуск анимации
@@ -42,3 +42,4 @@ export function reacts(node: HTMLElement, list: { emoji: string; count: number }
     },
   };
 }
+
