@@ -14,7 +14,9 @@
   import Queue from './Queue.svelte';
   import Decisions from './Decisions.svelte';
   import Interviews from './Interviews.svelte';
-  import NotifyBell from '../components/NotifyBell.svelte';
+  import HubTabs from '../components/HubTabs.svelte';
+  // значки вкладок — те же, что у раздела «Найм» в меню
+  const TAB_ICON:Record<string,string>={queue:'inbox',decisions:'check',requests:'request',myrequests:'request',vacancies:'briefcase',candidates:'users',interviews:'calendar-check',ready:'sprout'};
   import RequestsInbox from './RequestsInbox.svelte';
   import { notif, markRead } from '../lib/notify.svelte';
   import { onHireChange } from './live.svelte';
@@ -117,6 +119,9 @@
   const tabs=$derived(hr
     ? [...(standalone?[['queue',tr('Navbat','Очередь')]]:[]),...decisionsTab,['requests',tr('Vakansiya arizalari','Заявки на вакансию')],['vacancies',tr('Vakansiyalar','Вакансии')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]
     : [...decisionsTab,...myRequestsTab,['vacancies',tr('Vakansiyalar','Вакансии')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]);
+  // вкладки для HubTabs: адрес с ?tab=…, значок и счётчик (собеседования, решения, заявки) — значком-бейджем
+  const hubItems=$derived(tabs.map((t)=>({id:t[0],label:t[1],href:`/team/hire?tab=${t[0]}`,icon:TAB_ICON[t[0]]??'briefcase',
+    badge:t[0]==='interviews'&&data?openInterviews.length:t[0]==='decisions'?decisionsCount:t[0]==='requests'&&hr?reqCount:t[0]==='myrequests'?myReqNotes.length:0})));
   const modalTitle=()=>(({schedule:tr('Suhbat belgilash','Назначить собеседование'),reschedule:tr('Vaqtini o‘zgartirish','Перенести встречу'),done:tr('Suhbat xulosasi','Итоги собеседования'),absent:tr('Nomzod kelmadi','Кандидат не пришёл'),cancel:tr('Suhbatni bekor qilish','Отменить встречу'),approval:tr('Rahbarga qaror uchun yuborish','Отправить руководителю на решение'),approve:tr('Nomzodni tasdiqlash','Одобрить кандидата'),decline:tr('Nomzodni rad etish','Отклонить кандидата'),reject:tr('Nomzodni rad etish','Отклонить кандидата'),phone:tr('Telefon suhbati natijasi','Итог телефонного разговора'),call_result:tr('Telefon suhbati natijasi','Итог телефонного разговора'),move:tr('Bosqich va natija','Этап и результат'),note:tr('Izoh yozish','Добавить заметку'),start:tr('Ishga chiqish sanasi','Дата выхода'),do_not_contact:tr('Rezervdan chiqarish','Удалить из резерва')} as Record<string,string>)[modal?.kind as string]??tr('Keyingi qadam','Следующий шаг'));
 </script>
 
@@ -129,11 +134,14 @@
   <a href="#/profile/settings">{tr('Telefon va brauzer bildirishnomalarini sozlash','Настроить уведомления на устройстве')}</a>
   </details>
 </section>{/if}
+{#if standalone}
+  <!-- «Моя команда → Найм»: заголовок «Найм» и вкладки со значками — тот же вид, что у раздела «Найм» в меню (HubTabs вместо ряда раздела) -->
+  <HubTabs items={hubItems} active={tab} title={tr('Ishga qabul qilish','Найм')} sub="" />
+{:else}
 <nav class="guide-tabs" aria-label={tr('Ishga qabul qilish bo‘limlari','Разделы найма')}>
-  {#if standalone}<a class="btn" href="#/team">← {tr('Mening jamoam','Моя команда')}</a>{/if}
   {#each tabs as t}<button class="btn" class:grad={tab===t[0]} aria-current={tab===t[0]?'page':undefined} onclick={()=>goTab(t[0])}>{t[1]}{t[0]==='interviews'&&data?` (${openInterviews.length})`:''}{t[0]==='decisions'&&decisionsCount?` (${decisionsCount})`:''}{#if t[0]==='myrequests'&&myReqNotes.length}<span class="req-badge" title={tr('HR javob berdi','Есть ответ HR')}>{myReqNotes.length}</span>{/if}{#if t[0]==='requests'&&hr&&reqCount}<span class="req-badge" title={tr('HR tasdig‘ini kutayotgan arizalar','Заявки, ожидающие HR')}>{reqCount}</span>{/if}</button>{/each}
-  {#if standalone}<span class="team-bell"><NotifyBell /></span>{/if}
 </nav>
+{/if}
 {#if error&&!modal}<div class="alert" role="alert">{error} <button class="btn" onclick={load}>{tr('Qayta urinish','Повторить')}</button></div>{/if}
 {#if tab==='queue' && hr}<Queue bind:this={queue} bind:vacancyId={vacancyFilter} onaction={show} onadd={id=>modal={kind:'add',p:{id}}} onrequest={()=>newRequest=true} onrequests={()=>goTab('requests')} />
 {:else if tab==='decisions'}<Decisions oncount={n=>decisionsCount=n} />
@@ -227,9 +235,8 @@
   .interview-vacancy { display:block; max-width:22rem; margin-bottom:1rem; }
   .guide-intro { margin-bottom: 1rem; } .guide-intro p { margin: .6rem 0; }
   .next-step { display:grid; gap:.65rem; padding:1rem; border:1px solid var(--border); border-radius:.8rem; background:var(--card-2); } .next-step h3,.next-step p { margin:0; }
-  .guide-tabs,.guide-actions { display:flex;flex-wrap:wrap;gap:.65rem; }
-  .team-bell { margin-left:auto; display:inline-flex; align-items:center; }
-  .req-badge { margin-left:.4rem; min-width:1.4em; padding:0 .4em; border-radius:999px; background:var(--bad); color:#fff; font-size:.8em; line-height:1.4em; display:inline-block; text-align:center; } .guide-tabs { margin:1rem 0 1.5rem; }
+  .guide-tabs,.guide-actions { display:flex;flex-wrap:wrap;gap:.65rem; } .guide-tabs { margin:1rem 0 1.5rem; }
+    .req-badge { margin-left:.4rem; min-width:1.4em; padding:0 .4em; border-radius:999px; background:var(--bad); color:#fff; font-size:.8em; line-height:1.4em; display:inline-block; text-align:center; }
   .next { font-weight:650;background:var(--card-2);padding:.8rem 1rem;border-radius:.65rem;border-left:3px solid var(--accent); }
   summary { cursor:pointer;font-weight:600; } details { border-top:1px solid var(--border);padding-top:.8rem; }
   details p { white-space:pre-wrap; } p { overflow-wrap:anywhere; } h2 { font-size:1.2rem; }
