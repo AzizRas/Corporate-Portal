@@ -5,6 +5,7 @@
   import { moreHubs, mobileTabIds, adminHubs, canManage, hubLabel } from '../lib/nav';
   import Icon from '../components/Icon.svelte';
   import Avatar from '../components/Avatar.svelte';
+  import LangSwitch from '../components/LangSwitch.svelte';
 
   // «Ещё» на телефоне (ТЗ №4, G2), сверху вниз: карточка «Имя · Профиль и настройки»; разделы меню с подзаголовком «для кого» — только вкладки, которых нет в нижней панели
   // (раздел, целиком попавший в панель, не показывается; у оператора «Моя работа» остаётся с «Заявками» и «Зарплатой и KPI»); группы режима «Управление»; «Помощь» и «Выйти».
@@ -43,10 +44,12 @@
     </section>
   {/if}
   {#if !helpInBar}<a class="btn" href="#/help"><Icon inline name="help" /> {wt('ut_help')}</a>{/if}
+  <div class="more-lang"><span>{app.lang === 'uz' ? 'Til' : 'Язык'}</span><LangSwitch /></div>
   <button class="btn danger" onclick={logout}>{wt('ut_logout')}</button>
 </div>
 
 <style>
+  .more-lang { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 4px; font-weight: 600; }
   .more-me { display: flex; align-items: center; gap: 12px; padding: 14px 16px; color: inherit; text-decoration: none; }
   .more-me:hover { text-decoration: none; }
   .more-me-t { display: flex; flex-direction: column; min-width: 0; }

@@ -126,6 +126,8 @@ a:hover { text-decoration: underline; }
 .side.collapsed .lbl, .side.collapsed .nv em { display: none; }
 .side.collapsed .nv { justify-content: center; padding: 8px 0; }
 .side.collapsed .nvs { gap: 0; }
+.nv-row { display: flex; align-items: center; gap: 6px; padding-right: 8px; } .nv-row > .nv { flex: 1; min-width: 0; }
+.side.collapsed .nv-row { flex-direction: column; padding: 0 0 6px; gap: 4px; } .side.collapsed .nv-row > .nv { width: 100%; }
 .side.collapsed > .nv { display: none; }
 .side.collapsed .nv::after { content: ''; }
 .side.collapsed .side-top { flex-direction: column; }
