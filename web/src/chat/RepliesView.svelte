@@ -8,9 +8,11 @@
   import Avatar from '../components/Avatar.svelte';
   import Icon from '../components/Icon.svelte';
   import { parseRich, plainText, type RichNode } from './rich';
+  import RepliesMedia from './RepliesMedia.svelte';
   let { bump = 0, onback, onopen, onuser, onread }: {
     bump?: number; onback: () => void; onopen: (ch: string, thread: number, comment: number) => void; onuser?: (id: number, ch: string) => void; onread?: () => void;
   } = $props();
+  let showMedia = $state(false), muted = $state(false), muteBusy = $state(false);
   let items: any[] = $state([]), more = $state(false), busy = $state(false), err = $state(''), box: HTMLElement | undefined = $state(), loaded = $state(false);
   const label = (c: any) => (c ? (app.lang === 'uz' ? c.name_uz : c.name_ru) || c.name_ru : '');
   async function load(older = false) {
@@ -20,7 +22,7 @@
       const qs = older && items.length ? `?before=${items[0].id}` : '';
       const top = box ? box.scrollHeight - box.scrollTop : 0;
       const r = await api.get(`/api/chat/replies${qs}`);
-      items = older ? [...r.messages, ...items] : r.messages; more = r.has_more; loaded = true;
+      items = older ? [...r.messages, ...items] : r.messages; more = r.has_more; loaded = true; muted = !!r.muted;
       queueMicrotask(() => { if (!box) return; box.scrollTop = older ? box.scrollHeight - top : box.scrollHeight; });
       // открыли «Ответы» — всё прочитано
       const last = items.length ? items[items.length - 1].id : 0;
@@ -28,6 +30,11 @@
     } catch { err = wt('ch_err'); } finally { busy = false; }
   }
   $effect(() => { bump; void load(); });
+  // кнопка внизу, как в Telegram: заглушить или включить уведомления об ответах
+  async function toggleMute() {
+    muteBusy = true;
+    try { muted = (await api.put('/api/chat/replies/mute', { muted: !muted })).muted; } catch { err = wt('ch_err'); } finally { muteBusy = false; }
+  }
   const filesOf = (m: any): any[] => m.files ?? (m.file ? [m.file] : []);
   const isImg = (f: any) => /^image\//.test(f.mime ?? '') && !f.as_doc;
   const dayKey = (iso: string) => new Date(iso).toDateString();
@@ -38,8 +45,11 @@
 <div class="rv">
   <div class="ch-head rv-head">
     <button class="ch-ib ch-back" type="button" title={wt('ch_back')} aria-label={wt('ch_back')} onclick={onback}><Icon name="back" /></button>
-    <span class="rv-ava"><Icon name="reply" /></span>
-    <span class="rv-ttl"><b>{wt('ch_replies')}</b><small>{wt('ch_replies_sub')}</small></span>
+    <button type="button" class="rv-who-btn" title={wt('ch_shared_media')} onclick={() => (showMedia = true)}>
+      <span class="rv-ava"><Icon name="reply" /></span>
+      <span class="rv-ttl"><b>{wt('ch_replies')}</b><small>{wt('ch_replies_sub')}</small></span>
+    </button>
+    {#if muted}<span class="rv-mic" title={wt('ch_muted_forever')}><Icon name="mute" /></span>{/if}
   </div>
   <div class="rv-list" bind:this={box}>
     {#if more}<button type="button" class="rv-more" disabled={busy} onclick={() => load(true)}>{wt('ch_older')}</button>{/if}
@@ -68,12 +78,21 @@
       {#if loaded && !err}<div class="rv-empty"><span class="rv-ava big"><Icon name="reply" /></span><p>{wt('ch_replies_empty')}</p></div>{/if}
     {/each}
   </div>
+  <button type="button" class="rv-mute" disabled={muteBusy || !loaded} onclick={toggleMute}>{muted ? wt('ch_unmute') : wt('ch_mute')}</button>
 </div>
+{#if showMedia}<RepliesMedia onclose={() => (showMedia = false)} {onopen} />{/if}
 
 <style>
   .rv { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   .rv-head { gap: 10px; }
   .rv-ava { width: 40px; height: 40px; flex: none; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 19px; background: linear-gradient(160deg, #5aa9f0, #3a7fd5); }
+  .rv-ava :global(svg) { stroke: #fff; fill: none; }
+  .rv-who-btn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; padding: 2px 6px; border-radius: 10px; }
+  .rv-who-btn:hover { background: var(--card-2); }
+  .rv-mic { color: var(--muted); display: grid; place-items: center; padding: 0 8px; }
+  .rv-mute { flex: none; height: 52px; border: 0; border-top: 1px solid var(--border); background: var(--card); color: var(--accent-ink, var(--accent)); font: inherit; font-weight: 600; font-size: 14px; letter-spacing: .3px; text-transform: uppercase; cursor: pointer; }
+  .rv-mute:hover { background: var(--card-2); }
+  .rv-mute:disabled { opacity: .6; cursor: default; }
   .rv-ava.big { width: 72px; height: 72px; font-size: 32px; }
   .rv-ttl { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
   .rv-ttl b { font-size: 15px; } .rv-ttl small { font-size: 12.5px; color: var(--muted); }

@@ -17,7 +17,7 @@
   import { flip } from 'svelte/animate';
 
   let { channels, channel, people, drafts, typing = {}, folders, leftChats = [], compact = false, replies = null, onnew, onchanged, oneditfolders, onremove, onreturn }: {
-    channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; typing?: Record<string, string[]>; folders: any[]; leftChats?: any[]; compact?: boolean; replies?: { last: any; unread: number } | null;
+    channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; typing?: Record<string, string[]>; folders: any[]; leftChats?: any[]; compact?: boolean; replies?: { last: any; unread: number; muted?: boolean } | null;
     onnew: () => void; onchanged: () => void; oneditfolders: (f?: any) => void; onremove?: (c: any) => void; onreturn?: (id: string) => void;
   } = $props();
   // стандартные папки подписываются на языке интерфейса, пока их не переименовали
@@ -285,11 +285,11 @@
 {#snippet repliesRow()}
   {@const m = replies!.last}
   <a class="cl-row" class:on={channel === 'replies'} href="#/chat/replies" onclick={() => (q = '')}>
-    <span class="cl-ava" title={compact ? wt('ch_replies') : undefined}><span class="cl-ph cl-rep"><Icon name="reply" /></span>{#if compact && replies!.unread}<em class="cl-cn">{replies!.unread > 99 ? '99+' : replies!.unread}</em>{/if}</span>
+    <span class="cl-ava" title={compact ? wt('ch_replies') : undefined}><span class="cl-ph cl-rep"><Icon name="reply" /></span>{#if compact && replies!.unread}<em class="cl-cn" class:quiet={replies!.muted}>{replies!.unread > 99 ? '99+' : replies!.unread}</em>{/if}</span>
     <span class="cl-col">
-      <span class="cl-r1"><span class="cl-nm">{wt('ch_replies')}</span><time>{when(m.created_at)}</time></span>
+      <span class="cl-r1"><span class="cl-nm">{wt('ch_replies')}</span>{#if replies!.muted}<span class="cl-mute"><Icon name="mute" inline /></span>{/if}<time>{when(m.created_at)}</time></span>
       <span class="cl-r2"><span class="cl-pv"><span class="cl-who">{m.author.split(/\s+/)[0]}: </span>{plainText(m.body ?? '').replace(/\s+/g, ' ').trim() || (m.file?.voice ? wt('ch_pv_voice') : m.file ? wt('ch_pv_file') : '')}</span>
-        {#if replies!.unread}<em class="cl-n">{replies!.unread > 999 ? '999+' : replies!.unread}</em>{/if}</span>
+        {#if replies!.unread}<em class="cl-n" class:quiet={replies!.muted}>{replies!.unread > 999 ? '999+' : replies!.unread}</em>{/if}</span>
     </span>
   </a>
 {/snippet}
@@ -512,6 +512,7 @@
   .cl-menu button { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
   .cl-menu button:hover { background: var(--card-2); }
   .cl-ph.cl-rep { background: linear-gradient(160deg, #5aa9f0, #3a7fd5); font-size: 20px; }
+  .cl-ph.cl-rep :global(svg) { stroke: #fff; fill: none; }
   .cl-row.dragging { background: var(--card-2); box-shadow: 0 6px 18px rgba(0,0,0,.3); cursor: grabbing; position: relative; z-index: 2; }
   .cl-row[data-pin] { -webkit-user-drag: none; user-select: none; }
   .cl-empty { color: var(--muted); text-align: center; margin: 24px 8px; font-size: 13px; }

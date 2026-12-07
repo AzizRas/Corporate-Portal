@@ -291,7 +291,9 @@ export async function chatRoutes(app: FastifyInstance) {
     if (!threadId) await markRead(u.id, ch, id);
     const link = `#/chat/${encodeURIComponent(ch)}${threadId ? `?message=${threadId}&thread=${threadId}&comment=${id}` : ''}`, preview = (fields.poll ? `📊 ${fields.poll.question}` : body || (fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : file?.voice ? '🎤 Голосовое сообщение' : files.length > 1 ? `📎 Файлы: ${files.length}` : `📎 ${file?.name ?? ''}`)).slice(0, 160);
     await notify(mentions, 'mention', `@ ${u.name}`, preview, link, { silent });
-    if (replyOwner && replyOwner !== u.id && !mentions.includes(replyOwner)) await notify([replyOwner], 'reply', `↩ ${u.name}`, preview, link, { silent });
+    // ответ в комментариях не тревожит, если «Ответы» заглушены (кнопка внизу «Ответов», как в Telegram)
+    const repliesMuted = threadId && replyOwner ? !!(await q('SELECT chat_replies_muted FROM users WHERE id=$1', [replyOwner])).rows[0]?.chat_replies_muted : false;
+    if (replyOwner && replyOwner !== u.id && !mentions.includes(replyOwner) && !repliesMuted) await notify([replyOwner], 'reply', `↩ ${u.name}`, preview, link, { silent });
     if (c.kind === 'dm' && c.peer && c.peer.id !== replyOwner && !mentions.includes(c.peer.id)) {
       void pushTo([c.peer.id], { title: u.name, body: preview, url: `/${link}`, silent }, { kind: 'chat', channel: ch });
     }
@@ -440,19 +442,52 @@ export async function chatRoutes(app: FastifyInstance) {
       AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$1)`;
   const repliesState = async (u: AuthUser) => {
     const list = (await channelsFor(u)).filter((c) => c.kind === 'channel');
-    const seenUpTo = Number((await q('SELECT chat_replies_read FROM users WHERE id=$1', [u.id])).rows[0]?.chat_replies_read ?? 0);
-    return { list, ids: list.map((c) => c.id), seenUpTo };
+    const me = (await q('SELECT chat_replies_read,chat_replies_muted FROM users WHERE id=$1', [u.id])).rows[0];
+    return { list, ids: list.map((c) => c.id), seenUpTo: Number(me?.chat_replies_read ?? 0), muted: !!me?.chat_replies_muted };
   };
   app.get('/api/chat/replies', auth, async (req) => {
     const u = req.user!, before = Number((req.query as any).before) || 0, limit = Math.min(Number((req.query as any).limit) || 40, 100);
-    const { list, ids, seenUpTo } = await repliesState(u);
-    if (!ids.length) return { messages: [], unread: 0, last_read: seenUpTo, has_more: false };
+    const { list, ids, seenUpTo, muted } = await repliesState(u);
+    if (!ids.length) return { messages: [], unread: 0, last_read: seenUpTo, has_more: false, muted };
     const rows = (await q(`SELECT * FROM (${MSG_SELECT} WHERE ${repliesWhere} AND ($3::bigint = 0 OR m.id < $3) ORDER BY m.id DESC LIMIT $4) x ORDER BY id`, [u.id, ids, before, limit + 1])).rows;
     const more = rows.length > limit;
     if (more) rows.shift();
     const unread = Number((await q(`SELECT count(*)::int n FROM chat_messages m WHERE ${repliesWhere} AND m.id > $3`, [u.id, ids, seenUpTo])).rows[0].n);
     const chats = new Map(list.map((c) => [c.id, { id: c.id, kind: c.kind, name_ru: c.name_ru, name_uz: c.name_uz, photo_v: c.photo_v }]));
-    return { messages: rows.map((m) => ({ ...shape(m, u.id), chat: chats.get(m.channel) ?? null })), unread, last_read: seenUpTo, has_more: more };
+    return { messages: rows.map((m) => ({ ...shape(m, u.id), chat: chats.get(m.channel) ?? null })), unread, last_read: seenUpTo, has_more: more, muted };
+  });
+  app.put('/api/chat/replies/mute', auth, async (req) => {
+    const muted = (req.body as any)?.muted !== false;
+    await q('UPDATE users SET chat_replies_muted=$2 WHERE id=$1', [req.user!.id, muted]);
+    chatBus.emit('replies', { userId: req.user!.id });
+    return { ok: true, muted };
+  });
+  // «Общие медиа» в «Ответах», как в Telegram: счётчики и список выбранного вида только по ответам на мои комментарии
+  app.get('/api/chat/replies/media', auth, async (req) => {
+    const u = req.user!, type = String((req.query as any).type ?? 'photo');
+    const { ids } = await repliesState(u);
+    const empty = { photos: 0, videos: 0, files: 0, audio: 0, voice: 0, links: 0 };
+    if (!ids.length) return { media: empty, items: [] };
+    const media = (await q(`SELECT
+        count(f.id) FILTER (WHERE f.mime LIKE 'image/%' AND NOT f.as_doc)::int AS photos,
+        count(f.id) FILTER (WHERE f.mime LIKE 'video/%' AND NOT f.as_doc)::int AS videos,
+        count(f.id) FILTER (WHERE (f.mime NOT LIKE 'image/%' AND f.mime NOT LIKE 'video/%' AND f.mime NOT LIKE 'audio/%') OR (f.as_doc AND NOT f.voice))::int AS files,
+        count(f.id) FILTER (WHERE f.mime LIKE 'audio/%' AND NOT f.voice AND NOT f.as_doc)::int AS audio,
+        count(f.id) FILTER (WHERE f.voice)::int AS voice,
+        count(DISTINCT m.id) FILTER (WHERE m.body ~* '(https?://|www\\.)')::int AS links
+      FROM chat_messages m LEFT JOIN chat_files f ON f.message_id=m.id WHERE ${repliesWhere}`, [u.id, ids])).rows[0] ?? empty;
+    const cond: Record<string, string> = {
+      photo: `f.mime LIKE 'image/%' AND NOT f.as_doc`, video: `f.mime LIKE 'video/%' AND NOT f.as_doc`, voice: 'f.voice',
+      audio: `f.mime LIKE 'audio/%' AND NOT f.voice AND NOT f.as_doc`,
+      file: `((f.mime NOT LIKE 'image/%' AND f.mime NOT LIKE 'video/%' AND f.mime NOT LIKE 'audio/%') OR (f.as_doc AND NOT f.voice))`
+    };
+    const items = type === 'link'
+      ? (await q(`SELECT m.id AS message_id,m.channel,m.thread_id,m.body,m.created_at,us.name AS author FROM chat_messages m JOIN users us ON us.id=m.user_id
+          WHERE ${repliesWhere} AND m.body ~* '(https?://|www\\.)' ORDER BY m.id DESC LIMIT 100`, [u.id, ids])).rows
+      : cond[type] ? (await q(`SELECT f.id,f.name,f.mime,f.size,m.id AS message_id,m.channel,m.thread_id,m.created_at,us.name AS author
+          FROM chat_messages m JOIN chat_files f ON f.message_id=m.id JOIN users us ON us.id=m.user_id
+          WHERE ${repliesWhere} AND ${cond[type]} ORDER BY m.id DESC, f.id LIMIT 100`, [u.id, ids])).rows : [];
+    return { media, items };
   });
   app.post('/api/chat/replies/read', auth, async (req) => {
     const u = req.user!, upTo = Number((req.body as any)?.last_id) || 0;
@@ -1162,7 +1197,7 @@ export async function chatRoutes(app: FastifyInstance) {
       const r = await q(`SELECT u.id,u.name,u.position,u.avatar_v,NOT u.active AS former,m.role,
                                 (u.show_presence AND u.activity_at > now() - interval '2 minutes') AS online,
                                 NOT u.show_presence AS recently,
-                                CASE WHEN u.show_presence THEN date_trunc('minute',u.last_active_at) END AS last_active_at
+                                CASE WHEN u.show_presence THEN date_trunc('minute',COALESCE(u.last_active_at,u.activity_at)) END AS last_active_at
                            FROM chat_members m JOIN users u ON u.id=m.user_id
                           WHERE m.channel=$1 AND m.left_at IS NULL ORDER BY (m.role='owner') DESC,(m.role='admin') DESC,u.name`, [ch]);
       const media = await mediaCounts(ch, req.user!.id);
@@ -1369,13 +1404,13 @@ export async function chatRoutes(app: FastifyInstance) {
                                d.name_ru AS dept_ru,d.name_uz AS dept_uz,
                                (u.show_presence AND u.activity_at > now() - interval '2 minutes') AS online,
                                NOT u.show_presence AS recently,
-                               CASE WHEN u.show_presence THEN date_trunc('minute',u.last_active_at) END AS last_active_at
+                               CASE WHEN u.show_presence THEN date_trunc('minute',COALESCE(u.last_active_at,u.activity_at)) END AS last_active_at
                           FROM users u LEFT JOIN departments d ON d.id=u.dept_id WHERE u.id=$1 AND u.active`, [id])).rows[0];
     if (!p) return err(reply, 404, 'not_found');
     const common = (await q(`SELECT c.channel AS id,c.kind,c.name,c.photo_v FROM chats c
                                JOIN chat_members a ON a.channel=c.channel AND a.user_id=$1 AND a.left_at IS NULL
                                JOIN chat_members b ON b.channel=c.channel AND b.user_id=$2 AND b.left_at IS NULL
-                              WHERE c.kind IN ('group','channel') AND NOT c.archived ORDER BY c.name LIMIT 50`, [u.id, id])).rows;
+                              WHERE c.kind = 'group' AND NOT c.archived ORDER BY c.name LIMIT 50`, [u.id, id])).rows;
     const dm = id === u.id ? null : dmChannel(u.id, id);
     const hasDm = dm ? (await q('SELECT 1 FROM chat_members WHERE channel=$1 AND user_id=$2 AND left_at IS NULL', [dm, u.id])).rowCount! > 0 : false;
     return { user: p, common, dm: hasDm ? dm : null };

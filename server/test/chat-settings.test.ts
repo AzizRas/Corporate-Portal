@@ -106,6 +106,8 @@ test('Карточка человека: сведения, общие групп
   const op1 = await login('op1');
   const r = (await get(op1, `/api/chat/user/${await uid('op2')}`)).json();
   assert.ok(r.user.name); assert.ok('position' in r.user && 'phone' in r.user);
-  assert.ok(r.common.some((g: any) => g.name === 'Объявления'));
+  // как в Telegram: каналы в «общих группах» не показываем — подписчики канала друг друга не видят
+  assert.ok(!r.common.some((g: any) => g.name === 'Объявления'));
+  assert.ok(r.common.every((g: any) => g.kind === 'group'));
   assert.equal((await get(op1, '/api/chat/user/99999999')).statusCode, 404);
 });
