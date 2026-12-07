@@ -1,8 +1,10 @@
 <script lang="ts">
   import { api, ApiError } from '../lib/api';
   import { md } from '../lib/md';
-  import { app } from '../lib/state.svelte';
-  import { tt, lf, tkind, KIND_ICON } from './tr18n';
+  import { app, go } from '../lib/state.svelte';
+  import { tick } from 'svelte';
+  import Icon from '../components/Icon.svelte';
+  import { tt, lf, tkind, KIND_SVG } from './tr18n';
   import { T, loadMe } from './store.svelte';
   import Video from './Video.svelte';
 
@@ -54,6 +56,25 @@
     catch { err = tt('error'); } finally { busy = false; }
   }
   const showNote = $derived(L && (L.kind === 'task' || L.kind === 'practice'));
+  /** «Изучил — дальше»: отмечает урок и сразу открывает следующий. */
+  async function studyNext() {
+    await complete();
+    if (data?.progress?.status === 'done' && data.next) go(`/training/lesson/${data.next}`);
+  }
+
+  // место урока в дне плана: «День 4 · урок 2 из 4»
+  const pos = $derived.by(() => {
+    const d = T.me?.days?.find((x: any) => x.lessons.some((l: any) => l.id === id));
+    return d ? { d: d.day, i: d.lessons.findIndex((l: any) => l.id === id) + 1, n: d.lessons.length } : null;
+  });
+  // полоса сверху: сколько урока прочитано (прокрутка страницы); у теста — сколько вопросов отвечено
+  let readPct = $state(0);
+  function onScroll() {
+    const h = document.documentElement, max = h.scrollHeight - h.clientHeight;
+    readPct = max > 8 ? Math.min(100, Math.round((h.scrollTop / max) * 100)) : 100;
+  }
+  $effect(() => { if (data) tick().then(onScroll); });
+  const barPct = $derived(!L ? 0 : done ? 100 : isQuiz ? Math.round((nAnswered / L.quiz.length) * 100) : readPct);
 
   /* ---------- проверка «своими словами» ---------- */
   let oq: { i: number | null; q: string; a: string; res: any; busy: boolean }[] = $state([]);
@@ -74,7 +95,15 @@
   }
 </script>
 
-<a class="tr-back" href="#/training">← {tt('back_plan')}</a>
+<svelte:window onscroll={onScroll} onresize={onScroll} />
+
+<div class="tr-ltop">
+  <a class="tr-x" href="#/training" aria-label={tt('close_lesson')} title={tt('close_lesson')}><Icon name="close" /></a>
+  <div class="tr-ltop-m">
+    <span class="muted small">{pos ? tt('lesson_pos', { d: pos.d, i: pos.i, n: pos.n }) : tt('back_plan')}</span>
+    <div class="tr-bar sm" role="progressbar" aria-valuenow={barPct} aria-valuemin="0" aria-valuemax="100"><i style:width={`${barPct}%`}></i></div>
+  </div>
+</div>
 
 {#if err && !data}<div class="card"><p class="muted">{err}</p></div>
 {:else if !data}<div class="tr-center"><span class="spin"></span></div>
@@ -82,7 +111,7 @@
   <article class="tr-lesson">
     <header class="tr-lhead">
       <div class="row wrap u-33fcd4c">
-        <span class="chip">{tt('lesson_day', { n: L.day })}</span><span class="chip">{KIND_ICON[L.kind]} {tkind(L.kind)}</span>
+        <span class="chip">{tt('lesson_day', { n: L.day })}</span><span class="chip tr-kchip"><Icon name={KIND_SVG[L.kind] ?? 'news'} inline /> {tkind(L.kind)}</span>
         {#if done}<span class="chip tr-chip-ok">✓ {tt('st_done')}</span>{:else if failed}<span class="chip tr-chip-bad">{tt('st_failed')}</span>{/if}
       </div>
       <h2>{lf(L, 'title')}</h2>
@@ -129,13 +158,13 @@
           {@const q = L.quiz[cur]}
           {@const p = picked[cur]}
           <div class="tr-qhead"><span class="muted small">{tt('q_of', { n: cur + 1, m: L.quiz.length })} · {tt('pass_need', { n: L.pass_score })}</span>
-            <div class="tr-bar sm"><i style:width={`${(nAnswered / L.quiz.length) * 100}%`}></i></div></div>
+            <div class="tr-segs" aria-hidden="true">{#each L.quiz as _, i}<i class:ok={picked[i]?.correct} class:bad={picked[i] && !picked[i].correct} class:cur={i === cur && !picked[i]}></i>{/each}</div></div>
           <h3 class="tr-q">{lf(q, 'q')}</h3>
           <div class="tr-opts" role="group">
             {#each q.opts as o}
               <button class="tr-opt" disabled={!!p || busy} class:right={p && o.k === p.a} class:wrong={p && o.k === p.choice && !p.correct} class:chosen={p && o.k === p.choice}
                 onclick={() => pick(cur, o.k)}>
-                <span class="tr-mark" aria-hidden="true">{p && o.k === p.a ? '✓' : p && o.k === p.choice ? '✕' : ''}</span><span>{app.lang === 'uz' ? o.uz : o.ru}</span>
+                <span class="tr-mark" aria-hidden="true">{#if p && o.k === p.a}<Icon name="check" />{:else if p && o.k === p.choice}<Icon name="close" />{/if}</span><span>{app.lang === 'uz' ? o.uz : o.ru}</span>
               </button>
             {/each}
           </div>
@@ -153,16 +182,16 @@
           {/if}
         {/if}
       </section>
-    {:else if !isQuiz}
-      <!-- отметка выполнения -->
+    {:else if showNote}
+      <!-- задание / практика: заметка и отметка выполнения -->
       <section class="card tr-do">
-        {#if showNote}<label class="f">{tt('mark_done')}
-          <textarea bind:value={note} placeholder={tt('note_ph')} rows="3" disabled={done}></textarea></label>{/if}
+        <label class="f">{tt('mark_done')}
+          <textarea bind:value={note} placeholder={tt('note_ph')} rows="3" disabled={done}></textarea></label>
         <div class="row wrap">
           {#if done}<span class="chip tr-chip-ok">✓ {tt('marked')}</span>
             {#if data.next}<a class="btn grad" href="#/training/lesson/{data.next}">{tt('next_lesson')} →</a>{/if}
           {:else}<button class="btn grad" disabled={busy} onclick={complete}>✓ {tt('mark_done')}</button>{/if}
-          {#if noteSaved && showNote}<span class="muted small">{tt('note_saved')}</span>{/if}
+          {#if noteSaved}<span class="muted small">{tt('note_saved')}</span>{/if}
         </div>
       </section>
     {/if}
@@ -199,9 +228,12 @@
     {/if}
 
     {#if err}<div class="alert">{err}</div>{/if}
-    <nav class="tr-lnav">
-      {#if data.prev}<a class="btn sm" href="#/training/lesson/{data.prev}">← {tt('prev_lesson')}</a>{:else}<span></span>{/if}
-      {#if data.next}<a class="btn sm" href="#/training/lesson/{data.next}">{tt('next')} →</a>{/if}
+    <nav class="tr-lbar">
+      {#if data.prev}<a class="btn" href="#/training/lesson/{data.prev}">{tt('prev_lesson')}</a>{/if}
+      <span class="tr-lbar-sp"></span>
+      {#if !isQuiz && !showNote && !done}<button class="btn grad" disabled={busy} onclick={studyNext}>{tt('studied_next')}</button>
+      {:else if data.next}<a class="btn" class:grad={done} href="#/training/lesson/{data.next}">{tt('next_lesson')}</a>
+      {:else}<a class="btn" class:grad={done} href="#/training">{tt('to_plan')}</a>{/if}
     </nav>
   </article>
 {/if}
