@@ -14,6 +14,7 @@
   import { sysText } from './sys';
   import { confirmBox, alertBox } from '../lib/dialog.svelte';
   import { fitMenu } from '../lib/fit';
+  import { hscroll } from '../lib/hscroll';
   import { flip } from 'svelte/animate';
   import { presenceText } from '../lib/presence';
   import { fmtDate } from '../lib/format';
@@ -361,8 +362,8 @@
     <button type="button" class="cl-new" title={wt('ch_new')} aria-label={wt('ch_new')} onclick={onnew}>+</button>
   </div>
   {#if sOpen}
-    <div class="cl-stabs" role="tablist">
-      {#each STABS as t (t)}<button type="button" role="tab" aria-selected={sTab === t} class:on={sTab === t} onclick={() => (sTab = t)}>{stabName(t)}</button>{/each}
+    <div class="cl-stabs" role="tablist" use:hscroll>
+      {#each STABS as t (t)}<button type="button" role="tab" aria-selected={sTab === t} class:on={sTab === t} onclick={(e) => { sTab = t; e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); }}>{stabName(t)}</button>{/each}
     </div>
   {:else if showArch && !needle}
     <div class="cl-archhead"><button type="button" class="cl-farr-b" aria-label={wt('ch_back')} onclick={() => (showArch = false)}><Icon name="back" inline /></button><b>{wt('ch_archive')}</b></div>
@@ -411,7 +412,7 @@
     {:else if sOpen && !needle}
       {#if partnerChats.length}
         <div class="cl-shead"><span>{wt('ch_partners')}</span>{#if partnerChats.length > 5}<button type="button" onclick={() => (partnersMore = !partnersMore)}>{partnersMore ? wt('ch_show_less') : wt('ch_show_more')}</button>{/if}</div>
-        <div class="cl-partners" class:wrap={partnersMore}>
+        <div class="cl-partners" class:wrap={partnersMore} use:hscroll>
           {#each partnerChats as c (c.id)}
             <a class="cl-pt" href={href(c)} onclick={() => picked(c.id)} title={label(c)}>
               <span class="cl-ava"><ChatAva chan={c} />{#if c.peer?.online}<i class="cl-online"></i>{/if}</span>
@@ -617,7 +618,7 @@
   .cl-ph.cl-rep :global(svg) { stroke: #fff; fill: none; }
   .cl-row.dragging { background: var(--card-2); box-shadow: 0 6px 18px rgba(0,0,0,.3); cursor: grabbing; position: relative; z-index: 2; }
   .cl-row[data-pin] { -webkit-user-drag: none; user-select: none; }
-  .cl-stabs { display: flex; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; flex: none; }
+  .cl-stabs { user-select: none; display: flex; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; flex: none; }
   .cl-stabs::-webkit-scrollbar { display: none; }
   .cl-stabs button { flex: none; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 600; font-size: 13.5px; padding: 8px 10px; border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
   .cl-stabs button.on { color: var(--accent-ink, var(--accent)); border-bottom-color: var(--accent); }
@@ -625,7 +626,7 @@
   .cl-shead { display: flex; align-items: center; justify-content: space-between; margin: 6px -6px 2px; padding: 5px 16px; background: var(--card-2); font-size: 13px; font-weight: 600; color: var(--muted); }
   .cl-shead button { border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; padding: 0; }
   .cl-shead button:hover { color: var(--accent-ink, var(--accent)); }
-  .cl-partners { display: flex; gap: 4px; overflow-x: auto; padding: 6px 2px; scrollbar-width: thin; }
+  .cl-partners { user-select: none; display: flex; gap: 4px; overflow-x: auto; padding: 6px 2px; scrollbar-width: thin; }
   .cl-partners.wrap { flex-wrap: wrap; overflow: visible; }
   .cl-pt { flex: none; width: 70px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px; border-radius: 12px; color: var(--text); text-decoration: none; }
   .cl-pt:hover { background: var(--card-2); text-decoration: none; }
