@@ -65,6 +65,9 @@ test('/api/live: свои чаты — с сообщением, чужие — �
   try {
     assert.ok(await until(() => s2.events.some((e) => e.type === 'hello') && s3.events.some((e) => e.type === 'hello')), 'поток открылся');
     const dm = (await send(op1, 'POST', '/api/chat/dm', { user_id: await uid('op2') })).json().channel;
+    // создание лички само шлёт событие списка — дожидаемся его и считаем только то, что придёт после сообщения
+    await until(() => s2.events.some((e) => e.type === 'list' && e.channel === dm), 1000);
+    const listBefore = s2.events.filter((e) => e.type === 'list' && e.channel === dm).length;
     const id = (await send(op1, 'POST', `/api/chat/${encodeURIComponent(dm)}`, { body: 'привет по потоку', mentions: [await uid('op2')] })).json().id;
     assert.ok(await until(() => s2.events.some((e) => e.type === 'new_msg' && e.message?.id === id)), 'op2 получил сообщение с содержимым');
     const ev = s2.events.find((e) => e.type === 'new_msg' && e.message?.id === id);
@@ -72,6 +75,6 @@ test('/api/live: свои чаты — с сообщением, чужие — �
     assert.ok(await until(() => s2.events.some((e) => e.scope === 'notify')), 'упоминание — событие колокольчика');
     await new Promise((r) => setTimeout(r, 300));
     assert.ok(!s3.events.some((e) => e.channel === dm), 'чужая личка op3 не приходит');
-    assert.ok(!s2.events.some((e) => e.type === 'list' && e.channel === dm), 'новое сообщение не дублируется событием списка');
+    assert.equal(s2.events.filter((e) => e.type === 'list' && e.channel === dm).length, listBefore, 'новое сообщение не дублируется событием списка');
   } finally { s2.close(); s3.close(); }
 });
