@@ -3,6 +3,11 @@
   import { app, has } from '../lib/state.svelte';
   import { api as api, ApiError } from '../lib/api';
   import { onDestroy } from 'svelte';
+  import { flip } from 'svelte/animate';
+  import { crossfade, fade } from 'svelte/transition';
+  import { cubicOut } from 'svelte/easing';
+  // кандидат перешёл на другой этап — карточка «перелетает» в новую колонку, остальные плавно сдвигаются (FLIP)
+  const [send, receive] = crossfade({ duration: 320, easing: cubicOut, fallback: (node) => fade(node, { duration: 140 }) });
   import Modal from '../components/Modal.svelte';
   import { confirmBox } from '../lib/dialog.svelte';
   import { onHireChange } from './live.svelte';
@@ -498,7 +503,7 @@
           <h3 class="colh">{hn(s)}<b>{cardsOf(s.id).length}</b></h3>
           <div class="cards">
           {#each cardsOf(s.id) as c (c.id)}
-            <div class="kwrap">
+            <div class="kwrap" in:receive={{ key: c.id }} out:send={{ key: c.id }} animate:flip={{ duration: 260, easing: cubicOut }}>
             {#if canRemove(c)}<button class="kx" title={uz() ? 'Vakansiyadan olib tashlash' : 'Убрать из вакансии'} aria-label={`${uz() ? 'Vakansiyadan olib tashlash' : 'Убрать из вакансии'}: ${fullName(c)}`} onclick={() => askRemove(c)}>×</button>{/if}
             <button class="kc" class:mine={awaitsMe(c)} draggable={canMove} ondragstart={(e) => e.dataTransfer?.setData('text/plain', `${c.id}:${c.col}`)} onclick={() => cardClick(c)}>
               <span class="who"><span class="ava sm" style:background={tint(c.applicant_id)}>{initials(c)}{#if photoUrl(c)}<img class="avatar-photo" src={photoUrl(c)} alt="" onerror={(e) => { (e.currentTarget as HTMLImageElement).remove(); }} />{/if}</span><b>{fullName(c)}</b></span>

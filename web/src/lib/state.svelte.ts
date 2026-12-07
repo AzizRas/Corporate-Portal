@@ -1,3 +1,4 @@
+import { tick } from 'svelte';
 import { api } from './api';
 import { applyDensity } from './density';
 
@@ -60,10 +61,27 @@ export const colleaguePreview = $state<{ id: number | null }>({ id: null });
 export function openColleague(id: number) {
   colleaguePreview.id = id;
 }
+/* Смена экрана с анимацией (View Transitions), как в Telegram и iOS: другой раздел — содержимое мягко всплывает,
+   шаг вглубь (чат на телефоне, карточка кандидата) — въезжает справа, назад — уезжает вправо. Переключение между
+   чатами на компьютере и смена только параметров (?message=…) — без анимации, чтобы ничего не мельтешило. */
+type Nav = 'section' | 'forward' | 'back';
+const parts = (r: string) => r.split('?')[0].split('/').filter(Boolean);
+function navKind(from: string, to: string): Nav | null {
+  const a = parts(from), b = parts(to);
+  if (a.join('/') === b.join('/')) return null;
+  if (a[0] !== b[0]) return 'section';
+  if (a[0] === 'chat' && !window.matchMedia('(max-width: 880px)').matches) return null;
+  return b.length > a.length ? 'forward' : b.length < a.length ? 'back' : null;
+}
 window.addEventListener('hashchange', () => {
-  colleaguePreview.id = null;
-  app.route = location.hash.slice(1) || '/';
-  window.scrollTo(0, 0);
+  const next = location.hash.slice(1) || '/', kind = navKind(app.route, next);
+  const apply = () => { colleaguePreview.id = null; app.route = next; window.scrollTo(0, 0); };
+  const doc = document as Document & { startViewTransition?: (cb: () => Promise<void> | void) => { finished: Promise<void> } };
+  if (!kind || !doc.startViewTransition || document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { apply(); return; }
+  document.documentElement.dataset.nav = kind;
+  try {
+    doc.startViewTransition(async () => { apply(); await tick(); }).finished.finally(() => { delete document.documentElement.dataset.nav; });
+  } catch { delete document.documentElement.dataset.nav; apply(); }
 });
 export const go = (p: string) => { location.hash = p; };
 
