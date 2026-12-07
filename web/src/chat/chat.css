@@ -495,3 +495,6 @@ button.ch-fwd.link:hover { text-decoration: underline; }
 @keyframes qr-grow { from { opacity: 0; scale: 1 .3; } }
 @media (hover: none) { .ch-qr { display: none; } }
 @media (prefers-reduced-motion: reduce) { .ch-qr-list { animation: none; } }
+/* упоминание — ссылка на профиль */
+.ch-body a.mn { text-decoration: none; cursor: pointer; transition: background-color var(--dur-2) var(--ease-out); }
+.ch-body a.mn:hover { background: color-mix(in srgb, var(--accent) 28%, transparent); }

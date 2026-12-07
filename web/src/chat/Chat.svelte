@@ -167,6 +167,9 @@
   const label = (c: any) => (app.lang === 'uz' ? c.name_uz : c.name_ru);
   const cur = $derived(channels.find((c) => c.id === channel));
   const byId = $derived(new Map(people.map((p) => [p.id, p])));
+  // «@Имя Фамилия» в тексте → человек: щелчок открывает его профиль, как в Telegram
+  const byMention = $derived(new Map(people.map((p) => ['@' + String(p.name ?? '').replace(/\s+/g, ' '), p.id as number])));
+  const mnId = (s: string) => byMention.get(s.replace(/\s+/g, ' ')) ?? 0;
   const archived = $derived(!!cur?.archived);
   // в канале пишут владелец и админы, подписчики — только комментарии
   // канал как в Telegram: посты слева, без аватаров и имён (подпись автора — если включена в настройках)
@@ -1122,7 +1125,25 @@
       const top = box?.getBoundingClientRect().top ?? 0;
       qrDown = el.getBoundingClientRect().bottom - top < 250;
       qrFor = id;
-    }, 260);
+    }, 160);
+  }
+  function qrWheel(node: HTMLElement, id: number) {
+    let mid = id;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.deltaY) return;
+      e.preventDefault();
+      clearTimeout(qrT);
+      if (qrFor !== mid) {
+        const top = box?.getBoundingClientRect().top ?? 0;
+        qrDown = node.getBoundingClientRect().bottom - top < 250;
+        qrFor = mid;
+        return;
+      }
+      const list = node.querySelector<HTMLElement>('.ch-qr-list');
+      if (list) list.scrollBy({ top: e.deltaY, behavior: 'smooth' });   // и над самой кнопкой, и над столбиком
+    };
+    node.addEventListener('wheel', onWheel, { passive: false });
+    return { update(n: number) { mid = n; }, destroy() { node.removeEventListener('wheel', onWheel); } };
   }
   function qrLeave() { clearTimeout(qrT); qrT = setTimeout(() => (qrFor = 0), 220); }
   function qrPick(m: any, em: string) { clearTimeout(qrT); qrFor = 0; void react(m, em); }
@@ -1220,7 +1241,7 @@
             <div class="ch-bub" class:sticker-bubble={!!m.sticker} use:reacts={m.reactions}>
               {#if !reactOff && m.id > 0 && !selecting && !m.system}
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
-                <div class="ch-qr" class:open={qrFor === m.id} class:down={qrFor === m.id && qrDown} onmouseenter={(e) => qrEnter(e, m.id)} onmouseleave={qrLeave}>
+                <div class="ch-qr" use:qrWheel={m.id} class:open={qrFor === m.id} class:down={qrFor === m.id && qrDown} onmouseenter={(e) => qrEnter(e, m.id)} onmouseleave={qrLeave}>
                   {#if qrFor === m.id}
                     <div class="ch-qr-list" role="menu" aria-label={wt('ch_more_reacts')}>{#each QR_ALL as em (em)}<button type="button" role="menuitem" title={em} onclick={() => qrPick(m, em)}>{em}</button>{/each}</div>
                   {/if}
@@ -1492,7 +1513,7 @@
 </dialog>
 {#if mediaTab && channel}<ChatMedia channel={channel} start={mediaTab} onclose={() => (mediaTab = null)} onjump={(id) => { mediaTab = null; showInfo = false; void jump(id); }} onphotos={(items, i) => openGallery(items, i)} />{/if}
 
-{#snippet richText(nodes: RichNode[])}{#each nodes as n}{#if n.t === 'text'}{n.s}{:else if n.t === 'url'}<a class="ch-link" href={n.href} target={internalRoute(n.href ?? n.s) ? undefined : '_blank'} rel="noopener noreferrer" onclick={(e) => openLink(e, n.href ?? n.s)}>{n.s}</a>{:else if n.t === 'mn'}<span class="mn">{n.s}</span>{:else if n.t === 'code'}<code class="ch-code">{n.s}</code>{:else if n.t === 'pre'}<pre class="ch-pre">{n.s}</pre>{:else if n.t === 'b'}<b>{@render richText(n.c)}</b>{:else if n.t === 'i'}<i>{@render richText(n.c)}</i>{:else if n.t === 's'}<s>{@render richText(n.c)}</s>{:else if n.t === 'spoiler'}<span class="ch-spoiler" role="button" tabindex="0" title={wt('ch_fmt_spoiler')} onclick={(e) => e.currentTarget.classList.add('open')} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.currentTarget.classList.add('open'); }}>{@render richText(n.c)}</span>{/if}{/each}{/snippet}
+{#snippet richText(nodes: RichNode[])}{#each nodes as n}{#if n.t === 'text'}{n.s}{:else if n.t === 'url'}<a class="ch-link" href={n.href} target={internalRoute(n.href ?? n.s) ? undefined : '_blank'} rel="noopener noreferrer" onclick={(e) => openLink(e, n.href ?? n.s)}>{n.s}</a>{:else if n.t === 'mn'}{@const uid = mnId(n.s)}{#if uid}<a class="mn" href="#/people/{uid}?tab=profile" onclick={(e) => { e.preventDefault(); e.stopPropagation(); infoUser = uid; showInfo = true; }}>{n.s}</a>{:else}<span class="mn">{n.s}</span>{/if}{:else if n.t === 'code'}<code class="ch-code">{n.s}</code>{:else if n.t === 'pre'}<pre class="ch-pre">{n.s}</pre>{:else if n.t === 'b'}<b>{@render richText(n.c)}</b>{:else if n.t === 'i'}<i>{@render richText(n.c)}</i>{:else if n.t === 's'}<s>{@render richText(n.c)}</s>{:else if n.t === 'spoiler'}<span class="ch-spoiler" role="button" tabindex="0" title={wt('ch_fmt_spoiler')} onclick={(e) => e.currentTarget.classList.add('open')} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.currentTarget.classList.add('open'); }}>{@render richText(n.c)}</span>{/if}{/each}{/snippet}
 
 {#if pinAsk}
   <div class="ch-modal-back" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) pinAsk = null; }}>
