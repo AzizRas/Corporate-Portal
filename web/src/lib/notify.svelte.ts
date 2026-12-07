@@ -2,6 +2,7 @@
 import { api } from './api';
 import { app } from './state.svelte';
 import { st } from './s18n';
+import { live, onLive, startLive } from './live.svelte';
 
 export const notif = $state({ prefs: null as null | { quiet_from: string | null; quiet_to: string | null }, chat: {} as Record<string, { n: number; mentions: number; muted?: boolean; marked?: boolean }>, chat_total: 0, inbox_todo: 0, items: [] as any[], unread: 0, toasts: [] as { id: number; title: string; body: string; link: string | null }[] });
 let seen = 0, started = false, timer: ReturnType<typeof setInterval> | undefined, baseTitle = document.title;
@@ -41,11 +42,31 @@ async function tick() {
     document.title = n ? `(${n}) ${baseTitle}` : baseTitle;
   } catch { /* временно нет связи */ }
 }
+// пересчёт по событиям потока: пачку событий (несколько сообщений подряд) схлопываем в один запрос
+let soon: ReturnType<typeof setTimeout> | undefined;
+function tickSoon(ms = 350) { clearTimeout(soon); soon = setTimeout(() => { void tick(); }, ms); }
+const meId = () => app.user?.id;
 export function startNotify() {
   if (timer) return;
+  startLive();
   tick();
-  timer = setInterval(() => { if (!document.hidden) tick(); }, 8000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+  onLive('notify', () => tickSoon(0));
+  onLive('chat', (ev) => {
+    if (ev.type === 'resync') { tickSoon(0); return; }
+    // счётчик непрочитанного меняют новые и удалённые сообщения, прочтение мной (и в другой вкладке), очистка
+    const open = !document.hidden && decodeURIComponent(location.hash.replace(/^#\/chat\//, '').split('?')[0]) === ev.channel;
+    if (ev.type === 'new_msg' && ev.message && !ev.thread_id && ev.message.user_id !== meId() && !ev.message.system && !open) {
+      // сразу +1 в списке, точное число — запросом следом
+      const c = notif.chat[ev.channel!] ?? { n: 0, mentions: 0 };
+      const mention = Array.isArray(ev.message.mentions) && ev.message.mentions.includes(meId());
+      notif.chat[ev.channel!] = { ...c, n: c.n + 1, mentions: c.mentions + (mention ? 1 : 0), marked: false };
+      tickSoon(1500);
+    } else if (ev.type === 'read' && ev.userId === meId() && !ev.thread_id) tickSoon(100);
+    else if (ev.type === 'del_msg' || ev.type === 'cleared' || ev.type === 'list') tickSoon(1500);
+  });
+  // страховка на случай, если поток недоступен (прокси режет SSE): редкий опрос, пока соединения нет
+  timer = setInterval(() => { if (!document.hidden && !live.connected) tick(); }, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tickSoon(0); });
 }
 export const refreshNotify = tick;
 export async function markRead(ids?: number[]) {

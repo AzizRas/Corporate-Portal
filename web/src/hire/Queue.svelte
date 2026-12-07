@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { live } from '../lib/live.svelte';
   import { onMount } from 'svelte';
   import { api, ApiError } from '../lib/api';
   import { app } from '../lib/state.svelte';
@@ -108,7 +109,7 @@
 
   onMount(() => {
     void refresh();
-    const timer = setInterval(() => { if (!busy) void refresh(); }, 60_000);
+    const timer = setInterval(() => { if (!busy && !live.connected) void refresh(); }, 60_000);
     return () => clearInterval(timer);
   });
   onHireChange(() => { if (!busy) void refresh(); });

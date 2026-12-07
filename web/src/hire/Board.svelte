@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { live } from '../lib/live.svelte';
   import { app, has } from '../lib/state.svelte';
   import { api as api, ApiError } from '../lib/api';
   import { onDestroy } from 'svelte';
@@ -89,7 +90,7 @@
   // live: reload on any hiring change unless a form is open here (it would lose what is typed); the 30 s timer catches up after
   const idle = () => !panel && !removing && !reject && !gm && !sub && !lateNote && !adding && !closing && !ask;
   onHireChange(() => { if (idle()) void load(); });
-  const timer = setInterval(() => { if (idle()) load(); }, 30000);
+  const timer = setInterval(() => { if (idle() && !live.connected) load(); }, 30000);   // только если поток событий оборвался
   onDestroy(() => { aiDestroyed = true; clearInterval(timer); dismiss(undoToast); });
   async function loadAiReviews() {
     const result = await api.get<{ reviews: ReviewRow[] }>(`/api/hire/vacancies/${id}/ai-reviews`);

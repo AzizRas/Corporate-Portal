@@ -36,6 +36,7 @@
   import ThreadPanel from './ThreadPanel.svelte';
   import RepliesView from './RepliesView.svelte';
   import { fitMenu } from '../lib/fit';
+  import { live, startLive, useLive, type LiveEvent } from '../lib/live.svelte';
   import Scheduled from './Scheduled.svelte';
   import type { VoiceItem } from './voice.svelte';
   import { canRecord, startRecording, uploadWithProgress, type Recording } from './recorder';
@@ -75,8 +76,6 @@
   let recording: Recording | null = $state(null), recMs = $state(0), recLevel = $state(0), recTimer: ReturnType<typeof setInterval> | null = null;
   let mediaTab: string | null = $state(null);
   const MAX_FILES = 10;
-  let eventSource: EventSource | null = null;
-  let listEventSource: EventSource | null = null;
   // кто печатает в чатах списка (канал → пользователь → имя и время): превью «печатает…» видно и в закрытых чатах
   let listTypers: Record<string, Record<number, { name: string; at: number }>> = $state({});
   const listTyping = $derived(Object.fromEntries(Object.entries(listTypers).map(([ch, v]) => [ch, Object.values(v).map((x) => x.name)]).filter(([, v]) => v.length)) as Record<string, string[]>);
@@ -154,7 +153,7 @@
   let lcTimer: ReturnType<typeof setTimeout> | null = null, lcAgain = false;
   function loadChannelsSoon() {
     if (lcTimer) { lcAgain = true; return; }
-    void loadChannels().catch(() => {}); void refreshNotify();
+    void loadChannels().catch(() => {});
     lcTimer = setTimeout(() => { lcTimer = null; if (lcAgain) { lcAgain = false; loadChannelsSoon(); } }, 800);
   }
   loadChannels();
@@ -318,22 +317,39 @@
     if (m.user_id !== meId()) scheduleRead(m.id);
   }
 
-  function setupSSE() {
-    if (eventSource) { eventSource.close(); eventSource = null; }
-    if (!channel) return;
-    try {
-      eventSource = new EventSource(`/api/chat/${encodeURIComponent(channel)}/stream`);
-      eventSource.onmessage = async (e) => {
-        try {
-          const ev = JSON.parse(e.data);
-          if (ev.type === 'typing') {
-            if (ev.userId !== app.user?.id) typers = { ...typers, [ev.userId]: { name: ev.name ?? '', at: Date.now() } };
-            return;
-          }
-          applyEvent(ev);
-        } catch { /* ping or comment */ }
-      };
-    } catch { /* sse fallback to timer */ }
+  /* События — из единого потока вкладки (/api/live): открытый чат, список, «печатает», «Ответы». Отдельных соединений нет. */
+  function onLiveChat(ev: LiveEvent) {
+    if (ev.type === 'resync') { void poll(false); void loadChannels(); void loadReplies(); void loadMembers(); void loadPins(); return; }
+    if (ev.type === 'replies') { void loadReplies(); if (untrack(() => isReplies)) repliesBump++; return; }
+    if (ev.type === 'typing') {
+      if (ev.userId === app.user?.id || !ev.channel) return;
+      listTypers = { ...listTypers, [ev.channel]: { ...(listTypers[ev.channel] ?? {}), [ev.userId]: { name: ev.name ?? '', at: Date.now() } } };
+      if (ev.channel === channel) typers = { ...typers, [ev.userId]: { name: ev.name ?? '', at: Date.now() } };
+      return;
+    }
+    if (ev.type === 'list') {
+      loadChannelsSoon();
+      // пришло сообщение — набор в этом чате закончен
+      if (ev.channel && listTypers[ev.channel]) { const t = { ...listTypers }; delete t[ev.channel]; listTypers = t; }
+      return;
+    }
+    if (ev.type === 'new_msg' && ev.channel && !ev.thread_id) patchList(ev.channel, ev.message);
+    if (ev.channel === channel) applyEvent(ev);
+  }
+  useLive('chat', onLiveChat);
+  // новое сообщение обновляет ряд в списке прямо из события, как в Telegram, — без перезапроса всего списка
+  function patchList(ch: string, m: any) {
+    const i = channels.findIndex((c) => c.id === ch);
+    if (i < 0 || !m) { loadChannelsSoon(); return; }
+    const f = m.files?.[0] ?? m.file, n = m.files?.length ?? (m.file ? 1 : 0), mime = f?.mime ?? '';
+    const kind = m.sticker ? 'sticker' : m.system ? 'system' : m.poll ? 'poll' : f?.voice ? 'voice' : n > 1 ? 'album'
+      : f ? (/^image\//.test(mime) ? 'photo' : /^video\//.test(mime) ? 'video' : /^audio\//.test(mime) ? 'audio' : 'file') : 'text';
+    const c = channels[i];
+    channels[i] = { ...c, last_at: m.created_at, last_body: m.sticker ? '🖼 Стикер' : m.body ?? null, last_user_id: m.user_id, last_kind: kind,
+      last_system: m.system ?? null, last_file: f?.name ?? null, last_files: n,
+      // личный архив: новое сообщение от другого возвращает незаглушённый чат в список (как на сервере)
+      in_archive: c.in_archive && (c.muted || m.user_id === app.user?.id) };
+    if (listTypers[ch]?.[m.user_id]) { const t = { ...listTypers, [ch]: { ...listTypers[ch] } }; delete t[ch][m.user_id]; listTypers = t; }
   }
 
   // число участников берём у сервера: подписчики канала получают только список админов, у общих каналов списка нет вовсе
@@ -375,7 +391,7 @@
       void tick().then(() => { if (!box) return; if (hit.bottom) box.scrollTop = box.scrollHeight; else box.scrollTop = hit.top; onListScroll(); });
       void poll(false, true);
     } else void poll(true);
-    void loadPins(); setupSSE();
+    void loadPins();
   });
   $effect(() => { cur?.id; if (cur) loadMembers(); });
   // как в Telegram Desktop: открыл чат — можно сразу печатать, без щелчка по полю (на телефоне не трогаем — вылезла бы клавиатура)
@@ -472,28 +488,16 @@
     document.addEventListener('dblclick', onDoubleClick);
     document.addEventListener('contextmenu', onContextMenu);
     document.addEventListener('click', onDocumentClick);
-    try {
-      listEventSource = new EventSource('/api/chat/stream');
-      listEventSource.onmessage = (e) => {
-        try {
-          const ev = JSON.parse(e.data);
-          if (ev.type === 'replies') { void loadReplies(); if (untrack(() => isReplies)) repliesBump++; }
-          else if (ev.type === 'typing') { if (ev.userId !== app.user?.id) listTypers = { ...listTypers, [ev.channel]: { ...(listTypers[ev.channel] ?? {}), [ev.userId]: { name: ev.name ?? '', at: Date.now() } } }; }
-          else if (ev.channel) {
-            loadChannelsSoon();
-            // пришло сообщение — набор в этом чате закончен
-            if (listTypers[ev.channel]) { const t = { ...listTypers }; delete t[ev.channel]; listTypers = t; }
-          }
-        } catch { /* ping or comment */ }
-      };
-    } catch { /* channel list still refreshes when the chat page opens */ }
-    const t = setInterval(() => { if (!document.hidden && (!eventSource || eventSource.readyState === EventSource.CLOSED)) poll(); }, 3500);
+    startLive();
+    const t = setInterval(() => { if (!document.hidden && !live.connected) poll(); }, 3500);   // только пока поток оборван
     const ty = setInterval(() => { const now = Date.now(); if (Object.values(typers).some((v) => now - v.at >= 6000)) typers = Object.fromEntries(Object.entries(typers).filter(([, v]) => now - v.at < 6000));
       if (Object.values(listTypers).some((u) => Object.values(u).some((v) => now - v.at >= 6000)))
         listTypers = Object.fromEntries(Object.entries(listTypers).map(([ch, u]) => [ch, Object.fromEntries(Object.entries(u).filter(([, v]) => now - v.at < 6000))]).filter(([, u]) => Object.keys(u).length)); }, 1500);
     const onMq = () => (narrow = !!narrowMq?.matches);
     narrowMq?.addEventListener('change', onMq);
-    const c = setInterval(() => { if (!document.hidden) { loadChannels(); loadMembers(); } }, 20000);
+    // сообщения приходят потоком; таймер нужен для «в сети» у собеседников — раз в минуту, а без потока — как раньше, каждые 20 с
+    let cn = 0;
+    const c = setInterval(() => { if (document.hidden) return; cn++; if (!live.connected || cn % 3 === 0) { loadChannels(); loadMembers(); } }, 20000);
     void loadFolders(); void loadReplies();
     // на телефоне: потянуть сообщение влево — ответить на него (как в Telegram)
     let sw: { row: HTMLElement; m: any; x: number; y: number; dx: number; lock: 'h' | 'v' | null } | null = null;
@@ -618,7 +622,7 @@
     document.addEventListener('click', onClickCapture, true);
     return () => { document.removeEventListener('touchstart', onTouchStart); document.removeEventListener('touchmove', onTouchMove); document.removeEventListener('touchend', onTouchEnd); document.removeEventListener('touchcancel', onTouchEnd);
       document.removeEventListener('visibilitychange', onVis); document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onEsc, true); document.removeEventListener('keydown', onType); document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); document.removeEventListener('click', onClickCapture, true);
-      clearInterval(t); clearInterval(c); clearInterval(ty); narrowMq?.removeEventListener('change', onMq); document.removeEventListener('dblclick', onDoubleClick); document.removeEventListener('contextmenu', onContextMenu); document.removeEventListener('click', onDocumentClick); document.removeEventListener('selectionchange', onSelChange); if (eventSource) eventSource.close(); if (listEventSource) listEventSource.close(); };
+      clearInterval(t); clearInterval(c); clearInterval(ty); narrowMq?.removeEventListener('change', onMq); document.removeEventListener('dblclick', onDoubleClick); document.removeEventListener('contextmenu', onContextMenu); document.removeEventListener('click', onDocumentClick); document.removeEventListener('selectionchange', onSelChange); };
   });
 
   async function older() {
