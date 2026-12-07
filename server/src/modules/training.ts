@@ -188,7 +188,7 @@ async function autoDone(userId: number, seedKey: string) {
 /* ============================== значки ============================== */
 /** Значки стажёра (идея «уровни и значки»): считаются из прогресса, без своей таблицы. at — когда получен (если известно).
  *  Порядок — как их обычно получают по плану. Рейтинга и сравнения с другими нет. */
-export function badgesOf(rows: any[], x: { behind: number; cleared: boolean; ready: boolean; trainerBest: number }) {
+export function badgesOf(rows: any[], x: { behind: number; cleared: boolean; ready: boolean; trainerBest: number; pulseAt?: string | null }) {
   const done = (r: any) => r.status === 'done';
   const lastAt = (rs: any[]) => rs.filter(done).map((r) => r.done_at).filter(Boolean).sort((a: any, b: any) => +new Date(a) - +new Date(b)).pop() ?? null;
   const days = [...new Set(rows.map((r) => r.day))].sort((a, b) => a - b);
@@ -201,6 +201,7 @@ export function badgesOf(rows: any[], x: { behind: number; cleared: boolean; rea
   for (const a of ['crm', 'safety', 'product']) { const qz = quizzes(a); add(`area_${a}`, qz.length && qz.every((r) => done(r) && (r.score ?? 0) >= 90), lastAt(qz)); }
   const full = days.filter(dayDone);
   add('on_plan', full.length >= 3 && x.behind === 0);
+  add('feedback', !!x.pulseAt, x.pulseAt ?? null);
   add('half', rows.length && rows.filter(done).length * 2 >= rows.length);
   add('trainer', x.trainerBest >= 5);
   const exam = rows.filter((r) => r.kind === 'exam');
@@ -234,6 +235,24 @@ const cleanOpen = (v: unknown) => (Array.isArray(v) ? v : []).slice(0, 6).map((o
 function quizView(x: QuizQ, seed: number) {
   const perm = shuffled(x.o_ru.length, seed);
   return { q_ru: x.q_ru, q_uz: x.q_uz || x.q_ru, opts: perm.map((k) => ({ k, ru: x.o_ru[k], uz: x.o_uz[k] || x.o_ru[k] })) };
+}
+
+/* ============================== пульс-опрос и справочник ============================== */
+/** Дни плана (рабочие), на которые стажёру приходит пульс-опрос из 3 вопросов. */
+export const PULSE_DAYS = [3, 7, 30];
+/** Простая основа слова для поиска по-русски/по-узбекски: «вода» найдёт «воды», «водой». */
+export const stem = (w: string) => (w.length > 5 ? w.slice(0, -2) : w.length > 3 ? w.slice(0, -1) : w);
+export const searchStems = (qs: string) => [...new Set(qs.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2).map(stem))].slice(0, 6);
+const plainText = (md: string) => md.replace(/[#*_`>|\[\]()!-]+/g, ' ').replace(/\s+/g, ' ').trim();
+/** Кусок текста вокруг первого совпадения (для выдачи справочника). */
+export function snippetOf(text: string, stems: string[], len = 160): string {
+  const t = plainText(text);
+  if (!t) return '';
+  const low = t.toLowerCase();
+  const at = stems.map((s) => low.indexOf(s)).filter((i) => i >= 0).sort((a, b) => a - b)[0];
+  if (at === undefined) return t.length > len ? t.slice(0, len).trimEnd() + '…' : t;
+  const from = Math.max(0, at - 60), to = Math.min(t.length, from + len);
+  return (from > 0 ? '…' : '') + t.slice(from, to).trim() + (to < t.length ? '…' : '');
 }
 
 /* ============================== маршруты ============================== */
@@ -277,14 +296,16 @@ export async function trainingRoutes(app: FastifyInstance) {
               count(DISTINCT a.scenario_id)::int AS tried, count(DISTINCT a.scenario_id) FILTER (WHERE a.rating='best')::int AS best
          FROM trainer_attempts a JOIN trainer_scenarios s ON s.id=a.scenario_id AND s.active WHERE a.user_id=$1`, [u.id])).rows[0];
     const probation_end = (await q('SELECT ends_on FROM probations WHERE user_id=$1 ORDER BY ends_on DESC LIMIT 1', [u.id])).rows[0]?.ends_on ?? null;
-    const badges = badgesOf(rows, { behind: plan.behind, cleared: !!en.cleared_at, ready: last?.verdict === 'ready', trainerBest: tr.best });
+    const pulses = (await q('SELECT day,created_at FROM training_pulse WHERE user_id=$1 ORDER BY created_at', [u.id])).rows;
+    const pulseDue = plan.started ? PULSE_DAYS.find((d) => planDay >= d && !pulses.some((p) => p.day === d)) ?? null : null;
+    const badges = badgesOf(rows, { behind: plan.behind, cleared: !!en.cleared_at, ready: last?.verdict === 'ready', trainerBest: tr.best, pulseAt: pulses[0]?.created_at ?? null });
     return {
       ...base,
       course: { id: en.course_id, title_ru: en.c_title_ru, title_uz: en.c_title_uz, descr_ru: en.c_descr_ru, descr_uz: en.c_descr_uz },
       enrollment: { started_at: en.started_at, ready_at: en.ready_at, cleared_at: en.cleared_at, cleared_by: en.cleared_name, recommended_at: en.recommended_at, recommended_by: en.recommended_name, mentor: en.mentor_id ? { id: en.mentor_id, name: en.mentor_name } : null },
       progress: { total: sm.total, done: sm.done, pct: sm.pct, day: sm.day, days_total: sm.days_total },
       next: sm.next ? { id: sm.next.id, day: sm.next.day, kind: sm.next.kind, title_ru: sm.next.title_ru, title_uz: sm.next.title_uz } : null,
-      days, plan, readiness: last, trainer: tr, badges, probation_end: probation_end ? tzDate(new Date(probation_end)) : null,
+      days, plan, readiness: last, trainer: tr, badges, pulse: { due: pulseDue, done: pulses.map((p) => p.day) }, probation_end: probation_end ? tzDate(new Date(probation_end)) : null,
     };
   });
 
@@ -293,6 +314,50 @@ export async function trainingRoutes(app: FastifyInstance) {
     if (!c) return reply.code(404).send({ error: 'no_course' });
     await q('INSERT INTO enrollments(user_id,course_id) VALUES($1,$2) ON CONFLICT DO NOTHING', [req.user!.id, c.id]);
     return { ok: true };
+  });
+
+  /* ---------- пульс-опрос стажёра ---------- */
+  app.post('/api/training/pulse', auth, async (req, reply) => {
+    const u = req.user!, b = (req.body ?? {}) as { day?: number; answers?: unknown; comment?: string };
+    const day = num(b.day), answers = Array.isArray(b.answers) ? b.answers.map(Number) : [];
+    if (!PULSE_DAYS.includes(day) || answers.length !== 3 || answers.some((a) => !Number.isInteger(a) || a < 1 || a > 5)) return reply.code(400).send({ error: 'invalid' });
+    const en = await primaryEnrollment(u.id);
+    if (!en) return reply.code(404).send({ error: 'not_enrolled' });
+    const off = (await q('SELECT days_off FROM users WHERE id=$1', [u.id])).rows[0]?.days_off ?? [];
+    if (planDayOn(tzDate(new Date(en.started_at)), tzDate(), off) < day) return reply.code(409).send({ error: 'too_early' });
+    const comment = str(b.comment, 1000).trim(), low = answers.some((a) => a <= 2);
+    const r = await q(`INSERT INTO training_pulse(user_id,day,answers,comment,low) VALUES($1,$2,$3,$4,$5) ON CONFLICT (user_id,day) DO NOTHING RETURNING id`,
+      [u.id, day, JSON.stringify(answers), comment, low]);
+    if (!r.rows.length) return reply.code(409).send({ error: 'already' });
+    if (low) {   // низкая оценка — повод помочь: наставнику и HR сразу
+      const hr = (await q(`SELECT u.id FROM users u WHERE u.active AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='hr')`)).rows.map((x) => x.id);
+      const to = [...new Set([...(en.mentor_id ? [en.mentor_id] : []), ...hr])].filter((id) => id !== u.id);
+      if (to.length) await notify(to, 'training', `Стажёру нужна помощь: ${u.name}`, `Пульс-опрос дня ${day}: оценки ${answers.join(', ')} из 5.${comment ? ` «${comment.slice(0, 200)}»` : ''}`, `#/training/team/${u.id}`);
+    }
+    return { ok: true, low };
+  });
+
+  /* ---------- справочник: уроки, скрипты и ссылки моих курсов; открыт и после обучения ---------- */
+  app.get('/api/training/reference', auth, async (req) => {
+    const u = req.user!, qs = str((req.query as any)?.q, 200), stems = searchStems(qs);
+    const like = stems.map((s) => `%${s}%`);
+    // все слова должны встретиться в названии или тексте (на любом из языков)
+    const cond = (cols: string, from: number) => stems.map((_, i) => `(${cols}) ILIKE $${i + from}`).join(' AND ') || 'true';
+    const lessons = (await q(
+      `SELECT l.id,l.day,l.kind,l.title_ru,l.title_uz,l.body_ru,l.body_uz,l.link,l.video_url<>'' AS has_video,c.title_ru AS c_ru,c.title_uz AS c_uz
+         FROM lessons l JOIN courses c ON c.id=l.course_id AND c.active JOIN enrollments e ON e.course_id=c.id AND e.user_id=$1
+        WHERE l.active AND ${cond("l.title_ru||' '||l.title_uz||' '||l.body_ru||' '||l.body_uz", 2)}
+        ORDER BY l.day,l.sort,l.id LIMIT 60`, [u.id, ...like])).rows;
+    const scripts = (await q(
+      `SELECT id,title_ru,title_uz,model_ru,model_uz FROM trainer_scenarios
+        WHERE active AND model_ru<>'' AND ${cond("title_ru||' '||title_uz||' '||model_ru||' '||model_uz", 1)} ORDER BY sort,id LIMIT 30`, like)).rows;
+    const uz = u.lang === 'uz';
+    const items = [
+      ...lessons.map((l) => ({ type: 'lesson', id: l.id, title: (uz && l.title_uz) || l.title_ru, snippet: snippetOf((uz && l.body_uz) || l.body_ru, stems), day: l.day, kind: l.kind, has_video: l.has_video, course: (uz && l.c_uz) || l.c_ru })),
+      ...scripts.map((s) => ({ type: 'script', id: s.id, title: (uz && s.title_uz) || s.title_ru, snippet: snippetOf((uz && s.model_uz) || s.model_ru, stems, 220), text: (uz && s.model_uz) || s.model_ru })),
+      ...lessons.filter((l) => /^https?:\/\//.test(l.link)).map((l) => ({ type: 'link', id: l.id, title: (uz && l.title_uz) || l.title_ru, url: l.link, host: (() => { try { return new URL(l.link).host; } catch { return ''; } })() })),
+    ];
+    return { q: qs, stems, items };
   });
 
   /* ---------- урок ---------- */

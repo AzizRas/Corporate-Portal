@@ -12,7 +12,7 @@ const got = (b: { key: string; got: boolean }[]) => b.filter((x) => x.got).map((
 
 test('новый стажёр: ни одного значка, весь список с условиями', () => {
   const b = badgesOf([L(1, 'read', 'crm', null), L(1, 'quiz', 'crm', null)], base);
-  assert.deepEqual(b.map((x) => x.key), ['welcome', 'area_crm', 'area_safety', 'area_product', 'on_plan', 'half', 'trainer', 'exam', 'ready', 'line']);
+  assert.deepEqual(b.map((x) => x.key), ['welcome', 'area_crm', 'area_safety', 'area_product', 'on_plan', 'feedback', 'half', 'trainer', 'exam', 'ready', 'line']);
   assert.deepEqual(got(b), []);
 });
 
@@ -31,4 +31,10 @@ test('«Без опозданий» — от 3 полных дней и толь
   assert.ok(!got(badgesOf(rows.slice(0, 2), base)).includes('on_plan'));
   const all = got(badgesOf(rows, { behind: 0, cleared: true, ready: true, trainerBest: 5 }));
   for (const k of ['line', 'ready', 'trainer']) assert.ok(all.includes(k), k);
+});
+
+test('«Обратная связь» — после первого пульс-опроса, с его датой', () => {
+  const b = badgesOf([L(1, 'read', 'crm', null)], { ...base, pulseAt: '2026-12-05T10:00:00Z' });
+  assert.deepEqual(got(b), ['feedback']);
+  assert.equal(b.find((x) => x.key === 'feedback')!.at, '2026-12-05T10:00:00Z');
 });

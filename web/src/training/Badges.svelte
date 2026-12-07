@@ -3,6 +3,8 @@
   import { fmtDay } from '../lib/format';
   import { tt, lf, BADGE_LOOK } from './tr18n';
   import { T } from './store.svelte';
+  import { api } from '../lib/api';
+  import { app } from '../lib/state.svelte';
 
   // «Достижения» (макет 9): каждый пройденный день — уровень; значки получены / ещё нет и за что их дают.
   const me = $derived(T.me);
@@ -20,6 +22,15 @@
   const got = $derived(badges.filter((b) => b.got));
   // самый свежий значок с датой
   const fresh = $derived(got.filter((b) => b.at).sort((a, b) => +new Date(b.at!) - +new Date(a.at!))[0] ?? null);
+  // «Поделиться в чате группы» — сообщение в чат своего отдела (один раз на значок)
+  const ch = $derived(app.user?.dept_code ? `dept:${app.user.dept_code}` : null);
+  let shared = $state<string | null>(null), sharing = $state(false);
+  async function share() {
+    if (!fresh || !ch || sharing) return;
+    sharing = true;
+    try { await api.post(`/api/chat/${encodeURIComponent(ch)}`, { body: `🏅 ${tt('share_text', { t: tt(`b_${fresh.key}`) })}` }); shared = fresh.key; }
+    catch { /* нет права писать в чат — кнопка останется */ } finally { sharing = false; }
+  }
 </script>
 
 <a class="tr-back" href="#/training"><Icon name="back" inline /> {tt('back_plan')}</a>
@@ -29,8 +40,8 @@
 {:else}
   <section class="tr-lvlhero" aria-label={tt('your_path')}>
     <span class="muted small">{tt('your_path')}</span>
-    <h2>{tt('level_of', { n: level, m: days.length })}</h2>
-    <p class="small">{tt('level_hint')} {tt('badges_got', { n: got.length, m: badges.length })}{#if curTitle && me.next}{' '}{tt('level_now', { t: curTitle })}{/if}</p>
+    <h2>{tt('level_of', { n: level, m: days.length })}{#if curTitle && me.next}{' — «'}{curTitle}{'»'}{/if}</h2>
+    <p class="small">{tt('level_hint')} {tt('badges_got', { n: got.length, m: badges.length })}</p>
     <ol class="tr-lvlbar" aria-hidden="true">
       {#each days as d, i}<li class:ok={i < fullDays}>{#if i === fullDays}<i style:width={`${Math.round(curPart * 100)}%`}></i>{/if}</li>{/each}
     </ol>
@@ -41,6 +52,7 @@
     <section class="card tr-fresh">
       <span class="tr-badge-i lg tr-bc-{BADGE_LOOK[fresh.key]?.c ?? 'a'}" aria-hidden="true"><Icon name={BADGE_LOOK[fresh.key]?.icon ?? 'trophy'} /></span>
       <span><b>{tt('new_badge', { t: tt(`b_${fresh.key}`) })}</b><small class="muted">{tt(`bc_${fresh.key}`)} · {tt('got_on', { d: fmtDay(fresh.at!) })}</small></span>
+      {#if ch}<button class="btn tr-share" disabled={sharing || shared === fresh.key} onclick={share}>{shared === fresh.key ? tt('shared') : tt('share_group')}</button>{/if}
     </section>
   {/if}
 
