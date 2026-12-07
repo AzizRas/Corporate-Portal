@@ -4,6 +4,7 @@
   import { fmtDate } from '../lib/format';
   import { app } from '../lib/state.svelte';
   import Avatar from '../components/Avatar.svelte';
+  import UserCard from './UserCard.svelte';
   import { roleLabel } from '../lib/w18n';
   const amAdmin = $derived(!!app.user?.roles.includes('admin'));
   const uz = $derived(app.lang === 'uz');
@@ -12,6 +13,7 @@
   const ROLES = ['employee', 'newbie', 'mentor', 'senior', 'manager', 'head', 'hr', 'recruiter', 'accountant', 'editor', 'admin'];
   let users: any[] = $state([]), depts: any[] = $state([]), edit: any = $state(null), isNew = $state(false), msg = $state(''), tempPw = $state(''), q = $state('');
   let imp: any = $state(null);
+  let card: any = $state(null);   // карточка сотрудника как в мессенджере (имя, аватар, «Посмотреть профиль»)
   let profile: any = $state(null), deleteTarget: any = $state(null), deleting = $state(false), listError = $state('');
   async function runImport(commit: boolean) {
     imp.busy = true;
@@ -81,10 +83,10 @@
     <thead><tr><th>Таб.</th><th>ФИО</th><th>Должность</th><th>Отдел</th><th>Роли</th><th></th></tr></thead>
     <tbody>
       {#each shown as u (u.id)}
-        <tr style:opacity={u.active ? 1 : .5}><td>{u.tab_number ?? ''}</td><td><button type="button" class="u-who" title={uz ? 'Profilni ko‘rish' : 'Посмотреть профиль'} onclick={() => (profile = u)}><Avatar u={{ id: u.id, name: u.name, avatar_v: u.avatar_v }} size={36} /><span><b>{u.name}</b><span class="muted xs">{u.login}</span></span></button></td><td>{u.position}</td><td>{nodePath(u.node_id) || deptName(u.dept_id)}{#if u.employment === 'intern'} <span class="chip">стажёр</span>{/if}</td>
+        <tr style:opacity={u.active ? 1 : .5}><td>{u.tab_number ?? ''}</td><td><button type="button" class="u-who" title={uz ? 'Profilni ko‘rish' : 'Посмотреть профиль'} onclick={() => (card = u)}><Avatar u={{ id: u.id, name: u.name, avatar_v: u.avatar_v }} size={36} /><span><b>{u.name}</b><span class="muted xs">{u.login}</span></span></button></td><td>{u.position}</td><td>{nodePath(u.node_id) || deptName(u.dept_id)}{#if u.employment === 'intern'} <span class="chip">стажёр</span>{/if}</td>
           <td>{#each u.roles as r}<span class="chip u-ec1174f">{roleLabel(r)}</span>{/each}</td>
           <td><div class="row wrap">
-            <button class="btn sm" onclick={() => (profile = u)}>{uz ? 'Profilni ko‘rish' : 'Посмотреть профиль'}</button>
+            <button class="btn sm" onclick={() => (card = u)}>{uz ? 'Profilni ko‘rish' : 'Посмотреть профиль'}</button>
             <button class="btn sm" onclick={() => open(u)}>{uz ? 'Tahrirlash' : 'Править'}</button>
             {#if amAdmin && u.id !== app.user?.id}<button class="btn sm danger" disabled={deleting} onclick={() => (deleteTarget = u)}>{uz ? 'O‘chirish' : 'Удалить'}</button>{/if}
           </div></td>
@@ -94,6 +96,7 @@
   </table>
 </div>
 
+{#if card}<UserCard u={card} dept={nodePath(card.node_id) || deptName(card.dept_id)} manager={mgrName(card.manager_id)} onclose={() => (card = null)} onedit={() => open(card)} />{/if}
 {#if profile}
   <Modal onclose={() => (profile = null)}>
     <div class="u-phead"><Avatar u={{ id: profile.id, name: profile.name, avatar_v: profile.avatar_v }} size={64} /><h2>{profile.name}</h2></div>
