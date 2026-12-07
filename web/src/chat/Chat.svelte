@@ -421,6 +421,15 @@
     untrack(() => { threadFor = t; threadFocus = Number(p.get('comment')) || 0; });
   });
 
+  // ?info=1 — сразу открыть сведения о чате (из меню поиска: «Профиль», «Информация о группе»)
+  let infoFor = '';
+  $effect(() => {
+    const route = app.route, on = new URLSearchParams(route.split('?')[1] ?? '').get('info') === '1';
+    if (!on || !cur || infoFor === `${channel}|${route}`) return;
+    infoFor = `${channel}|${route}`;
+    untrack(() => { showInfo = true; });
+  });
+
   onMount(() => {
     const onDoubleClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
@@ -520,7 +529,7 @@
     const onVis = () => { if (!document.hidden && readPending) scheduleRead(readPending); };
     document.addEventListener('visibilitychange', onVis);
     // выделение рамкой: зажать на сообщении и вести вверх или вниз — отмечаются все сообщения по пути, как в Telegram
-    let drag: { start: number; y: number; add: boolean; base: number[]; moved: boolean } | null = null, swallow = false;
+    let drag: { start: number; x: number; y: number; add: boolean; base: number[]; moved: boolean; bub: HTMLElement | null } | null = null, swallow = false;
     // строка сообщения под курсором по вертикали: тянуть можно и сбоку от пузыря, и по пустому месту ленты
     const rowAtY = (y: number): number => {
       if (!box) return 0;
@@ -540,13 +549,20 @@
       if (!t || !box?.contains(t) || t.closest('a,button,input,textarea,select,video,audio,img,.ch-spoiler,.vp,.ch-acts,.ch-reacts,.poll')) return;
       const id = Number(t.closest<HTMLElement>('.ch-m[data-id]')?.dataset.id ?? 0) || rowAtY(e.clientY);
       if (!id || id < 0) return;
-      drag = { start: id, y: e.clientY, add: !sel.includes(id), base: [...sel], moved: false };
+      drag = { start: id, x: e.clientX, y: e.clientY, add: !sel.includes(id), base: [...sel], moved: false, bub: t.closest<HTMLElement>('.ch-bub') };
     };
     const onMove = (e: MouseEvent) => {
       if (!drag || !(e.buttons & 1)) { drag = null; return; }
       const id = rowAtY(e.clientY);
-      // внутри одного сообщения — обычное выделение текста; ушли на соседнее — режим выбора сообщений
-      if (!drag.moved && (!id || id === drag.start || Math.abs(e.clientY - drag.y) < 8)) return;
+      // внутри пузыря — обычное выделение текста; потянули мимо текста (с края ряда или вышли за пузырь) или ушли на соседнее —
+      // режим выбора сообщений, как в Telegram: так выбирается и одно сообщение
+      if (!drag.moved) {
+        if (!id || Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
+        if (id === drag.start && drag.bub) {
+          const r = drag.bub.getBoundingClientRect();
+          if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return;
+        }
+      }
       if (!drag.moved) { drag.moved = true; box?.classList.add('ch-dragsel'); }
       window.getSelection()?.removeAllRanges();
       e.preventDefault();
@@ -571,7 +587,7 @@
       if (sendMenu) { sendMenu = null; stopEsc(e); return; }
       if (delAsk) { delAsk = null; stopEsc(e); return; }
       // окна и меню со своим Esc (сведения, медиа, пересылка, удаление, галерея, меню чата, эмодзи, подтверждения) закрываются сами
-      if (document.querySelector('dialog[open], [aria-modal="true"], [role="menu"], .ch-read-pop, .ep, .tr-layer, .cl-archhead')) return;
+      if (document.querySelector('dialog[open], [aria-modal="true"], [role="menu"], .ch-read-pop, .ep, .tr-layer, .cl-archhead, .cl-stabs')) return;
       if (threadFor) { threadFor = null; stopEsc(e); return; }
       if (pinsOpen) { pinsOpen = false; stopEsc(e); return; }
       if (recording) { cancelVoice(); stopEsc(e); return; }

@@ -79,7 +79,7 @@ const ru: Record<string, string> = {
   ch_invite_hint: 'Любой сотрудник, у кого есть ссылка, сможет вступить в группу.', ch_invite_hint_channel: 'Любой сотрудник, у кого есть ссылка, сможет подписаться на канал.',
   ch_invite_join: 'Вступить в группу', ch_invite_limit: 'Лимит участников', ch_invite_name: 'Название ссылки', ch_invite_name_ph: 'Например: для новичков', ch_invite_new: 'Создать новую ссылку',
   ch_invite_revoke: 'Отозвать ссылку', ch_invite_revoked: 'Ссылка отозвана', ch_invite_ttl: 'Срок действия', ch_invite_until: 'до {t}', ch_invite_uses: 'вступили: {n}', ch_invites: 'Пригласительные ссылки',
-  ch_jump_date: 'Перейти к дате', ch_link_copied: 'Ссылка скопирована', ch_never: 'Без ограничения', ch_no_msgs_found: 'Сообщений не найдено', ch_open_channel: 'Открыть канал', ch_open_group: 'Открыть группу',
+  ch_jump_date: 'Перейти к дате', ch_link_copied: 'Ссылка скопирована', ch_never: 'Без ограничения', ch_no_msgs_found: 'Сообщений не найдено',
   ch_request_cancel: 'Отменить заявку', ch_request_join: 'Подать заявку', ch_request_sent: 'Заявка отправлена. Как только администратор её одобрит, чат появится в списке.', ch_requests_n: 'Заявки на вступление: {n}',
   ch_reset: 'Сбросить', ch_show_more: 'Показать ещё', ch_subscribe: 'Подписаться', ch_ttl_1d: '1 день', ch_ttl_1h: '1 час', ch_ttl_30d: '30 дней', ch_ttl_7d: '7 дней', ch_unlimited: 'Без лимита',
   ch_you_short: 'Вы', ch_leave_channel: 'Покинуть канал', ch_invite_by_request: 'по заявкам', ch_pick_chat: 'Выберите, кому хотели бы написать', ch_sys_joined: '{names} вступил(а) по ссылке',
@@ -103,6 +103,7 @@ const ru: Record<string, string> = {
   ch_sent: 'Отправлено', ch_replies: 'Ответы', ch_replies_sub: 'Ответы на ваши комментарии', ch_replies_empty: 'Когда на ваш комментарий к посту канала ответят, ответ появится здесь.', ch_view_in_chat: 'Открыть в обсуждении',
   ch_shared_media: 'Общие медиа', ch_rm_no_photo: 'Здесь пока нет фото', ch_rm_no_video: 'Здесь пока нет видео', ch_rm_no_file: 'Здесь пока нет файлов', ch_rm_no_audio: 'Здесь пока нет аудио', ch_rm_no_voice: 'Здесь пока нет голосовых', ch_rm_no_link: 'Здесь пока нет ссылок',
   ch_st_chats: 'Чаты', ch_st_channels: 'Каналы', ch_partners: 'Собеседники', ch_recent: 'Недавние', ch_clear_recent: 'Очистить', ch_show_less: 'Свернуть', ch_search_hint: 'Ищите чаты, людей, сообщения, фото и файлы',
+  ch_open_new_window: 'Открыть в новом окне', ch_remove_recent: 'Убрать из недавних', ch_remove_partner: 'Убрать из собеседников', ch_clear_all: 'Очистить всё', ch_partners_off: 'Убрать всех и отключить', ch_partners_off_q: 'Скрыть список «Собеседники» в поиске?', ch_clear_recent_q: 'Очистить историю поиска?',
 };
 
 const uz: Record<string, string> = {
@@ -186,7 +187,7 @@ const uz: Record<string, string> = {
   ch_invite_hint: 'Havolasi bor istalgan xodim guruhga qo‘shila oladi.', ch_invite_hint_channel: 'Havolasi bor istalgan xodim kanalga obuna bo‘la oladi.',
   ch_invite_join: 'Guruhga qo‘shilish', ch_invite_limit: 'A’zolar limiti', ch_invite_name: 'Havola nomi', ch_invite_name_ph: 'Masalan: yangi xodimlar uchun', ch_invite_new: 'Yangi havola yaratish',
   ch_invite_revoke: 'Havolani bekor qilish', ch_invite_revoked: 'Havola bekor qilingan', ch_invite_ttl: 'Amal qilish muddati', ch_invite_until: '{t} gacha', ch_invite_uses: 'qo‘shildi: {n}', ch_invites: 'Taklif havolalari',
-  ch_jump_date: 'Sanaga o‘tish', ch_link_copied: 'Havola nusxalandi', ch_never: 'Cheklovsiz', ch_no_msgs_found: 'Xabar topilmadi', ch_open_channel: 'Kanalni ochish', ch_open_group: 'Guruhni ochish',
+  ch_jump_date: 'Sanaga o‘tish', ch_link_copied: 'Havola nusxalandi', ch_never: 'Cheklovsiz', ch_no_msgs_found: 'Xabar topilmadi',
   ch_request_cancel: 'Arizani bekor qilish', ch_request_join: 'Ariza yuborish', ch_request_sent: 'Ariza yuborildi. Admin tasdiqlashi bilan chat ro‘yxatda paydo bo‘ladi.', ch_requests_n: 'Qo‘shilish arizalari: {n}',
   ch_reset: 'Tozalash', ch_show_more: 'Yana ko‘rsatish', ch_subscribe: 'Obuna bo‘lish', ch_ttl_1d: '1 kun', ch_ttl_1h: '1 soat', ch_ttl_30d: '30 kun', ch_ttl_7d: '7 kun', ch_unlimited: 'Limitsiz',
   ch_you_short: 'Siz', ch_leave_channel: 'Kanaldan chiqish', ch_invite_by_request: 'ariza orqali', ch_pick_chat: 'Kimga yozmoqchi ekaningizni tanlang', ch_sys_joined: '{names} havola orqali qo‘shildi',
@@ -210,6 +211,7 @@ const uz: Record<string, string> = {
   ch_sent: 'Yuborildi', ch_replies: 'Javoblar', ch_replies_sub: 'Izohlaringizga javoblar', ch_replies_empty: 'Kanal postlaridagi izohlaringizga javob yozishsa, ular shu yerda ko‘rinadi.', ch_view_in_chat: 'Muhokamada ko‘rish',
   ch_shared_media: 'Umumiy media', ch_rm_no_photo: 'Hozircha rasm yo‘q', ch_rm_no_video: 'Hozircha video yo‘q', ch_rm_no_file: 'Hozircha fayl yo‘q', ch_rm_no_audio: 'Hozircha audio yo‘q', ch_rm_no_voice: 'Hozircha ovozli xabar yo‘q', ch_rm_no_link: 'Hozircha havola yo‘q',
   ch_st_chats: 'Chatlar', ch_st_channels: 'Kanallar', ch_partners: 'Suhbatdoshlar', ch_recent: 'Yaqinda', ch_clear_recent: 'Tozalash', ch_show_less: 'Yig‘ish', ch_search_hint: 'Chatlar, odamlar, xabarlar, rasm va fayllarni qidiring',
+  ch_open_new_window: 'Yangi oynada ochish', ch_remove_recent: 'Yaqindagilardan olib tashlash', ch_remove_partner: 'Suhbatdoshlardan olib tashlash', ch_clear_all: 'Hammasini tozalash', ch_partners_off: 'Hammasini olib tashlash va o‘chirish', ch_partners_off_q: 'Qidiruvdagi «Suhbatdoshlar» ro‘yxati yashirilsinmi?', ch_clear_recent_q: 'Qidiruv tarixi tozalansinmi?',
 };
 
 addWords(ru, uz);
