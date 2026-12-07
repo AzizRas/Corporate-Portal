@@ -98,7 +98,7 @@
 <svelte:window onscroll={onScroll} onresize={onScroll} />
 
 <div class="tr-ltop">
-  <a class="tr-x" href="#/training" aria-label={tt('close_lesson')} title={tt('close_lesson')}><Icon name="close" /></a>
+  <a class="tr-x" href="#/training/course" aria-label={tt('close_lesson')} title={tt('close_lesson')}><Icon name="close" /></a>
   <div class="tr-ltop-m">
     <span class="muted small">{pos ? tt('lesson_pos', { d: pos.d, i: pos.i, n: pos.n }) : tt('back_plan')}</span>
     <div class="tr-bar sm" role="progressbar" aria-valuenow={barPct} aria-valuemin="0" aria-valuemax="100"><i style:width={`${barPct}%`}></i></div>
@@ -233,7 +233,7 @@
       <span class="tr-lbar-sp"></span>
       {#if !isQuiz && !showNote && !done}<button class="btn grad" disabled={busy} onclick={studyNext}>{tt('studied_next')}</button>
       {:else if data.next}<a class="btn" class:grad={done} href="#/training/lesson/{data.next}">{tt('next_lesson')}</a>
-      {:else}<a class="btn" class:grad={done} href="#/training">{tt('to_plan')}</a>{/if}
+      {:else}<a class="btn" class:grad={done} href="#/training/course">{tt('to_plan')}</a>{/if}
     </nav>
   </article>
 {/if}

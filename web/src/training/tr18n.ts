@@ -14,6 +14,17 @@ const ru: Record<string, string> = {
   tile_trainer: 'Тренажёр диалогов', tile_trainer_v: '{n} из {m} сценариев пробовали, лучший ответ — {b}', tile_ready: 'Готовность к линии', tile_ready_none: 'Интервью ещё не проходили', tile_ready_v: 'Последний результат: {n}%',
   verdict_ready: 'Готов к линии', verdict_almost: 'Почти готов', verdict_not_ready: 'Пока не готов',
   // новый вид (стажёр / линия)
+  chip_intern: 'Стажировка', today_d: 'сегодня {d}', mentor_is: 'наставник — {name}', cont_short: 'Продолжить',
+  st_learn_now: 'идёт · день {n}/{m}', st_learn_done: 'пройдено', st_int_wait: 'после плана', st_int_now: 'можно проходить', st_int_done: 'результат {n}%',
+  st_clear_wait: 'решает супервайзер', st_clear_done: 'выдан', stage_prob: 'Испытательный срок', st_prob: 'до {d}', st_prob_none: 'после допуска', stage_staff: 'В штате',
+  badges_got: 'Получено значков: {n} из {m}.', ach_h: 'Достижения', level_of: 'Уровень {n} из {m}', badges_n: 'значков: {n} из {m}', all_badges: 'Все значки', all_courses: 'Все мои курсы', pct_day: '{p}% · день {n}',
+  back_courses: 'Мои курсы', your_path: 'Ваш путь', level_now: 'Сейчас: {t}', level_hint: 'Каждый пройденный день — новый уровень.', new_badge: 'Новый значок: «{t}»',
+  path_start: 'Старт', path_exam: 'Экзамен', path_line: 'Допуск на линию', badges_h: 'Значки', badges_note: 'Без рейтинга и сравнения с другими — значки только отмечают ваш прогресс.', got_on: 'получен {d}', got: 'получен',
+  b_welcome: 'Добро пожаловать', bc_welcome: 'Пройти первый день', b_area_crm: 'Знаток CRM', bc_area_crm: 'Тесты по CRM на 90% и выше',
+  b_area_safety: 'Безопасность прежде всего', bc_area_safety: 'Тесты по безопасности на 90% и выше', b_area_product: 'Знаток продукта', bc_area_product: 'Тесты по гарантии и моделям на 90% и выше',
+  b_on_plan: 'Без опозданий', bc_on_plan: '3 дня пройдены без отставания от плана', b_half: 'Половина пути', bc_half: 'Пройти половину уроков',
+  b_trainer: 'Мастер диалога', bc_trainer: '5 сценариев тренажёра на «лучший ответ»', b_exam: 'Экзамен сдан', bc_exam: 'Сдать итоговый экзамен',
+  b_ready: 'Готов к линии', bc_ready: 'Интервью с итогом «готов»', b_line: 'На линии', bc_line: 'Получить допуск к звонкам',
   day_of_h: 'День {n} из {m}', stage_learn: 'Обучение', stage_interview: 'Интервью', stage_clear: 'Допуск на линию', stage_now: 'сейчас', path_h: 'Путь стажёра',
   today_h: 'Сегодня', days_done: 'Дни {a}–{b} · пройдены', day_done1: 'День {a} · пройден', avg_score: 'средний балл {n}%', lessons_n: 'уроков: {n}', next_mark: 'следующий',
   write: 'Написать', mentor_role: 'ваш наставник', mentor_none_t: 'Наставника назначит руководитель — мы сообщим.', plan_dates: 'Начало {a} · последний день плана {b}', deadline_h: 'Срок',
@@ -66,6 +77,17 @@ const uz: Record<string, string> = {
   ai_off: 'AI ulanmagan', ai_off_note: 'Ichki rejim ishlaydi: tayyor savollar va kalit so‘zlar bo‘yicha tekshirish.', ai_on: 'AI kuzatadi va tekshiradi', ai_note: 'AI faqat dars matniga tayanadi.',
   tile_trainer: 'Dialog trenajyori', tile_trainer_v: '{m} ssenariydan {n} tasi sinab ko‘rilgan, eng yaxshi javob — {b}', tile_ready: 'Liniyaga tayyorlik', tile_ready_none: 'Intervyudan hali o‘tilmagan', tile_ready_v: 'Oxirgi natija: {n}%',
   verdict_ready: 'Liniyaga tayyor', verdict_almost: 'Deyarli tayyor', verdict_not_ready: 'Hali tayyor emas',
+  chip_intern: 'Stajirovka', today_d: 'bugun {d}', mentor_is: 'murabbiy — {name}', cont_short: 'Davom etish',
+  st_learn_now: 'davom etmoqda · {n}/{m}-kun', st_learn_done: 'o‘tildi', st_int_wait: 'rejadan keyin', st_int_now: 'o‘tish mumkin', st_int_done: 'natija {n}%',
+  st_clear_wait: 'supervayzer hal qiladi', st_clear_done: 'berildi', stage_prob: 'Sinov muddati', st_prob: '{d} gacha', st_prob_none: 'ruxsatdan keyin', stage_staff: 'Shtatda',
+  badges_got: 'Olingan nishonlar: {m} tadan {n}.', ach_h: 'Yutuqlar', level_of: '{m} dan {n}-bosqich', badges_n: 'nishonlar: {m} tadan {n}', all_badges: 'Barcha nishonlar', all_courses: 'Barcha kurslarim', pct_day: '{p}% · {n}-kun',
+  back_courses: 'Kurslarim', your_path: 'Sizning yo‘lingiz', level_now: 'Hozir: {t}', level_hint: 'Har bir o‘tilgan kun — yangi bosqich.', new_badge: 'Yangi nishon: «{t}»',
+  path_start: 'Start', path_exam: 'Imtihon', path_line: 'Liniyaga ruxsat', badges_h: 'Nishonlar', badges_note: 'Reyting va boshqalar bilan solishtirish yo‘q — nishonlar faqat sizning yutug‘ingizni belgilaydi.', got_on: '{d} olindi', got: 'olindi',
+  b_welcome: 'Xush kelibsiz', bc_welcome: 'Birinchi kunni o‘tish', b_area_crm: 'CRM bilimdoni', bc_area_crm: 'CRM testlari 90% va undan yuqori',
+  b_area_safety: 'Xavfsizlik birinchi', bc_area_safety: 'Xavfsizlik testlari 90% va undan yuqori', b_area_product: 'Mahsulot bilimdoni', bc_area_product: 'Kafolat va modellar testlari 90% va undan yuqori',
+  b_on_plan: 'Kechikishsiz', bc_on_plan: '3 kun rejadan orqada qolmay o‘tildi', b_half: 'Yo‘lning yarmi', bc_half: 'Darslarning yarmini o‘tish',
+  b_trainer: 'Dialog ustasi', bc_trainer: 'Trenajyorda 5 ssenariy «eng yaxshi javob»', b_exam: 'Imtihon topshirildi', bc_exam: 'Yakuniy imtihonni topshirish',
+  b_ready: 'Liniyaga tayyor', bc_ready: 'Intervyu natijasi «tayyor»', b_line: 'Liniyada', bc_line: 'Qo‘ng‘iroqlarga ruxsat olish',
   day_of_h: '{m} kundan {n}-kun', stage_learn: 'O‘qish', stage_interview: 'Intervyu', stage_clear: 'Liniyaga ruxsat', stage_now: 'hozir', path_h: 'Stajyor yo‘li',
   today_h: 'Bugun', days_done: '{a}–{b}-kunlar · o‘tildi', day_done1: '{a}-kun · o‘tildi', avg_score: 'o‘rtacha ball {n}%', lessons_n: 'darslar: {n}', next_mark: 'keyingi',
   write: 'Yozish', mentor_role: 'murabbiyingiz', mentor_none_t: 'Murabbiyni rahbar tayinlaydi — xabar beramiz.', plan_dates: 'Boshlanish {a} · rejaning oxirgi kuni {b}', deadline_h: 'Muddat',
@@ -111,6 +133,12 @@ export function tt(key: string, vars?: Record<string, string | number>): string 
 export const lf = (o: Record<string, any> | null | undefined, base: string): string => (o ? (app.lang === 'uz' && o[`${base}_uz`]) || o[`${base}_ru`] || '' : '');
 export const tkind = (k: string) => tt(`k_${k}`);
 export const KIND_ICON: Record<string, string> = { read: '≡', video: '▶', task: '✎', quiz: '?', scenario: '“”', practice: '☎', exam: '★' };
+/** Значок: линейная иконка и оттенок (класс tr-bc-*). */
+export const BADGE_LOOK: Record<string, { icon: string; c: string }> = {
+  welcome: { icon: 'home', c: 'g' }, area_crm: { icon: 'tasks', c: 'p' }, area_safety: { icon: 'admin', c: 'r' }, area_product: { icon: 'idea', c: 'y' },
+  on_plan: { icon: 'calendar-check', c: 'a' }, half: { icon: 'flag', c: 'a' }, trainer: { icon: 'chat-bubbles', c: 'p' }, exam: { icon: 'trophy', c: 'y' },
+  ready: { icon: 'target', c: 'g' }, line: { icon: 'phone', c: 'a' },
+};
 /** Линейная иконка вида урока (имя из Icon.svelte). */
 export const KIND_SVG: Record<string, string> = { read: 'news', video: 'video', task: 'pencil', quiz: 'tests', scenario: 'chat-bubbles', practice: 'phone', exam: 'trophy' };
 export const verdictLabel = (v: string | null | undefined) => (v ? tt(`verdict_${v}`) : '');
