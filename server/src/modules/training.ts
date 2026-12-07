@@ -149,7 +149,8 @@ async function primaryEnrollment(userId: number) {
 async function planLessons(userId: number, courseId: number) {
   return (await q(
     `SELECT l.id,l.day,l.sort,l.kind,l.area,l.title_ru,l.title_uz,l.link,l.video_url<>'' AS has_video,jsonb_array_length(l.quiz)::int AS quiz_n,l.pass_score,
-            p.status,p.score,p.done_at
+            p.status,p.score,p.done_at,COALESCE(p.extra_tries,0)::int AS extra_tries,
+            (SELECT count(*)::int FROM quiz_attempts a WHERE a.user_id=$1 AND a.lesson_id=l.id AND a.finished_at IS NOT NULL AND NOT a.passed) AS fails
        FROM lessons l LEFT JOIN lesson_progress p ON p.lesson_id=l.id AND p.user_id=$1
       WHERE l.course_id=$2 AND l.active ORDER BY l.day,l.sort,l.id`, [userId, courseId])).rows;
 }
@@ -237,6 +238,35 @@ function quizView(x: QuizQ, seed: number) {
   return { q_ru: x.q_ru, q_uz: x.q_uz || x.q_ru, opts: perm.map((k) => ({ k, ru: x.o_ru[k], uz: x.o_uz[k] || x.o_ru[k] })) };
 }
 
+/* ============================== правила тестов ============================== */
+/** Попыток без решения наставника и пауза после неудачной попытки. */
+export const QUIZ_TRIES = 3, QUIZ_WAIT_MIN = 30;
+/** Сколько вопросов в одной попытке: задано у урока, иначе в большом тесте (12+) — 8, чтобы было из чего заменять. */
+export const askOf = (l: { kind: string; ask?: number | null; quiz: unknown[] }) => {
+  const n = l.quiz.length;
+  return Math.max(1, Math.min(n, l.ask ?? (l.kind === 'quiz' && n >= 12 ? 8 : n)));
+};
+/** Вопросы новой попытки (номера в запасе урока). Верно отвеченные в прошлой попытке остаются, вместо ошибочных —
+ *  другие из запаса: сначала ещё не виденные. Если запаса нет (вопросов ровно сколько нужно) — те же, но в другом порядке. */
+export function drawQuestions(pool: number, ask: number, prev: { qs: number[]; wrong: number[] }[], seed: number): number[] {
+  const last = prev[prev.length - 1];
+  if (pool <= ask) return shuffled(pool, seed);
+  const order = shuffled(pool, seed);
+  if (!last) return order.slice(0, ask);
+  const keep = last.qs.filter((i) => !last.wrong.includes(i) && i < pool);
+  const seen = new Set(prev.flatMap((a) => a.qs));
+  const free = order.filter((i) => !last.qs.includes(i)).sort((a, b) => Number(seen.has(a)) - Number(seen.has(b)));
+  const picked = [...keep, ...free].slice(0, ask);
+  for (const w of last.wrong) if (picked.length < ask && !picked.includes(w)) picked.push(w);
+  return shuffled(picked.length, seed + 1).map((k) => picked[k]);
+}
+/** Сколько секунд урок должен быть открыт, прежде чем его можно отметить прочитанным (≈ треть времени чтения). */
+export const minReadSec = (l: { kind: string; body_ru: string; video_url?: string }) => {
+  const words = (l.body_ru || '').split(/\s+/).filter(Boolean).length;
+  return Math.max(l.video_url ? 20 : 5, Math.min(120, Math.round(words / 8)));
+};
+const READ_KINDS = ['read', 'video'];
+
 /* ============================== пульс-опрос и справочник ============================== */
 /** Дни плана (рабочие), на которые стажёру приходит пульс-опрос из 3 вопросов. */
 export const PULSE_DAYS = [3, 7, 30];
@@ -285,7 +315,9 @@ export async function trainingRoutes(app: FastifyInstance) {
     // календарь плана: день N — N-й рабочий день от даты выхода (выходные — из графика сотрудника)
     const startsOn = tzDate(new Date(en.started_at)), today = tzDate();
     const off = (await q('SELECT days_off FROM users WHERE id=$1', [u.id])).rows[0]?.days_off ?? [];
-    const days = [...new Set(rows.map((r) => r.day))].sort((a, b) => a - b).map((d) => ({ day: d, date: planDate(startsOn, d, off), lessons: rows.filter((r) => r.day === d) }));
+    // дни открываются по порядку: день закрыт, пока в одном из прошлых есть незавершённый урок
+    const openTill = rows.find((r) => r.status !== 'done')?.day ?? Infinity;
+    const days = [...new Set(rows.map((r) => r.day))].sort((a, b) => a - b).map((d) => ({ day: d, date: planDate(startsOn, d, off), locked: d > openTill, lessons: rows.filter((r) => r.day === d) }));
     const planDay = planDayOn(startsOn, today, off);
     const plan = { starts_on: startsOn, started: today >= startsOn, day: Math.min(planDay, sm.days_total || planDay),
       // на сколько рабочих дней отстаёт: по плану уже день planDay, а первый невыполненный урок — из дня sm.day
@@ -363,26 +395,97 @@ export async function trainingRoutes(app: FastifyInstance) {
   /* ---------- урок ---------- */
   const getLesson = async (id: number) => (await q('SELECT l.*, c.active AS c_active FROM lessons l JOIN courses c ON c.id=l.course_id WHERE l.id=$1 AND l.active', [id])).rows[0];
 
+  /** Дни открываются по порядку: если в курсе есть незавершённый урок раньше дня этого урока — вернёт номер того дня.
+   *  Кто не записан на курс (автор, HR смотрят урок) — без замка. */
+  const dayLock = async (uid: number, l: any): Promise<number | null> => {
+    if (!(await q('SELECT 1 FROM enrollments WHERE user_id=$1 AND course_id=$2', [uid, l.course_id])).rows.length) return null;
+    const r = (await q(
+      `SELECT min(l.day)::int d FROM lessons l LEFT JOIN lesson_progress p ON p.lesson_id=l.id AND p.user_id=$1
+        WHERE l.course_id=$2 AND l.active AND l.day<$3 AND p.status IS DISTINCT FROM 'done'`, [uid, l.course_id, l.day])).rows[0];
+    return r?.d ?? null;
+  };
+  const lockedReply = async (uid: number, l: any, reply: any) => {
+    const d = await dayLock(uid, l);
+    if (d != null) { reply.code(423).send({ error: 'day_locked', day: d }); return true; }
+    return false;
+  };
+
+  /** Состояние теста у сотрудника: попытки, пауза, замок после 3 неудач. */
+  const quizState = async (uid: number, l: any) => {
+    const at = (await q('SELECT id,n,qs,answers,score,passed,started_at,finished_at FROM quiz_attempts WHERE user_id=$1 AND lesson_id=$2 ORDER BY n', [uid, l.id])).rows;
+    const p = (await q('SELECT status,extra_tries,unlocked_at FROM lesson_progress WHERE user_id=$1 AND lesson_id=$2', [uid, l.id])).rows[0];
+    const done = at.filter((a) => a.finished_at);
+    const fails = done.filter((a) => !a.passed);
+    const passedAt = done.find((a) => a.passed) ?? null;
+    const passed = !!passedAt || p?.status === 'done';
+    const open = at.find((a) => !a.finished_at) ?? null;
+    const max = QUIZ_TRIES + (p?.extra_tries ?? 0);
+    const lastFail = fails[fails.length - 1];
+    let wait: string | null = null;
+    if (!passed && !open && lastFail && !(p?.unlocked_at && new Date(p.unlocked_at) > new Date(lastFail.finished_at))) {
+      const until = new Date(+new Date(lastFail.finished_at) + QUIZ_WAIT_MIN * 60000);
+      if (until > new Date()) wait = until.toISOString();
+    }
+    const locked = !passed && !open && fails.length >= max;
+    return { at, done, open, passed, passedAt, fails: fails.length, max, wait, locked };
+  };
+  const wrongOf = (l: any, a: any) => (a.qs as number[]).filter((qi, pos) => a.answers?.[pos] !== (l.quiz as QuizQ[])[qi]?.a);
+  const newAttempt = async (uid: number, l: any, st: Awaited<ReturnType<typeof quizState>>) => {
+    const qs = drawQuestions((l.quiz as unknown[]).length, askOf(l), st.done.map((a) => ({ qs: a.qs, wrong: wrongOf(l, a) })), seedOf(uid, l.id, st.at.length + 1));
+    return (await q(`INSERT INTO quiz_attempts(user_id,lesson_id,n,qs) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING *`, [uid, l.id, st.at.length + 1, qs])).rows[0];
+  };
+  const stateOut = (st: Awaited<ReturnType<typeof quizState>>) => ({
+    attempt: st.open?.n ?? null, fails: st.fails, tries: st.max, wait_until: st.wait, locked: st.locked, passed: st.passed,
+    history: st.done.map((a) => ({ n: a.n, score: a.score, passed: a.passed, at: a.finished_at })),
+  });
+
   app.get('/api/training/lessons/:id', auth, async (req, reply) => {
     const u = req.user!, id = num((req.params as any).id);
     const l = await getLesson(id);
     if (!l) return reply.code(404).send({ error: 'not_found' });
-    const p = (await q('SELECT status,score,answer,done_at FROM lesson_progress WHERE user_id=$1 AND lesson_id=$2', [u.id, id])).rows[0] ?? null;
-    const answers: Record<string, number> = p?.answer?.answers ?? {};
-    const finished = p?.status === 'done' || p?.status === 'failed';
-    const quiz = (l.quiz as QuizQ[]).map((x, i) => {
-      const v: any = quizView(x, seedOf(u.id, id, i));
-      if (answers[i] !== undefined) v.answered = { choice: answers[i], correct: answers[i] === x.a, a: x.a, e_ru: x.e_ru, e_uz: x.e_uz || x.e_ru };
-      else if (finished) v.answered = null;
-      return v;
-    });
+    if (await lockedReply(u.id, l, reply)) return;
+    const isQuiz = (l.kind === 'quiz' || l.kind === 'exam') && (l.quiz as unknown[]).length > 0;
+    if (!isQuiz) {   // время открытия — чтобы урок нельзя было «прочитать» за секунду
+      await q(`INSERT INTO lesson_progress(user_id,lesson_id,status,opened_at,updated_at) VALUES($1,$2,'in_progress',now(),now())
+               ON CONFLICT (user_id,lesson_id) DO UPDATE SET opened_at=COALESCE(lesson_progress.opened_at,now())`, [u.id, id]);
+    }
+    const p = (await q('SELECT status,score,answer,done_at,opened_at FROM lesson_progress WHERE user_id=$1 AND lesson_id=$2', [u.id, id])).rows[0] ?? null;
+    let quiz: any[] = [], qstate: any = null, result: any = null;
+    if (isQuiz) {
+      let st = await quizState(u.id, l);
+      if (!st.at.length && !st.passed) { await newAttempt(u.id, l, st); st = await quizState(u.id, l); }   // первая попытка — сразу
+      const pool = l.quiz as QuizQ[];
+      const last = st.done[st.done.length - 1];
+      if (st.open) {   // идёт попытка: только вопросы и свой выбор, без правильных ответов
+        quiz = (st.open.qs as number[]).map((qi, pos) => {
+          const v: any = quizView(pool[qi], seedOf(u.id, id, st.open.n, pos));
+          if (st.open.answers?.[pos] !== undefined) v.answered = { choice: st.open.answers[pos] };
+          return v;
+        });
+      } else if (st.passedAt) {   // сдан: разбор с правильными ответами и пояснениями
+        const a = st.passedAt;
+        quiz = (a.qs as number[]).map((qi, pos) => {
+          const x = pool[qi], ch = a.answers?.[pos];
+          return { ...quizView(x, seedOf(u.id, id, a.n, pos)), answered: { choice: ch, correct: ch === x.a, a: x.a, e_ru: x.e_ru, e_uz: x.e_uz || x.e_ru } };
+        });
+      }
+      if (last) {
+        const correct = (last.qs as number[]).filter((qi: number, pos: number) => last.answers?.[pos] === pool[qi]?.a).length;
+        result = { score: last.score, passed: last.passed, correct, total: last.qs.length, pass_score: l.pass_score };
+      }
+      qstate = stateOut(st);
+    }
     const order = (await q('SELECT id FROM lessons WHERE course_id=$1 AND active ORDER BY day,sort,id', [l.course_id])).rows.map((x) => x.id);
     const at = order.indexOf(id);
+    const needSec = READ_KINDS.includes(l.kind) ? minReadSec(l) : 0;
+    const spent = p?.opened_at ? Math.floor((Date.now() - +new Date(p.opened_at)) / 1000) : 0;
     return {
       ai: aiEnabled(),
       lesson: { id, course_id: l.course_id, day: l.day, kind: l.kind, area: l.area, title_ru: l.title_ru, title_uz: l.title_uz || l.title_ru, body_ru: l.body_ru, body_uz: l.body_uz || l.body_ru,
-        video_url: l.video_url, link: l.link, pass_score: l.pass_score, quiz, has_open: (l.open_q as unknown[]).length > 0 },
+        video_url: l.video_url, link: l.link, pass_score: l.pass_score, quiz, quiz_n: isQuiz ? askOf(l) : 0, has_open: (l.open_q as unknown[]).length > 0 },
       progress: p ? { status: p.status, score: p.score, done_at: p.done_at, note: p.answer?.note ?? '', open: p.answer?.open ?? [] } : null,
+      quiz_state: qstate, result,
+      read_wait: needSec && p?.status !== 'done' ? Math.max(0, needSec - spent) : 0,
       prev: at > 0 ? order[at - 1] : null, next: at >= 0 && at < order.length - 1 ? order[at + 1] : null,
     };
   });
@@ -392,7 +495,17 @@ export async function trainingRoutes(app: FastifyInstance) {
     const l = await getLesson(id);
     if (!l) return reply.code(404).send({ error: 'not_found' });
     if (l.kind === 'quiz' || l.kind === 'exam') return reply.code(400).send({ error: 'use_quiz' });
-    const note = str((req.body as any)?.note, 2000).trim();
+    if (await lockedReply(u.id, l, reply)) return;
+    const b = (req.body ?? {}) as { note?: string; read?: boolean };
+    if (READ_KINDS.includes(l.kind)) {   // засчитываем только прочитанный до конца урок
+      const p = (await q('SELECT status,opened_at FROM lesson_progress WHERE user_id=$1 AND lesson_id=$2', [u.id, id])).rows[0];
+      if (p?.status !== 'done') {
+        if (b.read !== true) return reply.code(409).send({ error: 'not_read' });
+        const spent = p?.opened_at ? (Date.now() - +new Date(p.opened_at)) / 1000 : 0, need = minReadSec(l);
+        if (spent < need) return reply.code(409).send({ error: 'too_fast', wait: Math.ceil(need - spent) });
+      }
+    }
+    const note = str(b.note, 2000).trim();
     await setDone(u.id, id, null, note ? { note } : {});
     return { ok: true };
   });
@@ -401,51 +514,64 @@ export async function trainingRoutes(app: FastifyInstance) {
     const l = await getLesson(num((req.params as any).id));
     if (!l) { reply.code(404).send({ error: 'not_found' }); return null; }
     if ((l.kind !== 'quiz' && l.kind !== 'exam') || !(l.quiz as unknown[]).length) { reply.code(400).send({ error: 'not_quiz' }); return null; }
+    if (await lockedReply(req.user!.id, l, reply)) return null;
     return l;
   };
 
+  // ответ на вопрос текущей попытки; верно или нет — не сообщаем до конца теста (а правильные ответы — только после сдачи)
   app.post('/api/training/lessons/:id/answer', auth, async (req, reply) => {
     const u = req.user!, l = await quizLesson(req, reply);
     if (!l) return;
+    const st = await quizState(u.id, l);
+    if (!st.open) return reply.code(409).send({ error: st.passed ? 'finished' : 'no_attempt' });
     const b = (req.body ?? {}) as { i?: number; choice?: number };
-    const i = num(b.i), choice = num(b.choice), quiz = l.quiz as QuizQ[];
-    if (!(i >= 0 && i < quiz.length) || !(choice >= 0 && choice < quiz[i].o_ru.length)) return reply.code(400).send({ error: 'invalid' });
-    const p = (await q('SELECT status,answer FROM lesson_progress WHERE user_id=$1 AND lesson_id=$2', [u.id, l.id])).rows[0];
-    if (p && (p.status === 'done' || p.status === 'failed')) return reply.code(409).send({ error: 'finished' });
-    const answers: Record<string, number> = { ...(p?.answer?.answers ?? {}) };
-    if (answers[i] === undefined) {
-      answers[i] = choice;
-      await q(
-        `INSERT INTO lesson_progress(user_id,lesson_id,status,answer,updated_at) VALUES($1,$2,'in_progress',$3,now())
-         ON CONFLICT (user_id,lesson_id) DO UPDATE SET answer=lesson_progress.answer || $3::jsonb, updated_at=now()`,
-        [u.id, l.id, JSON.stringify({ answers })]);
+    const i = num(b.i), choice = num(b.choice), qs = st.open.qs as number[];
+    if (!(i >= 0 && i < qs.length) || !(choice >= 0 && choice < (l.quiz as QuizQ[])[qs[i]].o_ru.length)) return reply.code(400).send({ error: 'invalid' });
+    if (st.open.answers?.[i] === undefined) {
+      await q(`UPDATE quiz_attempts SET answers=answers || jsonb_build_object($2::text, $3::int) WHERE id=$1`, [st.open.id, String(i), choice]);
+      await q(`INSERT INTO lesson_progress(user_id,lesson_id,status,updated_at) VALUES($1,$2,'in_progress',now())
+               ON CONFLICT (user_id,lesson_id) DO UPDATE SET updated_at=now()`, [u.id, l.id]);
     }
-    const x = quiz[i], ch = answers[i];
-    return { correct: ch === x.a, choice: ch, a: x.a, e_ru: x.e_ru, e_uz: x.e_uz || x.e_ru, answered: Object.keys(answers).length, total: quiz.length };
+    const answered = Object.keys({ ...(st.open.answers ?? {}), [i]: 1 }).length;
+    return { choice: st.open.answers?.[i] ?? choice, answered, total: qs.length };
   });
 
   app.post('/api/training/lessons/:id/finish', auth, async (req, reply) => {
     const u = req.user!, l = await quizLesson(req, reply);
     if (!l) return;
-    const quiz = l.quiz as QuizQ[];
-    const p = (await q('SELECT status,answer FROM lesson_progress WHERE user_id=$1 AND lesson_id=$2', [u.id, l.id])).rows[0];
-    const answers: Record<string, number> = p?.answer?.answers ?? {};
-    if (quiz.some((_, i) => answers[i] === undefined)) return reply.code(400).send({ error: 'incomplete' });
-    if (p.status === 'done') return reply.code(409).send({ error: 'finished' });
-    const correct = quiz.filter((x, i) => answers[i] === x.a).length;
-    const score = Math.round((correct / quiz.length) * 100), passed = score >= l.pass_score;
-    await q(`UPDATE lesson_progress SET status=$3, score=$4, done_at=CASE WHEN $3='done' THEN now() ELSE done_at END, updated_at=now() WHERE user_id=$1 AND lesson_id=$2`,
+    const st = await quizState(u.id, l);
+    if (!st.open) return reply.code(409).send({ error: st.passed ? 'finished' : 'no_attempt' });
+    const a = st.open, qs = a.qs as number[], pool = l.quiz as QuizQ[];
+    if (qs.some((_, i) => a.answers?.[i] === undefined)) return reply.code(400).send({ error: 'incomplete' });
+    const correct = qs.filter((qi, i) => a.answers[i] === pool[qi].a).length;
+    const score = Math.round((correct / qs.length) * 100), passed = score >= l.pass_score;
+    const fin = await q(`UPDATE quiz_attempts SET score=$2, passed=$3, finished_at=now() WHERE id=$1 AND finished_at IS NULL RETURNING id`, [a.id, score, passed]);
+    if (!fin.rows.length) return reply.code(409).send({ error: 'finished' });
+    await q(`INSERT INTO lesson_progress(user_id,lesson_id,status,score,done_at,updated_at) VALUES($1,$2,$3,$4,CASE WHEN $3='done' THEN now() END,now())
+             ON CONFLICT (user_id,lesson_id) DO UPDATE SET status=$3, score=$4, done_at=CASE WHEN $3='done' THEN now() ELSE lesson_progress.done_at END, updated_at=now()`,
       [u.id, l.id, passed ? 'done' : 'failed', score]);
-    return { score, passed, correct, total: quiz.length, pass_score: l.pass_score };
+    const after = await quizState(u.id, l);
+    if (after.locked) {   // попытки кончились — наставнику и руководителю нужно решение
+      const en = (await q(`SELECT e.mentor_id,u.manager_id FROM enrollments e JOIN users u ON u.id=e.user_id WHERE e.user_id=$1 AND e.course_id=$2`, [u.id, l.course_id])).rows[0];
+      if (en) await notifyL([en.mentor_id, en.manager_id], (lg) => lg === 'uz'
+        ? [`${u.name}: «${l.title_uz || l.title_ru}» testi bo‘yicha urinishlar tugadi`, `${after.fails} ta urinish, oxirgi natija ${score}%. Yana urinishga ruxsat bering yoki dars bo‘yicha gaplashing.`]
+        : [`${u.name}: попытки по тесту «${l.title_ru}» закончились`, `${after.fails} попытки, последний результат ${score}%. Разрешите ещё попытку или разберите тему вместе.`], `#/training/team/${u.id}`);
+    }
+    return { score, passed, correct, total: qs.length, pass_score: l.pass_score, state: stateOut(after) };
   });
 
+  // новая попытка: после паузы и пока не кончились попытки; вопросы с ошибкой меняются
   app.post('/api/training/lessons/:id/retry', auth, async (req, reply) => {
     const u = req.user!, l = await quizLesson(req, reply);
     if (!l) return;
-    const p = (await q('SELECT status FROM lesson_progress WHERE user_id=$1 AND lesson_id=$2', [u.id, l.id])).rows[0];
-    if (p?.status === 'done') return reply.code(409).send({ error: 'finished' });
-    await q(`UPDATE lesson_progress SET status='in_progress', score=NULL, answer=answer - 'answers', updated_at=now() WHERE user_id=$1 AND lesson_id=$2`, [u.id, l.id]);
-    return { ok: true };
+    const st = await quizState(u.id, l);
+    if (st.passed) return reply.code(409).send({ error: 'finished' });
+    if (st.open) return { ok: true, attempt: st.open.n };
+    if (st.locked) return reply.code(423).send({ error: 'locked' });
+    if (st.wait) return reply.code(429).send({ error: 'wait', until: st.wait });
+    const a = await newAttempt(u.id, l, st);
+    await q(`UPDATE lesson_progress SET status='in_progress', updated_at=now() WHERE user_id=$1 AND lesson_id=$2`, [u.id, l.id]);
+    return { ok: true, attempt: a?.n ?? null };
   });
 
   /* ---------- вопросы «своими словами» по теме урока ---------- */
@@ -750,7 +876,8 @@ export async function trainingRoutes(app: FastifyInstance) {
     const trainer = (await q(
       `SELECT s.id,s.title_ru,s.title_uz,count(a.id)::int AS attempts,(SELECT rating FROM trainer_attempts t WHERE t.user_id=$1 AND t.scenario_id=s.id ORDER BY t.id DESC LIMIT 1) AS last_rating
          FROM trainer_scenarios s LEFT JOIN trainer_attempts a ON a.scenario_id=s.id AND a.user_id=$1 WHERE s.active GROUP BY s.id ORDER BY s.sort,s.id`, [uid])).rows;
-    return { row: teamRow(row), lessons, sessions, trainer };
+    const attempts = (await q(`SELECT lesson_id,n,score,passed,finished_at FROM quiz_attempts WHERE user_id=$1 AND finished_at IS NOT NULL ORDER BY lesson_id,n`, [uid])).rows;
+    return { row: teamRow(row), lessons, sessions, trainer, attempts, tries: QUIZ_TRIES };
   });
 
   const teamTarget = async (req: FastifyRequest, reply: any, roleOk: (u: AuthUser) => boolean) => {
@@ -791,6 +918,23 @@ export async function trainingRoutes(app: FastifyInstance) {
       ? [`${req.user!.name}: ${en.name} uchun liniyaga ruxsat tavsiyasi`, 'Natijalarni ko‘rib chiqing va qaror qabul qiling.']
       : [`${req.user!.name} рекомендует допуск: ${en.name}`, 'Посмотрите результаты и примите решение.'], '#/training/team');
     return { ok: true };
+  });
+
+  /** После 3 неудачных попыток тест закрыт — наставник, руководитель или HR разрешает ещё одну (без паузы). */
+  app.post('/api/training/team/:uid/lessons/:lid/unlock', auth, async (req, reply) => {
+    const en = await teamTarget(req, reply, (v) => canRecommend(v) || canClear(v) || hasRole(v, 'mentor'));
+    if (!en) return;
+    const lid = num((req.params as any).lid);
+    const l = (await q(`SELECT id,title_ru,title_uz FROM lessons WHERE id=$1 AND course_id=$2 AND kind IN ('quiz','exam')`, [lid, en.course_id])).rows[0];
+    if (!l) return reply.code(404).send({ error: 'not_found' });
+    const r = await q(`UPDATE lesson_progress SET extra_tries=extra_tries+1, unlocked_at=now(), unlocked_by=$3, updated_at=now() WHERE user_id=$1 AND lesson_id=$2 AND status='failed' RETURNING extra_tries`,
+      [en.user_id, lid, req.user!.id]);
+    if (!r.rows.length) return reply.code(409).send({ error: 'not_failed' });
+    await audit(req, 'training_quiz_unlock', `${en.user_id}:${lid}`);
+    await notifyL([en.user_id], (lg) => lg === 'uz'
+      ? ['Yana bir urinish ochildi', `${req.user!.name} «${l.title_uz || l.title_ru}» testini yana topshirishga ruxsat berdi.`]
+      : ['Открыта ещё одна попытка', `${req.user!.name} разрешил(а) пересдать тест «${l.title_ru}».`], `#/training/lesson/${lid}`);
+    return { ok: true, extra_tries: r.rows[0].extra_tries };
   });
 
   /* ============================== админка ============================== */

@@ -48,19 +48,28 @@ const send = (who: any, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string
 const uid = async (l: string) => (await pool.query(`SELECT id FROM users WHERE login=$1`, [l])).rows[0].id as number;
 const lessonId = async (key: string) => (await pool.query(`SELECT id FROM lessons WHERE seed_key=$1`, [key])).rows[0].id as number;
 
-/** Проходит тест-урок: отвечает по правильному ответу из БД (варианты на клиенте перемешаны, k — исходный номер). */
+/** Проходит текущую попытку теста: отвечает по правильному ответу из БД (вопросы попытки — из quiz_attempts, k — исходный номер варианта). */
 async function passQuiz(who: any, key: string, wrong = 0) {
   const id = await lessonId(key);
   const les = (await get(who, `/api/training/lessons/${id}`)).json();
+  const uidOf = (await pool.query(`SELECT user_id FROM quiz_attempts WHERE lesson_id=$1 AND finished_at IS NULL ORDER BY id DESC LIMIT 1`, [id])).rows[0].user_id;
+  const att = (await pool.query(`SELECT qs FROM quiz_attempts WHERE lesson_id=$1 AND user_id=$2 AND finished_at IS NULL`, [id, uidOf])).rows[0];
   const db = (await pool.query('SELECT quiz FROM lessons WHERE id=$1', [id])).rows[0].quiz as { a: number; o_ru: string[] }[];
-  for (const [i, x] of db.entries()) {
+  for (const [i, qi] of (att.qs as number[]).entries()) {
+    const x = db[qi];
     const choice = i < wrong ? (x.a + 1) % x.o_ru.length : x.a;
     const r = await send(who, 'POST', `/api/training/lessons/${id}/answer`, { i, choice });
     assert.equal(r.statusCode, 200);
-    assert.equal(r.json().correct, i >= wrong);
+    assert.equal(r.json().correct, undefined, 'верно или нет — не сообщаем до конца');
     assert.ok(les.lesson.quiz[i].opts.length === x.o_ru.length);
   }
   return send(who, 'POST', `/api/training/lessons/${id}/finish`);
+}
+/** «Прочитал» урок: открыл давно и долистал до конца. */
+async function readLesson(who: any, id: number, uid: number) {
+  await get(who, `/api/training/lessons/${id}`);
+  await pool.query(`UPDATE lesson_progress SET opened_at=now()-interval '1 hour' WHERE user_id=$1 AND lesson_id=$2`, [uid, id]);
+  return send(who, 'POST', `/api/training/lessons/${id}/complete`, { read: true });
 }
 
 test('план по умолчанию засеян, ensureTraining идемпотентна', async () => {
@@ -105,42 +114,101 @@ test('новичок автоматически записывается на к
   assert.equal(await get({}, '/api/training/me').then((x) => x.statusCode), 401);
 });
 
-test('урок: чтение, тест с разбором, прогресс и пересдача', async () => {
-  const op1 = await login('op1');
+test('урок: чтение до конца, тест без подсказок, пауза и пересдача, разбор только после сдачи', async () => {
+  const op1 = await login('op1'), me1 = await uid('op1');
   const id = await lessonId('d1_crm');
   const les = (await get(op1, `/api/training/lessons/${id}`)).json();
   assert.equal(les.lesson.kind, 'read');
   assert.ok(les.lesson.body_ru.length > 100 && les.lesson.body_uz.length > 100);
-  assert.equal((await send(op1, 'POST', `/api/training/lessons/${id}/complete`, { note: 'ок' })).statusCode, 200);
+  assert.ok(les.read_wait > 0, 'сколько ещё читать');
+  assert.equal((await send(op1, 'POST', `/api/training/lessons/${id}/complete`, { note: 'ок' })).json().error, 'not_read', 'без «долистал до конца» не засчитывается');
+  assert.equal((await send(op1, 'POST', `/api/training/lessons/${id}/complete`, { read: true })).json().error, 'too_fast', 'за секунду не прочитать');
+  await pool.query(`UPDATE lesson_progress SET opened_at=now()-interval '1 hour' WHERE user_id=$1 AND lesson_id=$2`, [me1, id]);
+  assert.equal((await send(op1, 'POST', `/api/training/lessons/${id}/complete`, { read: true, note: 'ок' })).statusCode, 200);
   let me = (await get(op1, '/api/training/me')).json();
   assert.equal(me.progress.done, 1);
   assert.equal(me.progress.pct, Math.round((1 / me.progress.total) * 100));
+  assert.equal(me.days[0].locked, false); assert.equal(me.days[1].locked, true, 'день 2 закрыт, пока не пройден день 1');
 
-  // тест: правильный ответ не утекает до ответа
+  // дни по порядку: урок дня 2 не открывается
+  const d2 = (await pool.query(`SELECT id FROM lessons WHERE day=2 AND active ORDER BY sort LIMIT 1`)).rows[0].id;
+  const lockedR = await get(op1, `/api/training/lessons/${d2}`);
+  assert.equal(lockedR.statusCode, 423); assert.equal(lockedR.json().day, 1);
+
+  // тест: правильные ответы и пояснения не утекают — ни до ответа, ни после
   const qid = await lessonId('d1_quiz');
   const raw = await get(op1, `/api/training/lessons/${qid}`);
-  assert.ok(!raw.body.includes('"e_ru"'), 'разбор не отдаётся до ответа');
+  assert.ok(!raw.body.includes('"e_ru"'), 'разбор не отдаётся');
   assert.ok(!/"a":\d/.test(raw.body), 'индекс ответа не отдаётся');
+  assert.equal(raw.json().quiz_state.attempt, 1);
   assert.equal((await send(op1, 'POST', `/api/training/lessons/${qid}/complete`)).statusCode, 400);
 
-  // 2 ошибки из 5 = 60% < 70% → не сдано; пересдача
+  // 2 ошибки из 5 = 60% < 70% → не сдано; после ответа — тоже без правильного ответа
   const fin = (await passQuiz(op1, 'd1_quiz', 2)).json();
-  assert.equal(fin.passed, false);
-  assert.equal(fin.score, 60);
-  const answeredAgain = await send(op1, 'POST', `/api/training/lessons/${qid}/answer`, { i: 0, choice: 0 });
-  assert.equal(answeredAgain.statusCode, 409);
+  assert.equal(fin.passed, false); assert.equal(fin.score, 60);
+  assert.equal(fin.state.fails, 1); assert.equal(fin.state.tries, 3); assert.ok(fin.state.wait_until);
+  const failedView = await get(op1, `/api/training/lessons/${qid}`);
+  assert.ok(!failedView.body.includes('"e_ru"') && !/"a":\d/.test(failedView.body), 'после провала правильных ответов нет');
+  assert.equal(failedView.json().result.score, 60);
+  assert.equal((await send(op1, 'POST', `/api/training/lessons/${qid}/answer`, { i: 0, choice: 0 })).statusCode, 409);
+  // пауза 30 минут
+  const w = await send(op1, 'POST', `/api/training/lessons/${qid}/retry`);
+  assert.equal(w.statusCode, 429); assert.equal(w.json().error, 'wait');
+  await pool.query(`UPDATE quiz_attempts SET finished_at=now()-interval '31 minutes' WHERE user_id=$1 AND lesson_id=$2`, [me1, qid]);
   assert.equal((await send(op1, 'POST', `/api/training/lessons/${qid}/retry`)).statusCode, 200);
   const ok = (await passQuiz(op1, 'd1_quiz', 0)).json();
-  assert.equal(ok.passed, true);
-  assert.equal(ok.score, 100);
-  // отдельный разбор виден после ответа
+  assert.equal(ok.passed, true); assert.equal(ok.score, 100);
+  // разбор — после сдачи
   const after = (await get(op1, `/api/training/lessons/${qid}`)).json();
   assert.ok(after.lesson.quiz[0].answered.e_ru.length > 10);
+  assert.equal(after.lesson.quiz[0].answered.correct, true);
+  assert.deepEqual(after.quiz_state.history.map((h: any) => [h.n, h.score, h.passed]), [[1, 60, false], [2, 100, true]], 'история попыток');
   me = (await get(op1, '/api/training/me')).json();
   assert.equal(me.progress.done, 2);
   assert.equal(me.days[0].lessons.filter((l: any) => l.status === 'done').length, 2);
-  // нельзя ответить на вопрос за пределами
-  assert.equal((await send(op1, 'POST', `/api/training/lessons/${qid}/answer`, { i: 99, choice: 0 })).statusCode, 400);
+  assert.equal((await send(op1, 'POST', `/api/training/lessons/${qid}/retry`)).json().error, 'finished');
+});
+
+test('3 неудачные попытки → тест закрыт, наставник разрешает ещё одну; вопрос с ошибкой заменяется', async () => {
+  const id = await lessonId('d1_quiz');
+  // запас: 5 вопросов, в попытке 3 — есть чем заменить
+  await pool.query(`UPDATE lessons SET ask=3 WHERE id=$1`, [id]);
+  await createUser({ login: 'tq1', name: 'Тест Попыток', roles: ['employee', 'newbie'], password: 'demo12345', dept: 'call', position: 'Оператор' });
+  const who = await login('tq1'), me1 = await uid('tq1');
+  await get(who, '/api/training/me');
+  const mentor = await uid('dilnoza');
+  await pool.query(`UPDATE enrollments SET mentor_id=$2 WHERE user_id=$1`, [me1, mentor]);
+  const qsOf = async () => (await pool.query(`SELECT qs FROM quiz_attempts WHERE user_id=$1 AND lesson_id=$2 ORDER BY n DESC LIMIT 1`, [me1, id])).rows[0].qs as number[];
+  const skipWait = () => pool.query(`UPDATE quiz_attempts SET finished_at=now()-interval '31 minutes' WHERE user_id=$1 AND lesson_id=$2`, [me1, id]);
+  for (let t = 1; t <= 3; t++) {
+    await get(who, `/api/training/lessons/${id}`);
+    const before = await qsOf();
+    assert.equal(before.length, 3);
+    const r = (await passQuiz(who, 'd1_quiz', 1)).json();   // первая по порядку — с ошибкой
+    assert.equal(r.passed, false); assert.equal(r.state.fails, t);
+    await skipWait();
+    if (t < 3) {
+      assert.equal((await send(who, 'POST', `/api/training/lessons/${id}/retry`)).statusCode, 200);
+      const next = await qsOf();
+      assert.ok(!next.includes(before[0]), `ошибочный вопрос ${before[0]} заменён: ${next}`);
+      assert.ok(before.slice(1).every((x) => next.includes(x)), 'верно отвеченные остаются');
+    }
+  }
+  const locked = await send(who, 'POST', `/api/training/lessons/${id}/retry`);
+  assert.equal(locked.statusCode, 423);
+  assert.equal((await get(who, `/api/training/lessons/${id}`)).json().quiz_state.locked, true);
+  const sig = (await pool.query(`SELECT count(*)::int n FROM notifications WHERE user_id=$1 AND title LIKE '%попытки по тесту%'`, [mentor])).rows[0].n;
+  assert.equal(sig, 1, 'наставник получил сигнал');
+  // оператор не может открыть попытку сам; наставник — может
+  assert.equal((await send(await login('op2'), 'POST', `/api/training/team/${me1}/lessons/${id}/unlock`)).statusCode, 403);
+  const dil = await login('dilnoza');
+  const team = (await get(dil, `/api/training/team/${me1}`)).json();
+  assert.equal(team.attempts.filter((a: any) => a.lesson_id === id).length, 3, 'наставник видит историю');
+  assert.equal((await send(dil, 'POST', `/api/training/team/${me1}/lessons/${id}/unlock`)).statusCode, 200);
+  assert.equal((await send(who, 'POST', `/api/training/lessons/${id}/retry`)).statusCode, 200, 'после разрешения — без паузы');
+  const fin = (await passQuiz(who, 'd1_quiz', 0)).json();
+  assert.equal(fin.passed, true);
+  await pool.query(`UPDATE lessons SET ask=NULL WHERE id=$1`, [id]);
 });
 
 test('ИИ-проверка без ключа: готовые вопросы и сверка по ключевым словам', async () => {
@@ -356,9 +424,9 @@ test('админка: права и CRUD уроков, перестановка,
   assert.equal((await pool.query('SELECT sort FROM lessons WHERE id=$1', [l.id])).rows[0].sort, 3);
   const list = (await get(hr, `/api/admin/training/courses/${cid}/lessons`)).json().lessons;
   assert.ok(list.find((x: any) => x.id === l.id).quiz[0].a === 1, 'админ видит ответы');
-  // новичок может пройти новый урок
-  const lessonRes = await get(op1, `/api/training/lessons/${l.id}`);
-  assert.equal(lessonRes.statusCode, 200);
+  // новичку урок дня 4 откроется по порядку — после прошлых дней; автор/HR (не записан) видит его сразу
+  assert.equal((await get(op1, `/api/training/lessons/${l.id}`)).statusCode, 423);
+  assert.equal((await get(hr, `/api/training/lessons/${l.id}`)).statusCode, 200);
 
   assert.equal((await send(hr, 'DELETE', `/api/admin/training/lessons/${l.id}`)).statusCode, 200);
   assert.equal((await send(hr, 'DELETE', `/api/admin/training/lessons/${l.id}`)).statusCode, 404);
