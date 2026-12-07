@@ -12,7 +12,9 @@
   async function load() { try { data = await api.get('/api/training/team'); } catch { err = tt('error'); } }
   load();
 
-  const rows = $derived((data?.rows ?? []).filter((r: any) => filter === 'all' || (filter === 'cleared' ? !!r.cleared : !r.cleared)));
+  // сначала те, кому нужно внимание: без допуска и отстающие от плана (больше дней отставания — выше)
+  const rows = $derived((data?.rows ?? []).filter((r: any) => filter === 'all' || (filter === 'cleared' ? !!r.cleared : !r.cleared))
+    .map((r: any, i: number) => ({ r, i })).sort((a: any, b: any) => (+!!a.r.cleared - +!!b.r.cleared) || ((b.r.plan?.behind ?? 0) - (a.r.plan?.behind ?? 0)) || a.i - b.i).map((x: any) => x.r));
 
   async function open(uid: number) {
     busy = true;
@@ -54,7 +56,7 @@
           <div class="muted small">{r.user.position}{#if r.mentor} · {tt('tm_mentor')}: {r.mentor.name}{/if}</div>
         </div>
         <div class="tr-tprog">
-          <div class="row u-a562f4f"><b>{r.pct}%</b><span class="muted xs">{tt('day_of', { n: r.day, m: 10 })}</span></div>
+          <div class="row u-a562f4f"><b>{r.pct}%</b><span class="muted xs">{#if r.plan && !r.plan.started}{tt('starts_h', { d: fmtDate(r.plan.starts_on) })}{:else}{tt('day_of', { n: r.day, m: r.days_total || 10 })}{/if}</span></div>
           <div class="tr-bar sm"><i style:width={`${r.pct}%`}></i></div>
           <div class="muted xs">{tt('lessons_done', { n: r.done, m: r.total })}</div>
         </div>
@@ -66,6 +68,7 @@
         <div class="tr-tstat">
           {#if r.cleared}<span class="chip tr-chip-ok">✓ {tt('cleared')}</span>
           {:else if r.recommended}<span class="chip tr-chip-warn">★ {tt('recommended')}</span>{/if}
+          {#if !r.cleared && r.plan?.behind > 0}<span class="chip tr-chip-warn">{tt('behind', { n: r.plan.behind })}</span>{/if}
         </div>
       </button>
     {:else}<div class="card"><p class="muted">{tt('tm_empty')}</p></div>{/each}

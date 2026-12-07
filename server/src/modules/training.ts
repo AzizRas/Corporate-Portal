@@ -6,6 +6,7 @@ import { audit, hasRole, requireAuth, requireRole, teamIds, type AuthUser, isLea
 import { AiUnavailable, aiCall, aiEnabled, aiStatus, parseJson } from '../ai.js';
 import { notify } from '../notify.js';
 import { tzDate } from '../settings.js';
+import { planDate, planDayOn, startInternship } from '../internship.js';
 import { AREAS, BANK, COURSE, LESSONS, SCENARIOS, type Area, type Crit } from '../training-seed.js';
 
 export const AI_DAILY_LIMIT = 60;
@@ -219,7 +220,11 @@ export async function trainingRoutes(app: FastifyInstance) {
   app.get('/api/training/me', auth, async (req) => {
     const u = req.user!;
     let en = await primaryEnrollment(u.id);
-    if (!en && isNewbie(u)) {   // новичок записывается на курс по умолчанию при первом заходе
+    if (!en && u.employment === 'intern') {   // подстраховка: стажёр без записи (обычно записывается при оформлении, см. internship.ts)
+      await startInternship(u.id, { start: tzDate() });
+      en = await primaryEnrollment(u.id);
+    }
+    if (!en && isNewbie(u)) {   // штатный с ролью «новичок» записывается на курс по умолчанию при первом заходе
       const c = (await q('SELECT id FROM courses WHERE is_default AND active ORDER BY id LIMIT 1')).rows[0];
       if (c) {
         await q('INSERT INTO enrollments(user_id,course_id) VALUES($1,$2) ON CONFLICT DO NOTHING', [u.id, c.id]);
@@ -233,7 +238,14 @@ export async function trainingRoutes(app: FastifyInstance) {
     if (!en) return { ...base, default_course };
     const rows = await planLessons(u.id, en.course_id);
     const sm = summarize(rows);
-    const days = [...new Set(rows.map((r) => r.day))].sort((a, b) => a - b).map((d) => ({ day: d, lessons: rows.filter((r) => r.day === d) }));
+    // календарь плана: день N — N-й рабочий день от даты выхода (выходные — из графика сотрудника)
+    const startsOn = tzDate(new Date(en.started_at)), today = tzDate();
+    const off = (await q('SELECT days_off FROM users WHERE id=$1', [u.id])).rows[0]?.days_off ?? [];
+    const days = [...new Set(rows.map((r) => r.day))].sort((a, b) => a - b).map((d) => ({ day: d, date: planDate(startsOn, d, off), lessons: rows.filter((r) => r.day === d) }));
+    const planDay = planDayOn(startsOn, today, off);
+    const plan = { starts_on: startsOn, started: today >= startsOn, day: Math.min(planDay, sm.days_total || planDay),
+      // на сколько рабочих дней отстаёт: по плану уже день planDay, а первый невыполненный урок — из дня sm.day
+      behind: sm.next && planDay > sm.day ? Math.min(planDay, sm.days_total) - sm.day : 0 };
     const last = (await q(`SELECT id,score,verdict,finished_at FROM readiness_sessions WHERE user_id=$1 AND finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 1`, [u.id])).rows[0] ?? null;
     const tr = (await q(
       `SELECT (SELECT count(*) FROM trainer_scenarios WHERE active)::int AS total,
@@ -245,7 +257,7 @@ export async function trainingRoutes(app: FastifyInstance) {
       enrollment: { started_at: en.started_at, ready_at: en.ready_at, cleared_at: en.cleared_at, cleared_by: en.cleared_name, recommended_at: en.recommended_at, recommended_by: en.recommended_name, mentor: en.mentor_id ? { id: en.mentor_id, name: en.mentor_name } : null },
       progress: { total: sm.total, done: sm.done, pct: sm.pct, day: sm.day, days_total: sm.days_total },
       next: sm.next ? { id: sm.next.id, day: sm.next.day, kind: sm.next.kind, title_ru: sm.next.title_ru, title_uz: sm.next.title_uz } : null,
-      days, readiness: last, trainer: tr,
+      days, plan, readiness: last, trainer: tr,
     };
   });
 
@@ -596,7 +608,7 @@ export async function trainingRoutes(app: FastifyInstance) {
   /* ---------- команда ---------- */
   const TEAM_SQL = `
     SELECT e.id AS enrollment_id,e.user_id,e.course_id,e.mentor_id,e.started_at,e.ready_at,e.recommended_by,e.recommended_at,e.cleared_by,e.cleared_at,
-           u.name,u.position,u.avatar_v,u.dept_id,mu.name AS mentor_name,ru.name AS recommended_name,cu.name AS cleared_name,
+           u.name,u.position,u.avatar_v,u.dept_id,u.days_off,mu.name AS mentor_name,ru.name AS recommended_name,cu.name AS cleared_name,
            (SELECT count(*) FROM lessons l WHERE l.course_id=e.course_id AND l.active)::int AS total,
            (SELECT count(*) FROM lesson_progress p JOIN lessons l ON l.id=p.lesson_id WHERE p.user_id=e.user_id AND l.course_id=e.course_id AND l.active AND p.status='done')::int AS done,
            (SELECT min(l.day) FROM lessons l LEFT JOIN lesson_progress p ON p.lesson_id=l.id AND p.user_id=e.user_id
@@ -608,11 +620,16 @@ export async function trainingRoutes(app: FastifyInstance) {
            (SELECT count(DISTINCT a.scenario_id)::int FROM trainer_attempts a WHERE a.user_id=e.user_id AND a.rating='best') AS tr_best
       FROM enrollments e JOIN users u ON u.id=e.user_id
       LEFT JOIN users mu ON mu.id=e.mentor_id LEFT JOIN users ru ON ru.id=e.recommended_by LEFT JOIN users cu ON cu.id=e.cleared_by`;
+  const teamPlan = (r: any) => {
+    const start = tzDate(new Date(r.started_at)), today = tzDate(), last = r.last_day ?? 1;
+    const day = planDayOn(start, today, r.days_off);
+    return { starts_on: start, started: today >= start, day: Math.min(day, last), behind: r.cur_day != null && day > r.cur_day ? Math.min(day, last) - r.cur_day : 0 };
+  };
   const teamRow = (r: any) => ({
     user: { id: r.user_id, name: r.name, position: r.position, avatar_v: r.avatar_v }, enrollment_id: r.enrollment_id, mentor: r.mentor_id ? { id: r.mentor_id, name: r.mentor_name } : null,
     started_at: r.started_at, ready_at: r.ready_at, recommended: r.recommended_at ? { at: r.recommended_at, by: r.recommended_name } : null, cleared: r.cleared_at ? { at: r.cleared_at, by: r.cleared_name } : null,
     done: r.done, total: r.total, pct: r.total ? Math.round((r.done / r.total) * 100) : 0, day: r.cur_day ?? r.last_day ?? 1, last_at: r.last_at, last_ready: r.last_ready,
-    trainer: { tried: r.tr_tried, best: r.tr_best },
+    trainer: { tried: r.tr_tried, best: r.tr_best }, plan: teamPlan(r), days_total: r.last_day ?? 0,
   });
 
   const teamGuard = async (req: FastifyRequest, reply: any) => {

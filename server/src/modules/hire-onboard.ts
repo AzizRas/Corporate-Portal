@@ -7,7 +7,7 @@ import QRCode from 'qrcode';
 import { createRequire } from 'node:module';
 import { q, tx } from '../db.js';
 import { audit, hasRole, isLead, requireAuth, requireRole, teamIds, type AuthUser } from '../auth.js';
-import { chainOf, logEmployment, membershipChanged, orgNodes, pathName, placeUser, syncManager, syncUserDept } from '../org-core.js';
+import { logEmployment, membershipChanged, orgNodes, pathName, placeUser, syncManager, syncUserDept } from '../org-core.js';
 import { getSetting, tzDate } from '../settings.js';
 import { transition } from '../hire-flow.js';
 import { notify } from '../notify.js';
@@ -17,6 +17,7 @@ import { loginFrom, positionInfo, simplePassword } from './users.js';
 import { schedulePolicy } from './schedule.js';
 import { dropPanelCache } from '../panel-cache.js';
 import { decide, decideAvailable } from '../ai-decide.js';
+import { internNode, startInternship, supervisorGroups } from '../internship.js';
 
 const require = createRequire(import.meta.url);
 const fontDir = () => require.resolve('dejavu-fonts-ttf/package.json').replace(/package\.json$/, 'ttf/');
@@ -57,20 +58,23 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
     let login = loginFrom(name), i = 1;
     while ((await q('SELECT 1 FROM users WHERE lower(login)=$1', [login])).rows.length) login = `${loginFrom(name)}${++i}`;
     const nodeId = p.node_id ?? all.find((n) => n.kind === 'dept' && n.dept_id === p.dept_id)?.id ?? null;
-    const mentors = nodeId ? (await q(`SELECT DISTINCT u.id, u.name FROM users u JOIN user_roles r ON r.user_id=u.id AND r.role IN ('senior','mentor')
-                                        WHERE u.active AND NOT u.is_system AND u.node_id = ANY($1::int[]) ORDER BY u.name`, [chainOf(all, nodeId).map((n) => n.id)])).rows : [];
+    // стажёра ведёт супервайзер: предлагаем группу наименее загруженного супервайзера в ветке вакансии
+    const intern = code === 'op';
+    const groups = nodeId ? await supervisorGroups(nodeId) : [];
     const courses = (await q('SELECT id, title_ru, title_uz, is_default FROM courses WHERE active ORDER BY is_default DESC, id')).rows;
     return {
       done: p.user_id ? { user_id: p.user_id } : null,
       prefill: {
         name, phone: p.phone, email: p.email, birthday: p.birthday, position: p.title || POSITIONS[code].ru, position_code: code,
-        node_id: nodeId, employment: code === 'op' ? 'intern' : 'staff', start_date: start, probation_end: addMonths(start, 3),
+        node_id: intern && groups[0] ? groups[0].node_id : nodeId, employment: intern ? 'intern' : 'staff', start_date: start, probation_end: addMonths(start, 3),
         salary: Number(p.offer?.salary) || null, login, lang: 'ru', course_id: courses.find((c) => c.is_default)?.id ?? null,
       },
       offer_status: p.offer_status ?? null, status_type: p.status_type,
       positions: Object.entries(POSITIONS).map(([c, x]) => ({ code: c, ru: x.ru, uz: x.uz })),
       nodes: all.filter((n) => !n.archived && n.kind !== 'root').map((n) => ({ id: n.id, name: pathName(all, n.id) })),
-      mentors, courses,
+      courses,
+      // группы супервайзеров всей структуры с нагрузкой — для выбора у стажёра (отсортированы: меньше стажёров — выше)
+      groups: (await supervisorGroups(all.find((n) => n.kind === 'root')?.id ?? null)).map((g) => ({ ...g, path: pathName(all, g.node_id) })),
     };
   });
 
@@ -93,7 +97,9 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
     }
     const code = POSITIONS[b.position_code] ? String(b.position_code) : quick && POSITIONS[p.position_code] ? String(p.position_code) : 'op';
     const all = await orgNodes();
-    const node = all.find((n) => n.id === Number(b.node_id) && !n.archived && (quick || n.kind !== 'root'));
+    // «автоматически по вакансии» (быстрое оформление без узла): узел вакансии или её отдела
+    const wantNode = Number(b.node_id) || (quick ? p.node_id ?? all.find((n) => n.kind === 'dept' && n.dept_id === p.dept_id)?.id : null);
+    const node = all.find((n) => n.id === wantNode && !n.archived && (quick || n.kind !== 'root'));
     const start = p.guided ? p.start_date : isDay(b.start_date) ? b.start_date : tzDate();
     const probEnd = b.probation_end === null || b.probation_end === '' ? null : isDay(b.probation_end) ? b.probation_end : addMonths(start, 3);
     const salary = b.salary === null || b.salary === '' || b.salary === undefined ? null : Number(b.salary);
@@ -102,6 +108,8 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
     if (probEnd && probEnd < start) return err(reply, 400, 'invalid');
     if ((await q('SELECT 1 FROM users WHERE lower(login)=$1', [login])).rows.length) return err(reply, 409, 'login_taken');
     const intern = b.employment === 'intern';
+    // стажёр встаёт в группу супервайзера (тот и наставник); выбрали отдел — группа наименее загруженного супервайзера в нём
+    const placeId = intern ? await internNode(node.id) : node.id;
     const roles = [...new Set([...positionInfo(String(b.position ?? POSITIONS[code].ru)).roles.filter((r) => r !== 'manager' && r !== 'head'), ...(intern ? ['newbie'] : ['employee'])])]
       .filter((r) => !(intern && r === 'employee'));
     const password = quick ? `Qd!${simplePassword()}` : simplePassword();
@@ -120,7 +128,7 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
         const id = (await c.query(
           `INSERT INTO users(login,pass_hash,name,position,position_code,node_id,employment,lang,phone,hired_at,birthday,shift_start,shift_end,days_off,must_change_password)
            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::time,$13::time,'{}',true) RETURNING id`,
-          [login, await hashPasswordAsync(password), name, String(b.position ?? POSITIONS[code].ru).slice(0, 120), code, node.id, intern ? 'intern' : 'staff',
+          [login, await hashPasswordAsync(password), name, String(b.position ?? POSITIONS[code].ru).slice(0, 120), code, placeId, intern ? 'intern' : 'staff',
            b.lang === 'uz' ? 'uz' : 'ru', String(b.phone ?? p.phone ?? '').slice(0, 40) || null, start, isDay(b.birthday) ? b.birthday : p.birthday, pol.start, pol.end])).rows[0].id as number;
         for (const r of roles) await c.query('INSERT INTO user_roles VALUES($1,$2) ON CONFLICT DO NOTHING', [id, r]);
         await c.query('UPDATE hire_pipeline SET user_id=$2, hired_at=COALESCE(hired_at, now()) WHERE id=$1', [pid, id]);
@@ -147,24 +155,28 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
     // после транзакции: структура, руководитель, чаты, журнал, обучение, задачи
     await placeUser(uid); await syncUserDept(uid); await syncManager(uid); await membershipChanged(uid);
     await logEmployment(uid, 'hired', { pipeline_id: pid, vacancy_id: p.vacancy_id, intern }, me.id);
-    const mentor = Number(b.mentor_id) || null;
+    // стажировка: запись на курс (выбранный или по умолчанию) с даты выхода, наставник — супервайзер группы; задачи и уведомления — там же
     const course = Number(b.course_id) || null;
-    if (course) await q(`INSERT INTO enrollments(user_id,course_id,mentor_id) VALUES($1,$2,$3) ON CONFLICT (user_id,course_id) DO NOTHING`, [uid, course, mentor]);
+    const internship = intern ? await startInternship(uid, { courseId: course, start, by: me.id }) : null;
+    if (!intern && course) await q(`INSERT INTO enrollments(user_id,course_id,started_at) VALUES($1,$2,($3::date)::timestamptz) ON CONFLICT (user_id,course_id) DO NOTHING`, [uid, course, start]);
+    const mentor = internship?.mentor_id ?? null;
     const mgr = (await q('SELECT manager_id FROM users WHERE id=$1', [uid])).rows[0]?.manager_id as number | null;
     if (mgr) {
       const t = (title: string, due: string) => q('INSERT INTO tasks(user_id,title,note,due,created_by) VALUES($1,$2,$3,$4,$5)', [mgr, title, `${name} — ${String(b.position ?? '')}`, due, me.id]);
-      await t(`Встретить нового сотрудника: ${name}`, start);
+      if (!internship?.created) await t(`Встретить нового сотрудника: ${name}`, start);   // у стажёра первый день — в задачах стажировки
       await t(`Беседа 1:1 через неделю: ${name}`, addDays(start, 7));
       if (probEnd) { await t(`Испытательный срок, 30 дней: ${name}`, addDays(start, 30)); await t(`Итог испытательного срока: ${name}`, addDays(probEnd, -7)); }
       dropPanelCache();
     }
     const vac = (await q(`SELECT v.quota, (SELECT count(*)::int FROM hire_pipeline x JOIN hire_statuses s ON s.id=x.status_id WHERE x.vacancy_id=v.id AND s.type='hired') AS hired FROM hire_vacancies v WHERE v.id=$1`, [p.vacancy_id])).rows[0];
-    const notifyIds = [mgr, mentor, p.owner_id].filter((x): x is number => !!x && x !== me.id);
+    // наставник стажёра уже получил своё уведомление «Новый стажёр» (internship.ts)
+    const notifyIds = [...new Set([mgr, p.owner_id])].filter((x): x is number => !!x && x !== me.id && !(internship?.created && x === mentor));
     await notify(notifyIds, 'org', `Новый сотрудник: ${name}`, `${String(b.position ?? '')}, выход ${ddmmyyyy(start)}`, `#/team/${uid}`);
-    await audit(req, 'hire_onboard', String(uid), { pipeline_id: pid, login, node: node.id, salary: salary !== null });   // пароль в журнал не пишется
+    await audit(req, 'hire_onboard', String(uid), { pipeline_id: pid, login, node: placeId, salary: salary !== null });   // пароль в журнал не пишется
     const url = baseUrl(req);
     return {
       user_id: uid, login, password, url, name,
+      mentor: internship?.mentor ? { id: internship.mentor_id, name: internship.mentor, supervisor: internship.supervisor } : null,
       ...(quick ? { ok: true, temporary_password: password, position: String(b.position).trim().slice(0, 120), employment: intern ? 'intern' : 'staff', portal_url: url } : {}),
       qr: await QRCode.toDataURL(url, { margin: 1, width: 200 }),
       quota_reached: vac ? vac.hired >= vac.quota : false,

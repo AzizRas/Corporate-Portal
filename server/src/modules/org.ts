@@ -1,4 +1,5 @@
 // Структура компании и жизненный цикл сотрудника: дерево (админ правит), переводы, штат, отпуск/больничный, делегирование, увольнение, архив, удаление, Excel.
+import { startInternship } from '../internship.js';
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import ExcelJS from 'exceljs';
@@ -399,6 +400,7 @@ export async function orgRoutes(app: FastifyInstance) {
     if (!node) await q('UPDATE users SET node_id=NULL WHERE id=$1', [id]);
     await placeUser(id); await syncManager(id); await membershipChanged(id);
     await logEmployment(id, 'restore', null, req.user!.id);
+    if (intern) await startInternship(id, { start: tzDate(), by: req.user!.id });   // записи на курс ещё не было — стажировка с сегодняшнего дня
     await audit(req, 'emp_restore', String(id));
     return { ok: true, password };    // новый временный пароль показывается один раз
   });
@@ -541,6 +543,7 @@ export async function orgRoutes(app: FastifyInstance) {
         [u.tab || null, u.login, await hashPasswordAsync(password), u.name.slice(0, 120), u.position, nodeId, u.lang, u.phone || null, intern ? 'intern' : 'staff'])).rows[0].id as number;
       for (const r of roles) await q('INSERT INTO user_roles VALUES($1,$2) ON CONFLICT DO NOTHING', [id, r]);
       await placeUser(id); await syncManager(id); await logEmployment(id, intern ? 'hire_intern' : 'hire', { via: 'import' }, req.user!.id);
+      if (intern) await startInternship(id, { by: req.user!.id });
       created.push({ login: u.login, name: u.name, password });
     }
     await audit(req, 'org_import', null as any, { ...summary });

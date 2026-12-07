@@ -204,7 +204,12 @@ test('4. Найм и онбординг 1-клик: прием в штат с г
   assert.ok(newUser, 'Пользователь успешно создан в users');
   assert.equal(newUser.employment, 'intern');
   assert.equal(newUser.position, 'Младший аналитик (стажер)');
-  assert.equal(newUser.node_id, rootNode);
+  // стажёр не остаётся в корне: встаёт в группу супервайзера, супервайзер — его наставник по курсу
+  const grp = (await pool.query(`SELECT n.kind, n.head_user_id FROM org_nodes n WHERE n.id=$1`, [newUser.node_id])).rows[0];
+  assert.equal(grp.kind, 'group', 'стажёр — в группе супервайзера');
+  assert.equal(newUser.manager_id, grp.head_user_id);
+  const en = (await pool.query(`SELECT mentor_id FROM enrollments WHERE user_id=$1`, [data.user_id])).rows;
+  assert.equal(en.length, 1, 'записан на курс сразу'); assert.equal(en[0].mentor_id, grp.head_user_id);
 });
 
 test('5. JEV AI System 1: статус, быстрая маршрутизация обращений и экспресс-скрининг', async () => {

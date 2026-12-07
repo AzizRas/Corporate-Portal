@@ -9,7 +9,7 @@
   let showOnboard = $state(false), onboarding = $state(false), onboardErr = $state('');
   let onboardPosition = $state(''), onboardStatus = $state<'intern' | 'staff'>('intern'), onboardSalary = $state<number | ''>(''), onboardNodeId = $state<number | null>(null);
   let orgNodes: any[] = $state([]);
-  let credentials: { login: string; password: string; portal_url: string; name: string; position: string; employment: string } | null = $state(null);
+  let credentials: { login: string; password: string; portal_url: string; name: string; position: string; employment: string; mentor?: { name: string } | null } | null = $state(null);
   let copied = $state(false);
 
   $effect(() => {
@@ -55,7 +55,7 @@
         salary: onboardSalary ? Number(onboardSalary) : undefined,
         node_id: onboardNodeId ?? undefined,
       });
-      credentials = res.user;
+      credentials = res.user ?? res;   // сервер отдаёт доступы на верхнем уровне ответа
       status = 'accepted';
       toast('Сотрудник успешно принят в штат!');
     } catch (x) {
@@ -88,6 +88,7 @@
         <p style="margin: 4px 0; font-size: 13px;"><b>Должность:</b> {credentials.position}</p>
         <p style="margin: 4px 0; font-size: 13px;"><b>Логин:</b> <code style="background: var(--chip); padding: 2px 6px; border-radius: 6px; font-weight: bold;">{credentials.login}</code></p>
         <p style="margin: 4px 0; font-size: 13px;"><b>Временный пароль:</b> <code style="background: var(--chip); padding: 2px 6px; border-radius: 6px; font-weight: bold; color: #e11d48;">{credentials.password}</code></p>
+        {#if credentials.mentor}<p style="margin: 4px 0; font-size: 13px;"><b>Наставник (супервайзер):</b> {credentials.mentor.name}</p>{/if}
         <p style="margin: 4px 0; font-size: 13px;"><b>Ссылка на портал:</b> <a href={window.location.origin} target="_blank">{window.location.origin}</a></p>
       </div>
 
