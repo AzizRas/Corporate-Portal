@@ -1,9 +1,8 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte';
   import { wt } from '../lib/w18n';
-  import { HELP } from '../lib/help-content';
+  import { helpData, loadHelp } from '../lib/help-load.svelte';
   import { fillPaths } from '../lib/nav';
-  import { pointAt } from '../lib/tour.svelte';
   import { topics, loadTopics } from '../lib/help.svelte';
   import Modal from './Modal.svelte';
 
@@ -12,11 +11,12 @@
   let open = $state(false);
   loadTopics();
   const meta = $derived(topics.list.find((t) => t.id === topic));
-  const text = $derived((HELP[topic]?.[app.lang] ?? HELP[topic]?.ru ?? []).map(fillPaths));
+  const text = $derived((helpData.HELP?.[topic]?.[app.lang] ?? helpData.HELP?.[topic]?.ru ?? []).map(fillPaths));
+  $effect(() => { if (open) void loadHelp(); });
   function show() {
     if (!meta?.target) return;
     open = false;
-    pointAt([meta.target, 'tab-' + meta.target.replace(/^nav-/, ''), 'tab-more'], meta.title[app.lang], text[0] ?? '', meta.group);
+    void import('../lib/tour.svelte').then(({ pointAt }) => pointAt([meta.target, 'tab-' + meta.target.replace(/^nav-/, ''), 'tab-more'], meta.title[app.lang], text[0] ?? '', meta.group));
   }
 </script>
 

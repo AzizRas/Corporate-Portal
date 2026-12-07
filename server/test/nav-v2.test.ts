@@ -1079,7 +1079,7 @@ test('E2 «Справка»: путей, набранных руками, нет
   const navTs = web('lib/nav.ts');
   assert.match(navTs, /export const navPath = \(itemId: string\): string =>/); assert.match(navTs, /hubLabel\(hub\), label\]/, 'путь = подпись раздела + подпись вкладки');
   assert.match(navTs, /export const fillPaths = \(s: string\): string => fillPathTags\(s, navPath\)/);
-  for (const f of ['pages/Help.svelte', 'components/Search.svelte', 'components/PageHelp.svelte']) assert.match(web(f), /\.map\(fillPaths\)/, `${f} подставляет пути`);
+  for (const f of ['pages/Help.svelte', 'components/SearchPanel.svelte', 'components/PageHelp.svelte']) assert.match(web(f), /\.map\(fillPaths\)/, `${f} подставляет пути`);
   assert.doesNotMatch(web('components/PageHelp.svelte'), /know: 'know'/, 'группы тем — разделы меню');
 });
 
@@ -1352,7 +1352,8 @@ test('E5 «Спросить ИИ»: подпись и значок вместо 
   const { PAIRS } = await import('../../web/scripts/contrast.mjs');
   assert.ok((PAIRS as unknown[][]).some((p) => p[0] === 'grad-ink' && p[1] === 'grad' && p[2] === 4.5));
   // Ctrl+K: после темы справки — ответ по базе знаний (RAG), без ответа — кнопка «Задать вопрос руководителю» → POST /api/questions
-  const search = web('components/Search.svelte');
+  // (окно поиска — SearchPanel.svelte: грузится при первом открытии; в Search.svelte — кнопка и Ctrl+K)
+  const search = web('components/SearchPanel.svelte');
   assert.match(search, /api\.post\('\/api\/kb\/ask', \{ question: text \}\)/); assert.match(search, /api\.post\('\/api\/questions', \{ body: q\.trim\(\) \}\)/);
   assert.doesNotMatch(search, /\/api\/search\/ask/, 'клиент больше не ходит в старый конвейер'); assert.match(search, /wt\('sr_to_leader'\)/); assert.match(search, /\{#if k\.grounded\}/);
   assert.ok(search.indexOf("api.post('/api/help/ask'") < search.indexOf("api.post('/api/kb/ask'"), 'сначала тема справки');

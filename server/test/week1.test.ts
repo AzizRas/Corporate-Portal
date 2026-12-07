@@ -3,6 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
@@ -19,6 +20,9 @@ fs.mkdirSync(path.join(webDir, 'assets'));
 fs.writeFileSync(path.join(webDir, 'index.html'), '<!doctype html><title>Qadam</title><script type="module" src="/assets/index-abc123.js"></script>');
 fs.writeFileSync(path.join(webDir, 'assets', 'index-abc123.js'), 'console.log(1)');
 fs.writeFileSync(path.join(webDir, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+// готовые сжатые копии из сборки (web/scripts/precompress.mjs): сервер отдаёт их, а не сжимает на лету
+fs.writeFileSync(path.join(webDir, 'assets', 'index-abc123.js.br'), zlib.brotliCompressSync('console.log(1)'));
+fs.writeFileSync(path.join(webDir, 'assets', 'index-abc123.js.gz'), zlib.gzipSync('console.log(1)'));
 process.env.WEB_DIR = webDir;
 
 let app: Awaited<ReturnType<typeof import('../src/app.js').buildApp>>;
@@ -76,6 +80,12 @@ test('S1: index.html не кэшируется, файлы /assets — на го
   const js = await app.inject({ url: '/assets/index-abc123.js' });
   assert.equal(js.statusCode, 200);
   assert.equal(js.headers['cache-control'], 'public, max-age=31536000, immutable');
+  // браузер с Brotli получает готовый .br (тот же год кэша), с gzip — .gz; без сжатия — исходник
+  const br = await app.inject({ url: '/assets/index-abc123.js', headers: { 'accept-encoding': 'br, gzip' } });
+  assert.equal(br.headers['content-encoding'], 'br'); assert.match(String(br.headers.vary), /accept-encoding/i); assert.equal(br.headers['cache-control'], 'public, max-age=31536000, immutable');
+  assert.equal(zlib.brotliDecompressSync(br.rawPayload).toString(), 'console.log(1)');
+  const gz = await app.inject({ url: '/assets/index-abc123.js', headers: { 'accept-encoding': 'gzip' } });
+  assert.equal(gz.headers['content-encoding'], 'gzip'); assert.equal(zlib.gunzipSync(gz.rawPayload).toString(), 'console.log(1)');
   const icon = await app.inject({ url: '/icon.svg' });
   assert.equal(icon.headers['cache-control'], 'public, max-age=3600');
   const gone = await app.inject({ url: '/assets/index-old999.js' });

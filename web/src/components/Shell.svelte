@@ -12,15 +12,12 @@
   import HubTabs from './HubTabs.svelte';
   import Search, { openSearch } from './Search.svelte';
   import AssistChat from './AssistChat.svelte';
-  import Tour from './Tour.svelte';
   import Dialogs from './Dialogs.svelte';
-  import { maybeAutoStart, visit } from '../lib/tour.svelte';
   import Icon from './Icon.svelte';
   import LangSwitch from './LangSwitch.svelte';
   import Avatar from './Avatar.svelte';
   import NotifyBell from './NotifyBell.svelte';
   import CheckIn from './CheckIn.svelte';
-  import Wellness from '../wellness/Wellness.svelte';
 
   let { children }: { children: Snippet } = $props();
   const head = $derived(app.route.split('?')[0].split('/').filter(Boolean)[0] ?? '');
@@ -40,7 +37,18 @@
     run();
     return () => { mo.disconnect(); clearTimeout(t); };
   });
-  onMount(() => { startNotify(); const t = setTimeout(maybeAutoStart, 1400); return () => clearTimeout(t); });
+  // Тур, учёт посещений и «отдохни» не нужны для первого экрана: их код грузится отдельно, когда браузер освободится после показа страницы.
+  const tourMod = () => import('../lib/tour.svelte');
+  let Tour: any = $state(null), Wellness: any = $state(null);
+  onMount(() => {
+    startNotify();
+    const t = setTimeout(() => {
+      void tourMod().then((m) => { void m.maybeAutoStart(); m.visit(app.route); });
+      void import('./Tour.svelte').then((m) => (Tour = m.default));
+      void import('../wellness/Wellness.svelte').then((m) => (Wellness = m.default));
+    }, 1400);
+    return () => clearTimeout(t);
+  });
   onMount(() => {
     let last = 0;
     const markActivity = () => {
@@ -54,7 +62,7 @@
     return () => events.forEach((event) => document.removeEventListener(event, markActivity));
   });
   // посещённые разделы — для чек-листа «Первые шаги» и статистики
-  $effect(() => { if (app.user) visit(app.route); });
+  $effect(() => { const r = app.route; if (app.user && Tour) void tourMod().then((m) => m.visit(r)); });
 
   // Режим «Управление»: первый сегмент адреса admin или hire. У человека без нужных ролей колонка остаётся обычной — страницу закроет роутер («Нет доступа»).
   // «Чаты» и «Моя команда» есть и в колонке «Управления»: пришли туда из «Управления» — колонка и цвет режима остаются, пока не ушли в другой раздел портала.
@@ -152,9 +160,9 @@
       <button class="toast card" onclick={() => ts.link && go(ts.link.replace(/^#/, ''))}><b>{ts.title}</b>{#if ts.body && !ts.body.startsWith('#')}<span class="muted small">{ts.body}</span>{/if}</button>
     {/each}
   </div>
-  <Wellness />
+  {#if Wellness}<Wellness />{/if}
   <!-- «Спросить ИИ»: штатным с помощником оператора или базой знаний (HR — по базе), не внешним и не в мессенджере -->
-  <Tour />
+  {#if Tour}<Tour />{/if}
   {#if !app.user!.external && (can('assist') || can('kb')) && head !== 'chat'}<AssistChat />{/if}
   <Dialogs />
 </div>

@@ -2,7 +2,7 @@
   // Добровольный еженедельный опрос настроения. Внешним подразделениям не показываем.
   import { api } from '../lib/api';
   import { app } from '../lib/state.svelte';
-  import { at } from '../admin/a18n';
+  import { mt as at } from './mood18n';
 
   const FACES = ['😞', '😕', '😐', '🙂', '😄'];
   let score: number | null = $state(null), loaded = $state(false), editing = $state(false), busy = $state(false), err = $state(false);

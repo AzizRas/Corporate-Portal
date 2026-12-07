@@ -148,7 +148,8 @@ export async function buildApp() {
   // собранный интерфейс (если есть) + SPA-фолбэк
   if (fs.existsSync(path.join(config.webDir, 'index.html'))) {
     const indexHtml = fs.readFileSync(path.join(config.webDir, 'index.html'));      // читаем один раз при старте, а не на каждый переход по ссылке
-    await app.register(fstatic, { root: config.webDir, cacheControl: false, setHeaders: (res, file) => res.setHeader('cache-control', staticCache(file)) });
+    // preCompressed: готовые .br/.gz из сборки (web/scripts/precompress.mjs) — без сжатия на лету
+    await app.register(fstatic, { root: config.webDir, preCompressed: true, cacheControl: false, setHeaders: (res, file) => { res.setHeader('cache-control', staticCache(file)); res.setHeader('vary', 'Accept-Encoding'); } });   // vary: прокси не отдаст .br тому, кто его не понимает
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith('/api/')) return reply.code(404).send({ error: 'not_found' });
       // старый хэшированный файл после выкладки: честный 404, а не страница вместо скрипта

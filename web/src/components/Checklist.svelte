@@ -2,7 +2,7 @@
   import Icon from './Icon.svelte';
   import { api } from '../lib/api';
   import { wt } from '../lib/w18n';
-  import { restartTour } from '../lib/tour.svelte';
+  const restartTour = () => import('../lib/tour.svelte').then((m) => m.restartTour());   // движок тура — отдельный кусок кода
 
   // «Первые шаги» на главной: пункты закрываются реальными действиями. Можно скрыть; тур — заново из профиля.
   let data: any = $state(null);
