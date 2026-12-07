@@ -1,0 +1,41 @@
+// Единый поток событий сервера (GET /api/live) на всю вкладку: чаты, уведомления, найм. Одно соединение вместо опросов —
+// браузер держит не больше 6 соединений на сайт, и несколько потоков плюс таймеры тормозили обычные запросы.
+// После обрыва и переподключения подписчики получают событие { type: 'resync' }: могли что-то пропустить — перечитать.
+export type LiveEvent = { scope?: string; type?: string; channel?: string; [k: string]: any };
+type Fn = (ev: LiveEvent) => void;
+const subs = new Map<string, Set<Fn>>();
+export const live = $state({ connected: false });
+let es: EventSource | null = null, wasOpen = false;
+
+function emit(scope: string, ev: LiveEvent) {
+  for (const f of [...(subs.get(scope) ?? [])]) { try { f(ev); } catch { /* один подписчик не мешает остальным */ } }
+}
+export function startLive() {
+  if (es || typeof EventSource === 'undefined') return;
+  es = new EventSource('/api/live');
+  es.onmessage = (e) => {
+    let ev: LiveEvent;
+    try { ev = JSON.parse(e.data); } catch { return; }
+    if (ev.type === 'hello') {
+      live.connected = true;
+      // переподключились — пропущенное не пришло: все перечитывают своё
+      if (wasOpen) for (const s of subs.keys()) emit(s, { scope: s, type: 'resync' });
+      wasOpen = true;
+      return;
+    }
+    if (ev.scope) emit(ev.scope, ev);
+  };
+  es.onerror = () => { live.connected = false; };
+}
+export function stopLive() { es?.close(); es = null; live.connected = false; wasOpen = false; }
+/** Подписка на события области ('chat' | 'notify' | 'hire'); возвращает отписку. */
+export function onLive(scope: string, fn: Fn) {
+  let set = subs.get(scope);
+  if (!set) subs.set(scope, (set = new Set()));
+  set.add(fn);
+  return () => { set!.delete(fn); };
+}
+/** То же внутри компонента: отписка — при его удалении. */
+export function useLive(scope: string, fn: Fn) {
+  $effect(() => onLive(scope, fn));
+}

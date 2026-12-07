@@ -1,0 +1,51 @@
+// Единый поток событий на вкладку (GET /api/live), как у Telegram: одно соединение вместо опросов и нескольких потоков.
+// Несёт события всех чатов человека (сообщения с содержимым, правки, реакции, прочтения, «печатает»), «Ответы»,
+// новые уведомления и изменения в найме. Доступ к чату проверяется по кэшу на соединение, а не запросом на каждое событие.
+import type { FastifyInstance } from 'fastify';
+import { hasRole, isLead, requireAuth } from '../auth.js';
+import { channelsFor, chatAccess } from '../chat-core.js';
+import { hireBus, liveBus } from '../live.js';
+import { chatBus } from './chat.js';
+
+export async function liveRoutes(app: FastifyInstance) {
+  app.get('/api/live', { preHandler: requireAuth }, async (req, reply) => {
+    const u = req.user!;
+    let allowed = new Set((await channelsFor(u)).map((c) => c.id));
+    const denied = new Map<string, number>();
+    reply.hijack();
+    const res = reply.raw;
+    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    res.write('retry: 2000\n\n');
+    const send = (ev: unknown) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`); };
+    send({ type: 'hello' });
+    // чат, которого нет в кэше (новая личка или группа), проверяем один раз; отказ помним минуту
+    const may = async (ch: string) => {
+      if (allowed.has(ch)) return true;
+      const no = denied.get(ch);
+      if (no && Date.now() - no < 60_000) return false;
+      if (await chatAccess(u, ch).catch(() => null)) { allowed.add(ch); return true; }
+      denied.set(ch, Date.now()); return false;
+    };
+    const onChat = async (ev: { channel?: string; type?: string; userId?: number }) => {
+      if (!ev?.channel || !(await may(ev.channel))) return;
+      if (ev.type === 'typing' && ev.userId === u.id) return;
+      send({ ...ev, scope: 'chat' });
+    };
+    const onChange = async (ch: string, cause?: string) => { if (cause !== 'msg' && await may(ch)) send({ scope: 'chat', type: 'list', channel: ch }); };
+    const onReplies = (ev: { userId: number }) => { if (ev.userId === u.id) send({ scope: 'chat', type: 'replies' }); };
+    const onNotify = (ids: number[]) => { if (ids.includes(u.id)) send({ scope: 'notify' }); };
+    const hireOk = isLead(u) || hasRole(u, 'hr', 'recruiter');
+    let ht: ReturnType<typeof setTimeout> | undefined;
+    const onHire = () => { if (!hireOk || ht) return; ht = setTimeout(() => { ht = undefined; send({ scope: 'hire' }); }, 150); };
+    chatBus.on('chat:*', onChat); chatBus.on('change', onChange); chatBus.on('replies', onReplies);
+    liveBus.on('notify', onNotify); hireBus.on('change', onHire);
+    // состав чатов меняется (исключили, вышел) — кэш доступа освежаем раз в минуту
+    const refresh = setInterval(() => { void channelsFor(u).then((l) => { allowed = new Set(l.map((c) => c.id)); denied.clear(); }).catch(() => {}); }, 60_000);
+    const beat = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 25_000);
+    res.on('close', () => {
+      clearInterval(refresh); clearInterval(beat); clearTimeout(ht);
+      chatBus.off('chat:*', onChat); chatBus.off('change', onChange); chatBus.off('replies', onReplies);
+      liveBus.off('notify', onNotify); hireBus.off('change', onHire);
+    });
+  });
+}

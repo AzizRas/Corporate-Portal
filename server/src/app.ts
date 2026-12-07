@@ -35,6 +35,7 @@ import { socialRoutes } from './modules/social.js';
 import { searchRoutes } from './modules/search.js';
 import { orgRoutes } from './modules/org.js';
 import { chatRoutes } from './modules/chat.js';
+import { liveRoutes } from './modules/live.js';
 import { aiAdminRoutes } from './modules/ai-admin.js';
 import { aiEditorRoutes } from './modules/ai-editor.js';
 import { taskRoutes } from './modules/tasks.js';
@@ -115,6 +116,7 @@ export async function buildApp() {
   await app.register(searchRoutes);
   await app.register(orgRoutes);
   await app.register(chatRoutes);
+  await app.register(liveRoutes);
   await app.register(aiAdminRoutes);
   await app.register(aiEditorRoutes);
   await app.register(taskRoutes);

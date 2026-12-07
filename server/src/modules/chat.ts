@@ -90,20 +90,23 @@ const markRead = async (uid: number, ch: string, id: number) => {
       WHERE m.channel=$2 AND m.id>p.last_id AND m.id<=$3 AND m.user_id<>$1 AND m.system IS NULL
       ON CONFLICT(message_id,user_id) DO NOTHING RETURNING message_id
     ) SELECT * FROM advance`, [uid, ch, id]);
-  if (r.rowCount) chatBus.emit(`chat:${ch}`, { type: 'read', channel: ch, userId: uid, lastId: id });
+  if (r.rowCount) emitChat(ch, { type: 'read', channel: ch, userId: uid, lastId: id });
   return r;
 };
 
 let hooked = false;
 const typing = new Map<string, Map<number, ReturnType<typeof setTimeout>>>();
-const chatChanged = (ch: string) => chatBus.emit('change', ch);
+// cause 'msg' — новое сообщение: единый поток его не пересылает, клиент обновит список сам по событию new_msg
+const chatChanged = (ch: string, cause?: 'msg') => chatBus.emit('change', ch, cause);
+/** Событие чата: в поток этого чата и в единый поток /api/live (там — с проверкой доступа на каждого слушателя) */
+function emitChat(ch: string, ev: Record<string, unknown>) { chatBus.emit(`chat:${ch}`, ev); chatBus.emit('chat:*', ev); }
 /** Событие в поток чата вместе с самим сообщением: клиенту не нужно перезапрашивать историю (реакции — с id людей, has_mine он считает сам) */
 async function emitMsg(type: 'new_msg' | 'edit_msg' | 'reaction' | 'pin' | 'poll', ch: string, id: number, extra: Record<string, unknown> = {}) {
   const row = (await q(`${MSG_SELECT} WHERE m.id=$1`, [id])).rows[0];
   if (!row) return;
   // опрос у каждого свой (свой голос, анонимность) — клиент сам дочитает сообщение по id
-  if (row.poll) { chatBus.emit(`chat:${ch}`, { type, channel: ch, messageId: id, thread_id: row.thread_id, refetch: true, ...extra }); return; }
-  chatBus.emit(`chat:${ch}`, { type, channel: ch, messageId: id, thread_id: row.thread_id, message: { ...row, sticker: readSticker(row.sticker), reply_body: row.reply_body ? String(row.reply_body).slice(0, 140) : null }, ...extra });
+  if (row.poll) { emitChat(ch, { type, channel: ch, messageId: id, thread_id: row.thread_id, refetch: true, ...extra }); return; }
+  emitChat(ch, { type, channel: ch, messageId: id, thread_id: row.thread_id, message: { ...row, sticker: readSticker(row.sticker), reply_body: row.reply_body ? String(row.reply_body).slice(0, 140) : null }, ...extra });
 }
 
 export async function chatRoutes(app: FastifyInstance) {
@@ -306,7 +309,7 @@ export async function chatRoutes(app: FastifyInstance) {
     // ответ на чужой комментарий попадает в его «Ответы», как в Telegram
     if (threadId && replyOwner && replyOwner !== u.id) chatBus.emit('replies', { userId: replyOwner });
     if (threadId) await emitMsg('edit_msg', ch, threadId);   // у поста вырос счётчик комментариев
-    else chatChanged(ch);
+    else chatChanged(ch, 'msg');
     await emitMsg('new_msg', ch, id, { client_id: typeof fields.client_id === 'string' ? fields.client_id.slice(0, 40) : undefined });
     return { ok: true, id };
   }
@@ -436,7 +439,7 @@ export async function chatRoutes(app: FastifyInstance) {
     const fresh = (await q(`INSERT INTO chat_message_reads(message_id,user_id,read_at)
         SELECT m.id,$2,now() FROM chat_messages m WHERE m.thread_id=$1 AND m.user_id<>$2
         ON CONFLICT(message_id,user_id) DO NOTHING RETURNING message_id`, [id, u.id])).rowCount;
-    if (fresh) chatBus.emit(`chat:${ch}`, { type: 'read', channel: ch, thread_id: id, userId: u.id });
+    if (fresh) emitChat(ch, { type: 'read', channel: ch, thread_id: id, userId: u.id });
     const mineIds = rows.filter((m) => m.user_id === u.id).map((m) => m.id);
     const seen = new Set(mineIds.length ? (await q('SELECT DISTINCT message_id FROM chat_message_reads WHERE message_id = ANY($1::bigint[]) AND user_id<>$2', [mineIds, u.id])).rows.map((r) => Number(r.message_id)) : []);
     return { post: await oneMessage(id, u.id), comments: rows.map((m) => ({ ...shape(m, u.id), ...(m.user_id === u.id ? { seen: seen.has(Number(m.id)) } : {}) })), can_moderate: canModerate(u, c) };
@@ -686,7 +689,7 @@ export async function chatRoutes(app: FastifyInstance) {
     }, 5000).unref());
     typing.set(ch, users);
     // в поток чата — сразу, без опроса: собеседник видит «печатает…» мгновенно
-    chatBus.emit(`chat:${ch}`, { type: 'typing', channel: ch, userId: user.id, name: user.name });
+    emitChat(ch, { type: 'typing', channel: ch, userId: user.id, name: user.name });
     // и в общий поток списка чатов — «печатает…» видно в превью, даже когда чат не открыт
     chatBus.emit('typing', { channel: ch, userId: user.id, name: user.name });
     return { ok: true };
@@ -787,7 +790,7 @@ export async function chatRoutes(app: FastifyInstance) {
     for (const path of files) if (!(await q('SELECT 1 FROM chat_files WHERE path=$1 LIMIT 1', [path])).rowCount) await deleteFile(path);
     for (const m of gone) {
       await audit(req, 'chat_delete', String(m.id));
-      chatBus.emit(`chat:${m.channel}`, { type: 'del_msg', channel: m.channel, messageId: Number(m.id) });
+      emitChat(m.channel, { type: 'del_msg', channel: m.channel, messageId: Number(m.id) });
     }
     for (const ch of new Set(gone.map((m) => m.channel as string))) chatChanged(ch);
   }
@@ -861,7 +864,7 @@ export async function chatRoutes(app: FastifyInstance) {
     if (!c) return err(reply, 403, 'forbidden');
     await q(`DELETE FROM chat_user_pins p USING chat_messages m WHERE m.id=p.message_id AND p.user_id=$1 AND m.channel=$2`, [u.id, ch]);
     if (canPinAll(u, c)) await q(`UPDATE chat_messages SET pinned_at=NULL, pinned_by=NULL, touched_at=now() WHERE channel=$1 AND pinned_at IS NOT NULL`, [ch]);
-    chatBus.emit(`chat:${ch}`, { type: 'pins', channel: ch });
+    emitChat(ch, { type: 'pins', channel: ch });
     return { ok: true };
   });
   /* Прочитано до сообщения — клиент шлёт сам, когда новое пришло потоком, без перезапроса истории */
@@ -935,7 +938,7 @@ export async function chatRoutes(app: FastifyInstance) {
       const ids = (await q('SELECT id FROM chat_messages WHERE channel=$1 ORDER BY id', [ch])).rows.map((r) => Number(r.id));
       for (let i = 0; i < ids.length; i += 500) await removeMessages(req, ids.slice(i, i + 500));
       await q('DELETE FROM chat_pinned_chats WHERE channel=$1', [ch]);
-      chatBus.emit(`chat:${ch}`, { type: 'cleared', channel: ch });
+      emitChat(ch, { type: 'cleared', channel: ch });
     } else {
       await q(`INSERT INTO chat_hidden(user_id,message_id) SELECT $1,id FROM chat_messages WHERE channel=$2 ON CONFLICT DO NOTHING`, [u.id, ch]);
       await q(`DELETE FROM chat_user_pins p USING chat_messages m WHERE m.id=p.message_id AND p.user_id=$1 AND m.channel=$2`, [u.id, ch]);
@@ -1144,7 +1147,7 @@ export async function chatRoutes(app: FastifyInstance) {
       await q(`INSERT INTO chat_join_requests(channel,user_id,invite) VALUES($1,$2,$3) ON CONFLICT (channel,user_id) DO UPDATE SET invite=$3, created_at=now()`, [i.channel, u.id, i.code]);
       const admins = (await q(`SELECT user_id FROM chat_members WHERE channel=$1 AND left_at IS NULL AND role IN ('owner','admin')`, [i.channel])).rows.map((r) => r.user_id as number);
       await notify(admins, 'chat', `${i.name}`, `${u.name}: заявка на вступление`, `#/chat/${encodeURIComponent(i.channel)}`);
-      chatBus.emit(`chat:${i.channel}`, { type: 'requests', channel: i.channel });
+      emitChat(i.channel, { type: 'requests', channel: i.channel });
       return { channel: i.channel, requested: true };
     }
     await joinRoom(i.channel, [u.id], null, i.code);
@@ -1356,7 +1359,7 @@ export async function chatRoutes(app: FastifyInstance) {
     if (typeof b.comments === 'boolean') await q('UPDATE chats SET comments=$2 WHERE channel=$1', [c.id, b.comments]);
     if (typeof b.reactions === 'boolean') await q('UPDATE chats SET reactions=$2 WHERE channel=$1', [c.id, b.reactions]);
     chatChanged(c.id);
-    chatBus.emit(`chat:${c.id}`, { type: 'settings', channel: c.id });
+    emitChat(c.id, { type: 'settings', channel: c.id });
     return { ok: true };
   });
   // фото группы или канала: картинка до 2 МБ
