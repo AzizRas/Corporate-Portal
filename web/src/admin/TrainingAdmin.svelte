@@ -9,14 +9,13 @@
   import Icon from '../components/Icon.svelte';
   import Builder from './training/Builder.svelte';
   import Templates from './training/Templates.svelte';
-  import Overview from './training/Overview.svelte';
   import { audText } from './training/aud';
   import { AREAS, critToText, textToCrit } from './training/LessonEditor.svelte';
   import '../training/training.css';
 
   // mode «courses» — «Курсы отдела» руководителя в «Моей команде»: только курсы и конструктор, без сценариев и записи
   let { mode = 'all' }: { mode?: 'all' | 'courses' } = $props();
-  let tab: 'over' | 'plan' | 'scen' | 'enr' = $state('plan');
+  let tab: 'plan' | 'scen' | 'enr' = $state('plan');
   let ov: any = $state(null), msg = $state(''), err = $state(''), busy = $state(false);
   let courseId: number | null = $state(null);
   let scenarios: any[] = $state([]), enr: any[] = $state([]), people: any[] = $state([]);
@@ -26,9 +25,7 @@
 
   async function loadOv() {
     try {
-      const first = !ov;
       ov = await api.get('/api/admin/training');
-      if (first && ov.is_hr && mode === 'all') tab = 'over';   // HR и админ начинают с обзора (макет «Обучение — обзор»)
       if (courseId && !ov.courses.some((c: any) => c.id === courseId)) courseId = null;
     } catch (e) { fail(e); }
   }
@@ -98,11 +95,9 @@
   {#if err && !sed}<div class="alert u-da12f28">{err}</div>{/if}
 
   <!-- виды одной страницы «Курсы и уроки» — переключатель, а не вкладки раздела: вкладки группы «Курсы и тесты» рисует HubTabs -->
-  {#if mode === 'all'}<div class="mb-4"><Segmented label={wt('ai_a_training')} value={tab} options={[...(ov?.is_hr ? [{ id: 'over', label: 'Обзор' }] : []), { id: 'plan', label: 'Курсы и уроки' }, { id: 'scen', label: 'Сценарии тренажёра' }, { id: 'enr', label: 'Запись и наставники' }]} onchange={(id) => (tab = id as typeof tab)} /></div>{/if}
+  {#if mode === 'all'}<div class="mb-4"><Segmented label={wt('ai_a_training')} value={tab} options={[{ id: 'plan', label: 'Курсы и уроки' }, { id: 'scen', label: 'Сценарии тренажёра' }, { id: 'enr', label: 'Запись и наставники' }]} onchange={(id) => (tab = id as typeof tab)} /></div>{/if}
 
   {#if !ov}<span class="spin"></span>
-  {:else if tab === 'over'}
-    <Overview onnew={() => { tab = 'plan'; courseId = null; picking = true; }} />
   {:else if tab === 'plan'}
     {#if picking}
       <Templates oncreated={created} oncancel={() => (picking = false)} />
