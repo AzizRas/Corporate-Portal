@@ -142,11 +142,11 @@ test('Индексы по данным: высокая нагрузка и па�
   assert.equal((await get(sv, '/api/panel')).json().ai.available, false);
 });
 
-test('Индексы видят прямой руководитель и HR; вышестоящий, админ и коллеги — нет (в индексы входит настроение)', async () => {
+test('Индексы видит только прямой руководитель; HR, вышестоящий, админ и коллеги — нет (в индексы входит настроение)', async () => {
   const o2 = await uid('op2');
   const who = async (l: string, pw = 'demo12345') => (await get(await login(l, pw), '/api/panel?limit=100')).json().items.find((i: any) => i.id === o2);
   assert.ok((await who('rustam')).indices?.load, 'прямой руководитель');
-  assert.ok((await who('hr')).indices?.load, 'HR');
+  assert.equal((await get(await login('hr'), '/api/panel?limit=100')).statusCode, 403, 'HR — нет');
   assert.equal((await who('head')).indices, null, 'руководитель отдела, но не прямой');
   assert.equal((await who('admin', 'admin-test-1')).indices, null, 'админ');
   const sv = await login('rustam');
@@ -195,9 +195,10 @@ test('Факторы нагрузки из БД: отпуск давно, про
 });
 
 /* ---------------- HR: сводка по подразделениям ---------------- */
-test('HR: сводка по подразделениям — доля в зоне риска и динамика, имён нет; руководителю и оператору закрыто', async () => {
-  const hr = await login('hr'), adm = await login('admin', 'admin-test-1');
-  const r = await get(hr, '/api/panel/units');
+test('Сводка по подразделениям (админ): доля в зоне риска и динамика, имён нет; HR, руководителю и оператору закрыто', async () => {
+  const adm = await login('admin', 'admin-test-1');
+  assert.equal((await get(await login('hr'), '/api/panel/units')).statusCode, 403, 'HR — нет');
+  const r = await get(adm, '/api/panel/units');
   assert.equal(r.statusCode, 200);
   const units = r.json().units as any[];
   assert.ok(units.length >= 1);
@@ -222,7 +223,7 @@ test('S8: в ИИ уходят id, должность и показатели, �
   try {
     aiBodies.length = 0;
     await pool.query('DELETE FROM ai_cache');
-    const hr = await login('hr');
+    const hr = await login('rustam');   // прямой руководитель
     const res = await send(hr, 'POST', '/api/panel/hints', { ids: [o2] });
     assert.equal(res.statusCode, 200);
     assert.equal(aiBodies.length, 1);
@@ -264,13 +265,12 @@ test('«Поговорили»: сигнал скрывается на 4 нед�
   const until = (await pool.query(`SELECT (until - CURRENT_DATE)::int AS d FROM signal_dismissals WHERE user_id=$1`, [o2])).rows[0].d;
   assert.equal(until, 28, 'на 4 недели');
   assert.equal((await pool.query(`SELECT count(*)::int n FROM audit_log WHERE action='signal_talked' AND target=$1`, [String(o2)])).rows[0].n, 1, 'в журнале отметка «поговорили»');
-  assert.ok((await find(await login('hr'))).signal, 'у HR сигнал остаётся');
   await pool.query('DELETE FROM signal_dismissals');
 });
 
 /* ---------------- журнал сигналов: через сколько дней сигнал снимается ---------------- */
-test('Журнал сигналов: появился → «поговорили» → не открывается заново 4 недели → снова → ушёл сам; медианы в сводке HR', async () => {
-  const [o2, sv, hr] = [await uid('op2'), await login('rustam'), await login('hr')];
+test('Журнал сигналов: появился → «поговорили» → не открывается заново 4 недели → снова → ушёл сам; медианы в сводке админа', async () => {
+  const [o2, sv, hr] = [await uid('op2'), await login('rustam'), await login('admin', 'admin-test-1')];
   const rows = async () => (await pool.query(`SELECT how, closed_at IS NULL AS open, extract(epoch FROM coalesce(closed_at, now()) - first_seen)/86400 AS days FROM signal_log WHERE user_id=$1 ORDER BY id`, [o2])).rows;
   await pool.query('DELETE FROM signal_log'); await pool.query('DELETE FROM signal_dismissals'); await pool.query('DELETE FROM user_leaves');
   await get(hr, '/api/panel?limit=5');

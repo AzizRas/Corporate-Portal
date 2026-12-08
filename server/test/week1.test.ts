@@ -236,48 +236,48 @@ const clearOff = () => pool.query("UPDATE users SET days_off='{}'");
 const row = async (id: number, day: string) => (await pool.query(`SELECT kind,status,requested_by,note FROM schedule_days WHERE user_id=$1 AND day=$2`, [id, day])).rows[0];
 
 test('L1: «выходной/рабочий» не перезаписывает заявки сотрудников, ждущие решения, и молча их не одобряет', async () => {
-  const hr = await login('hr'), op = await login('op1');
-  const [o1, o2, hrId] = [await uid('op1'), await uid('op2'), await uid('hr')];
+  const lead = await login('head'), op = await login('op1');
+  const [o1, o2, leadId] = [await uid('op1'), await uid('op2'), await uid('head')];
   await pool.query('DELETE FROM schedule_days'); await clearOff();
   // op1 просит выходной на d1 (ждёт решения) — по-настоящему, через API
   assert.equal((await send(op, 'POST', '/api/schedule/off', { day: d1, note: 'к врачу' })).statusCode, 200);
   assert.equal((await row(o1, d1)).status, 'pending');
   // руководитель отмечает «рабочий» на d1 и d2 у op1 и «выходной» на d1 у op2
-  const w = (await send(hr, 'POST', '/api/schedule/bulk', { action: 'work', items: [{ user_id: o1, days: [d1, d2] }, { user_id: o2, days: [d1] }] })).json();
+  const w = (await send(lead, 'POST', '/api/schedule/bulk', { action: 'work', items: [{ user_id: o1, days: [d1, d2] }, { user_id: o2, days: [d1] }] })).json();
   assert.equal(w.changed, 2, 'изменены d2 у op1 и d1 у op2');
   assert.equal(w.kept, 1, 'заявка op1 на d1 не тронута и посчитана');
   const kept = await row(o1, d1);
   assert.deepEqual([kept.kind, kept.status, kept.requested_by, kept.note], ['off', 'pending', o1, 'к врачу'], 'заявка осталась как была: выходной, ждёт, от сотрудника');
   assert.equal((await row(o1, d2)).kind, 'work'); assert.equal((await row(o1, d2)).status, 'approved');
   // то же для «выходной»
-  const o = (await send(hr, 'POST', '/api/schedule/bulk', { action: 'off', items: [{ user_id: o1, days: [d1, d3] }] })).json();
+  const o = (await send(lead, 'POST', '/api/schedule/bulk', { action: 'off', items: [{ user_id: o1, days: [d1, d3] }] })).json();
   assert.deepEqual([o.changed, o.kept], [1, 1]);
   assert.equal((await row(o1, d1)).status, 'pending');
   // заявку по-прежнему решают явно
-  const dec = (await send(hr, 'POST', '/api/schedule/decide-bulk', { items: [{ user_id: o1, day: d1 }], approve: true })).json();
+  const dec = (await send(lead, 'POST', '/api/schedule/decide-bulk', { items: [{ user_id: o1, day: d1 }], approve: true })).json();
   assert.equal(dec.done, 1);
   assert.equal((await row(o1, d1)).status, 'approved');
-  assert.ok(hrId);
+  assert.ok(leadId);
 });
 
 test('L2: «очистить» не удаляет заявки сотрудников (ждущие и одобренные), но убирает назначенное руководителем и отклонённое', async () => {
-  const hr = await login('hr'), op = await login('op2');
-  const [o2, hrId] = [await uid('op2'), await uid('hr')];
+  const lead = await login('head'), op = await login('op2');
+  const [o2, leadId] = [await uid('op2'), await uid('head')];
   await pool.query('DELETE FROM schedule_days'); await clearOff();
   assert.equal((await send(op, 'POST', '/api/schedule/off', { day: d1, note: 'ждёт' })).statusCode, 200);                       // pending
   assert.equal((await send(op, 'POST', '/api/schedule/off', { day: d2, note: 'одобрят' })).statusCode, 200);
-  await send(hr, 'POST', '/api/schedule/decide', { user_id: o2, day: d2, approve: true });                                        // approved, просил сам
+  await send(lead, 'POST', '/api/schedule/decide', { user_id: o2, day: d2, approve: true });                                        // approved, просил сам
   assert.equal((await send(op, 'POST', '/api/schedule/off', { day: d4, note: 'нет' })).statusCode, 200);
-  await send(hr, 'POST', '/api/schedule/decide', { user_id: o2, day: d4, approve: false });                                       // rejected
-  await pool.query(`INSERT INTO schedule_days(user_id,day,kind,status,requested_by,decided_by,decided_at) VALUES($1,$2,'off','approved',$3,$3,now())`, [o2, d3, hrId]);   // назначил руководитель
+  await send(lead, 'POST', '/api/schedule/decide', { user_id: o2, day: d4, approve: false });                                       // rejected
+  await pool.query(`INSERT INTO schedule_days(user_id,day,kind,status,requested_by,decided_by,decided_at) VALUES($1,$2,'off','approved',$3,$3,now())`, [o2, d3, leadId]);   // назначил руководитель
   assert.deepEqual([(await row(o2, d1)).status, (await row(o2, d2)).status, (await row(o2, d4)).status], ['pending', 'approved', 'rejected']);
-  const r = (await send(hr, 'POST', '/api/schedule/bulk', { action: 'clear', items: [{ user_id: o2, days: [d1, d2, d3, d4] }] })).json();
+  const r = (await send(lead, 'POST', '/api/schedule/bulk', { action: 'clear', items: [{ user_id: o2, days: [d1, d2, d3, d4] }] })).json();
   assert.equal(r.changed, 2, 'удалены назначенный руководителем и отклонённый');
   assert.equal(r.kept, 2, 'заявки сотрудника (ждёт и одобрена) остались');
   assert.equal((await row(o2, d1)).status, 'pending'); assert.equal((await row(o2, d2)).status, 'approved');
   assert.equal(await row(o2, d3), undefined); assert.equal(await row(o2, d4), undefined);
   // пустые ячейки не считаются «очищенными»
-  const again = (await send(hr, 'POST', '/api/schedule/bulk', { action: 'clear', items: [{ user_id: o2, days: [d3, d4] }] })).json();
+  const again = (await send(lead, 'POST', '/api/schedule/bulk', { action: 'clear', items: [{ user_id: o2, days: [d3, d4] }] })).json();
   assert.deepEqual([again.changed, again.kept], [0, 0]);
   // права по-прежнему проверяются
   const forbidden = (await send(await login('op1'), 'POST', '/api/schedule/bulk', { action: 'clear', items: [{ user_id: o2, days: [d1] }] })).json();

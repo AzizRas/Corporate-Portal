@@ -44,7 +44,7 @@
   }
 </script>
 
-<a href={(lead() || has('hr')) && id !== app.user!.id ? '#/growth/reserve' : '#/path'} class="small">← {t('back')}</a>
+<a href={(lead() || has('admin')) && id !== app.user!.id ? '#/growth/reserve' : '#/path'} class="small">← {t('back')}</a>
 {#if err}<div class="card u-d6f2af6"><p>{err}</p></div>
 {:else if !p || !c360}<div class="u-e60a353"><span class="spin"></span></div>
 {:else}

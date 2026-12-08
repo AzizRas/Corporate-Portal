@@ -209,7 +209,7 @@ test('Автогруппы по дереву: перевод меняет отд
   const o1 = await uid('op1');
   assert.ok((await chans(op1)).some((c) => c.id === 'dept:call'));
   const wh = (await pool.query(`SELECT id FROM org_nodes WHERE kind='dept' AND dept_id=(SELECT id FROM departments WHERE code='warehouse')`)).rows[0].id;
-  await send(hr, 'POST', `/api/org/users/${o1}/transfer`, { node_id: wh });
+  await send(adm, 'POST', `/api/org/users/${o1}/transfer`, { node_id: wh });
   const after = (await chans(op1)).map((c) => c.id);
   assert.ok(!after.includes('dept:call') && after.includes('dept:warehouse'), 'после перевода состав чата обновился сам');
   assert.equal((await get(op1, '/api/chat/dept:call')).statusCode, 403);
@@ -230,7 +230,7 @@ test('Автогруппы по дереву: перевод меняет отд
 });
 
 test('Увольнение: из групп выходит, владение переходит, старые сообщения остаются «бывшим сотрудником»', async () => {
-  const hr = await login('hr'), op2 = await login('op2'), op3 = await login('op3');
+  const hr = await login('admin', 'admin-test-1'), op2 = await login('op2'), op3 = await login('op3');
   const [i2, i3] = [await uid('op2'), await uid('op3')];
   const gx = (await send(op3, 'POST', '/api/chat/groups', { name: 'Группа Жасура', member_ids: [i2] })).json().channel;
   await send(op3, 'POST', `/api/chat/${gx}`, { body: 'Старое сообщение Жасура' });

@@ -246,7 +246,7 @@ test('Админ: пользователи, роли, сброс пароля; �
 });
 
 test('Импорт сотрудников из Excel: логины, простые пароли, пропуск существующих, вход', async () => {
-  const hr = await login('hr');
+  const hr = await login('admin', 'admin-test-1');   // импорт — админ; HR учётными записями не занимается
   const wb = new ExcelJS.Workbook();
   const a = wb.addWorksheet('Лист1');
   a.addRow(['СОТРУДНИКИ']); a.addRow([]);
@@ -436,9 +436,10 @@ test('Развитие: кадровый резерв и выбор цели', a
   assert.equal((await get(op1, '/api/path/me')).json().target.code, 'sr');
 });
 
-test('Развитие: настройки модели — только HR, новая компетенция попадает в путь и опрос', async () => {
-  const hr = await login('hr'), dil = await login('dilnoza'), sv = await login('rustam');
+test('Развитие: настройки модели — только админ (HR — нет), новая компетенция попадает в путь и опрос', async () => {
+  const hr = await login('admin', 'admin-test-1'), dil = await login('dilnoza'), sv = await login('rustam');
   assert.equal((await get(sv, '/api/growth/settings')).statusCode, 403);
+  assert.equal((await get(await login('hr'), '/api/growth/settings')).statusCode, 403);
   const st = (await get(hr, '/api/growth/settings')).json();
   assert.ok(st.competencies.length >= 14 && st.competencies.find((c: any) => c.id === 'resp').active === false);
   assert.equal((await send(hr, 'PUT', '/api/growth/settings', { competencies: [{ id: 'Bad Id' }] })).statusCode, 400);
@@ -485,7 +486,8 @@ test('Лента и чат: посты, лайки, комментарии, об
   // «Избранное» (личный чат каждого) не входит в список общих каналов
   const ch = (await get(dil, '/api/chat/channels')).json().channels.filter((c: any) => c.kind !== 'saved').map((c: any) => c.id);
   assert.deepEqual(ch, ['general', 'dept:call']);
-  assert.ok((await get(hr, '/api/chat/channels')).json().channels.length >= 5, 'HR видит все отделы');
+  assert.ok((await get(await login('admin', 'admin-test-1'), '/api/chat/channels')).json().channels.length >= 5, 'админ видит все отделы');
+  assert.ok((await get(hr, '/api/chat/channels')).json().channels.length < 5, 'HR — только свои');
   assert.equal((await send(dil, 'POST', '/api/chat/dept:call', { body: 'Всем привет' })).statusCode, 200);
   assert.equal((await get(dil, '/api/chat/dept:service')).statusCode, 403);
   assert.equal((await get(buh, '/api/chat/dept:call')).statusCode, 403);
@@ -649,7 +651,7 @@ test('Руководитель отдела: видит зоны роста от
   assert.ok(path.competencies.every((c: any) => 'prev' in c), 'для колеса баланса есть данные прошлого месяца');
   assert.ok(path.competencies.some((c: any) => c.prev != null));
   assert.equal(path.user.avatar_v, 0);
-  assert.equal((await get(await login('hr'), `/api/path/user/${me}`)).json().growth.length, 0, 'HR зоны роста не видит');
+  assert.equal((await get(await login('hr'), `/api/path/user/${me}`)).statusCode, 403, 'HR чужой путь не открывает');
   assert.equal((await get(dil, '/api/path/user/' + me)).statusCode, 403, 'старший оператор чужой путь не открывает');
   const roles = (await get(await login('admin', 'admin-test-1'), '/api/admin/users')).json().users.find((u: any) => u.login === 'head').roles;
   assert.ok(roles.includes('head') && roles.includes('manager'));

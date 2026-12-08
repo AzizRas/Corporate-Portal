@@ -6,8 +6,8 @@
 
   const uz = $derived(app.lang === 'uz');
   const L = $derived(uz
-    ? { title: 'Ta’tillar kalendari', vac: 'Tasdiqlangan ta’til', sick: 'Kasallik', pending: 'Tasdiq kutilmoqda', conflicts: 'Bir lavozimdagi ta’tillar kesishadi', requests: 'Tasdiqlash uchun arizalar', approve: 'Tasdiqlash', reject: 'Rad etish', reason: 'Sabab (ixtiyoriy)', none: 'Arizalar yo‘q', empty: 'Ma’lumot yo‘q', prev: 'Oldingi oy', next: 'Keyingi oy', who: 'Xodim' }
-    : { title: 'Календарь отпусков', vac: 'Утверждённый отпуск', sick: 'Больничный', pending: 'Ждёт согласования', conflicts: 'Пересекаются отпуска на одной должности', requests: 'Заявки на согласование', approve: 'Согласовать', reject: 'Отклонить', reason: 'Причина (необязательно)', none: 'Заявок нет', empty: 'Нет данных', prev: 'Предыдущий месяц', next: 'Следующий месяц', who: 'Сотрудник' });
+    ? { title: 'Ta’tillar kalendari', vac: 'Tasdiqlangan ta’til', sick: 'Kasallik', pending: 'Tasdiq kutilmoqda', conflicts: 'Bir lavozimdagi ta’tillar kesishadi', requests: 'Tasdiqlash uchun arizalar', byLead: 'Xodimning rahbari hal qiladi', approve: 'Tasdiqlash', reject: 'Rad etish', reason: 'Sabab (ixtiyoriy)', none: 'Arizalar yo‘q', empty: 'Ma’lumot yo‘q', prev: 'Oldingi oy', next: 'Keyingi oy', who: 'Xodim' }
+    : { title: 'Календарь отпусков', vac: 'Утверждённый отпуск', sick: 'Больничный', pending: 'Ждёт согласования', conflicts: 'Пересекаются отпуска на одной должности', requests: 'Заявки на согласование', byLead: 'Решает руководитель сотрудника', approve: 'Согласовать', reject: 'Отклонить', reason: 'Причина (необязательно)', none: 'Заявок нет', empty: 'Нет данных', prev: 'Предыдущий месяц', next: 'Следующий месяц', who: 'Сотрудник' });
 
   const pad = (n: number) => String(n).padStart(2, '0');
   const today = new Date();
@@ -66,9 +66,11 @@
   {#each pendingList as it (it.id)}
     <div class="hr-row">
       <span><b>{nameOf(it.user_id)}</b> · {fmtDate(it.from_date)} — {fmtDate(it.to_date)} <span class="muted">{it.note}</span></span>
-      <button class="btn sm grad" disabled={busy} onclick={() => decide(it, true)}>{L.approve}</button>
-      <button class="btn sm" disabled={busy} onclick={() => decide(it, false)}>{L.reject}</button>
+      {#if it.can_decide}
+        <button class="btn sm grad" disabled={busy} onclick={() => decide(it, true)}>{L.approve}</button>
+        <button class="btn sm" disabled={busy} onclick={() => decide(it, false)}>{L.reject}</button>
+      {:else}<span class="muted xs">{L.byLead}</span>{/if}
     </div>
   {:else}<p class="muted small">{L.none}</p>{/each}
-  {#if pendingList.length}<label class="f">{L.reason}<input bind:value={reason} maxlength="300" /></label>{/if}
+  {#if pendingList.some((i: any) => i.can_decide)}<label class="f">{L.reason}<input bind:value={reason} maxlength="300" /></label>{/if}
 </section>

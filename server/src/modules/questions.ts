@@ -8,10 +8,10 @@ import { orgNodes, pathName } from '../org-core.js';
 const STATUSES = ['new', 'in_progress', 'answered', 'closed'];
 
 /** Что руководитель видит в очереди: админ и HR — всё; супервайзер и руководитель отдела — вопросы своей ветки дерева. */
-export const queueScopeSql = (u: AuthUser) => (hasRole(u, 'admin', 'hr') ? { sql: 'TRUE', params: [] as unknown[] } : { sql: 'o.node_id = ANY($1::int[])', params: [u.branch_nodes] });
+export const queueScopeSql = (u: AuthUser) => (hasRole(u, 'admin') ? { sql: 'TRUE', params: [] as unknown[] } : { sql: 'o.node_id = ANY($1::int[])', params: [u.branch_nodes] });
 
 export async function questionRoutes(app: FastifyInstance) {
-  const lead = { preHandler: requireLead('hr') };
+  const lead = { preHandler: requireLead('admin') };
 
   const canSee = async (u: AuthUser, id: number) => {
     const s = queueScopeSql(u);
@@ -55,6 +55,6 @@ export async function questionRoutes(app: FastifyInstance) {
 
   // кто может ответить: руководители ветки (для выбора ответственного)
   app.get('/api/questions/assignees', lead, async (req) => ({
-    people: (await q(`SELECT DISTINCT u.id,u.name FROM users u JOIN user_roles r ON r.user_id=u.id AND r.role IN ('manager','head','hr','editor','admin') WHERE u.active ORDER BY u.name`)).rows,
+    people: (await q(`SELECT DISTINCT u.id,u.name FROM users u JOIN user_roles r ON r.user_id=u.id AND r.role IN ('manager','head','editor','admin') WHERE u.active ORDER BY u.name`)).rows,
   }));
 }

@@ -66,7 +66,7 @@ export async function tgNotify(userIds: number[], title: string, body: string, l
 
 export async function telegramRoutes(app: FastifyInstance) {
   const auth = { preHandler: requireAuth };
-  const adm = { preHandler: requireRole('admin', 'hr') };
+  const adm = { preHandler: requireRole('admin') };
   onJob('tg_stickers', (p) => importPack(Number(p.id)));
 
   app.get('/api/stickers/packs', auth, async () => {

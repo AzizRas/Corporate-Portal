@@ -18,9 +18,9 @@ const str = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
 
 /** Что вправе создавать и подтверждать пользователь — те же права, что и у ручных разделов. */
 export function canKind(u: AuthUser, kind: Kind) {
-  if (kind === 'assign') return isLead(u) || hasRole(u, 'hr');
-  if (kind === 'library_add') return isLead(u) || hasRole(u, 'hr', 'editor');
-  return hasRole(u, 'editor', 'hr');
+  if (kind === 'assign') return isLead(u) || hasRole(u, 'admin');
+  if (kind === 'library_add') return isLead(u) || hasRole(u, 'editor');
+  return hasRole(u, 'editor');
 }
 
 /* ---------- проверка содержимого черновиков ---------- */
@@ -71,7 +71,7 @@ async function checkLibrary(p: any): Promise<Check<any>> {
 async function checkAssign(u: AuthUser, p: any): Promise<Check<any>> {
   const ids = [...new Set((Array.isArray(p?.user_ids) ? p.user_ids : []).map(Number).filter(Boolean))] as number[];
   if (!ids.length || ids.length > 200) return { err: 'users' };
-  const scope = hasRole(u, 'hr', 'admin') ? null : new Set(await teamIds(u));
+  const scope = hasRole(u, 'admin') ? null : new Set(await teamIds(u));
   if (scope && ids.some((id) => !scope.has(id))) return { err: 'out_of_scope' };
   if (p?.mode === 'test') {
     const t = (await q('SELECT slug FROM tests WHERE slug=$1 AND active', [str(p.test_slug, 60)])).rows[0];
@@ -129,7 +129,7 @@ async function apply(u: AuthUser, d: any): Promise<{ target: string; prev: any }
     return { target: `library:${ids.join(',')}`, prev: { ids } };
   }
   // assign
-  const scope = hasRole(u, 'hr', 'admin') ? null : new Set(await teamIds(u));
+  const scope = hasRole(u, 'admin') ? null : new Set(await teamIds(u));
   const users = (p.user_ids as number[]).filter((id) => !scope || scope.has(id));
   if (!users.length) throw Object.assign(new Error('out_of_scope'), { code: 'out_of_scope' });
   if (p.mode === 'test') {
@@ -206,7 +206,7 @@ async function generate(u: AuthUser, kind: Kind, b: any): Promise<any> {
 
 export async function aiEditorRoutes(app: FastifyInstance) {
   const auth = { preHandler: requireAuth };
-  const visible = (u: AuthUser, d: any) => d.created_by === u.id || hasRole(u, 'admin') || (CONTENT.includes(d.kind) && hasRole(u, 'editor', 'hr'));
+  const visible = (u: AuthUser, d: any) => d.created_by === u.id || hasRole(u, 'admin') || (CONTENT.includes(d.kind) && hasRole(u, 'editor'));
   const bad = (reply: any, e: string, code = 400) => reply.code(code).send({ error: 'invalid', field: e });
 
   app.get('/api/ai/editor/meta', auth, async (req) => {

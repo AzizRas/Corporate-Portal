@@ -54,7 +54,8 @@ test('Справка: выдаётся сотруднику, PDF настоящ�
   assert.equal((await get(op1, `/api/hr/certificates/${uz.json().id}/pdf`)).statusCode, 200);
   assert.equal((await get(op1, '/api/hr/certificates')).json().items.length, 2);
   assert.equal((await get(await login('op2'), `/api/hr/certificates/${id}/pdf`)).statusCode, 404, 'чужую нельзя');
-  assert.equal((await get(await login('hr'), `/api/hr/certificates/${id}/pdf`)).statusCode, 200, 'HR может');
+  assert.equal((await get(await login('hr'), `/api/hr/certificates/${id}/pdf`)).statusCode, 404, 'HR чужие справки не видит');
+  assert.equal((await get(await login('admin', 'admin-test-1'), `/api/hr/certificates/${id}/pdf`)).statusCode, 200, 'админ может');
   assert.equal((await post({}, '/api/hr/certificates', {})).statusCode, 401);
   assert.equal((await post(await login('admin', 'admin-test-1'), '/api/hr/certificates', {})).statusCode, 403, 'админ — системный пользователь, не сотрудник');
 });
@@ -80,8 +81,9 @@ test('Проверка подлинности: без входа; видны т�
   assert.ok(!/salary|оклад|сум/i.test(ok.body), 'зарплата не раскрывается');
   assert.match(ok.headers['content-security-policy'] as string, /default-src 'self'/);
   assert.equal((await app.inject({ method: 'GET', url: '/verify-cert/' + 'f'.repeat(24) })).statusCode, 404);
-  assert.equal((await post(op1, `/api/hr/certificates/${id}/revoke`)).statusCode, 403, 'отзывает только HR');
-  assert.equal((await post(await login('hr'), `/api/hr/certificates/${id}/revoke`)).statusCode, 200);
+  assert.equal((await post(op1, `/api/hr/certificates/${id}/revoke`)).statusCode, 403, 'отзывает только админ');
+  assert.equal((await post(await login('hr'), `/api/hr/certificates/${id}/revoke`)).statusCode, 403, 'HR — нет');
+  assert.equal((await post(await login('admin', 'admin-test-1'), `/api/hr/certificates/${id}/revoke`)).statusCode, 200);
   const rev = await app.inject({ method: 'GET', url: `/verify-cert/${code}` });
   assert.equal(rev.statusCode, 404);
   assert.match(rev.body, /отозвана/);
@@ -106,6 +108,10 @@ test('Заявка на отпуск: проверки дат, пересече�
   // сама себе согласовать нельзя, посторонний сотрудник тоже
   assert.equal((await post(dil, `/api/leaves/${r.json().id}/decide`, { approve: true })).statusCode, 403);
   assert.equal((await post(await login('op1'), `/api/leaves/${r.json().id}/decide`, { approve: true })).statusCode, 403);
+  // согласует только руководитель: HR — нет, админ — нет (у Дилнозы руководитель есть)
+  assert.equal((await post(await login('hr'), `/api/leaves/${r.json().id}/decide`, { approve: true })).statusCode, 403);
+  assert.equal((await post(await login('admin', 'admin-test-1'), `/api/leaves/${r.json().id}/decide`, { approve: true })).statusCode, 403);
+  assert.ok((await pool.query(`SELECT 1 FROM notifications WHERE user_id=$1 AND title='Заявка на отпуск'`, [await uid('rustam')])).rows.length, 'заявка пришла прямому руководителю');
   const sv = await login('rustam');                       // руководитель Дилнозы
   assert.equal((await post(sv, `/api/leaves/${r.json().id}/decide`, { approve: true })).statusCode, 200);
   assert.equal((await post(sv, `/api/leaves/${r.json().id}/decide`, { approve: false })).statusCode, 409, 'второй раз нельзя');
@@ -128,7 +134,11 @@ test('Календарь отпусков: руководитель видит �
   assert.equal(cal.conflicts.length, 1, 'отпуска двух людей одной должности пересеклись');
   assert.deepEqual(cal.conflicts[0].users.sort(), [a, b].sort());
   assert.equal((await get(await login('op1'), '/api/leaves/calendar')).statusCode, 403);
-  assert.ok((await get(await login('hr'), '/api/leaves/calendar')).json().people.length >= cal.people.length, 'HR видит всех');
+  assert.equal((await get(await login('hr'), '/api/leaves/calendar')).statusCode, 403, 'HR календарь отпусков не ведёт');
+  const all = (await get(await login('admin', 'admin-test-1'), `/api/leaves/calendar?from=${ymd(0)}&to=${ymd(70)}`)).json();
+  assert.ok(all.people.length >= cal.people.length, 'админ видит всех');
+  assert.ok(all.items.filter((i: any) => i.status === 'pending').every((i: any) => i.can_decide === false), 'но согласует руководитель');
+  assert.ok(cal.items.filter((i: any) => i.status === 'pending').every((i: any) => i.can_decide === true));
 });
 
 test('Право на справки и заявки (ТЗ №4, I4 и правило 8): человек в штате без роли employee — стажёр с одной ролью newbie, администратор-человек — подаёт; служебная запись и внешнее подразделение нет', async () => {

@@ -52,10 +52,10 @@ export async function taskRoutes(app: FastifyInstance) {
   // поставить задачу своим сотрудникам: супервайзер и руководитель отдела — в своей ветке, HR и админ — любым
   app.post('/api/tasks', auth, async (req, reply) => {
     const u = req.user!, b = (req.body ?? {}) as { user_ids?: number[]; title?: string; note?: string; due?: string };
-    if (!isLead(u) && !hasRole(u, 'hr')) return reply.code(403).send({ error: 'forbidden' });
+    if (!isLead(u) && !hasRole(u, 'admin')) return reply.code(403).send({ error: 'forbidden' });
     const title = String(b.title ?? '').trim();
     if (!title || !Array.isArray(b.user_ids) || !b.user_ids.length) return reply.code(400).send({ error: 'invalid' });
-    const scope = hasRole(u, 'hr', 'admin') ? null : new Set(await teamIds(u));
+    const scope = hasRole(u, 'admin') ? null : new Set(await teamIds(u));
     const ids = [...new Set(b.user_ids.map(Number))].filter((id) => id !== u.id && (!scope || scope.has(id)));
     if (!ids.length) return reply.code(403).send({ error: 'forbidden' });
     const created = await createTasks(u.id, ids, { title, note: b.note, due: isoDate(b.due) });

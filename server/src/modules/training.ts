@@ -22,7 +22,7 @@ const trainModel = () => process.env.TRAIN_MODEL || 'claude-sonnet-5-5';
 const READY_PICK: Record<Area, number> = { product: 3, crm: 3, safety: 2, situation: 2, uz: 2 };
 const VERDICT = { ready: 85, almost: 70 };
 const KINDS = ['read', 'video', 'task', 'quiz', 'scenario', 'practice', 'exam'];
-const ADMIN_ROLES = ['hr', 'editor', 'head'] as const;
+const ADMIN_ROLES = ['editor', 'head'] as const;
 
 /* ============================== сид ============================== */
 async function seedLessons(courseId: number): Promise<number> {
@@ -1264,7 +1264,7 @@ export async function trainingRoutes(app: FastifyInstance) {
 
   // новый курс создаётся в конструкторе (training-builder.ts): черновик, автор — администратор или руководитель отдела
   /** Руководитель без ролей HR/редактора меняет и удаляет только свои курсы (созданные в конструкторе). */
-  const ownCourse = (u: AuthUser, c: any) => hasRole(u, 'hr', 'editor') || c.created_by === u.id;
+  const ownCourse = (u: AuthUser, c: any) => hasRole(u, 'editor') || c.created_by === u.id;
   /** Курс есть и его можно править: иначе 404/403 уже отправлен. Уроки, фото и файлы — по тем же правам, что и сам курс. */
   const editableCourse = async (req: FastifyRequest, reply: any, courseId: number) => {
     const c = (await q('SELECT id,created_by FROM courses WHERE id=$1', [courseId])).rows[0];
@@ -1339,7 +1339,7 @@ export async function trainingRoutes(app: FastifyInstance) {
     const c = (await q('SELECT * FROM courses WHERE id=$1', [id])).rows[0];
     if (!c) return reply.code(404).send({ error: 'not_found' });
     if (!ownCourse(req.user!, c)) return reply.code(403).send({ error: 'forbidden' });
-    if (b.is_default !== undefined && !hasRole(req.user!, 'hr', 'editor')) return reply.code(403).send({ error: 'forbidden' });   // программа стажёра — на всю компанию
+    if (b.is_default !== undefined && !hasRole(req.user!, 'editor')) return reply.code(403).send({ error: 'forbidden' });   // программа стажёра — на всю компанию
     await tx(async (cl) => {
       if (b.is_default === true) await cl.query('UPDATE courses SET is_default=false');
       await cl.query(`UPDATE courses SET title_ru=$2,title_uz=$3,descr_ru=$4,descr_uz=$5,active=$6,is_default=$7 WHERE id=$1`, [id,

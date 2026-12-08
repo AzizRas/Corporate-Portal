@@ -189,7 +189,8 @@ test('ТЗ №4, E2: темы справки по разделам матриц�
   assert.ok(!hrIds.includes('assist'), 'у HR помощника оператора нет — темы про него тоже');
   assert.ok(hrIds.includes('kb_search') && hrIds.includes('path'));
   assert.ok(!hrIds.includes('trainer') && !hrIds.includes('readiness'));
-  assert.ok(hrIds.includes('structure_edit') && hrIds.includes('sv_assistant') && hrIds.includes('ai_editor'), 'темы HR по ролям остались');
+  assert.ok(!hrIds.includes('structure_edit'), 'структуру и увольнения HR не ведёт — только найм');
+  assert.ok(hrIds.includes('ai_editor'), 'ИИ-редактор — по отдельной роли editor (у демо-HR она есть), не по роли HR');
   assert.deepEqual(hr.filter((t) => !GROUPS.includes(t.group)), [], 'группа каждой темы — раздел меню, режим «Управление» или утилиты');
   // руководитель по структуре видит темы руководителя; оператор — нет
   const rustam = await topics(await login('rustam')), op1 = await topics(await login('op1'));

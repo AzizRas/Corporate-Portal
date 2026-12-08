@@ -78,7 +78,7 @@ export async function wellnessRoutes(app: FastifyInstance) {
   });
 
   /* ----- админка: hr, admin ----- */
-  const adm = { preHandler: requireRole('hr') };
+  const adm = { preHandler: requireRole('admin') };
   app.get('/api/admin/wellness/tips', adm, async () => ({
     tips: (await q('SELECT * FROM wellness_tips ORDER BY sort,id')).rows.map(tip), kinds: TIP_KINDS,
   }));

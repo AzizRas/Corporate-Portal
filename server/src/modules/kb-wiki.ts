@@ -168,7 +168,7 @@ ${rawEvidence}
 
 export async function kbWikiRoutes(app: FastifyInstance) {
   const auth = { preHandler: requireAuth };
-  const ed = { preHandler: requireRole('editor', 'hr') };
+  const ed = { preHandler: requireRole('editor') };
 
   // вопрос сотрудника: ответ только по базе, со ссылками на статьи
   app.post('/api/kb/ask', auth, async (req, reply) => {
@@ -254,7 +254,7 @@ export async function kbWikiRoutes(app: FastifyInstance) {
   app.get('/api/kb/lint', ed, async () => ({ report: await getSetting<any>('kb_lint', null) }));
   app.post('/api/kb/lint', ed, async () => ({ report: await lintKb() }));
   app.get('/api/kb/log', ed, async () => ({ items: (await q(`SELECT l.*, u.name FROM kb_log l LEFT JOIN users u ON u.id=l.by_user ORDER BY l.id DESC LIMIT 200`)).rows }));
-  app.post('/api/kb/reindex', { preHandler: requireRole('editor', 'hr') }, async () => {
+  app.post('/api/kb/reindex', { preHandler: requireRole('editor') }, async () => {
     await q('UPDATE kb_articles SET indexed_at=NULL');
     await enqueue('kb_reindex', {}, { dedupe: true });
     return { ok: true };

@@ -43,15 +43,16 @@ const send = (who: any, method: 'POST' | 'PATCH', url: string, payload?: unknown
 let lead = 0, node = 0, cycle = 0;
 const team: number[] = [];
 const logins = ['rv_t', 'rv_p1', 'rv_p2', 'rv_p3', 'rv_p4'];
-test('C: HR создаёт цикл — самооценка, руководитель и подчинённые назначаются автоматически', async () => {
+test('C: админ создаёт цикл — самооценка, руководитель и подчинённые назначаются автоматически', async () => {
   lead = await seed.createUser({ login: 'rv_lead', name: 'Руководитель Оценки', roles: ['employee'], dept: 'call', password: 'demo12345', code: 'sv' });
   node = (await pool.query(`INSERT INTO org_nodes(parent_id,kind,name_ru,name_uz,head_user_id) VALUES((SELECT id FROM org_nodes WHERE kind='root'),'dept','Отдел оценки','Baholash',$1) RETURNING id`, [lead])).rows[0].id;
   for (const l of logins) { const id = await seed.createUser({ login: l, name: `Сотрудник ${l}`, roles: ['employee'], dept: 'call', password: 'demo12345', code: 'op' }); team.push(id); await pool.query('UPDATE users SET node_id=$2 WHERE id=$1', [id, node]); }
   core.invalidateOrg();
   for (const id of team) await core.syncManager(id);
-  const hr = await login('hr');
+  const adm = await login('admin', 'admin-test-1');
   assert.equal((await send(await login('rv_p1'), 'POST', '/api/reviews/cycles', { name: 'x', starts_on: '2026-10-01', ends_on: '2026-10-31' })).statusCode, 403);
-  const r = (await send(hr, 'POST', '/api/reviews/cycles', { name: 'Q4 2026', starts_on: '2026-10-01', ends_on: '2026-10-31', scope_nodes: [node] })).json();
+  assert.equal((await send(await login('hr'), 'POST', '/api/reviews/cycles', { name: 'x', starts_on: '2026-10-01', ends_on: '2026-10-31' })).statusCode, 403, 'циклы ведёт админ, не HR');
+  const r = (await send(adm, 'POST', '/api/reviews/cycles', { name: 'Q4 2026', starts_on: '2026-10-01', ends_on: '2026-10-31', scope_nodes: [node] })).json();
   cycle = r.id;
   assert.equal(r.targets, 6, 'руководитель и 5 сотрудников');
   const types = (await pool.query(`SELECT rater_type, count(*)::int n FROM review_assignments WHERE cycle_id=$1 GROUP BY 1`, [cycle])).rows;
@@ -82,9 +83,9 @@ async function fill(loginName: string, target: number, value: (i: number) => num
 }
 
 test('C: заполнение — нужны ответы на все индикаторы, «не наблюдал» допустим, все пропуски — нет; чужую анкету не открыть', async () => {
-  const hr = await login('hr');
-  assert.equal((await send(hr, 'POST', `/api/reviews/cycles/${cycle}/status`, { status: 'calibration' })).statusCode, 409, 'этапы по порядку');
-  assert.equal((await send(hr, 'POST', `/api/reviews/cycles/${cycle}/status`, { status: 'rating' })).statusCode, 200);
+  const adm = await login('admin', 'admin-test-1');
+  assert.equal((await send(adm, 'POST', `/api/reviews/cycles/${cycle}/status`, { status: 'calibration' })).statusCode, 409, 'этапы по порядку');
+  assert.equal((await send(adm, 'POST', `/api/reviews/cycles/${cycle}/status`, { status: 'rating' })).statusCode, 200);
   const w = await login('rv_p1');
   const task = (await get(w, '/api/reviews/my')).json().tasks.find((x: any) => x.target_id === team[0]);
   const form = (await get(w, `/api/reviews/assignments/${task.id}`)).json();
@@ -100,8 +101,8 @@ test('C: заполнение — нужны ответы на все индик
 });
 
 test('C: калибровка — результаты посчитаны, руководитель утверждает уровень; отчёт сотруднику — только после закрытия', async () => {
-  const hr = await login('hr');
-  await send(hr, 'POST', `/api/reviews/cycles/${cycle}/status`, { status: 'calibration' });
+  const adm = await login('admin', 'admin-test-1');
+  await send(adm, 'POST', `/api/reviews/cycles/${cycle}/status`, { status: 'calibration' });
   const l = await login('rv_lead');
   const cal = (await get(l, `/api/reviews/cycles/${cycle}/calibration`)).json();
   const me = cal.people.find((p: any) => p.target_id === team[0]);
@@ -114,7 +115,7 @@ test('C: калибровка — результаты посчитаны, ру�
   assert.equal((await get(await login('rv_t'), `/api/reviews/cycles/${cycle}/report/${team[0]}`)).statusCode, 403, 'до закрытия сотрудник отчёт не видит');
   const nine = (await get(l, `/api/reviews/cycles/${cycle}/ninebox`)).json();
   assert.ok(nine.people.some((p: any) => p.id === team[0] && p.x >= 0 && p.x <= 2));
-  await send(hr, 'POST', `/api/reviews/cycles/${cycle}/status`, { status: 'closed' });
+  await send(adm, 'POST', `/api/reviews/cycles/${cycle}/status`, { status: 'closed' });
   const rep = (await get(await login('rv_t'), `/api/reviews/cycles/${cycle}/report/${team[0]}`)).json();
   assert.equal(Number(rep.comps.find((c: any) => c.comp === c0.comp).level), 3, 'итог калибровки');
   assert.ok(rep.comments.length >= 2 && rep.comments.every((m: any) => !('rater_id' in m)), 'комментарии без авторов');
@@ -169,12 +170,12 @@ test('D: повтор раньше срока — 429, слишком быстр
 });
 
 test('D: конструктор — HR создаёт свой тест-профиль, сотрудник проходит; ошибки формы ловятся; α Кронбаха', async () => {
-  const hr = await login('hr');
+  const adm = await login('admin', 'admin-test-1');
   const L = (ru: string) => ({ ru, uz: ru });
-  const bad = await send(hr, 'POST', '/api/admin/tests', { title_ru: 'Плохой', kind: 'psych', scoring: 'profile', config: { scale: { min: 1, max: 5, labels: [L('1')] }, scales: [{ id: 'A', name: L('А') }], questions: [{ q: L('x'), s: 'A' }, { q: L('y'), s: 'A' }] } });
+  const bad = await send(adm, 'POST', '/api/admin/tests', { title_ru: 'Плохой', kind: 'psych', scoring: 'profile', config: { scale: { min: 1, max: 5, labels: [L('1')] }, scales: [{ id: 'A', name: L('А') }], questions: [{ q: L('x'), s: 'A' }, { q: L('y'), s: 'A' }] } });
   assert.equal(bad.statusCode, 400);
   const labels = ['1', '2', '3', '4', '5'].map(L);
-  const r = await send(hr, 'POST', '/api/admin/tests', { title_ru: 'Командный дух', kind: 'psych', scoring: 'profile', minutes: 2,
+  const r = await send(adm, 'POST', '/api/admin/tests', { title_ru: 'Командный дух', kind: 'psych', scoring: 'profile', minutes: 2,
     config: { scale: { min: 1, max: 5, labels }, scales: [{ id: 'T', name: L('Дух'), low: L('низко'), high: L('высоко') }], questions: [{ q: L('Мне нравится команда'), s: 'T' }, { q: L('Я одинок в команде'), s: 'T', rev: true }] } });
   assert.equal(r.statusCode, 200, r.body);
   const slug = r.json().slug;

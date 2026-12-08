@@ -178,7 +178,7 @@ test('A1 «Меню по персонам»: HR, админ и офисные р
   const hrCan = (s: string) => ['home', 'news', 'plan', 'growth', 'chat', 'team', 'structure', 'schedule', 'tasks', 'help', 'pay', 'library', 'tests', 'kb', 'path'].includes(s);
   const hr = tabsOf(FIX.hr, hrCan);
   assert.deepEqual(Object.keys(hr), ['home', 'chat', 'team', 'work', 'learn', 'grow', 'company']);
-  assert.deepEqual(hr.learn, ['courses', 'reference', 'tests', 'library', 'lead_school']);
+  assert.deepEqual(hr.learn, ['courses', 'reference', 'tests', 'library'], '«Школа руководителя» — руководителям, HR без своей команды её не видит');
   assert.deepEqual(hr.grow, GROW, '«Карьера» у HR есть всегда: пустое состояние, если модели для должности нет');
   assert.deepEqual(hr.company, ['news', 'people', 'kb', 'surveys']);
   assert.deepEqual(hr.team,['team_hire'],'HR sees recruitment without heading a team');
@@ -247,16 +247,13 @@ test('A1 «Управление»: группы и вкладки режима �
   assert.deepEqual(ids(FIX.accountant), { m_pay: ['a_payroll', 'a_requests'] });
   assert.deepEqual(Object.keys(ids(FIX.editor)), ['m_learn', 'm_content']);
   assert.deepEqual(ids(FIX.editor).m_content, ['a_kb', 'a_wiki', 'a_assist', 'a_questions', 'a_editor']);
-  const hr = ids(FIX.hr);
-  assert.deepEqual(Object.keys(hr), ['m_staff', 'm_talent', 'm_learn', 'm_content', 'm_pay', 'm_system']);
-  assert.ok(!hr.m_staff.includes('a_attendance'), 'учёт прихода — только админу');
-  assert.ok(!hr.m_content.includes('a_assist'), '«Помощник оператора» в Контенте — без роли editor нет'); assert.ok(hr.m_content.includes('a_stickers'));
-  assert.deepEqual(hr.m_pay, ['a_requests']); assert.deepEqual(hr.m_system, ['a_security', 'a_wellness']);
-  assert.ok(ids(user(['employee', 'hr', 'editor'])).m_content.includes('a_assist'));
+  // HR занимается только наймом (через портал сотрудников): ни одного пункта «Управления»; с ролью editor — только контент
+  assert.deepEqual(ids(FIX.hr), {}, 'у HR нет пунктов «Управления»');
+  assert.deepEqual(Object.keys(ids(user(['employee', 'hr', 'editor']))), ['m_learn', 'm_content'], 'роль editor даёт своё, роль HR — ничего');
   // роль head в «Управление» не входит
   assert.deepEqual(adminTabsOf(user(['employee', 'manager', 'head'], { team_nodes: 1 })), {});
   // первая доступная вкладка режима — на неё ведёт /admin и кнопка «Управление»
-  assert.equal(nav.firstAdminHref(['admin']), '/admin/users'); assert.equal(nav.firstAdminHref(['employee', 'hr']), '/admin/users');
+  assert.equal(nav.firstAdminHref(['admin']), '/admin/users'); assert.equal(nav.firstAdminHref(['employee', 'hr']), null, 'у HR пунктов «Управления» нет');
   assert.equal(nav.firstAdminHref(['employee', 'recruiter']), '/hire'); assert.equal(nav.firstAdminHref(['employee', 'accountant']), '/admin/payroll');
   assert.equal(nav.firstAdminHref(['employee', 'editor']), '/admin/training'); assert.equal(nav.firstAdminHref(['employee']), null);
 });
@@ -307,39 +304,39 @@ const meCtx = (me: number) => ({ ...opCtx, me });
 /** [старый адрес, запрос, кто, ожидаемый результат] — каждая строка таблиц §3.8.Б и §3.8.В для каждой персоны, у которой ответ отличается */
 const REDIR: [string, string, any, string | null][] = [
   ['/tasks', '', opCtx, '/inbox?type=task'], ['/tasks', '', leadCtx, '/inbox?type=task'],
-  ['/queue', '', hrCtx, '/admin/questions'], ['/queue', '', edCtx, '/admin/questions'], ['/queue', '', admCtx, '/admin/questions'],
+  ['/queue', '', hrCtx, '/requests'], ['/queue', '', edCtx, '/admin/questions'], ['/queue', '', admCtx, '/admin/questions'],
   ['/queue', '', leadCtx, '/inbox?type=question'], ['/queue', '', opCtx, '/requests'],
   ['/structure', '', opCtx, '/people?view=chart'], ['/structure', '', hrCtx, '/people?view=chart'],
-  ['/hr', '', hrCtx, '/admin/onboarding'], ['/hr', '', admCtx, '/admin/onboarding'], ['/hr', '', leadCtx, '/team/newbies'], ['/hr', '', opCtx, '/home'],
-  ['/reports', '', admCtx, '/admin/audit'], ['/reports', '', hrCtx, '/admin/analytics'], ['/reports', '', leadCtx, '/team'], ['/reports', '', opCtx, '/home'],
-  ['/editor', '', hrCtx, '/admin/editor'], ['/editor', '', edCtx, '/admin/editor'], ['/editor', '', admCtx, '/admin/editor'], ['/editor', '', leadCtx, '/team/learning'], ['/editor', '', opCtx, '/home'],
+  ['/hr', '', hrCtx, '/home'], ['/hr', '', admCtx, '/admin/onboarding'], ['/hr', '', leadCtx, '/team/newbies'], ['/hr', '', opCtx, '/home'],
+  ['/reports', '', admCtx, '/admin/audit'], ['/reports', '', hrCtx, '/home'], ['/reports', '', leadCtx, '/team'], ['/reports', '', opCtx, '/home'],
+  ['/editor', '', hrCtx, '/home'], ['/editor', '', edCtx, '/admin/editor'], ['/editor', '', admCtx, '/admin/editor'], ['/editor', '', leadCtx, '/team/learning'], ['/editor', '', opCtx, '/home'],
   ['/assistant', '', leadCtx, '/training/lead'], ['/assistant', '', hrCtx, '/training/lead'],
-  ['/leaves', '', hrCtx, '/admin/leaves'], ['/leaves', '', admCtx, '/admin/leaves'], ['/leaves', '', leadCtx, '/team/schedule?view=leaves'], ['/leaves', '', opCtx, '/requests'],
-  ['/schedule/team', '', leadCtx, '/team/schedule'], ['/schedule/team', '', hrCtx, '/admin/leaves?view=schedule'], ['/schedule/team', '', admCtx, '/admin/leaves?view=schedule'], ['/schedule/team', '', opCtx, '/schedule'],
+  ['/leaves', '', hrCtx, '/requests'], ['/leaves', '', admCtx, '/admin/leaves'], ['/leaves', '', leadCtx, '/team/schedule?view=leaves'], ['/leaves', '', opCtx, '/requests'],
+  ['/schedule/team', '', leadCtx, '/team/schedule'], ['/schedule/team', '', hrCtx, '/schedule'], ['/schedule/team', '', admCtx, '/admin/leaves?view=schedule'], ['/schedule/team', '', opCtx, '/schedule'],
   ['/schedule', '', opCtx, null], ['/att', '', opCtx, null],
   ['/training', '', opCtx, '/training/courses'], ['/training', '', leadCtx, '/training/courses'], ['/training', '', nwCtx, null],
   ['/training/courses', '', opCtx, null], ['/training/trainer', '', opCtx, null], ['/training/lesson/7', '', opCtx, null], ['/training/ready', '', nwCtx, null], ['/training/ready/12', '', leadCtx, null], ['/training/lead', '', leadCtx, null],
   ['/training/team', '', leadCtx, '/team/newbies'], ['/training/team', '', seniorCtx, '/team/newbies'], ['/training/team', '', mentorCtx, '/team/newbies'],
-  ['/training/team/7', '', leadCtx, '/team/newbies?u=7'], ['/training/team/7', '', mentorCtx, '/team/newbies?u=7'], ['/training/team/7', '', hrCtx, '/admin/onboarding'],
-  ['/training/team', '', hrCtx, '/admin/onboarding'], ['/training/team', '', admCtx, '/admin/onboarding'], ['/training/team', '', opCtx, '/training'],
+  ['/training/team/7', '', leadCtx, '/team/newbies?u=7'], ['/training/team/7', '', mentorCtx, '/team/newbies?u=7'], ['/training/team/7', '', hrCtx, '/training'],
+  ['/training/team', '', hrCtx, '/training'], ['/training/team', '', admCtx, '/admin/onboarding'], ['/training/team', '', opCtx, '/training'],
   ['/tests', '', opCtx, null], ['/tests/history', '', opCtx, '/tests?view=history'], ['/tests/take/paei', '', opCtx, null], ['/tests/result/3', '', opCtx, null],
-  ['/tests/team', '', leadCtx, '/team/learning'], ['/tests/team', '', hrCtx, '/admin/tests'], ['/tests/team', '', edCtx, '/admin/tests'], ['/tests/team', '', admCtx, '/admin/tests'], ['/tests/team', '', opCtx, '/tests'],
+  ['/tests/team', '', leadCtx, '/team/learning'], ['/tests/team', '', hrCtx, '/tests'], ['/tests/team', '', edCtx, '/admin/tests'], ['/tests/team', '', admCtx, '/admin/tests'], ['/tests/team', '', opCtx, '/tests'],
   ['/path', '', opCtx, null], ['/pay', '', opCtx, null],
   ['/growth', '', opCtx, '/path'], ['/growth/reviews', '', opCtx, null], ['/growth/survey', '', opCtx, '/growth/reviews'], ['/growth/talk', '', opCtx, null], ['/growth/mentor', '', opCtx, null],
   ['/growth/talk/5', '', meCtx(5), '/growth/talk'], ['/growth/talk/7', '', meCtx(5), '/team/growth?user=7'], ['/growth/talk/7', '', leadCtx, '/team/growth?user=7'],
-  ['/growth/reserve', '', hrCtx, '/admin/reserve'], ['/growth/reserve', '', admCtx, '/admin/reserve'], ['/growth/reserve', '', leadCtx, '/team/growth?view=ready'], ['/growth/reserve', '', opCtx, '/path'],
+  ['/growth/reserve', '', hrCtx, '/path'], ['/growth/reserve', '', admCtx, '/admin/reserve'], ['/growth/reserve', '', leadCtx, '/team/growth?view=ready'], ['/growth/reserve', '', opCtx, '/path'],
   ['/growth/person/5', '', meCtx(5), '/path'], ['/growth/person/7', '', meCtx(5), '/people/7?tab=growth'],
   ['/hire', '', leadCtx, '/team/hire'], ['/hire/people', '', leadCtx, '/team/hire'], ['/hire/v/9', '', leadCtx, '/team/hire'], ['/hire/a/9', '', leadCtx, '/team/hire'],
   ['/hire', '', hrCtx, null], ['/hire', '', recCtx, null], ['/hire', '', admCtx, null], ['/hire/cfg', '', admCtx, null], ['/hire/v/9', '', recCtx, null], ['/hire', '', opCtx, null],
   ['/profile', '', opCtx, null], ['/profile/pay', '', opCtx, '/pay'], ['/profile/docs', '', opCtx, '/requests'], ['/profile/settings', '', opCtx, null],
   ['/team', '', leadCtx, null], ['/team/12', '', leadCtx, '/people/12'], ['/team/12', '', hrCtx, '/people/12'], ['/team/schedule', '', leadCtx, null], ['/team/newbies', '', mentorCtx, null], ['/team/hire', '', leadCtx, null],
-  ['/admin', '', admCtx, '/admin/users'], ['/admin', '', hrCtx, '/admin/users'], ['/admin', '', recCtx, '/hire'], ['/admin', '', accCtx, '/admin/payroll'], ['/admin', '', edCtx, '/admin/training'], ['/admin', '', opCtx, null],
+  ['/admin', '', admCtx, '/admin/users'], ['/admin', '', hrCtx, null], ['/admin', '', recCtx, '/hire'], ['/admin', '', accCtx, '/admin/payroll'], ['/admin', '', edCtx, '/admin/training'], ['/admin', '', opCtx, null],
   ['/admin/platform', '', admCtx, '/admin/security'], ['/admin/platform', '', hrCtx, '/admin/security'], ['/admin/tour', '', admCtx, '/admin/usage'],
   ['/admin/users', '', admCtx, null], ['/admin/org', '', hrCtx, null], ['/admin/assist/codes', '', edCtx, null],
   ['/', '', opCtx, null], ['/home', '', opCtx, null], ['/news', '', opCtx, null], ['/library', '', opCtx, null], ['/help', '', opCtx, null], ['/more', '', opCtx, null], ['/kb', '', opCtx, null], ['/kb/4', '', opCtx, null],
   ['/chat', '', opCtx, null], ['/chat/general', '', opCtx, null], ['/chat/42/info', '', opCtx, null], ['/people', 'view=chart', opCtx, null], ['/people/5', '', opCtx, null], ['/inbox', '', opCtx, null], ['/requests', '', opCtx, null], ['/surveys', '', opCtx, null], ['/assist/p/quiz', '', opCtx, null],
   // запрос исходного адреса сохраняется, только если в новом адресе нет своего
-  ['/leaves', 'from=2026-01-01', hrCtx, '/admin/leaves?from=2026-01-01'], ['/profile/pay', 'm=2026-05', opCtx, '/pay?m=2026-05'], ['/tasks', 'x=1', opCtx, '/inbox?type=task'],
+  ['/leaves', 'from=2026-01-01', hrCtx, '/requests?from=2026-01-01'], ['/profile/pay', 'm=2026-05', opCtx, '/pay?m=2026-05'], ['/tasks', 'x=1', opCtx, '/inbox?type=task'],
   ['/structure', 'a=b', opCtx, '/people?view=chart'], ['/schedule/team', 'month=2026-06', leadCtx, '/team/schedule?month=2026-06'], ['/growth/reserve', 'q=1', leadCtx, '/team/growth?view=ready'],
 ];
 
@@ -354,7 +351,7 @@ test('A3 «Редиректы»: каждый старый адрес из §3.8
 });
 
 test('A3 «Редиректы»: примеры из ТЗ и защита от зацикливания — цепочка переходов всегда заканчивается', () => {
-  assert.equal(nav.REDIRECTS('/queue', '', hrCtx), '/admin/questions');
+  assert.equal(nav.REDIRECTS('/queue', '', hrCtx), '/requests', 'HR — только найм: старые адреса «Управления» ведут в его портал');
   assert.equal(nav.REDIRECTS('/growth/person/5', '', { ...opCtx, me: 5 }), '/path');
   assert.equal(nav.REDIRECTS('/growth/person/7', '', { ...opCtx, me: 5 }), '/people/7?tab=growth');
   assert.equal(nav.REDIRECTS('/training', '', opCtx), '/training/courses');
@@ -485,7 +482,7 @@ test('A4 «Роутер»: каждый новый адрес из §3.8.В им
   assert.deepEqual(eager, ['Home'], 'кроме главной, страницы импортируются только ленивыми загрузчиками (бюджет стартового пакета)');
 });
 
-test('A4 «Роутер»: оператору на #/team, #/admin/users, #/hire видна карточка «Нет доступа»; руководителю, HR и рекрутёру — их страницы', () => {
+test('A4 «Роутер»: оператору на #/team, #/admin/users, #/hire и HR на #/admin/* видна карточка «Нет доступа»; руководителю, HR (найм) и рекрутёру — их страницы', () => {
   const items = registry.map((r) => ({ id: r.id, href: r.href }));
   const open = (p: string, u: U) => nav.pathOpen(p, items, ctx(u), nav.visCtxOf(u, yes));
   for (const p of ['/team', '/team/newbies', '/team/hire', '/admin/users', '/admin/org', '/admin', '/hire', '/hire/people', '/hire/v/5', '/training/lead']) {
@@ -495,7 +492,7 @@ test('A4 «Роутер»: оператору на #/team, #/admin/users, #/hire
   assert.equal(open('/team', FIX.lead), true); assert.equal(open('/team/hire', FIX.lead), false);
   for (const u of [FIX.hr,FIX.admin,user(['head'])]) assert.equal(open('/team/hire',u),true); assert.equal(open('/training/lead', FIX.lead), true);
   assert.equal(open('/team', FIX.mentor), false, 'у наставника в «Моей команде» только «Новички»'); assert.equal(open('/team/newbies', FIX.mentor), true); assert.equal(open('/team/newbies', FIX.senior), true);
-  assert.equal(open('/admin/users', FIX.hr), true); assert.equal(open('/admin/payroll', FIX.hr), false, 'HR не открывает расчёт зарплаты'); assert.equal(open('/admin/payroll', FIX.accountant), true);
+  for (const p of ['/admin/users', '/admin/org', '/admin/leaves', '/admin/onboarding', '/admin/reviews', '/admin/kb', '/admin/payroll', '/admin/requests']) assert.equal(open(p, FIX.hr), false, `HR — только найм: ${p} закрыт`); assert.equal(open('/admin/payroll', FIX.accountant), true);
   assert.equal(open('/hire', FIX.recruiter), true); assert.equal(open('/hire/cfg', FIX.recruiter), false, 'настройки найма — только админу'); assert.equal(open('/hire/cfg', FIX.admin), true);
   assert.equal(open('/hire/a/9', FIX.recruiter), true); assert.equal(open('/admin/assist/codes', FIX.editor), true); assert.equal(open('/admin/assist/codes', FIX.hr), false);
   assert.equal(open('/admin/users', FIX.lead), false); assert.equal(open('/admin/users', FIX.admin), true); assert.equal(open('/admin/audit', FIX.hr), false);
@@ -672,7 +669,7 @@ test('A7 «Управление»: колонка показывает толь�
   const groups = (roles: string[]) => nav.ADMIN_HUBS.filter((h: any) => h.items.some((i: string) => nav.adminVisible(i, roles))).map((h: any) => h.id);
   assert.deepEqual(groups(['admin']), nav.ADMIN_HUBS.map((h: any) => h.id)); assert.deepEqual(groups(['employee', 'recruiter']), ['m_hire']);
   assert.deepEqual(groups(['employee', 'accountant']), ['m_pay']); assert.deepEqual(groups(['employee', 'editor']), ['m_learn', 'm_content']);
-  assert.deepEqual(groups(['employee', 'hr']), ['m_staff', 'm_talent', 'm_learn', 'm_content', 'm_pay', 'm_system']); assert.deepEqual(groups(['employee', 'manager', 'head']), [], 'head в «Управление» не входит');
+  assert.deepEqual(groups(['employee', 'hr']), [], 'HR — только найм, через портал сотрудников'); assert.deepEqual(groups(['employee', 'manager', 'head']), [], 'head в «Управление» не входит');
   assert.deepEqual(groups(['employee']), []); assert.equal(nav.adminVisible('нет_такого', ['admin']), false);
   // чистая функция и реестр дают одно и то же (фикстуры ролей из ТЗ)
   for (const k of ['admin', 'hr', 'recruiter', 'accountant', 'editor', 'operator', 'lead'] as const) {
@@ -749,7 +746,7 @@ test('A10 «Чистка»: страницы «Отчёты» нет, мёртв
   assert.match(head, /Реестр пунктов меню/); assert.doesNotMatch(head, /6 групп/);
   // старые адреса страницы и вкладки отчётов ведут на новое место
   const ctxHr = ctx(FIX.hr);
-  assert.equal(nav.REDIRECTS('/reports', '', ctxHr), '/admin/analytics'); assert.equal(nav.REDIRECTS('/reports', '', ctx(FIX.service)), '/admin/audit');
+  assert.equal(nav.REDIRECTS('/reports', '', ctxHr), '/home'); assert.equal(nav.REDIRECTS('/reports', '', ctx(FIX.service)), '/admin/audit');
   // классы, которыми пользовалась только страница «Отчёты», и её ключи словаря удалены
   assert.doesNotMatch(web('inline.css'), /\.u-8bffae7 \{/); assert.doesNotMatch(web('lib/w18n.ts'), /\brp_title\b|\brp_sub\b/);
   // учёт посещений: клиент и сервер знают новые страницы меню
@@ -766,12 +763,12 @@ test('A10 «Чистка»: страницы «Отчёты» нет, мёртв
 });
 
 /* ================= A11. Сводно: персоны и меню ================= */
-test('A11 «Каркас»: оператор не видит «Мою команду» и «Управление», руководитель видит команду, HR — «Управление», новичок не видит «Рост»; у любой персоны не больше 7 разделов', () => {
+test('A11 «Каркас»: оператор не видит «Мою команду» и «Управление», руководитель видит команду, HR — найм в «Моей команде» без «Управления», новичок не видит «Рост»; у любой персоны не больше 7 разделов', () => {
   const hubsOf = (u: U) => Object.keys(tabsOf(u));
   const manage = (u: U) => nav.firstAdminHref(u.roles) !== null;
   assert.ok(!hubsOf(FIX.operator).includes('team') && !manage(FIX.operator));
   assert.ok(hubsOf(FIX.lead).includes('team') && !manage(FIX.lead));
-  assert.ok(manage(FIX.hr) && hubsOf(FIX.hr).includes('team'));
+  assert.ok(!manage(FIX.hr) && hubsOf(FIX.hr).includes('team'), 'HR: «Моя команда → Найм», «Управления» нет');
   assert.ok(!hubsOf(FIX.newbie).includes('grow') && hubsOf(FIX.newbie).includes('learn'));
   assert.ok(manage(FIX.admin) && manage(FIX.recruiter) && manage(FIX.accountant) && manage(FIX.editor));
   for (const [name, u] of Object.entries(FIX)) assert.ok(hubsOf(u).length <= 7, name);
@@ -880,7 +877,8 @@ test('G1 «Телефон»: адреса вкладок — как в ТЗ, в�
   assert.equal(href('team', FIX.lead), '/team'); assert.equal(href('team', FIX.mentor), '/team/newbies'); assert.equal(href('team', FIX.senior), '/team/newbies');
   assert.equal(href('home', FIX.operator, (s) => s !== 'home'), '/inbox', 'если «Сегодня» закрыта, «Главная» ведёт во «Входящие»');
   // «Управление» открывает первую доступную вкладку режима — ту же, что и /admin
-  for (const k of ['admin', 'hr', 'recruiter', 'accountant', 'editor'] as const) assert.equal(href('manage', FIX[k]), nav.firstAdminHref(FIX[k].roles), k);
+  for (const k of ['admin', 'recruiter', 'accountant', 'editor'] as const) assert.equal(href('manage', FIX[k]), nav.firstAdminHref(FIX[k].roles), k);
+  assert.equal(nav.firstAdminHref(FIX.hr.roles), null, 'у HR вкладок «Управления» нет');
   assert.equal(href('manage', FIX.admin), '/admin/users'); assert.equal(href('manage', FIX.recruiter), '/hire'); assert.equal(href('manage', FIX.accountant), '/admin/payroll');
   // вкладка без единого видимого пункта не ломает ссылку
   assert.equal(href('team', FIX.operator), '/home');
@@ -925,7 +923,7 @@ test('G2 «Ещё»: сборка списка — чистая функция m
   assert.deepEqual(more(FIX.newbie), { work: ['requests'], learn: ['courses', 'reference', 'trainer', 'tests', 'library'], company: COMPANY });
   assert.deepEqual(more(FIX.lead), { work: ['schedule', 'requests', 'pay'], learn: ['courses', 'reference', 'trainer', 'tests', 'library', 'lead_school'], grow: GROW, company: COMPANY });
   const hrCan = (s: string) => !['assist', 'trainer', 'ready'].includes(s);
-  assert.deepEqual(more(FIX.hr, hrCan), { team:['team_hire'], work: ['schedule', 'requests', 'pay'], learn: ['courses', 'reference', 'tests', 'library', 'lead_school'], grow: GROW, company: ['news', 'kb', 'surveys'] }, 'у HR «Люди» уже в панели');
+  assert.deepEqual(more(FIX.hr, hrCan), { team:['team_hire'], work: ['schedule', 'requests', 'pay'], learn: ['courses', 'reference', 'tests', 'library'], grow: GROW, company: ['news', 'kb', 'surveys'] }, 'у HR «Люди» уже в панели');
   assert.deepEqual(more(FIX.admin), { team:['team_hire'], work: ['schedule', 'requests', 'pay'], learn: ['courses', 'reference', 'trainer', 'tests', 'library', 'dept_courses'], grow: GROW, company: COMPANY });
   assert.deepEqual(more(FIX.external), {}, 'у внешнего с чатом и обучением всё уже в панели: в «Ещё» остаются профиль, помощь и выход');
   const ext = user(['employee'], { external: ['chat', 'training', 'tests', 'news'] });

@@ -297,7 +297,7 @@ test('Панель супервайзера: только своя ветка; �
   assert.equal((await get(sv, `/api/panel/person/${w1}`)).statusCode, 403, 'карточку сотрудника вне ветки открыть нельзя');
 });
 
-test('Мягкий сигнал: прямому руководителю и HR; не админу, не вышестоящему; отпуск не вызывает; «не актуально»; ответы настроения скрыты', async () => {
+test('Мягкий сигнал: только прямому руководителю; не HR, не админу, не вышестоящему; отпуск не вызывает; «не актуально»; ответы настроения скрыты', async () => {
   const [o2, sv, head, hrId] = [await uid('op2'), await uid('rustam'), await uid('head'), await uid('hr')];
   // у op2 падает активность (раньше 10 событий, сейчас 2), 3 опоздания и низкое настроение
   for (let i = 0; i < 10; i++) await pool.query(`INSERT INTO audit_log(user_id,action,at) VALUES($1,'login', now() - interval '20 days')`, [o2]);
@@ -314,7 +314,7 @@ test('Мягкий сигнал: прямому руководителю и HR; 
   const mine = find(await get(sv1, '/api/panel'));
   assert.equal(mine.signal.level, 'talk'); assert.ok(mine.signal.reasons.length >= 2);
   assert.ok(!JSON.stringify(mine.stats).includes('"score"') && !/mood/.test(JSON.stringify(mine.indices ?? {})), 'ответы опроса настроения руководителю не отдаются (индексы — это уже сводные баллы 0–100, не сами ответы)');
-  assert.ok(find(await get(hr1, '/api/panel')).signal, 'HR сигнал видит');
+  assert.equal((await get(hr1, '/api/panel')).statusCode, 403, 'HR панели руководителя нет — сигнал не видит');
   assert.equal(find(await get(head1, '/api/panel')).signal, null, 'руководитель отдела (не прямой) сигнал не видит');
   assert.equal(find(await get(adm, '/api/panel')).signal, null, 'админ сигнал не видит');
   // подсказка: «стоит поговорить» формулируется только для тех, кто вправе её видеть
@@ -328,7 +328,6 @@ test('Мягкий сигнал: прямому руководителю и HR; 
   assert.equal((await send(head1, 'POST', `/api/panel/signal/${o2}/dismiss`, {})).statusCode, 403);
   assert.equal((await send(sv1, 'POST', `/api/panel/signal/${o2}/dismiss`, { days: 14 })).statusCode, 200);
   assert.equal(find(await get(sv1, '/api/panel')).signal, null, 'после «не актуально» скрыт');
-  assert.ok(find(await get(hr1, '/api/panel')).signal, 'у HR остаётся');
   await pool.query('DELETE FROM signal_dismissals');
   // отпуск не вызывает сигнал
   await pool.query(`INSERT INTO user_leaves(user_id,kind,from_date,to_date) VALUES($1,'sick',CURRENT_DATE - 3,CURRENT_DATE + 3)`, [o2]);
@@ -359,7 +358,7 @@ test('A6: сигнал «стоит поговорить» считается п
   const off = p.items.find((i: any) => i.id === o2);
   assert.equal(off.signal?.level, 'talk', 'без ИИ сигнал по-прежнему показывается');
   assert.deepEqual(off.signal.reasons, on.signal.reasons, 'причины те же, что и с ИИ');
-  assert.ok(find(await get(hr, '/api/panel')).signal, 'HR видит сигнал без ИИ');
+  assert.equal((await get(hr, '/api/panel')).statusCode, 403, 'HR — нет');
   assert.equal(find(await get(head, '/api/panel')).signal, null, 'вышестоящему (не прямому) руководителю — по-прежнему нет');
   assert.equal(find(await get(adm, '/api/panel')).signal, null, 'админу — по-прежнему нет');
   // текст совета от ИИ без ключа не приходит, но карточка не ломается
@@ -412,7 +411,8 @@ test('Очередь вопросов: ветка руководителя, ан
   assert.deepEqual([row.dup_count, row.author, row.source], [2, 'Азиз Р.', 'search']);
   const anon = rows.items.find((i: any) => i.id === an.id);
   assert.equal(anon.author, null, 'автор анонимного скрыт даже от руководителя'); assert.equal(anon.kind, 'suggestion');
-  for (const who of [head, hr, adm]) assert.ok((await get(who, '/api/questions/queue')).json().items.some((i: any) => i.id === q1.id));
+  for (const who of [head, adm]) assert.ok((await get(who, '/api/questions/queue')).json().items.some((i: any) => i.id === q1.id));
+  assert.equal((await get(hr, '/api/questions/queue')).statusCode, 403, 'очередь вопросов — руководителям и админу, HR — нет');
   assert.ok(!(await get(boss, '/api/questions/queue')).json().items.some((i: any) => i.id === q1.id), 'руководитель другой ветки вопрос не видит');
   assert.equal((await send(boss, 'PATCH', `/api/questions/${q1.id}`, { status: 'closed' })).statusCode, 404);
   // панель показывает число открытых вопросов ветки

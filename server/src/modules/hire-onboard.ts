@@ -7,7 +7,7 @@ import QRCode from 'qrcode';
 import { createRequire } from 'node:module';
 import { q, tx } from '../db.js';
 import { audit, hasRole, isLead, requireAuth, requireRole, teamIds, type AuthUser } from '../auth.js';
-import { logEmployment, membershipChanged, orgNodes, pathName, placeUser, syncManager, syncUserDept } from '../org-core.js';
+import { adminIds, approversOf, logEmployment, mayDecideFor, membershipChanged, orgNodes, pathName, placeUser, syncManager, syncUserDept } from '../org-core.js';
 import { getSetting, tzDate } from '../settings.js';
 import { transition } from '../hire-flow.js';
 import { notify } from '../notify.js';
@@ -28,7 +28,6 @@ const ddmmyyyy = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.
 const sum = (n: number) => new Intl.NumberFormat('ru').format(Math.round(n)).replace(/ | /g, ' ');
 const esc = (s: string) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const baseUrl = (req: any) => process.env.PUBLIC_URL?.replace(/\/+$/, '') || `${req.protocol}://${req.hostname}`;
-const isHr = (u: AuthUser) => hasRole(u, 'hr');
 
 /** Карточка найма со всем, что нужно для оформления. */
 async function pipeInfo(pid: number) {
@@ -273,17 +272,19 @@ ${rows.map(([k, v]) => `<p style="margin:6px 0"><span style="color:#666">${esc(k
   /* ---------------- E3: испытательный срок ---------------- */
   app.get('/api/hr/probations', { preHandler: requireAuth }, async (req, reply) => {
     const u = req.user!;
-    if (!isHr(u) && !isLead(u)) return reply.code(403).send({ error: 'forbidden' });
-    const ids = isHr(u) ? null : await teamIds(u);
+    // испытательный срок ведёт руководитель (своя команда); админ видит всех, решает — за тех, у кого руководителей нет
+    if (!isLead(u) && !hasRole(u, 'admin')) return reply.code(403).send({ error: 'forbidden' });
+    const ids = hasRole(u, 'admin') ? null : await teamIds(u);
     const rows = (await q(
       `SELECT p.user_id, u.name, u.position, u.avatar_v, to_char(p.starts_on,'YYYY-MM-DD') AS starts_on, to_char(p.ends_on,'YYYY-MM-DD') AS ends_on, p.status, p.note,
               (p.ends_on - $2::date) AS days_left, u.employment
          FROM probations p JOIN users u ON u.id=p.user_id WHERE u.active AND ($1::int[] IS NULL OR p.user_id = ANY($1)) ORDER BY (p.status IN ('active','extended')) DESC, p.ends_on`, [ids, tzDate()])).rows;
+    for (const r of rows) r.can_decide = await mayDecideFor(u, r.user_id);
     return { items: rows };
   });
   app.post('/api/hr/probations/:uid/decide', { preHandler: requireAuth }, async (req, reply) => {
     const u = req.user!, uid = Number((req.params as any).uid), b = (req.body ?? {}) as any;
-    if (!isHr(u) && !(isLead(u) && (await teamIds(u)).includes(uid))) { await audit(req, 'access_denied', req.url); return reply.code(403).send({ error: 'forbidden' }); }
+    if (!(await mayDecideFor(u, uid))) { await audit(req, 'access_denied', req.url); return reply.code(403).send({ error: 'forbidden' }); }
     const p = (await q(`SELECT * FROM probations WHERE user_id=$1`, [uid])).rows[0];
     if (!p) return err(reply, 404, 'not_found');
     const status = String(b.status);
@@ -307,9 +308,10 @@ ${rows.map(([k, v]) => `<p style="margin:6px 0"><span style="color:#666">${esc(k
   });
 
   /* ---------------- E5: выходное интервью и HR-аналитика ---------------- */
-  app.post('/api/hr/exit-interview/:uid', hr, async (req, reply) => {
+  // выходное интервью обычно пишется в окне увольнения (org.ts); отдельно — админ (из архива). HR в увольнении не участвует
+  app.post('/api/hr/exit-interview/:uid', { preHandler: requireRole('admin') }, async (req, reply) => {
     const uid = Number((req.params as any).uid), b = (req.body ?? {}) as any;
-    if (!(await q('SELECT 1 FROM users WHERE id=$1', [uid])).rows.length) return err(reply, 404, 'not_found');
+    if (!(await q('SELECT 1 FROM users WHERE id=$1 AND NOT active', [uid])).rows.length) return err(reply, 404, 'not_found');
     const answers = typeof b.answers === 'object' && b.answers ? Object.fromEntries(Object.entries(b.answers).slice(0, 20).map(([k, v]) => [String(k).slice(0, 60), String(v).slice(0, 1000)])) : {};
     const id = (await q('INSERT INTO exit_interviews(user_id,reason,answers,recorded_by) VALUES($1,$2,$3,$4) RETURNING id', [uid, String(b.reason ?? '').slice(0, 200), answers, req.user!.id])).rows[0].id;
     await audit(req, 'exit_interview', String(uid));
@@ -338,15 +340,16 @@ ${rows.map(([k, v]) => `<p style="margin:6px 0"><span style="color:#666">${esc(k
   });
 }
 
-/** Напоминание за 7 дней до конца испытательного срока: руководителю и HR (один раз на срок). */
+/** Напоминание за 7 дней до конца испытательного срока: руководителю (у кого его нет — админу); один раз на срок. */
 export async function probationReminders(): Promise<number> {
   const due = (await q(
     `SELECT p.user_id, u.name, u.manager_id, to_char(p.ends_on,'YYYY-MM-DD') AS ends_on FROM probations p JOIN users u ON u.id=p.user_id
       WHERE u.active AND p.status IN ('active','extended') AND p.reminded_at IS NULL AND p.ends_on <= $1::date + 7`, [tzDate()])).rows;
   if (!due.length) return 0;
-  const hrIds = (await q(`SELECT DISTINCT r.user_id FROM user_roles r JOIN users x ON x.id=r.user_id AND x.active AND NOT x.is_system WHERE r.role='hr'`)).rows.map((r) => r.user_id as number);
+  const admins = await adminIds();
   for (const d of due) {
-    await notify([...new Set([d.manager_id, ...hrIds].filter(Boolean))] as number[], 'org', `Испытательный срок заканчивается: ${d.name}`, `до ${ddmmyyyy(d.ends_on)} — примите решение`, `#/team/${d.user_id}`);
+    const ap = await approversOf(d.user_id);
+    await notify(ap.length ? [ap[0]] : admins.filter((a) => a !== d.user_id), 'org', `Испытательный срок заканчивается: ${d.name}`, `до ${ddmmyyyy(d.ends_on)} — примите решение`, `#/team/${d.user_id}`);
     await q('UPDATE probations SET reminded_at=now() WHERE user_id=$1', [d.user_id]);
   }
   return due.length;

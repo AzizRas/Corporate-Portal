@@ -87,7 +87,7 @@ export async function buildPlatform(u: AuthUser, history: string[]): Promise<Pla
     }
   }
 
-  const wide = hasRole(u, 'admin') || u.roles.includes('hr');
+  const wide = hasRole(u, 'admin');
   const scope = await panelScope(u);                      // null — у человека нет подчинённых
   const allowed = new Set<number>([u.id, ...(scope ?? [])]);
   const may = (id: number) => wide || allowed.has(id);

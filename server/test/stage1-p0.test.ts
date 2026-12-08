@@ -73,11 +73,13 @@ test('A1: флаг служебной учётки меняет только а�
   await send(adm, 'PATCH', `/api/admin/users/${id}`, { is_system: false });
 });
 
-test('B1: HR не выдаёт роль admin/hr/accountant и не правит учётку админа', async () => {
+test('B1: HR учётными записями не управляет вовсе (только найм); роли правит админ', async () => {
   const hr = await login('hr'), me = await uid('hr'), op = await uid('op1');
   assert.equal((await send(hr, 'PATCH', `/api/admin/users/${me}`, { roles: ['employee', 'hr', 'editor', 'admin'] })).statusCode, 403, 'себе admin — нельзя');
   assert.equal((await send(hr, 'PATCH', `/api/admin/users/${op}`, { roles: ['employee', 'accountant'] })).statusCode, 403, 'бухгалтерию — нельзя');
-  assert.equal((await send(hr, 'PATCH', `/api/admin/users/${op}`, { roles: ['employee', 'senior'] })).statusCode, 200, 'обычные роли — можно');
+  assert.equal((await send(hr, 'PATCH', `/api/admin/users/${op}`, { roles: ['employee', 'senior'] })).statusCode, 403, 'и обычные роли — нет');
+  assert.equal((await get(hr, '/api/admin/users')).statusCode, 403, 'список учётных записей закрыт');
+  assert.equal((await send(await login('admin', 'admin-test-1'), 'PATCH', `/api/admin/users/${op}`, { roles: ['employee', 'senior'] })).statusCode, 200, 'админ — может');
   assert.equal((await send(hr, 'PATCH', `/api/admin/users/${await uid('admin')}`, { name: 'Взлом' })).statusCode, 403, 'учётку админа — нельзя');
   assert.equal((await send(hr, 'POST', '/api/admin/users', { login: 'newadm', name: 'Новый Админ', roles: ['admin'] })).statusCode, 403);
   assert.ok(!(await pool.query(`SELECT 1 FROM user_roles WHERE user_id=$1 AND role='admin'`, [me])).rows.length);
@@ -101,12 +103,12 @@ test('Кадры: полная форма редактирования сохр�
   assert.deepEqual((await pool.query('SELECT role FROM user_roles WHERE user_id=$1 ORDER BY role', [id])).rows.map((r) => r.role), ['admin', 'recruiter']);
 });
 
-test('B2: HR не сбрасывает пароль админу и бухгалтеру; себе — никто', async () => {
+test('B2: HR пароли не сбрасывает; админ — рядовым и бухгалтеру', async () => {
   const hr = await login('hr'), adm = await login('admin', 'admin-test-1');
   assert.equal((await send(hr, 'POST', `/api/admin/users/${await uid('admin')}/reset-password`)).statusCode, 403);
   assert.equal((await send(hr, 'POST', `/api/admin/users/${await uid('buh')}/reset-password`)).statusCode, 403);
-  assert.equal((await send(hr, 'POST', `/api/admin/users/${await uid('hr')}/reset-password`)).statusCode, 400);
-  assert.equal((await send(hr, 'POST', `/api/admin/users/${await uid('op2')}/reset-password`)).statusCode, 200, 'рядовому — можно');
+  assert.equal((await send(hr, 'POST', `/api/admin/users/${await uid('op2')}/reset-password`)).statusCode, 403, 'и рядовому — нет');
+  assert.equal((await send(adm, 'POST', `/api/admin/users/${await uid('op2')}/reset-password`)).statusCode, 200, 'админ рядовому — может');
   assert.equal((await send(adm, 'POST', `/api/admin/users/${await uid('buh')}/reset-password`)).statusCode, 200, 'админ — может');
 });
 

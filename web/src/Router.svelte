@@ -22,7 +22,7 @@
   const dec = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
   const num = (s: string | undefined | null) => Number(s ?? '');
   // карточка человека: руководитель и HR открывают «Мою команду» (рабочий вид), остальные и своя — карточку роста
-  const personRich = $derived(parts[0] === 'people' && !!parts[1] && query.get('tab') !== 'growth' && num(parts[1]) !== app.user?.id && (navCtx().hasTeam || navCtx().roles.includes('hr') || navCtx().roles.includes('admin')));
+  const personRich = $derived(parts[0] === 'people' && !!parts[1] && query.get('tab') !== 'growth' && num(parts[1]) !== app.user?.id && (navCtx().hasTeam || navCtx().roles.includes('admin')));
 
   const adminLoader = () => import('./admin/Admin.svelte');
   const platformLoader = () => import('./admin/PlatformAdmin.svelte');
@@ -39,6 +39,7 @@
   const assistantLoader = () => import('./ai/Assistant.svelte');
   const editorLoader = () => import('./ai/Editor.svelte');
   const teamLoader = () => import('./pages/Team.svelte');
+  const probLoader = () => import('./team/Probations.svelte');
   const memberLoader = () => import('./team/Member.svelte');
   const queueLoader = () => import('./team/Queue.svelte');
   function previewProfile(event: MouseEvent) {
@@ -114,7 +115,7 @@
     {:else if head === 'profile'}<Lazy load={profileLoader} tab={parts[1] ?? 'me'} />
     {:else if head === 'more'}<Lazy load={moreLoader} />
     {:else if head === 'team'}
-      {#if !parts[1]}<Lazy load={teamLoader} />
+      {#if !parts[1]}<Lazy load={teamLoader} /><Lazy load={probLoader} />
       {:else if parts[1] === 'schedule'}
         <Lazy load={scheduleLoader} view="team" />
         {#if query.get('view') === 'leaves'}<Lazy load={leavesLoader} />{/if}

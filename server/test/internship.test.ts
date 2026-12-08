@@ -98,7 +98,7 @@ test('найм: стажёр, оформленный в отдел, встаёт
 });
 
 test('перевод стажёра в другую группу — наставник меняется вместе с руководителем; после допуска — нет', async () => {
-  const hr = await login('hr');
+  const hr = await login('admin', 'admin-test-1');   // перевод делает админ (HR в жизненном цикле не участвует)
   const op1 = await uid('op1');
   const dept = (await pool.query(`SELECT parent_id FROM org_nodes WHERE id=(SELECT node_id FROM users WHERE login='rustam')`)).rows[0].parent_id;
   const other = await newGroup(dept, 'sv.other');

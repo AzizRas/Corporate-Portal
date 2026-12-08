@@ -35,7 +35,7 @@ const getUser = async (id: number): Promise<Row | undefined> =>
 /** Руководить человеком может: админ; HR — любым, кроме себя; руководитель — сотрудниками своей ветки дерева (в том числе по замещению). */
 export const canManage = (v: AuthUser, t: Row) =>
   hasRole(v, 'admin') ||
-  (t.id !== v.id && (hasRole(v, 'hr') || (t.node_id != null && v.branch_nodes.includes(t.node_id))));   // руководитель — по структуре, роли не нужны
+  (t.id !== v.id && (hasRole(v, 'admin') || (t.node_id != null && v.branch_nodes.includes(t.node_id))));   // руководитель — по структуре, роли не нужны
 export const canSee = (v: AuthUser, t: Row) => v.id === t.id || canManage(v, t);
 /** Зоны роста видят: сам сотрудник, его супервайзер, руководитель отдела и администратор (не коллеги и не HR). */
 export const canSeeGrowth = (v: AuthUser, t: Row) =>
@@ -155,7 +155,7 @@ export async function growthRoutes(app: FastifyInstance) {
     const comps = await compsActive();
     const rs = (await q('SELECT period,comp,rater_id,rater_type,level FROM ratings WHERE target_id=$1', [t.id])).rows;
     const avg = (a: number[]) => (a.length ? a.reduce((x, y) => x + Number(y), 0) / a.length : null);
-    const privileged = hasRole(req.user!, 'admin', 'hr');
+    const privileged = hasRole(req.user!, 'admin');
     const out = comps.map((c) => {
       const list = rs.filter((r) => r.comp === c.id);
       if (!list.length) return { comp: c.id, self: null, others: null, manager: null, n: 0 };
@@ -196,7 +196,7 @@ export async function growthRoutes(app: FastifyInstance) {
     const kind = b.kind === 'growth' ? 'growth' : 'strength';
     if (!text) return reply.code(400).send({ error: 'empty' });
     const me = req.user!;
-    if (kind === 'growth' && me.id !== t.id && me.dept_id !== t.dept_id && !hasRole(me, 'hr', 'admin')) return reply.code(403).send({ error: 'forbidden' });
+    if (kind === 'growth' && me.id !== t.id && me.dept_id !== t.dept_id && !hasRole(me, 'admin')) return reply.code(403).send({ error: 'forbidden' });
     await q('INSERT INTO traits(target_id,kind,text,author_id) VALUES($1,$2,$3,$4)', [t.id, kind, text, me.id]);
     return { ok: true };
   });
@@ -353,7 +353,7 @@ export async function growthRoutes(app: FastifyInstance) {
   });
 
   /* ----- кадровый резерв и карточка человека ----- */
-  app.get('/api/growth/reserve', { preHandler: requireLead('hr') }, async (req) => {
+  app.get('/api/growth/reserve', { preHandler: requireLead('admin') }, async (req) => {
     const me = req.user!;
     const users = (await q('SELECT id,name,position_code,target_position_code,dept_id,node_id,manager_id,active,lang FROM users WHERE active AND id<>$1', [me.id])).rows as Row[];
     const mine = users.filter((u) => canManage(me, u));
@@ -370,7 +370,7 @@ export async function growthRoutes(app: FastifyInstance) {
   });
 
   /* ----- настройки модели (HR, админ) ----- */
-  const sett = { preHandler: requireRole('hr') };
+  const sett = { preHandler: requireRole('admin') };
   app.get('/api/growth/settings', sett, async () => {
     const comps = (await q('SELECT id,grp,name_ru,name_uz,sort,active,round,question_ru,question_uz FROM competencies ORDER BY sort,id')).rows;
     const reqs = (await q('SELECT position_code,comp,level FROM role_reqs')).rows;

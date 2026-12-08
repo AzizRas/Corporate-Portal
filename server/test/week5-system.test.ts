@@ -54,7 +54,7 @@ test('Служебная учётка (встроенный admin) вне стр
 });
 
 test('Админа нет в списках людей, поиске и графике; директор-сотрудник есть', async () => {
-  const hr = await login('hr');
+  const hr = await login('head');   // любой руководитель: в его списках и графике служебного админа нет
   const names = (await get(hr, '/api/people')).json().people.map((p: any) => p.name);
   assert.ok(!names.includes('Администратор') && names.includes('Директор Человеков'));
   const s = (await get(hr, `/api/search?q=${encodeURIComponent('Администратор')}`)).json();

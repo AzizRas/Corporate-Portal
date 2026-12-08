@@ -33,7 +33,7 @@
 
 <div class="grid u-baa3889">
   <section class="card">
-    <div class="row u-da12f28"><h3 class="card-title">Статьи</h3><span class="sp"></span>{#if has('hr')}<button class="btn sm" onclick={addSection}>+ Раздел</button>{/if}<button class="btn sm grad" onclick={() => open(null)}>+ Статья</button></div>
+    <div class="row u-da12f28"><h3 class="card-title">Статьи</h3><span class="sp"></span>{#if has('admin')}<button class="btn sm" onclick={addSection}>+ Раздел</button>{/if}<button class="btn sm grad" onclick={() => open(null)}>+ Статья</button></div>
     <div class="list">
       {#each list as a}
         <div><span><b>{a.title_ru}</b><div class="muted xs">{secName(a.section_id)} · {a.owner_name ?? '—'} · v{a.version} · {fmtDate(a.updated_at)} {#if a.overdue}<span class="pill-warn">· пора пересмотреть</span>{/if}</div></span>

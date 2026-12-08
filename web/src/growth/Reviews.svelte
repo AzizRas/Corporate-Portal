@@ -15,7 +15,7 @@
   const load = async () => {
     data = await api.get('/api/reviews/my');
     approvals = [];
-    if (lead() || has('hr')) {
+    if (lead() || has('admin')) {
       const cs = (await api.get('/api/reviews/cycles')).cycles.filter((c: any) => c.status === 'selecting');
       for (const c of cs) for (const it of (await api.get(`/api/reviews/cycles/${c.id}/pending-approvals`)).items) approvals.push({ ...it, cycle_id: c.id, cycle: c.name });
     }

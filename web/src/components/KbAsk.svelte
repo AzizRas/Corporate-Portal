@@ -35,7 +35,7 @@
       {/if}
       {#if fb}<p class="ok-ink small">{fb}</p>
       {:else}<div class="row wrap"><button class="btn sm" onclick={() => feedback(1)}><Icon inline name="thumb-up" /> {L.ok}</button><button class="btn sm" onclick={() => feedback(-1)}><Icon inline name="thumb-down" /> {L.bad}</button>
-        {#if has('editor', 'hr') && res.grounded}<button class="btn sm" onclick={save}>{L.save}</button>{/if}</div>{/if}
+        {#if has('editor') && res.grounded}<button class="btn sm" onclick={save}>{L.save}</button>{/if}</div>{/if}
     </div>
   {/if}
 </section>

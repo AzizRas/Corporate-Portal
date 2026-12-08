@@ -102,7 +102,7 @@
     if (d.type === 'transfer') return run(() => api.post(`/api/org/users/${p.id}/transfer`, { node_id: Number(f.node), date: f.date || undefined }));
     if (d.type === 'staff') return run(() => api.post(`/api/org/users/${p.id}/to-staff`));
     if (d.type === 'leave') return run(() => api.post(`/api/org/users/${p.id}/leave`, { kind: f.leave, from: f.from, to: f.to, deputy_id: f.deputy || undefined }));
-    if (d.type === 'dismiss') return run(() => api.post(`/api/org/users/${p.id}/dismiss`, { reason: f.reason }));
+    if (d.type === 'dismiss') return run(() => api.post(`/api/org/users/${p.id}/dismiss`, { reason: f.reason, date: f.date || undefined, exit: { q1: f.q1, q2: f.q2, q3: f.q3, q4: f.q4 } }));
     if (d.type === 'restore') return run(() => api.post(`/api/org/users/${p.id}/restore`), (r) => { result = `${wt('o_restored_pw')} ${r.password}`; });
     if (d.type === 'purge') return run(() => api.post(`/api/org/users/${p.id}/delete`, { confirm_name: f.confirm }));
     if (d.type === 'deleg') return run(() => api.post('/api/org/delegations', { to_user_id: Number(f.to_user), from: f.from, to: f.to }), () => { close(); loadDeleg(); });
@@ -247,12 +247,12 @@
                   {#if p.pending_transfer}<span class="chip">↪ {wt('o_pending_tr', { d: fmtDate(p.pending_transfer.effective_date) })}</span>{/if}
                   <div class="muted xs">{p.position}</div>
                 </div>
-                {#if canLife || isLead}
+                {#if canLife || p.can_leave || p.can_dismiss}
                   <div class="row wrap u-a042bcd">
                     {#if canLife}<button class="btn sm" onclick={() => show('transfer', { person: p })}>{wt('o_a_transfer')}</button>{/if}
                     {#if canLife && p.employment === 'intern'}<button class="btn sm" onclick={() => show('staff', { person: p })}>{wt('o_a_staff')}</button>{/if}
-                    <button class="btn sm" onclick={() => show('leave', { person: p })}>{wt('o_a_leave')}</button>
-                    {#if canLife}<button class="btn sm danger" onclick={() => show('dismiss', { person: p })}>{wt('o_a_dismiss')}</button>{/if}
+                    {#if p.can_leave}<button class="btn sm" onclick={() => show('leave', { person: p })}>{wt('o_a_leave')}</button>{/if}
+                    {#if p.can_dismiss}<button class="btn sm danger" onclick={() => show('dismiss', { person: p })}>{wt('o_a_dismiss')}</button>{/if}
                   </div>
                 {/if}
               </div>
@@ -270,7 +270,10 @@
         {#each archive as p (p.id)}
           <div class="u-0b30386">
             <span class="u-3922d32"><b>{p.name}</b> <span class="muted xs">({p.login})</span><br /><span class="muted xs">{p.position} · {p.node_path}</span><br />
-              <span class="xs">{wt('o_dismissed')}: {p.dismissed_at ? fmtDate(p.dismissed_at) : '—'}{#if p.dismiss_reason} · {wt('o_reason_l')}: {p.dismiss_reason}{/if}</span></span>
+              <span class="xs">{wt('o_dismissed')}: {p.dismissed_at ? fmtDate(p.dismissed_at) : '—'}{#if p.dismiss_reason} · {wt('o_reason_l')}: {p.dismiss_reason}{/if}</span>
+              {#if p.exit}<details class="o-exit"><summary class="xs">{wt('o_exit_t')}{#if p.exit.by_name} · {p.exit.by_name}{/if}</summary>
+                {#each ['q1', 'q2', 'q3', 'q4'] as k}{#if p.exit.answers?.[k]}<p class="xs"><b>{wt(`o_exit_${k}`)}</b><br />{p.exit.answers[k]}</p>{/if}{/each}
+              </details>{/if}</span>
             <span class="row u-f0abc1d"><button class="btn sm" onclick={() => show('restore', { person: p })}>{wt('o_restore')}</button>
               {#if canEdit}<button class="btn sm danger" onclick={() => show('purge', { person: p })}>{wt('o_delete_person')}</button>{/if}</span>
           </div>
@@ -332,6 +335,11 @@
       {:else if dlg.type === 'dismiss'}
         <h2>{wt('o_a_dismiss')}: {dlg.person.name}</h2>
         <label class="f">{wt('o_reason')}<textarea bind:value={f.reason} required maxlength="300"></textarea></label>
+        <details class="o-exit">
+          <summary>{wt('o_exit_t')}</summary>
+          <p class="muted xs">{wt('o_exit_hint')}</p>
+          {#each ['q1', 'q2', 'q3', 'q4'] as k}<label class="f">{wt(`o_exit_${k}`)}<textarea bind:value={f[k]} maxlength="1000" rows="2"></textarea></label>{/each}
+        </details>
         <p class="muted small">{wt('o_dismiss_warn')}</p>
       {:else if dlg.type === 'restore'}
         <h2>{wt('o_restore')}: {dlg.person.name}</h2>
@@ -354,6 +362,8 @@
 {/if}
 
 <style>
+  .o-exit { margin: 4px 0 8px; }
+  .o-exit summary { cursor: pointer; color: var(--muted); }
   .org-grid { display: grid; grid-template-columns: minmax(300px, 420px) 1fr; gap: 20px; align-items: start; }
   .org-tree { padding: 14px 10px; overflow-x: auto; }
   .tn-row { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 12px; cursor: pointer; min-height: 40px; border: 1px dashed transparent; }

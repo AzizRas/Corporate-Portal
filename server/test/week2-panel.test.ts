@@ -39,11 +39,12 @@ async function login(l: string, p = 'demo12345') {
 const get = (who: any, url: string) => app.inject({ method: 'GET', url, ...who });
 const send = (who: any, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: unknown) => app.inject({ method, url, payload: payload as any, ...who });
 
-test('A7/P7: HR видит всех, а не первых 300 по алфавиту; страницы, поиск, сначала важные; расчёт кэшируется на 10 минут', async () => {
+test('A7/P7: админ видит всех, а не первых 300 по алфавиту; страницы, поиск, сначала важные; расчёт кэшируется на 10 минут', async () => {
   // 330 сотрудников с именами «в конце алфавита»: старый LIMIT 300 их бы отрезал
   const hash = (await pool.query(`SELECT pass_hash FROM users WHERE login='hr'`)).rows[0].pass_hash;
   await pool.query(`INSERT INTO users(login,pass_hash,name,position,hired_at,must_change_password) SELECT 'bulk'||g, $1, 'Ярлык '||lpad(g::text,4,'0'), 'Оператор', CURRENT_DATE - 200, false FROM generate_series(1,330) g`, [hash]);
-  const hr = await login('hr');
+  const hr = await login('admin', 'admin-test-1');   // всю компанию видит админ; HR панели руководителя нет
+  assert.equal((await get(await login('hr'), '/api/panel?limit=40')).statusCode, 403);
   const first = (await get(hr, '/api/panel?limit=40')).json();
   assert.ok(first.total >= 330, `всего в зоне ${first.total}`);
   assert.equal(first.items.length, 40);
