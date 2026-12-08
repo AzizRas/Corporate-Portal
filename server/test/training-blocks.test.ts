@@ -134,3 +134,44 @@ test('урок из блоков: фото и файл загружаются, �
   assert.equal(del.statusCode, 200);
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM training_files WHERE course_id=$1', [c.id])).rows[0].n, 0);
 });
+
+test('шаблоны: курс отмечается шаблоном, новый курс копирует программу, тесты и файлы; шаблон не меняется', async () => {
+  const head = await login('head'), adm = await login('admin', 'admin-test-1'), op1 = await login('op1');
+  const src = (await send(head, 'POST', `${B}/courses`, { title_ru: 'Мастер сервиса', icon: 'heart', color: 'amber' })).json().course;
+  const img = (await upload(head, src.id, 'img', 'a.png', PNG)).json().file;
+  const L = `/api/admin/training/courses/${src.id}/lessons`;
+  const read = (await send(head, 'POST', L, { title_ru: 'Приём техники', blocks: [{ t: 'text', ru: 'Текст', uz: '' }, { t: 'img', file: img.id, cap_ru: 'фото', cap_uz: '' }] })).json().lesson;
+  await send(head, 'POST', L, { title_ru: 'Тест', kind: 'quiz', day: 2, quiz: [{ q_ru: 'Вопрос', o_ru: ['а', 'б'], a: 0, img: img.id, review: read.id }] });
+
+  assert.equal((await get(op1, `${B}/templates`)).statusCode, 403);
+  let list = (await get(adm, `${B}/templates`)).json().templates;
+  assert.ok(list[0].is_default, 'программа стажёра — первой, рекомендуемой');
+  assert.ok(!list.some((t: any) => t.id === src.id));
+  const defId = list[0].id;
+  assert.equal((await send(head, "POST", `${B}/courses/${defId}/template`, { on: false })).statusCode, 403, "чужой курс");
+  assert.equal((await send(adm, "POST", `${B}/courses/${defId}/template`, { on: false })).statusCode, 409, "программа стажёра — шаблон всегда");
+  assert.equal((await send(head, 'POST', `${B}/courses/${src.id}/template`, { on: true })).json().is_template, true);
+  list = (await get(adm, `${B}/templates`)).json().templates;
+  const t = list.find((x: any) => x.id === src.id);
+  assert.deepEqual([t.lessons, t.days, t.questions], [2, 2, 1]);
+
+  // админ создаёт курс из шаблона руководителя
+  const r = (await send(adm, 'POST', `${B}/courses`, { title_ru: 'Мастер сервиса — филиал 2', template_id: src.id })).json();
+  assert.deepEqual(r.copied, { lessons: 2, files: 1 });
+  assert.equal(r.course.status, 'draft'); assert.equal(r.course.icon, 'heart'); assert.equal(r.course.is_template, false);
+  const ls = (await get(adm, `/api/admin/training/courses/${r.course.id}/lessons`)).json().lessons;
+  const nRead = ls.find((l: any) => l.title_ru === 'Приём техники'), nTest = ls.find((l: any) => l.kind === 'quiz');
+  const nImg = nRead.blocks.find((b: any) => b.t === 'img');
+  assert.notEqual(nImg.file, img.id, 'фото скопировано в новый курс');
+  assert.equal(nTest.quiz[0].img, nImg.file); assert.equal(nTest.quiz[0].review, nRead.id, '«что повторить» — урок копии');
+  assert.equal((await get(adm, nImg.src)).statusCode, 200);
+  // шаблон не изменился; удаление копии не трогает файлы шаблона
+  assert.equal((await send(adm, 'DELETE', `/api/admin/training/courses/${r.course.id}`)).statusCode, 200);
+  assert.equal((await get(head, `/api/training/files/${img.id}`)).statusCode, 200);
+  const srcLs = (await get(head, L)).json().lessons;
+  assert.equal(srcLs.find((l: any) => l.kind === 'quiz').quiz[0].review, read.id);
+  // программа стажёра как шаблон: копия — обычный черновик, не программа стажёра
+  const fromDef = (await send(head, 'POST', `${B}/courses`, { title_ru: 'Мой онбординг', template_id: defId })).json();
+  assert.ok(fromDef.copied.lessons > 0); assert.equal(fromDef.course.is_default, false);
+  assert.equal((await send(head, 'POST', `${B}/courses`, { title_ru: 'x', template_id: 999999 })).statusCode, 404);
+});

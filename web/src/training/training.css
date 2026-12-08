@@ -690,3 +690,22 @@ a.tr-course:hover { text-decoration: none; border-color: var(--accent); }
 .trq-altbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--border); }
 .trq-altbar span { flex: 1; }
 .trq-tools > label.btn { background: var(--card-2); }
+
+/* ---------- экран 12 «Новый курс: шаблоны» ---------- */
+.trt-head { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; margin-bottom: 18px; }
+.trt-head h2 { margin: 0; font-size: 26px; }
+.trt-head p { margin: 0; }
+.trt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.trt-card { font: inherit; text-align: left; color: var(--text); cursor: pointer; background: var(--card); border: 1.5px solid var(--border); border-radius: 20px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+.trt-card:hover, .trt-card:focus-visible { border-color: var(--accent); }
+.trt-card.rec { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--card)); }
+.trt-card.new { border-style: dashed; align-items: center; justify-content: center; text-align: center; min-height: 160px; }
+.trt-top { display: flex; gap: 10px; align-items: center; }
+.trt-top b { flex: 1; font-size: 17px; }
+.trt-d { font-size: 14px; line-height: 1.5; color: var(--muted); }
+.trt-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.trt-tag { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--chip); color: var(--muted); }
+.trt-tag.on { background: var(--accent); color: var(--on-accent, #0e0e10); font-weight: 600; }
+.trt-plus { width: 44px; height: 44px; border-radius: 50%; background: var(--chip); color: var(--accent-ink); display: flex; align-items: center; justify-content: center; font-size: 24px; }
+.trt-note { display: flex; gap: 14px; align-items: center; margin-top: 16px; padding: 16px 20px; border-radius: 18px; background: var(--card); border: 1px solid var(--border); font-size: 14px; color: var(--muted); }
+.trt-note svg { flex: none; color: var(--accent-ink); }

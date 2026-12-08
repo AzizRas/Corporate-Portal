@@ -153,6 +153,9 @@
     catch (e) { if (e instanceof ApiError && e.code === 'not_ready') { await loadCheck(); err = 'Курс ещё не готов — посмотрите список ниже.'; } else fail(e); }
     finally { busy = false; }
   }
+  async function toggleTemplate() {
+    try { await api.post(`/api/admin/training/builder/courses/${course.id}/template`, { on: !course.is_template }); await onchanged(); flash(course.is_template ? 'Курс сохранён как шаблон' : 'Курс убран из шаблонов'); } catch (e) { fail(e); }
+  }
   async function unpublish() {
     if (!await confirmBox('Снять курс с публикации? Сотрудники перестанут его видеть; записи и прогресс сохранятся.')) return;
     try { await api.post(`/api/admin/training/builder/courses/${course.id}/unpublish`); await onchanged(); await loadCheck(); flash('Курс снова черновик'); } catch (e) { fail(e); }
@@ -358,7 +361,10 @@
               {#if draft}<button class="btn grad" disabled={busy || !canAuthor || chk.problems.length > 0} onclick={publish}>Опубликовать</button>
               {:else if !course.is_default && canAuthor}<button class="btn" onclick={unpublish}>Снять с публикации</button>{/if}
               <a class="btn" href="#/training/course/{course.id}" target="_blank" rel="noopener">Как увидит сотрудник</a>
+              {#if canAuthor && !course.is_default}<button class="btn" onclick={toggleTemplate}>{course.is_template ? 'Убрать из шаблонов' : 'Сохранить как шаблон'}</button>{/if}
             </div>
+            {#if course.is_default}<p class="muted xs">Программа стажёра — всегда в шаблонах «Новый курс» (рекомендуем).</p>
+            {:else if course.is_template}<p class="muted xs">Курс — шаблон: другие авторы могут начать с него новый курс. Копия не меняет этот курс.</p>{/if}
             {#if !canAuthor}<p class="muted xs">Публикуют курс администратор и руководитель отдела.</p>{/if}
           {/if}
         </section>
