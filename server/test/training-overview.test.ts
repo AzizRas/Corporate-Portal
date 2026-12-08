@@ -88,3 +88,25 @@ test('обзор обучения: только HR и админ; показат
     assert.equal(f.days, 90); assert.equal(f.node, other.id); assert.equal(f.kpi.learning, 0); assert.equal(f.attention.length, 0);
   }
 });
+
+test('главная: карточка «Обучение» — у стажёра план, у наставника его стажёры, у HR вся компания, у остальных пусто', async () => {
+  const H = '/api/training/home';
+  const op1 = (await get(await login('op1'), H)).json();
+  assert.ok(op1.intern, 'стажёр видит свой план');
+  assert.ok(op1.intern.day >= 1 && op1.intern.days >= 1); assert.ok(op1.intern.next?.title_ru, 'следующий урок');
+  assert.equal(op1.mentor, undefined); assert.equal(op1.hr, undefined);
+  const op2 = (await get(await login('op2'), H)).json();
+  assert.equal(op2.intern, undefined, 'допущенный — без плана стажёра');
+  const rus = (await get(await login('rustam'), H)).json();
+  assert.ok(rus.mentor.total >= 3, 'наставник: стажёры до допуска'); assert.ok(rus.mentor.behind >= 1);
+  const hr = (await get(await login('hr'), H)).json();
+  assert.ok(hr.hr.learning >= 3); assert.ok(hr.hr.attention >= 2, 'отстаёт, низкий пульс, риск ухода');
+  const buh = (await get(await login('buh'), H)).json();
+  assert.deepEqual(buh, {}, 'нечего показать — карточки нет');
+  // обязательный курс со сроком
+  const cid = (await pool.query(`INSERT INTO courses(code,title_ru,status,required,active) VALUES('req1','Обязательный','published',true,true) RETURNING id`)).rows[0].id;
+  await pool.query(`INSERT INTO lessons(course_id,day,sort,kind,title_ru) VALUES($1,1,1,'read','Урок')`, [cid]);
+  await pool.query(`INSERT INTO enrollments(user_id,course_id,due_on) VALUES($1,$2,current_date - 1)`, [await uid('buh'), cid]);
+  const b2 = (await get(await login('buh'), H)).json();
+  assert.deepEqual([b2.required.n, b2.required.late, b2.required.course_id], [1, 1, cid]);
+});
