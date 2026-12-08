@@ -75,9 +75,9 @@ export interface InternshipResult { enrollment_id: number; course_id: number; me
 /**
  * Начинает стажировку: запись на курс (выбранный или курс по умолчанию) с отсчётом от даты выхода, наставник — супервайзер (руководитель по структуре).
  * Уже записан — запись не дублируется, только подставляется недостающий наставник.
- * silent: без уведомлений и задач (перенос старых данных при запуске сервера).
+ * silent: без уведомлений и задач (импорт; перенос старых данных при запуске сервера). log: журнал и при silent (импорт).
  */
-export async function startInternship(userId: number, o: { courseId?: number | null; start?: string | null; by?: number | null; silent?: boolean } = {}): Promise<InternshipResult | null> {
+export async function startInternship(userId: number, o: { courseId?: number | null; start?: string | null; by?: number | null; silent?: boolean; log?: boolean } = {}): Promise<InternshipResult | null> {
   const u = (await q(`SELECT id,name,lang,manager_id,employment,active,to_char(hired_at,'YYYY-MM-DD') AS hired FROM users WHERE id=$1`, [userId])).rows[0];
   if (!u?.active || u.employment !== 'intern') return null;
   const courseId = (o.courseId && (await q('SELECT id FROM courses WHERE id=$1 AND active', [o.courseId])).rows[0]?.id) || (await q(COURSE_SQL)).rows[0]?.id;
@@ -101,10 +101,11 @@ export async function startInternship(userId: number, o: { courseId?: number | n
   const en = (await q(`SELECT e.id,e.mentor_id,m.name AS mentor,to_char(e.started_at,'YYYY-MM-DD') AS starts_on FROM enrollments e LEFT JOIN users m ON m.id=e.mentor_id
                         WHERE e.user_id=$1 AND e.course_id=$2`, [userId, courseId])).rows[0];
   const res: InternshipResult = { enrollment_id: en.id, course_id: courseId, mentor_id: en.mentor_id, mentor: en.mentor, supervisor, starts_on: en.starts_on, created };
-  if (!created || o.silent) return res;
-
-  await q('INSERT INTO employment_log(user_id,event,data,by_user) VALUES($1,$2,$3,$4)',
+  if (!created) return res;
+  // журнал пишется всегда, кроме переноса старых данных (silent без log); уведомления и задачи — только не «тихо»
+  if (!o.silent || o.log) await q('INSERT INTO employment_log(user_id,event,data,by_user) VALUES($1,$2,$3,$4)',
     [userId, 'internship_start', JSON.stringify({ course_id: courseId, mentor_id: mgr, starts_on: start }), o.by ?? null]);
+  if (o.silent) return res;
   const task = (to: number, title: string, due: string) => q('INSERT INTO tasks(user_id,title,note,due,created_by) VALUES($1,$2,$3,$4,$5)', [to, title, 'Стажировка', due, o.by ?? null]);
   if (mgr && supervisor && (await hasMeetings(courseId))) {
     // встречи 1:1 ставит сопровождение курса (training-stages) в свой день

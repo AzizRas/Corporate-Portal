@@ -1,5 +1,6 @@
 // Структура компании и жизненный цикл сотрудника: дерево (админ правит), переводы, штат, отпуск/больничный, делегирование, увольнение, архив, удаление, Excel.
 import { startInternship } from '../internship.js';
+import { createEmployee } from '../employee.js';
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import ExcelJS from 'exceljs';
@@ -548,12 +549,9 @@ export async function orgRoutes(app: FastifyInstance) {
       const password = tempPassword(), intern = u.intern ?? false;
       const roles = u.roles.length ? u.roles : intern ? ['employee', 'newbie'] : ['employee'];
       if (intern && !roles.includes('newbie')) roles.push('newbie');
-      const id = (await q(
-        `INSERT INTO users(tab_number,login,pass_hash,name,position,position_code,node_id,lang,phone,must_change_password,employment) VALUES($1,$2,$3,$4,$5,'op',$6,$7,$8,true,$9) RETURNING id`,
-        [u.tab || null, u.login, await hashPasswordAsync(password), u.name.slice(0, 120), u.position, nodeId, u.lang, u.phone || null, intern ? 'intern' : 'staff'])).rows[0].id as number;
-      for (const r of roles) await q('INSERT INTO user_roles VALUES($1,$2) ON CONFLICT DO NOTHING', [id, r]);
-      await placeUser(id); await syncManager(id); await logEmployment(id, intern ? 'hire_intern' : 'hire', { via: 'import' }, req.user!.id);
-      if (intern) await startInternship(id, { by: req.user!.id });
+      // общий путь создания, «тихо»: без уведомлений, задач и испытательного срока (люди уже работают); журнал и стажировка — как у всех
+      await createEmployee({ login: u.login, password, name: u.name, position: u.position, position_code: 'op', node_id: nodeId, employment: intern ? 'intern' : 'staff',
+        roles, lang: u.lang, phone: u.phone || null, tab_number: u.tab || null, hired_at: null, probation_end: null }, { by: req.user!.id, via: 'org_import', silent: true });
       created.push({ login: u.login, name: u.name, password });
     }
     await audit(req, 'org_import', null as any, { ...summary });

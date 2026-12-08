@@ -774,6 +774,7 @@ a.tro-line:hover .tro-name { color: var(--accent-ink); }
 .tro-chip.bad { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
 .tro-chip.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
 .tro-att.on { border-color: color-mix(in srgb, var(--bad) 45%, var(--border)); }
+.tro-atth { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .tro-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto auto; gap: 10px 16px; font-size: 14px; align-items: center; }
 
 /* ---------- «Мои стажёры» (макет Supervisor) ---------- */
