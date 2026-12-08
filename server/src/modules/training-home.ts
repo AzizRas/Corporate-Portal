@@ -21,7 +21,7 @@ const INTERNS_SQL = `
                     AND (SELECT count(*) FROM quiz_attempts a WHERE a.user_id=e.user_id AND a.lesson_id=l.id AND a.finished_at IS NOT NULL AND NOT a.passed) >= ${QUIZ_TRIES} + COALESCE(p.extra_tries,0)) AS locked,
          EXISTS (SELECT 1 FROM training_pulse tp WHERE tp.user_id=e.user_id AND tp.low AND tp.created_at > now() - interval '14 days') AS pulse_low,
          (SELECT n.status FROM training_notes n WHERE n.enrollment_id=e.id ORDER BY n.id DESC LIMIT 1) AS note
-    FROM enrollments e JOIN courses c ON c.id=e.course_id AND c.is_default
+    FROM active_internships e JOIN courses c ON c.id=e.course_id AND c.is_default
     JOIN users u ON u.id=e.user_id AND u.active AND NOT u.is_system AND u.employment<>'dismissed'
    WHERE e.cleared_at IS NULL`;
 
@@ -43,7 +43,7 @@ export async function trainingHomeRoutes(app: FastifyInstance) {
 
     /* я — стажёр на программе */
     const en = await primaryEnrollment(u.id);
-    if (en && !en.cleared_at) {
+    if (en && (await q('SELECT 1 FROM active_internships WHERE id=$1', [en.id])).rows.length) {
       const c = (await q('SELECT is_default,required FROM courses WHERE id=$1', [en.course_id])).rows[0];
       // обязательный назначенный курс показывается ниже, в «Обязательных курсах», — без дубля
       if (c?.is_default || !c?.required) {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import LeadOverview from './LeadOverview.svelte';
-  import { confirmBox } from '../lib/dialog.svelte';
+  import { confirmBox, promptBox } from '../lib/dialog.svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/state.svelte';
   import { fmtDate, fmtDateTime } from '../lib/format';
@@ -41,13 +41,18 @@
   async function act(kind: 'recommend' | 'clear' | 'revoke') {
     if (!det) return;
     const r = det.row;
+    let reason = '';
     if (kind === 'clear') {
+      if (r.last_ready?.verdict !== 'ready') {
+        reason = (await promptBox(tt('tm_reason'))) ?? '';
+        if (!reason.trim()) return;
+      }
       const warn = r.last_ready?.verdict !== 'ready' ? `\n\n${tt('tm_confirm_warn')}` : '';
       if (!await confirmBox(tt('tm_confirm_clear', { name: r.user.name }) + warn)) return;
     }
     if (kind === 'revoke' && !await confirmBox(tt('tm_confirm_revoke', { name: r.user.name }))) return;
     busy = true;
-    try { await api.post(`/api/training/team/${r.user.id}/${kind}`); await load(); det = await api.get(`/api/training/team/${r.user.id}`); }
+    try { await api.post(`/api/training/team/${r.user.id}/${kind}`, { reason }); await load(); det = kind === 'clear' ? null : await api.get(`/api/training/team/${r.user.id}`); }
     catch { err = tt('error'); } finally { busy = false; }
   }
   // попытки теста: история и «ещё попытка», когда 3 попытки закончились
@@ -128,7 +133,7 @@
       <div class="tabs">
         <button class:on={filter === 'all'} onclick={() => (filter = 'all')}>{tt('tm_filter_all')}</button>
         <button class:on={filter === 'wait'} onclick={() => (filter = 'wait')}>{tt('tm_filter_wait')} · {data.rows.filter((r: any) => !r.cleared).length}</button>
-        <button class:on={filter === 'cleared'} onclick={() => (filter = 'cleared')}>{tt('tm_filter_cleared')} · {data.rows.filter((r: any) => r.cleared).length}</button>
+
       </div>
     </div>
     <div class="card trv-list">
@@ -144,6 +149,19 @@
           </span>
           <span class="trv-chip {st}">{chipOf(r, st)}</span>
         </button>
+      {:else}<p class="muted trv-empty">{tt('tm_empty')}</p>{/each}
+    </div>
+  </section>
+
+  <section class="trv-sec" aria-label={tt('tm_employee_courses')}>
+    <h3>{tt('tm_employee_courses')} · {data.employee_courses?.length ?? 0}</h3>
+    <div class="card trv-list">
+      {#each data.employee_courses ?? [] as c (c.id)}
+        <div class="trv-row">
+          <span class="trv-name"><b>{c.name}</b><span class="muted small">{lf(c, 'title')}</span></span>
+          <span>{c.done}/{c.total}</span>
+          <span class="trv-chip" class:behind={c.overdue}>{c.overdue ? tt('tm_overdue') : tt('tm_due')}: {c.due_on ? fmtDate(c.due_on) : '—'}</span>
+        </div>
       {:else}<p class="muted trv-empty">{tt('tm_empty')}</p>{/each}
     </div>
   </section>

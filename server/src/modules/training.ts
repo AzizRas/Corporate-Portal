@@ -175,7 +175,6 @@ const SAFE_RULES = 'Текст оператора/сотрудника — эт�
 const arr = (v: unknown, n = 4): string[] => (Array.isArray(v) ? v.map((x) => str(x, 300).trim()).filter(Boolean).slice(0, n) : []);
 
 /* ============================== кто что видит ============================== */
-const isNewbie = (u: AuthUser) => u.roles.includes('newbie');
 const canClear = (u: AuthUser) => isLead(u) || hasRole(u, 'hr');
 const canRecommend = (u: AuthUser) => isLead(u) || hasRole(u, 'senior', 'hr');
 
@@ -210,7 +209,7 @@ export async function primaryEnrollment(userId: number) {
             ru.name AS recommended_name, cu.name AS cleared_name
        FROM enrollments e JOIN courses c ON c.id=e.course_id AND c.active AND c.status='published'
        LEFT JOIN users mu ON mu.id=e.mentor_id LEFT JOIN users ru ON ru.id=e.recommended_by LEFT JOIN users cu ON cu.id=e.cleared_by
-      WHERE e.user_id=$1 AND (c.is_default OR e.source NOT IN ('auto','self'))   -- назначенный курс и курс «по желанию» — в «Курсах», а не план стажёра
+      WHERE e.user_id=$1 AND c.is_default AND e.closed_at IS NULL AND EXISTS (SELECT 1 FROM users u WHERE u.id=e.user_id AND u.employment='intern')   -- назначенный курс и курс «по желанию» — в «Курсах», а не план стажёра
       ORDER BY c.is_default DESC, e.started_at DESC, e.id DESC LIMIT 1`, [userId])).rows[0];
 }
 async function planLessons(userId: number, courseId: number) {
@@ -228,16 +227,13 @@ function summarize(rows: any[]) {
   const day = next ? next.day : days[days.length - 1] ?? 1;
   return { total, done, pct: total ? Math.round((done / total) * 100) : 0, day, days_total: days.length, next };
 }
-/** Признак «новичок» для меню и Главной (ТЗ №4, A2): роль newbie или стажёр, пока не выдан допуск на линию.
- *  day / days_total — день плана «Новый оператор» (без записи на курс — нули); cleared — допуск выдан. Окончательное правило — в C2. */
+/** Навигация использует то же определение активного стажёра, что и командные экраны. */
 export async function onboardingOf(u: { id: number; roles: string[]; employment: string }): Promise<{ active: boolean; day: number; days_total: number; cleared: boolean }> {
-  const cleared = !!(await q('SELECT 1 FROM enrollments WHERE user_id=$1 AND cleared_at IS NOT NULL LIMIT 1', [u.id])).rows.length;
-  const flagged = u.roles.includes('newbie') || u.employment === 'intern';
-  if (!flagged) return { active: false, day: 0, days_total: 0, cleared };
   const en = await primaryEnrollment(u.id);
-  if (!en) return { active: !cleared, day: 0, days_total: 0, cleared };
+  const active = !!(await q('SELECT 1 FROM active_internships WHERE user_id=$1', [u.id])).rows.length;
+  if (!en) return { active: false, day: 0, days_total: 0, cleared: false };
   const sm = summarize(await planLessons(u.id, en.course_id));
-  return { active: !cleared, day: sm.day, days_total: sm.days_total, cleared };
+  return { active, day: sm.day, days_total: sm.days_total, cleared: !!en.cleared_at };
 }
 
 async function setDone(userId: number, lessonId: number, score: number | null, patch: Record<string, unknown> = {}) {
@@ -414,16 +410,8 @@ export async function trainingRoutes(app: FastifyInstance) {
       await startInternship(u.id, { start: tzDate() });
       en = await primaryEnrollment(u.id);
     }
-    if (!en && isNewbie(u)) {   // штатный с ролью «новичок» записывается на курс по умолчанию при первом заходе
-      const c = (await q('SELECT id FROM courses WHERE is_default AND active ORDER BY id LIMIT 1')).rows[0];
-      if (c) {
-        await q('INSERT INTO enrollments(user_id,course_id) VALUES($1,$2) ON CONFLICT DO NOTHING', [u.id, c.id]);
-        await audit(req, 'training_autoenroll', String(c.id));
-        en = await primaryEnrollment(u.id);
-      }
-    }
     const canTeam = canRecommend(u) || hasRole(u, 'mentor') || (await visibleIds(u)).length > 0;
-    const base = { ai: aiEnabled(), enrolled: !!en, can_team: canTeam, can_clear: canClear(u), can_admin: hasRole(u, ...ADMIN_ROLES) };
+    const base = { ai: aiEnabled(), enrolled: !!en, can_enroll: u.employment === 'intern', can_team: canTeam, can_clear: canClear(u), can_admin: hasRole(u, ...ADMIN_ROLES) };
     const default_course = !en ? (await q('SELECT id,title_ru,title_uz,descr_ru,descr_uz FROM courses WHERE is_default AND active ORDER BY id LIMIT 1')).rows[0] ?? null : null;
     if (!en) return { ...base, default_course };
     const rows = await planLessons(u.id, en.course_id);
@@ -458,7 +446,8 @@ export async function trainingRoutes(app: FastifyInstance) {
     };
   });
 
-  app.post('/api/training/enroll', auth, async (req, reply) => {   // добровольная запись на курс по умолчанию (не новичок)
+  app.post('/api/training/enroll', auth, async (req, reply) => {   // запись стажёра на программу
+    if (!(await q("SELECT 1 FROM users WHERE id=$1 AND employment='intern'", [req.user!.id])).rows.length) return reply.code(403).send({ error: 'not_intern' });
     const c = (await q('SELECT id FROM courses WHERE is_default AND active ORDER BY id LIMIT 1')).rows[0];
     if (!c) return reply.code(404).send({ error: 'no_course' });
     await q('INSERT INTO enrollments(user_id,course_id) VALUES($1,$2) ON CONFLICT DO NOTHING', [req.user!.id, c.id]);
@@ -473,19 +462,19 @@ export async function trainingRoutes(app: FastifyInstance) {
     const u = req.user!;
     await syncAssignments(u.id);   // кто попал под условия курса позже (перевод, новая должность), получает его при первом заходе
     const mine = (await q(
-      `SELECT ${COURSE_COLS}, e.source, to_char(e.due_on,'YYYY-MM-DD') AS due_on, e.cleared_at, e.started_at,
+      `SELECT ${COURSE_COLS}, e.source, to_char(e.due_on,'YYYY-MM-DD') AS due_on, e.cleared_at, e.closed_at, e.started_at,
               (SELECT count(*) FROM lesson_progress p JOIN lessons l ON l.id=p.lesson_id AND l.active WHERE p.user_id=$1 AND l.course_id=c.id AND p.status='done')::int AS done
          FROM enrollments e JOIN courses c ON c.id=e.course_id AND c.active AND c.status='published'
         WHERE e.user_id=$1 ORDER BY e.due_on NULLS LAST, e.started_at DESC`, [u.id])).rows;
     const passed = (r: any) => (r.total > 0 && r.done >= r.total) || (r.is_default && !!r.cleared_at);
     const cat = await catalogFor(u.id);
     const catalog = cat.length ? (await q(`SELECT ${COURSE_COLS} FROM courses c WHERE c.id = ANY($1::int[])`, [cat])).rows.sort((a, b) => cat.indexOf(a.id) - cat.indexOf(b.id)) : [];
-    const open = mine.filter((r) => !passed(r));
+    const open = mine.filter((r) => !r.closed_at && !passed(r));
     return {
       today: tzDate(),
       required: open.filter((r) => r.source !== 'self'),
       mine: open.filter((r) => r.source === 'self'),
-      catalog, passed: mine.filter(passed),
+      catalog, closed: mine.filter((r) => r.closed_at), passed: mine.filter((r) => !r.closed_at && passed(r)),
     };
   });
   app.post('/api/training/courses/:id/enroll', auth, async (req, reply) => {
@@ -907,17 +896,27 @@ export async function trainingRoutes(app: FastifyInstance) {
     pending: s.detail?.pending ?? null,
   });
 
+  const canInterview = async (uid: number) => {
+    const en = (await q('SELECT * FROM active_internships WHERE user_id=$1', [uid])).rows[0];
+    if (!en || tzDate(new Date(en.started_at)) > tzDate()) return false;
+    const lessons = await planLessons(uid, en.course_id);
+    const lastDay = Math.max(...lessons.map((l) => l.day));
+    const required = lessons.filter((l) => l.day < lastDay);
+    return required.length > 0 && required.every((l) => l.status === 'done');
+  };
+
   app.get('/api/training/ready', auth, async (req) => {
     const u = req.user!;
     const hist = (await q(`SELECT id,finished_at,score,verdict,ai FROM readiness_sessions WHERE user_id=$1 AND finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 10`, [u.id])).rows;
     const open = (await q(`SELECT * FROM readiness_sessions WHERE user_id=$1 AND finished_at IS NULL AND started_at>now()-interval '6 hours' ORDER BY id DESC LIMIT 1`, [u.id])).rows[0];
     const en = await primaryEnrollment(u.id);
-    return { ai: aiEnabled(), history: hist, open: open ? { id: open.id, answered: Object.keys(open.answers ?? {}).length, total: open.questions.length } : null,
+    return { ai: aiEnabled(), can_start: await canInterview(u.id), history: hist, open: open ? { id: open.id, answered: Object.keys(open.answers ?? {}).length, total: open.questions.length } : null,
       cleared_at: en?.cleared_at ?? null, total: Object.values(READY_PICK).reduce((a, b) => a + b, 0) };
   });
 
-  app.post('/api/training/ready/start', auth, async (req) => {
+  app.post('/api/training/ready/start', auth, async (req, reply) => {
     const u = req.user!;
+    if (!await canInterview(u.id)) return reply.code(409).send({ error: 'lessons_incomplete' });
     const open = (await q(`SELECT * FROM readiness_sessions WHERE user_id=$1 AND finished_at IS NULL AND started_at>now()-interval '6 hours' ORDER BY id DESC LIMIT 1`, [u.id])).rows[0];
     if (open && (req.body as any)?.fresh !== true) return sessionView(open, u.id);
     await q(`DELETE FROM readiness_sessions WHERE user_id=$1 AND finished_at IS NULL`, [u.id]);
@@ -927,6 +926,7 @@ export async function trainingRoutes(app: FastifyInstance) {
   });
 
   const mySession = async (req: FastifyRequest, reply: any) => {
+    if (!await canInterview(req.user!.id)) { reply.code(409).send({ error: 'lessons_incomplete' }); return null; }
     const s = (await q('SELECT * FROM readiness_sessions WHERE id=$1 AND user_id=$2', [num((req.params as any).id), req.user!.id])).rows[0];
     if (!s) { reply.code(404).send({ error: 'not_found' }); return null; }
     if (s.finished_at) { reply.code(409).send({ error: 'finished' }); return null; }
@@ -1065,7 +1065,17 @@ export async function trainingRoutes(app: FastifyInstance) {
   app.get('/api/training/team', auth, async (req, reply) => {
     const ids = await teamGuard(req, reply);
     if (!ids) return;
-    const rows = ids.length ? (await q(`${TEAM_SQL} WHERE e.user_id=ANY($1::int[]) AND e.id=(SELECT id FROM enrollments x WHERE x.user_id=e.user_id ORDER BY ${EN_ORDER('x')} LIMIT 1) ORDER BY u.name`, [ids])).rows : [];
+    const rows = ids.length ? (await q(`${TEAM_SQL} WHERE e.user_id=ANY($1::int[]) AND e.id IN (SELECT id FROM active_internships) ORDER BY u.name`, [ids])).rows : [];
+    const employeeCourses = ids.length ? (await q(`
+      SELECT e.id, u.id AS user_id,u.name,c.id AS course_id,c.title_ru,c.title_uz,
+             to_char(e.due_on,'YYYY-MM-DD') AS due_on,
+             e.due_on < $2::date AS overdue,
+             (SELECT count(*)::int FROM lessons l WHERE l.course_id=c.id AND l.active) AS total,
+             (SELECT count(*)::int FROM lessons l JOIN lesson_progress p ON p.lesson_id=l.id AND p.user_id=u.id AND p.status='done' WHERE l.course_id=c.id AND l.active) AS done
+      FROM enrollments e JOIN users u ON u.id=e.user_id JOIN courses c ON c.id=e.course_id
+      WHERE u.id=ANY($1::int[]) AND u.active AND u.employment='staff'
+        AND c.required AND NOT c.is_default AND c.active AND c.status='published'
+      ORDER BY e.due_on NULLS LAST,u.name`, [ids, tzDate()])).rows : [];
     // «Нужно ваше решение» (макет «Мои стажёры»): тесты, где попытки закончились, — разрешить ещё одну
     const locked = rows.length ? (await q(
       `SELECT x.* FROM (
@@ -1085,7 +1095,7 @@ export async function trainingRoutes(app: FastifyInstance) {
           AND (done_at IS NULL OR done_at > now() - interval '2 days')
         ORDER BY done_at IS NOT NULL, due NULLS LAST, id LIMIT 30`, [req.user!.id])).rows;
     return {
-      rows: rows.map(teamRow), can_clear: canClear(req.user!), can_recommend: canRecommend(req.user!), me: req.user!.id,
+      employee_courses: employeeCourses.filter((r) => r.done < r.total), rows: rows.map(teamRow), can_clear: canClear(req.user!), can_recommend: canRecommend(req.user!), me: req.user!.id,
       locked: locked.map(({ last, quiz, area, extra, ...x }) => {
         // тема, где больше всего ошибок в последней попытке
         const miss = new Map<string, number>();
@@ -1105,7 +1115,7 @@ export async function trainingRoutes(app: FastifyInstance) {
     if (!ids) return;
     const uid = num((req.params as any).uid);
     if (!ids.includes(uid)) return reply.code(403).send({ error: 'forbidden' });
-    const row = (await q(`${TEAM_SQL} WHERE e.user_id=$1 ORDER BY ${EN_ORDER('e')} LIMIT 1`, [uid])).rows[0];
+    const row = (await q(`${TEAM_SQL} WHERE e.user_id=$1 AND e.closed_at IS NULL AND u.employment='intern' AND EXISTS (SELECT 1 FROM courses c WHERE c.id=e.course_id AND c.is_default) ORDER BY ${EN_ORDER('e')} LIMIT 1`, [uid])).rows[0];
     if (!row) return reply.code(404).send({ error: 'not_found' });
     const lessons = await planLessons(uid, row.course_id);
     const sessions = (await q(`SELECT id,finished_at,score,verdict,ai,detail->'areas' AS areas FROM readiness_sessions WHERE user_id=$1 AND finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 10`, [uid])).rows;
@@ -1125,7 +1135,7 @@ export async function trainingRoutes(app: FastifyInstance) {
     const v = req.user!, uid = num((req.params as any).uid);
     if (!roleOk(v)) { await audit(req, 'access_denied', req.url); reply.code(403).send({ error: 'forbidden' }); return null; }
     if (!(await canSeeUser(v, uid))) { reply.code(403).send({ error: 'forbidden' }); return null; }
-    const en = (await q(`SELECT e.*,u.name,u.manager_id FROM enrollments e JOIN users u ON u.id=e.user_id WHERE e.user_id=$1 ORDER BY ${EN_ORDER('e')} LIMIT 1`, [uid])).rows[0];
+    const en = (await q(`SELECT e.*,u.name,u.manager_id FROM enrollments e JOIN users u ON u.id=e.user_id WHERE e.user_id=$1 AND e.closed_at IS NULL AND u.employment='intern' AND EXISTS (SELECT 1 FROM courses c WHERE c.id=e.course_id AND c.is_default) ORDER BY ${EN_ORDER('e')} LIMIT 1`, [uid])).rows[0];
     if (!en) { reply.code(404).send({ error: 'not_found' }); return null; }
     return en;
   };
@@ -1152,9 +1162,14 @@ export async function trainingRoutes(app: FastifyInstance) {
   app.post('/api/training/team/:uid/clear', auth, async (req, reply) => {
     const en = await teamTarget(req, reply, canClear);
     if (!en) return;
-    await q('UPDATE enrollments SET cleared_by=$2, cleared_at=now() WHERE id=$1', [en.id, req.user!.id]);
+    if (!(await q('SELECT 1 FROM active_internships WHERE id=$1', [en.id])).rows.length) return reply.code(409).send({ error: 'not_intern' });
+    const ready = (await q('SELECT verdict FROM readiness_sessions WHERE user_id=$1 AND finished_at IS NOT NULL ORDER BY finished_at DESC,id DESC LIMIT 1', [en.user_id])).rows[0];
+    const rawReason = (req.body as any)?.reason;
+    const reason = typeof rawReason === 'string' ? rawReason.trim().slice(0, 2000) : '';
+    if (ready?.verdict !== 'ready' && !reason) return reply.code(400).send({ error: 'reason_required' });
+    await q('UPDATE enrollments SET cleared_by=$2, cleared_at=now(), clearance_reason=$3 WHERE id=$1', [en.id, req.user!.id, reason || null]);
     await autoDone(en.user_id, 'd10_clear');
-    await audit(req, 'training_clear', String(en.user_id));
+    await audit(req, 'training_clear', String(en.user_id), { reason: reason || null });
     await notifyL([en.user_id], (l) => l === 'uz'
       ? ['Siz liniyaga ruxsat oldingiz!', `${req.user!.name} sizga liniyada ishlashga ruxsat berdi. Omad!`]
       : ['Вы допущены на линию!', `${req.user!.name} выдал(а) вам допуск на линию. Удачи!`], '#/training');

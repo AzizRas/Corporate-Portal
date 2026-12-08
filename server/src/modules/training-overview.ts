@@ -30,7 +30,7 @@ export async function trainingOverviewRoutes(app: FastifyInstance) {
 
     /* стажёры программы стажёра (курс по умолчанию) */
     const ens = (await q(
-      `SELECT e.id,e.user_id,e.started_at,e.cleared_at,e.mentor_id,u.name,u.node_id,u.days_off,u.employment,
+      `SELECT e.id,e.user_id,e.started_at,e.cleared_at,e.mentor_id,EXISTS (SELECT 1 FROM active_internships ai WHERE ai.id=e.id) AS is_intern,u.name,u.node_id,u.days_off,u.employment,
               to_char(e.started_at AT TIME ZONE 'Asia/Tashkent','YYYY-MM-DD') AS start,
               (SELECT count(*) FROM lessons l WHERE l.course_id=e.course_id AND l.active)::int AS total,
               (SELECT count(*) FROM lesson_progress p JOIN lessons l ON l.id=p.lesson_id WHERE p.user_id=e.user_id AND l.course_id=e.course_id AND l.active AND p.status='done')::int AS done,
@@ -43,12 +43,12 @@ export async function trainingOverviewRoutes(app: FastifyInstance) {
               (SELECT min(a) FROM training_pulse tp, jsonb_array_elements_text(tp.answers) a WHERE tp.user_id=e.user_id AND tp.low AND tp.created_at > now() - interval '14 days')::int AS pulse_low,
               (SELECT n.status FROM training_notes n WHERE n.enrollment_id=e.id ORDER BY n.id DESC LIMIT 1) AS note
          FROM enrollments e JOIN courses c ON c.id=e.course_id AND c.is_default JOIN users u ON u.id=e.user_id
-        WHERE ${inScope} AND u.employment<>'dismissed'`, [scope])).rows;
+        WHERE ${inScope} AND e.closed_at IS NULL AND u.employment='intern'`, [scope])).rows;
     const plan = (r: any) => {
       const day = planDayOn(r.start, today, r.days_off), last = r.last_day ?? 1;
       return { day, started: today >= r.start, behind: r.cur_day != null && day > r.cur_day ? Math.min(day, last) - r.cur_day : 0 };
     };
-    const learning = ens.filter((r) => !r.cleared_at).map((r) => ({ ...r, p: plan(r), pct: r.total ? Math.round((r.done / r.total) * 100) : 0 }));
+    const learning = ens.filter((r) => r.is_intern).map((r) => ({ ...r, p: plan(r), pct: r.total ? Math.round((r.done / r.total) * 100) : 0 }));
     const active = learning.filter((r) => r.p.started);
 
     /* до допуска: рабочих дней плана от выхода до допуска, по допущенным за период */

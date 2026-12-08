@@ -65,7 +65,7 @@
       <h3 class="u-86de7ac">{tt('rd_rules')}</h3>
       <ul class="tr-rules"><li>{tt('rd_rule1')}</li><li>{tt('rd_rule2')}</li><li>{tt('rd_rule3')}</li></ul>
       <div class="row wrap u-d6f2af6">
-        {#if info.open}
+        {#if !info.can_start}<p class="muted">{tt('rd_locked')}</p>{:else if info.open}
           <button class="btn grad" disabled={busy} onclick={() => start(false)}>{tt('rd_resume')} ({tt('rd_answered', { n: info.open.answered, m: info.open.total })})</button>
           <button class="btn" disabled={busy} onclick={() => start(true)}>{tt('rd_new')}</button>
         {:else}<button class="btn grad" disabled={busy} onclick={() => start(true)}>{tt('rd_start')}</button>{/if}
