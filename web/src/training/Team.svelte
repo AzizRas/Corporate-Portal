@@ -1,6 +1,7 @@
 <script lang="ts">
   import { confirmBox } from '../lib/dialog.svelte';
   import { api } from '../lib/api';
+  import { app } from '../lib/state.svelte';
   import { fmtDate, fmtDateTime } from '../lib/format';
   import Avatar from '../components/Avatar.svelte';
   import Modal from '../components/Modal.svelte';
@@ -12,6 +13,21 @@
 
   async function load() { try { data = await api.get('/api/training/team'); } catch { err = tt('error'); } }
   load();
+  // ?u=<id> — карточка стажёра из уведомления (встреча, пульс-опрос, «отстаёт»)
+  const fromUrl = Number(new URLSearchParams(app.route.split('?')[1] ?? '').get('u')) || null;
+  if (fromUrl) open(fromUrl);
+
+  /* заметка наставника после встречи */
+  let note = $state(''), noteSt: 'ok' | 'help' | 'risk' = $state('ok'), noteEv: number | null = $state(null);
+  const NOTE_ST = ['ok', 'help', 'risk'] as const;
+  async function addNote() {
+    if (!det || !note.trim() || busy) return;
+    busy = true;
+    try {
+      await api.post(`/api/training/team/${det.row.user.id}/notes`, { body: note.trim(), status: noteSt, ...(noteEv ? { event_id: noteEv } : {}) });
+      note = ''; noteSt = 'ok'; noteEv = null; det = await api.get(`/api/training/team/${det.row.user.id}`);
+    } catch { err = tt('error'); } finally { busy = false; }
+  }
 
   // сначала те, кому нужно внимание: без допуска и отстающие от плана (больше дней отставания — выше)
   const rows = $derived((data?.rows ?? []).filter((r: any) => filter === 'all' || (filter === 'cleared' ? !!r.cleared : !r.cleared))
@@ -129,6 +145,29 @@
         </div>
       {/each}
     </div>
+
+    {#if det.meetings?.length || det.notes?.length || det.can_note}
+      <h3 class="u-d6f2af6">{tt('mt_h')}</h3>
+      {#if det.meetings?.length}
+        <ul class="tr-meets small">
+          {#each det.meetings as m (m.id)}<li class:held={m.held}><span class="muted">{fmtDate(m.on)} · {tt('day', { n: m.day })}</span> <b>{lf(m, 'title')}</b>{#if m.minutes} · {tt('mt_min', { n: m.minutes })}{/if}{#if m.held} <span class="muted">✓</span>{/if}</li>{/each}
+        </ul>
+      {/if}
+      {#if det.can_note}
+        <div class="tr-noteform">
+          <textarea rows="2" bind:value={note} maxlength="2000" placeholder={tt('mt_ph')} aria-label={tt('mt_note')}></textarea>
+          <div class="row wrap">
+            {#each NOTE_ST as s}<button class="chip tr-st-{s}" class:on={noteSt === s} aria-pressed={noteSt === s} onclick={() => (noteSt = s)}>{tt(`mt_${s}`)}</button>{/each}
+            {#if det.meetings?.length}<select bind:value={noteEv} aria-label={tt('mt_which')}><option value={null}>{tt('mt_any')}</option>{#each det.meetings as m}<option value={m.id}>{tt('day', { n: m.day })} · {lf(m, 'title')}</option>{/each}</select>{/if}
+            <button class="btn grad sm" disabled={busy || !note.trim()} onclick={addNote}>{tt('mt_save')}</button>
+          </div>
+          {#if noteSt === 'risk'}<small class="muted">{tt('mt_risk_hint')}</small>{/if}
+        </div>
+      {/if}
+      {#each det.notes ?? [] as n (n.id)}
+        <div class="tr-note"><div class="row wrap"><span class="chip tr-st-{n.status} on">{tt(`mt_${n.status}`)}</span><small class="muted">{n.author ?? '—'} · {fmtDateTime(n.created_at)}{#if n.event} · {n.event}{/if}</small></div><p>{n.body}</p></div>
+      {/each}
+    {/if}
 
     <h3 class="u-d6f2af6">{tt('tm_scen')}</h3>
     <div class="tr-mscen small">

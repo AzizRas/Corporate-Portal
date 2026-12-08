@@ -6,6 +6,7 @@ import { q } from './db.js';
 import { chainOf, orgNodes, subtreeIds, type OrgNode } from './org-core.js';
 import { notify } from './notify.js';
 import { tzDate } from './settings.js';
+import { hasMeetings } from './training-stages.js';
 
 const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -98,7 +99,10 @@ export async function startInternship(userId: number, o: { courseId?: number | n
   await q('INSERT INTO employment_log(user_id,event,data,by_user) VALUES($1,$2,$3,$4)',
     [userId, 'internship_start', JSON.stringify({ course_id: courseId, mentor_id: mgr, starts_on: start }), o.by ?? null]);
   const task = (to: number, title: string, due: string) => q('INSERT INTO tasks(user_id,title,note,due,created_by) VALUES($1,$2,$3,$4,$5)', [to, title, 'Стажировка', due, o.by ?? null]);
-  if (mgr && supervisor) {
+  if (mgr && supervisor && (await hasMeetings(courseId))) {
+    // встречи 1:1 ставит сопровождение курса (training-stages) в свой день
+    await notify([mgr], 'training', `Новый стажёр: ${u.name}`, `Вы наставник. Обучение начинается ${ddmm(start)}.`, '#/team/newbies');
+  } else if (mgr && supervisor) {
     await task(mgr, `Стажёр ${u.name}: знакомство и первый день`, start);
     await task(mgr, `Стажёр ${u.name}: промежуточная проверка (5-й день)`, planDate(start, 5));
     await task(mgr, `Стажёр ${u.name}: решение о допуске на линию`, planDate(start, 10));

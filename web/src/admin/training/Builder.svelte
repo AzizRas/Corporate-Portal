@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Конструктор курса (макет «Конструктор курса: для кого»): 1 Основное · 2 Для кого · 3 Программа · 4 Проверка · 5 Публикация.
+  // Конструктор курса (макет «Конструктор курса: для кого»): 1 Основное · 2 Для кого · 3 Программа · 4 Проверка · 5 Сопровождение · 6 Публикация.
   // Основное, аудиторию и публикацию меняют администратор и руководитель отдела; уроки и тесты — все, кому открыта админка обучения.
   import { api, ApiError } from '../../lib/api';
   import { confirmBox } from '../../lib/dialog.svelte';
@@ -8,6 +8,7 @@
   import Modal from '../../components/Modal.svelte';
   import LessonEditor, { kindName } from './LessonEditor.svelte';
   import QuizBuilder from './QuizBuilder.svelte';
+  import StageEvents from './StageEvents.svelte';
 
   let { course, canAuthor, canSetDefault = false, onback, onchanged }: { course: any; canAuthor: boolean; canSetDefault?: boolean; onback: () => void; onchanged: () => Promise<void> | void } = $props();
 
@@ -16,6 +17,7 @@
     { t: 'Для кого', s: 'кто проходит и до какого срока' },
     { t: 'Программа', s: 'дни и уроки' },
     { t: 'Проверка', s: 'тесты, проходной балл, попытки' },
+    { t: 'Сопровождение', s: 'сообщения, встречи, опросы' },
     { t: 'Публикация', s: 'проверка и запуск' },
   ];
   const ROLE_RU: Record<string, string> = { employee: 'Сотрудник', newbie: 'Новичок', senior: 'Старший оператор', mentor: 'Наставник', manager: 'Супервайзер', head: 'Руководитель отдела', hr: 'HR', recruiter: 'Рекрутер', accountant: 'Бухгалтер', editor: 'Редактор' };
@@ -68,10 +70,13 @@
       return false;
     } finally { busy = false; }
   }
+  let evDirty = $state(false);   // несохранённые события шага «Сопровождение»
   async function go(n: number) {
+    if (n === step) return;
+    if (step === 5 && evDirty && !(await confirmBox('Изменения сопровождения не сохранены. Уйти без сохранения?', { ok: 'Уйти' }))) return;
     if (dirty && !(await save(true))) return;
-    step = n; err = '';
-    if (n === 5) loadCheck();
+    step = n; err = ''; evDirty = false;
+    if (n === 6) loadCheck();
   }
 
   /* ---------- справочники и итог аудитории ---------- */
@@ -114,7 +119,7 @@
   let ed: { lesson: any | null; day: number } | null = $state(null);
   let qb: any = $state(null);   // тест, открытый в конструкторе вопросов (шаг 4)
   async function quizSaved() { await loadLessons(); qb = lessons.find((l) => l.id === qb?.id) ?? null; await onchanged(); }
-  async function lessonSaved() { ed = null; await loadLessons(); await onchanged(); flash('Урок сохранён'); if (step === 5) loadCheck(); }
+  async function lessonSaved() { ed = null; await loadLessons(); await onchanged(); flash('Урок сохранён'); if (step === 6) loadCheck(); }
   async function delLesson(l: any) {
     if (!await confirmBox(`Удалить урок «${l.title_ru}»? Прогресс сотрудников по нему тоже удалится.`)) return;
     try { await api.del(`/api/admin/training/lessons/${l.id}`); await loadLessons(); await onchanged(); } catch (e) { fail(e); }
@@ -341,6 +346,8 @@
           {:else}<p class="muted">В курсе нет тестов. Добавьте урок типа «Тест» или «Экзамен» на шаге «Программа».</p>{/each}
         </section>
 
+      {:else if step === 5}
+        {#key course.id}<StageEvents courseId={course.id} ondirty={(d) => (evDirty = d)} />{/key}
       {:else}
         <section class="card trb-sec">
           <h3>Публикация</h3>
@@ -373,7 +380,7 @@
       <div class="trb-foot">
         {#if step > 1}<button class="btn" onclick={() => go(step - 1)}>Назад</button>{/if}
         {#if step <= 2}<button class="btn" disabled={busy || !dirty} onclick={() => save()}>Сохранить{draft ? ' черновик' : ''}</button>{/if}
-        {#if step < 5}<button class="btn grad" disabled={busy} onclick={() => go(step + 1)}>Дальше: {STEPS[step].t.toLowerCase()}</button>{/if}
+        {#if step < 6}<button class="btn grad" disabled={busy} onclick={() => go(step + 1)}>Дальше: {STEPS[step].t.toLowerCase()}</button>{/if}
       </div>
     </main>
   </div>

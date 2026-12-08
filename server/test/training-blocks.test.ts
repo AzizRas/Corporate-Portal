@@ -157,7 +157,7 @@ test('шаблоны: курс отмечается шаблоном, новый
 
   // админ создаёт курс из шаблона руководителя
   const r = (await send(adm, 'POST', `${B}/courses`, { title_ru: 'Мастер сервиса — филиал 2', template_id: src.id })).json();
-  assert.deepEqual(r.copied, { lessons: 2, files: 1 });
+  assert.deepEqual(r.copied, { lessons: 2, files: 1, events: 0 });
   assert.equal(r.course.status, 'draft'); assert.equal(r.course.icon, 'heart'); assert.equal(r.course.is_template, false);
   const ls = (await get(adm, `/api/admin/training/courses/${r.course.id}/lessons`)).json().lessons;
   const nRead = ls.find((l: any) => l.title_ru === 'Приём техники'), nTest = ls.find((l: any) => l.kind === 'quiz');

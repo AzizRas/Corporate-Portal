@@ -14,6 +14,7 @@ import { blocksOut, blocksText, checkUpload, cleanBlocks, courseFileSet, fileIds
 import { deleteFile, getFile, putFile } from '../storage.js';
 import { parseQuizXlsx, quizTemplate } from '../training-quiz-io.js';
 import crypto from 'node:crypto';
+import { courseEvents, pulseDaysOf } from '../training-stages.js';
 
 export const AI_DAILY_LIMIT = 60;
 const trainModel = () => process.env.TRAIN_MODEL || 'claude-sonnet-5-5';
@@ -319,7 +320,7 @@ const READ_KINDS = ['read', 'video'];
 
 /* ============================== пульс-опрос и справочник ============================== */
 /** Дни плана (рабочие), на которые стажёру приходит пульс-опрос из 3 вопросов. */
-export const PULSE_DAYS = [3, 7, 30];
+export { PULSE_DAYS } from '../training-stages.js';
 /** Простая основа слова для поиска по-русски/по-узбекски: «вода» найдёт «воды», «водой». */
 export const stem = (w: string) => (w.length > 5 ? w.slice(0, -2) : w.length > 3 ? w.slice(0, -1) : w);
 export const searchStems = (qs: string) => [...new Set(qs.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2).map(stem))].slice(0, 6);
@@ -379,7 +380,8 @@ export async function trainingRoutes(app: FastifyInstance) {
          FROM trainer_attempts a JOIN trainer_scenarios s ON s.id=a.scenario_id AND s.active WHERE a.user_id=$1`, [u.id])).rows[0];
     const probation_end = (await q('SELECT ends_on FROM probations WHERE user_id=$1 ORDER BY ends_on DESC LIMIT 1', [u.id])).rows[0]?.ends_on ?? null;
     const pulses = (await q('SELECT day,created_at FROM training_pulse WHERE user_id=$1 ORDER BY created_at', [u.id])).rows;
-    const pulseDue = plan.started ? PULSE_DAYS.find((d) => planDay >= d && !pulses.some((p) => p.day === d)) ?? null : null;
+    const pulseDays = await pulseDaysOf(en.course_id);
+    const pulseDue = plan.started ? pulseDays.find((d) => planDay >= d && !pulses.some((p) => p.day === d)) ?? null : null;
     const badges = badgesOf(rows, { behind: plan.behind, cleared: !!en.cleared_at, ready: last?.verdict === 'ready', trainerBest: tr.best, pulseAt: pulses[0]?.created_at ?? null });
     return {
       ...base,
@@ -454,9 +456,10 @@ export async function trainingRoutes(app: FastifyInstance) {
   app.post('/api/training/pulse', auth, async (req, reply) => {
     const u = req.user!, b = (req.body ?? {}) as { day?: number; answers?: unknown; comment?: string };
     const day = num(b.day), answers = Array.isArray(b.answers) ? b.answers.map(Number) : [];
-    if (!PULSE_DAYS.includes(day) || answers.length !== 3 || answers.some((a) => !Number.isInteger(a) || a < 1 || a > 5)) return reply.code(400).send({ error: 'invalid' });
+    if (!Number.isInteger(day) || answers.length !== 3 || answers.some((a) => !Number.isInteger(a) || a < 1 || a > 5)) return reply.code(400).send({ error: 'invalid' });
     const en = await primaryEnrollment(u.id);
     if (!en) return reply.code(404).send({ error: 'not_enrolled' });
+    if (!(await pulseDaysOf(en.course_id)).includes(day)) return reply.code(400).send({ error: 'invalid' });
     const off = (await q('SELECT days_off FROM users WHERE id=$1', [u.id])).rows[0]?.days_off ?? [];
     if (planDayOn(tzDate(new Date(en.started_at)), tzDate(), off) < day) return reply.code(409).send({ error: 'too_early' });
     const comment = str(b.comment, 1000).trim(), low = answers.some((a) => a <= 2);
@@ -997,7 +1000,12 @@ export async function trainingRoutes(app: FastifyInstance) {
       `SELECT s.id,s.title_ru,s.title_uz,count(a.id)::int AS attempts,(SELECT rating FROM trainer_attempts t WHERE t.user_id=$1 AND t.scenario_id=s.id ORDER BY t.id DESC LIMIT 1) AS last_rating
          FROM trainer_scenarios s LEFT JOIN trainer_attempts a ON a.scenario_id=s.id AND a.user_id=$1 WHERE s.active GROUP BY s.id ORDER BY s.sort,s.id`, [uid])).rows;
     const attempts = (await q(`SELECT lesson_id,n,score,passed,finished_at FROM quiz_attempts WHERE user_id=$1 AND finished_at IS NOT NULL ORDER BY lesson_id,n`, [uid])).rows;
-    return { row: teamRow(row), lessons, sessions, trainer, attempts, tries: QUIZ_TRIES };
+    const notes = (await q(`SELECT n.id,n.body,n.status,n.created_at,n.event_id,a.name AS author,ce.title_ru AS event FROM training_notes n
+                              LEFT JOIN users a ON a.id=n.author_id LEFT JOIN course_events ce ON ce.id=n.event_id WHERE n.enrollment_id=$1 ORDER BY n.id DESC`, [row.enrollment_id])).rows;
+    const sent = new Set((await q('SELECT event_id FROM course_event_log WHERE enrollment_id=$1', [row.enrollment_id])).rows.map((x) => x.event_id));
+    const meetings = (await courseEvents(row.course_id)).filter((e) => e.kind === 'meet')
+      .map((e) => ({ id: e.id, day: e.day, title_ru: e.title_ru, title_uz: e.title_uz, minutes: e.minutes, on: planDate(tzDate(new Date(row.started_at)), e.day, row.days_off), held: sent.has(e.id) }));
+    return { row: teamRow(row), lessons, sessions, trainer, attempts, tries: QUIZ_TRIES, notes, meetings, can_note: canNote(req.user!, row) };
   });
 
   const teamTarget = async (req: FastifyRequest, reply: any, roleOk: (u: AuthUser) => boolean) => {
@@ -1008,6 +1016,25 @@ export async function trainingRoutes(app: FastifyInstance) {
     if (!en) { reply.code(404).send({ error: 'not_found' }); return null; }
     return en;
   };
+
+  /** Заметка наставника после встречи (макет: «Заметка после встречи» — в порядке / нужна помощь / риск ухода). Видна HR и руководителям, стажёру — нет. */
+  const canNote = (v: AuthUser, en: any) => en.mentor_id === v.id || canRecommend(v) || canClear(v);
+  app.post('/api/training/team/:uid/notes', auth, async (req, reply) => {
+    const en = await teamTarget(req, reply, () => true);
+    if (!en) return;
+    if (!canNote(req.user!, en) || en.user_id === req.user!.id) return reply.code(403).send({ error: 'forbidden' });
+    const b = (req.body ?? {}) as any, body = str(b.body, 2000).trim(), status = ['ok', 'help', 'risk'].includes(b.status) ? b.status : 'ok';
+    if (!body) return reply.code(400).send({ error: 'body' });
+    const eventId = Number.isInteger(b.event_id) && (await q('SELECT 1 FROM course_events WHERE id=$1 AND course_id=$2', [b.event_id, en.course_id])).rows.length ? b.event_id : null;
+    const note = (await q('INSERT INTO training_notes(enrollment_id,event_id,author_id,body,status) VALUES($1,$2,$3,$4,$5) RETURNING id,body,status,created_at,event_id',
+      [en.id, eventId, req.user!.id, body, status])).rows[0];
+    if (status === 'risk') {   // риск ухода — сразу HR
+      const hr = (await q(`SELECT u.id FROM users u WHERE u.active AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='hr')`)).rows.map((x) => x.id).filter((id) => id !== req.user!.id);
+      if (hr.length) await notify(hr, 'training', `Риск ухода стажёра: ${en.name}`, `${req.user!.name}: «${body.slice(0, 200)}»`, `#/training/team/${en.user_id}`);
+    }
+    await audit(req, 'training_note', String(en.user_id), { status });
+    return { note };
+  });
 
   app.post('/api/training/team/:uid/clear', auth, async (req, reply) => {
     const en = await teamTarget(req, reply, canClear);

@@ -277,6 +277,8 @@ export function REDIRECTS(path: string, query: string, c: NavCtx): string | null
   if (a === 'profile' && s.length === 2) return b === 'pay' ? to('/pay') : b === 'docs' ? to('/requests') : null;
   if (a === 'schedule' && b === 'team' && s.length === 2) return to(c.hasTeam ? '/team/schedule' : hr || adm ? '/admin/leaves?view=schedule' : '/schedule');
   if (a === 'team' && b === 'courses' && s.length === 2) return to('/training/dept');   // «Курсы отдела» переехали в «Обучение»
+  // карточка стажёра из уведомлений (пульс-опрос, встречи, «отстаёт»): прогресс команды с открытой карточкой
+  if (a === 'training' && b === 'team' && s.length === 3 && num(d)) return c.hasTeam || c.roles.includes('senior') || c.roles.includes('mentor') ? `/team/newbies?u=${d}` : hr || adm ? '/admin/onboarding' : '/training';
   if (a === 'training' && b === 'team' && s.length === 2) return to(c.hasTeam || c.roles.includes('senior') || c.roles.includes('mentor') ? '/team/newbies' : hr || adm ? '/admin/onboarding' : '/training');
   if (a === 'tests' && s.length === 2) {
     if (b === 'history') return to('/tests?view=history');

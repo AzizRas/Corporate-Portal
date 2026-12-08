@@ -7,10 +7,11 @@ import { ALL_ROLES, audit, hasRole, requireAuth, type AuthUser } from '../auth.j
 import { assignCourse, audienceEmpty, audienceIds, cleanAudience } from '../training-assign.js';
 import { getFile, putFile } from '../storage.js';
 import crypto from 'node:crypto';
+import { cleanEvents, copyEvents, courseEvents, ensureDefaultEvents, saveEvents } from '../training-stages.js';
 
 /** Копия программы курса src в курс dst: уроки со всеми блоками и тестами, фото и файлы (новые копии в хранилище),
  *  ссылки на файлы и на уроки «что повторить» переводятся на копии. Шаблон не меняется. */
-export async function copyCourseContent(src: number, dst: number, userId: number): Promise<{ lessons: number; files: number }> {
+export async function copyCourseContent(src: number, dst: number, userId: number): Promise<{ lessons: number; files: number; events: number }> {
   const fileMap = new Map<number, number>();
   for (const f of (await q('SELECT * FROM training_files WHERE course_id=$1 ORDER BY id', [src])).rows) {
     const buf = await getFile(f.key).catch(() => null);
@@ -39,7 +40,8 @@ export async function copyCourseContent(src: number, dst: number, userId: number
     });
     await q('UPDATE lessons SET blocks=$2, quiz=$3 WHERE id=$1', [lessonMap.get(l.id), JSON.stringify(blocks), JSON.stringify(quiz)]);
   }
-  return { lessons: lessons.length, files: fileMap.size };
+  const events = await copyEvents(src, dst);
+  return { lessons: lessons.length, files: fileMap.size, events };
 }
 
 export const COURSE_ICONS = ['training', 'lock', 'chat', 'phone', 'idea', 'target', 'heart', 'briefcase'];
@@ -181,6 +183,24 @@ export async function trainingBuilderRoutes(app: FastifyInstance) {
     await audit(req, 'training_course_unpublish', String(id));
     return { ok: true };
   });
+  /** Шаг «Сопровождение»: сообщения, встречи и опросы по этапам. */
+  app.get(`${A}/builder/courses/:id/events`, author, async (req, reply) => {
+    const c = await course(num((req.params as any).id));
+    if (!c) return reply.code(404).send({ error: 'not_found' });
+    if (c.is_default) await ensureDefaultEvents();
+    return { events: await courseEvents(c.id), can_edit: canEdit(req.user!, c) };
+  });
+  app.put(`${A}/builder/courses/:id/events`, author, async (req, reply) => {
+    const c = await course(num((req.params as any).id));
+    if (!c) return reply.code(404).send({ error: 'not_found' });
+    if (!canEdit(req.user!, c)) return reply.code(403).send({ error: 'forbidden' });
+    const list = cleanEvents((req.body as any)?.events);
+    if (!list) return reply.code(400).send({ error: 'invalid' });
+    await saveEvents(c.id, list);
+    await audit(req, 'training_course_events', String(c.id), { n: list.length });
+    return { events: await courseEvents(c.id) };
+  });
+
   /** Состояние шага 5: чего не хватает, сколько получат. */
   app.get(`${A}/builder/courses/:id/check`, author, async (req, reply) => {
     const id = num((req.params as any).id);
