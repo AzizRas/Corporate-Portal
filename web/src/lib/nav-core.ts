@@ -196,8 +196,8 @@ const RULES: Record<string, (c: VisCtx) => boolean> = {
   start: (c) => c.onboarding && c.staff && c.can('plan') && ext(c, 'training'),
   courses: (c) => c.can('plan') && c.staff && ext(c, 'training'),
   reference: (c) => c.can('plan') && c.staff && ext(c, 'training'),
-  // «Курсы отдела»: конструктор курсов руководителя отдела (по структуре или роли head) — курсы для своей ветки
-  dept_courses: (c) => inner(c) && c.hasTeam && (c.own('head') || !!c.deptHead),
+  // «Курсы отдела»: конструктор курсов — администратор (все курсы) и руководитель отдела (по структуре или роли head, свои курсы для своей ветки)
+  dept_courses: (c) => inner(c) && c.staff && (c.own('admin') || (c.hasTeam && (c.own('head') || !!c.deptHead))),
   trainer: (c) => c.can('trainer') && c.staff && inner(c),
   tests: (c) => c.can('tests') && c.staff && ext(c, 'tests'),
   library: (c) => c.can('library') && c.staff && ext(c, 'library'),

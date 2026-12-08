@@ -162,6 +162,7 @@ test('A1 «Меню по персонам»: руководитель — 7 ра
   assert.ok(tabsOf(user(['employee', 'manager', 'head'], { team_nodes: 2 })).learn.includes('dept_courses'), 'руководитель отдела (роль head) — «Курсы отдела» в «Обучении»');
   assert.ok(tabsOf(user(['employee', 'manager'], { team_nodes: 2, dept_head: true })).learn.includes('dept_courses'), 'руководитель отдела по структуре, без роли head');
   assert.ok(!tabsOf(FIX.lead).learn.includes('dept_courses'), 'супервайзер курсы не создаёт');
+  assert.ok(tabsOf(user(['admin'])).learn.includes('dept_courses'), 'администратор — тоже, со всеми курсами');
   assert.deepEqual(lead.learn, ['courses', 'reference', 'trainer', 'tests', 'library', 'lead_school']);
   for (const who of [FIX.senior, FIX.mentor]) {
     const t = tabsOf(who);
@@ -924,7 +925,7 @@ test('G2 «Ещё»: сборка списка — чистая функция m
   assert.deepEqual(more(FIX.lead), { work: ['schedule', 'requests', 'pay'], learn: ['courses', 'reference', 'trainer', 'tests', 'library', 'lead_school'], grow: GROW, company: COMPANY });
   const hrCan = (s: string) => !['assist', 'trainer', 'ready'].includes(s);
   assert.deepEqual(more(FIX.hr, hrCan), { team:['team_hire'], work: ['schedule', 'requests', 'pay'], learn: ['courses', 'reference', 'tests', 'library', 'lead_school'], grow: GROW, company: ['news', 'kb', 'surveys'] }, 'у HR «Люди» уже в панели');
-  assert.deepEqual(more(FIX.admin), { team:['team_hire'], work: ['schedule', 'requests', 'pay'], learn: ['courses', 'reference', 'trainer', 'tests', 'library'], grow: GROW, company: COMPANY });
+  assert.deepEqual(more(FIX.admin), { team:['team_hire'], work: ['schedule', 'requests', 'pay'], learn: ['courses', 'dept_courses', 'reference', 'trainer', 'tests', 'library'], grow: GROW, company: COMPANY });
   assert.deepEqual(more(FIX.external), {}, 'у внешнего с чатом и обучением всё уже в панели: в «Ещё» остаются профиль, помощь и выход');
   const ext = user(['employee'], { external: ['chat', 'training', 'tests', 'news'] });
   assert.deepEqual(more(ext), { company: ['news'] }, 'вкладка «Обучение» покрывает и «Проверку знаний»; «Новости» в панель внешнего не входят — они в «Ещё»');
