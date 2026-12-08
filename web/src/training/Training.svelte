@@ -15,7 +15,9 @@
   import Lesson from './Lesson.svelte';
   import Trainer from './Trainer.svelte';
   import Ready from './Ready.svelte';
+  import Lazy from '../components/Lazy.svelte';
   import './training.css';
+  const deptLoader = () => import('../admin/TrainingAdmin.svelte');   // «Курсы отдела»: конструктор руководителя отдела
 
   // маршруты: #/training («Мой старт» у стажёра), #/training/courses («Курсы» сотрудника на линии), #/training/course[/<id>] (дни курса), #/training/badges (значки), #/training/pulse (пульс-опрос), #/training/reference (справочник),
   // #/training/lesson/<id>, #/training/trainer, #/training/ready;
@@ -46,5 +48,6 @@
   {:else if sec === 'badges'}<Badges />
   {:else if sec === 'pulse'}<Pulse />
   {:else if sec === 'reference'}<Reference />
+  {:else if sec === 'dept'}<Lazy load={deptLoader} mode="courses" />
   {:else}<Plan />{/if}
 </div>

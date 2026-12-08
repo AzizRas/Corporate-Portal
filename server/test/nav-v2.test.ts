@@ -57,8 +57,8 @@ test('A1 «Реестр»: 7 разделов в фиксированном по
   assert.deepEqual(nav.HUBS.map((h: any) => h.id), ['home', 'chat', 'team', 'work', 'learn', 'grow', 'company']);
   assert.deepEqual(nav.ADMIN_HUBS.map((h: any) => h.id), ['m_staff', 'm_hire', 'm_talent', 'm_learn', 'm_content', 'm_pay', 'm_system']);
   assert.deepEqual(nav.UTIL, ['profile', 'settings', 'help']);
-  assert.deepEqual(nav.HUBS.find((h: any) => h.id === 'learn').items, ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school']);
-  assert.deepEqual(nav.HUBS.find((h: any) => h.id === 'team').items, ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_courses', 'team_growth', 'team_tasks', 'team_hire']);
+  assert.deepEqual(nav.HUBS.find((h: any) => h.id === 'learn').items, ['start', 'courses', 'dept_courses', 'reference', 'trainer', 'tests', 'library', 'lead_school']);
+  assert.deepEqual(nav.HUBS.find((h: any) => h.id === 'team').items, ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire']);
   const bad: string[] = [];
   for (const f of walk(dirOf(webUrl('src/'))).filter((x) => /\.(svelte|ts)$/.test(x))) {
     const s = fs.readFileSync(f, 'utf8');
@@ -159,8 +159,9 @@ test('A1 «Меню по персонам»: руководитель — 7 ра
   assert.deepEqual(Object.keys(lead), ['home', 'chat', 'team', 'work', 'learn', 'grow', 'company']);
   assert.deepEqual(lead.team, ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks']);
   assert.deepEqual(tabsOf(user(['employee','head'])).team,['team_hire']);
-  assert.ok(tabsOf(user(['employee', 'manager', 'head'], { team_nodes: 2 })).team.includes('team_courses'), 'руководитель отдела с командой — «Курсы отдела»');
-  assert.ok(!tabsOf(FIX.lead).team.includes('team_courses'), 'супервайзер курсы не создаёт');
+  assert.ok(tabsOf(user(['employee', 'manager', 'head'], { team_nodes: 2 })).learn.includes('dept_courses'), 'руководитель отдела (роль head) — «Курсы отдела» в «Обучении»');
+  assert.ok(tabsOf(user(['employee', 'manager'], { team_nodes: 2, dept_head: true })).learn.includes('dept_courses'), 'руководитель отдела по структуре, без роли head');
+  assert.ok(!tabsOf(FIX.lead).learn.includes('dept_courses'), 'супервайзер курсы не создаёт');
   assert.deepEqual(lead.learn, ['courses', 'reference', 'trainer', 'tests', 'library', 'lead_school']);
   for (const who of [FIX.senior, FIX.mentor]) {
     const t = tabsOf(who);
@@ -463,7 +464,7 @@ test('A4 «Роутер»: каждый новый адрес из §3.8.В им
     ['/inbox', /head === 'inbox'/], ['/requests', /head === 'requests'/], ['/training/lead', /head === 'training' && parts\[1\] === 'lead'/],
     ['/growth/self', /head === 'growth' && parts\[1\] === 'self'/], ['/surveys', /head === 'surveys'/],
     ['/people, /people/:id', /head === 'people'/], ['/chat/:id/info', /parts\[2\] === 'info'/],
-    ['/team/schedule', /parts\[1\] === 'schedule'/], ['/team/newbies', /parts\[1\] === 'newbies'/], ['/team/learning', /parts\[1\] === 'learning'/], ['/team/courses', /parts\[1\] === 'courses'/],
+    ['/team/schedule', /parts\[1\] === 'schedule'/], ['/team/newbies', /parts\[1\] === 'newbies'/], ['/team/learning', /parts\[1\] === 'learning'/],
     ['/team/growth', /parts\[1\] === 'growth'/], ['/team/tasks', /parts\[1\] === 'tasks'/], ['/team/hire', /parts\[1\] === 'hire'/],
     ['/admin/org', /parts\[1\] === 'org'/], ['/admin/onboarding', /parts\[1\] === 'onboarding'/], ['/admin/offboarding', /parts\[1\] === 'offboarding'/],
     ['/admin/analytics', /parts\[1\] === 'analytics'/], ['/admin/leaves', /parts\[1\] === 'leaves'/], ['/admin/reviews', /parts\[1\] === 'reviews'/],
