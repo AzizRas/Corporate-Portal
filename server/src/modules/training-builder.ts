@@ -5,6 +5,42 @@ import type { FastifyInstance } from 'fastify';
 import { q } from '../db.js';
 import { ALL_ROLES, audit, hasRole, requireAuth, type AuthUser } from '../auth.js';
 import { assignCourse, audienceEmpty, audienceIds, cleanAudience } from '../training-assign.js';
+import { getFile, putFile } from '../storage.js';
+import crypto from 'node:crypto';
+
+/** Копия программы курса src в курс dst: уроки со всеми блоками и тестами, фото и файлы (новые копии в хранилище),
+ *  ссылки на файлы и на уроки «что повторить» переводятся на копии. Шаблон не меняется. */
+export async function copyCourseContent(src: number, dst: number, userId: number): Promise<{ lessons: number; files: number }> {
+  const fileMap = new Map<number, number>();
+  for (const f of (await q('SELECT * FROM training_files WHERE course_id=$1 ORDER BY id', [src])).rows) {
+    const buf = await getFile(f.key).catch(() => null);
+    if (!buf) continue;   // файл пропал из хранилища — блок покажет «файл недоступен»
+    const key = `training/${dst}/${crypto.randomUUID()}${String(f.key).match(/\.[a-z0-9]+$/i)?.[0] ?? ''}`;
+    await putFile(key, buf, f.mime);
+    fileMap.set(f.id, (await q(`INSERT INTO training_files(course_id,name,mime,size,key,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`, [dst, f.name, f.mime, f.size, key, userId])).rows[0].id);
+  }
+  const lessons = (await q('SELECT * FROM lessons WHERE course_id=$1 ORDER BY day,sort,id', [src])).rows;
+  const lessonMap = new Map<number, number>();
+  for (const l of lessons) {
+    const id = (await q(
+      `INSERT INTO lessons(course_id,day,sort,kind,area,title_ru,title_uz,body_ru,body_uz,video_url,link,quiz,open_q,pass_score,active,ask,blocks)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'[]',$12,$13,$14,$15,'[]') RETURNING id`,
+      [dst, l.day, l.sort, l.kind, l.area, l.title_ru, l.title_uz, l.body_ru, l.body_uz, l.video_url, l.link, JSON.stringify(l.open_q), l.pass_score, l.active, l.ask])).rows[0].id;
+    lessonMap.set(l.id, id);
+  }
+  const fid = (v: unknown) => fileMap.get(Number(v)) ?? null;
+  for (const l of lessons) {
+    const blocks = (l.blocks as any[]).map((b) => (b.t === 'img' || b.t === 'file' ? { ...b, file: fid(b.file) } : b)).filter((b) => !('file' in b) || b.file);
+    const quiz = (l.quiz as any[]).map((x) => {
+      const y = { ...x };
+      if (x.img) { const f = fid(x.img); if (f) y.img = f; else delete y.img; }
+      if (x.review) { const r2 = lessonMap.get(x.review); if (r2) y.review = r2; else delete y.review; }
+      return y;
+    });
+    await q('UPDATE lessons SET blocks=$2, quiz=$3 WHERE id=$1', [lessonMap.get(l.id), JSON.stringify(blocks), JSON.stringify(quiz)]);
+  }
+  return { lessons: lessons.length, files: fileMap.size };
+}
 
 export const COURSE_ICONS = ['training', 'lock', 'chat', 'phone', 'idea', 'target', 'heart', 'briefcase'];
 export const COURSE_COLORS = ['cyan', 'violet', 'red', 'green', 'amber', 'blue'];
@@ -57,9 +93,33 @@ export async function trainingBuilderRoutes(app: FastifyInstance) {
     return { count: ids.length, interns: people.filter((p) => p.employment === 'intern').length, people };
   });
 
-  /** Новый курс — черновик. У руководителя курс сразу ограничен его веткой. */
+  /** Шаблоны для «Новый курс» (экран 12): программа стажёра и курсы, отмеченные шаблоном. Видны всем авторам — для других отделов. */
+  app.get(`${A}/builder/templates`, author, async () => ({
+    templates: (await q(
+      `SELECT c.id,c.title_ru,c.title_uz,c.descr_ru,c.icon,c.color,c.is_default,c.is_template,u.name AS author,
+              count(l.id)::int AS lessons, count(DISTINCT l.day)::int AS days, COALESCE(sum(jsonb_array_length(l.quiz)),0)::int AS questions
+         FROM courses c LEFT JOIN lessons l ON l.course_id=c.id AND l.active LEFT JOIN users u ON u.id=c.created_by
+        WHERE c.active AND (c.is_template OR c.is_default)
+        GROUP BY c.id,u.name ORDER BY c.is_default DESC, c.title_ru`)).rows,
+  }));
+  /** Отметить свой курс шаблоном или убрать из шаблонов. Программа стажёра — шаблон всегда. */
+  app.post(`${A}/builder/courses/:id/template`, author, async (req, reply) => {
+    const u = req.user!, id = num((req.params as any).id), c = await course(id);
+    if (!c) return reply.code(404).send({ error: 'not_found' });
+    if (!canEdit(u, c)) return reply.code(403).send({ error: 'forbidden' });
+    if (c.is_default) return reply.code(409).send({ error: 'default' });
+    const on = !!(req.body as any)?.on;
+    await q('UPDATE courses SET is_template=$2,updated_at=now() WHERE id=$1', [id, on]);
+    await audit(req, 'training_course_template', String(id), { on });
+    return { ok: true, is_template: on };
+  });
+
+  /** Новый курс — черновик, с нуля или копией шаблона. У руководителя курс сразу ограничен его веткой. */
   app.post(`${A}/builder/courses`, author, async (req, reply) => {
     const u = req.user!, b = (req.body ?? {}) as any;
+    const tpl = b.template_id ? (await q('SELECT * FROM courses WHERE id=$1 AND active AND (is_template OR is_default)', [num(b.template_id)])).rows[0] : null;
+    if (b.template_id && !tpl) return reply.code(404).send({ error: 'template' });
+    if (tpl) { b.icon ??= tpl.icon; b.color ??= tpl.color; b.descr_ru ??= tpl.descr_ru; b.descr_uz ??= tpl.descr_uz; b.title_uz ??= tpl.title_uz; }
     const title = String(b.title_ru ?? '').trim().slice(0, 200);
     if (!title) return reply.code(400).send({ error: 'title' });
     const c = (await q(
@@ -67,8 +127,9 @@ export async function trainingBuilderRoutes(app: FastifyInstance) {
        VALUES($1,$2,$3,$4,$5,'draft',$6,$7,$8,$9,true) RETURNING *`,
       [`c${Date.now().toString(36)}`, title, String(b.title_uz ?? '').trim().slice(0, 200), String(b.descr_ru ?? '').slice(0, 1000), String(b.descr_uz ?? '').slice(0, 1000),
         COURSE_ICONS.includes(b.icon) ? b.icon : 'training', COURSE_COLORS.includes(b.color) ? b.color : 'cyan', u.id, scopeOf(u)])).rows[0];
-    await audit(req, 'training_course_add', String(c.id), { draft: true });
-    return { course: c };
+    const copied = tpl ? await copyCourseContent(tpl.id, c.id, u.id) : null;
+    await audit(req, 'training_course_add', String(c.id), { draft: true, template: tpl?.id ?? null });
+    return { course: c, copied };
   });
 
   /** Шаги 1–2: основное и «для кого». У опубликованного курса новые подходящие сотрудники получают его сразу. */

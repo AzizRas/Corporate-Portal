@@ -8,6 +8,7 @@
   import Segmented from '../components/Segmented.svelte';
   import Icon from '../components/Icon.svelte';
   import Builder from './training/Builder.svelte';
+  import Templates from './training/Templates.svelte';
   import { AREAS, critToText, textToCrit } from './training/LessonEditor.svelte';
   import '../training/training.css';
 
@@ -38,13 +39,8 @@
   const course = $derived(ov?.courses.find((c: any) => c.id === courseId) ?? null);
 
   /* ---------- курсы: список и конструктор ---------- */
-  let newTitle: string | null = $state(null);
-  async function createCourse() {
-    if (!newTitle?.trim()) return;
-    busy = true;
-    try { const r = await api.post('/api/admin/training/builder/courses', { title_ru: newTitle.trim() }); newTitle = null; await loadOv(); courseId = r.course.id; }
-    catch (e) { fail(e); } finally { busy = false; }
-  }
+  let picking = $state(false);   // экран 12 «Новый курс: шаблоны»
+  async function created(id: number) { picking = false; await loadOv(); courseId = id; }
   const audText = (c: any) => {
     if (c.is_default) return 'все новые стажёры';
     const a = c.audience ?? {}, parts: string[] = [];
@@ -113,12 +109,14 @@
 
   {#if !ov}<span class="spin"></span>
   {:else if tab === 'plan'}
-    {#if course}
+    {#if picking}
+      <Templates oncreated={created} oncancel={() => (picking = false)} />
+    {:else if course}
       {#key course.id}<Builder {course} canAuthor={!!ov.can_author} canSetDefault={mode === 'all'} onback={() => (courseId = null)} onchanged={loadOv} />{/key}
     {:else}
       <div class="row wrap trb-between mb-4">
         <p class="muted small">Курс собирается по шагам: основное, для кого, программа, проверка, публикация. Черновик сотрудники не видят.</p>
-        {#if ov.can_author}<button class="btn grad sm" onclick={() => (newTitle = '')}>+ Новый курс</button>{/if}
+        {#if ov.can_author}<button class="btn grad sm" onclick={() => (picking = true)}>+ Новый курс</button>{/if}
       </div>
       <div class="tra-courses">
         {#each mode === 'courses' && !ov.is_admin ? ov.courses.filter((c: any) => c.created_by === ov.me) : ov.courses as c (c.id)}
@@ -188,15 +186,6 @@
   {/if}
 </div>
 
-<!-- новый курс: название, дальше — конструктор -->
-{#if newTitle !== null}
-  <Modal onclose={() => (newTitle = null)}>
-    <h2>Новый курс</h2>
-    <label class="f">Название (RU)<input bind:value={newTitle} /></label>
-    <p class="muted xs">Курс создастся черновиком — его никто не увидит до публикации.</p>
-    <div class="row u-65878ff"><button class="btn" onclick={() => (newTitle = null)}>Отмена</button><button class="btn grad" disabled={busy || !newTitle.trim()} onclick={createCourse}>Создать и продолжить</button></div>
-  </Modal>
-{/if}
 
 <!-- сценарий -->
 {#if sed}
