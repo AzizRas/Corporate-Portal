@@ -6,7 +6,7 @@ import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 import { createRequire } from 'node:module';
 import { q } from '../db.js';
-import { audit, hasRole, isLead, requireAuth, requireRole, teamIds, type AuthUser } from '../auth.js';
+import { ALL_ROLES, audit, hasRole, isLead, requireAuth, requireRole, teamIds, type AuthUser } from '../auth.js';
 import { adminIds, approversOf, logEmployment, mayDecideFor, orgNodes, pathName } from '../org-core.js';
 import { getSetting, tzDate } from '../settings.js';
 import { transition } from '../hire-flow.js';
@@ -199,7 +199,9 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
     try {
       const done = await createEmployee({
         login, password, name, position, position_code: code, node_id: intern ? await internNode(node.id) : node.id, employment: intern ? 'intern' : 'staff',
-        roles: onboardRoles(position, intern), lang: b.lang, phone: String(b.phone ?? '').slice(0, 40) || null, hired_at: start,
+        // у админа роли выбираются в форме (как раньше, внизу); «Сотрудник» / «Новичок» — от типа (штат / стажёр)
+        roles: Array.isArray(b.roles) ? [...new Set([intern ? 'newbie' : 'employee', ...b.roles.filter((r: string) => (ALL_ROLES as string[]).includes(r) && r !== 'employee' && r !== 'newbie')])]
+          : onboardRoles(position, intern), lang: b.lang, phone: String(b.phone ?? '').slice(0, 40) || null, hired_at: start,
         birthday: isDay(b.birthday) ? b.birthday : null, probation_end: probEnd, salary, course_id: Number(b.course_id) || null,
       }, { by: me.id, via: 'admin' });
       await audit(req, 'user_create', String(done.id), { via: 'onboard', salary: salary !== null });

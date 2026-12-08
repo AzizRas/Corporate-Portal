@@ -2,6 +2,7 @@
   import { api, ApiError } from '../lib/api';
   import { app } from '../lib/state.svelte';
   import Modal from '../components/Modal.svelte';
+  import { roleLabel } from '../lib/w18n';
 
   // pipelineId нет — «Новый сотрудник» у админа: та же форма и тот же путь создания, только без вакансии
   let { pipelineId = null, onclose, ondone }: { pipelineId?: number | null; onclose: () => void; ondone?: () => void } = $props();
@@ -11,6 +12,14 @@
     ? { title: pipelineId ? 'Xodimni rasmiylashtirish' : 'Yangi xodim', name: 'F.I.Sh.', phone: 'Telefon', position: 'Lavozim', code: 'Lavozim kodi', node: 'Tuzilmadagi bo‘linma', type: 'Turi', intern: 'Stajyor', staff: 'Shtat', start: 'Ishga chiqish', prob: 'Sinov muddati tugashi', noProb: 'sinov muddatisiz', salary: 'Maosh (so‘m)', login: 'Login', lang: 'Til', mentor: 'Murabbiy', group: 'Guruh (supervayzer)', groupHint: 'Guruh supervayzeri — stajyorning murabbiysi. Ro‘yxatda avval stajyori kam guruhlar.', interns: 'stajyor', noGroups: 'Tuzilmada supervayzer guruhlari yo‘q: murabbiy — bo‘lim rahbari.', mentorSet: 'Murabbiy (supervayzer)', mentorLead: 'vaqtincha murabbiy — rahbar, supervayzer tayinlash vazifasi qo‘yildi', course: 'Moslashuv kursi', none: '—', go: 'Rasmiylashtirish', cancel: 'Bekor qilish', done: 'Xodim yaratildi', once: 'Parol faqat bir marta ko‘rsatiladi. Xodimga bering yoki chop eting.', url: 'Portal manzili', pass: 'Vaqtinchalik parol', print: 'Chop etish', copy: 'Nusxalash', close: 'Yopish', already: 'Bu nomzod allaqachon rasmiylashtirilgan', taken: 'Bu login band', invalid: 'Maydonlarni tekshiring', err: 'Xatolik', open: 'Kartochkani ochish' }
     : { title: pipelineId ? 'Оформить сотрудника' : 'Новый сотрудник', name: 'ФИО', phone: 'Телефон', position: 'Должность', code: 'Код должности', node: 'Подразделение в структуре', type: 'Тип', intern: 'Стажёр', staff: 'Штат', start: 'Дата выхода', prob: 'Конец испытательного срока', noProb: 'без испытательного срока', salary: 'Оклад (сум)', login: 'Логин', lang: 'Язык', mentor: 'Наставник', group: 'Группа (супервайзер)', groupHint: 'Супервайзер группы — наставник стажёра. Сверху — группы, где меньше стажёров.', interns: 'стажёров', noGroups: 'В структуре нет групп супервайзеров: наставником будет руководитель подразделения.', mentorSet: 'Наставник (супервайзер)', mentorLead: 'временно наставник — руководитель, ему поставлена задача назначить супервайзера', course: 'Курс адаптации', none: '—', go: 'Оформить', cancel: 'Отмена', done: 'Сотрудник создан', once: 'Пароль показывается один раз. Передайте его сотруднику или распечатайте карточку.', url: 'Адрес портала', pass: 'Временный пароль', print: 'Печать', copy: 'Копировать', close: 'Закрыть', already: 'Этот кандидат уже оформлен', taken: 'Такой логин уже занят', invalid: 'Проверьте поля', err: 'Не получилось', open: 'Открыть карточку' });
 
+  // у админа («Новый сотрудник» без вакансии) роли выбираются внизу формы, как раньше; из найма — по должности, без выбора
+  const ROLE_GROUPS: { ru: string; uz: string; roles: string[] }[] = [
+    { ru: 'Руководство', uz: 'Rahbarlik', roles: ['manager', 'head'] },
+    { ru: 'Дополнительно', uz: 'Qo‘shimcha', roles: ['mentor', 'senior'] },
+    { ru: 'Доступ к разделам', uz: 'Bo‘limlarga kirish', roles: ['hr', 'recruiter', 'accountant', 'editor', 'admin'] },
+  ];
+  let roles: string[] = $state([]);
+  const toggleRole = (r: string) => (roles = roles.includes(r) ? roles.filter((x) => x !== r) : [...roles, r]);
   let meta: any = $state(null), f: any = $state(null), busy = $state(false), msg = $state(''), res: any = $state(null), noProb = $state(false);
   $effect(() => {
     api.get(base).then((r) => { meta = r; f = { ...r.prefill }; }).catch(() => (msg = L.err));
@@ -18,7 +27,7 @@
   async function submit(e: Event) {
     e.preventDefault(); busy = true; msg = '';
     try {
-      res = await api.post(base, { ...f, probation_end: noProb ? null : f.probation_end, salary: f.salary === '' ? null : f.salary, node_id: Number(f.node_id), course_id: f.course_id || null });
+      res = await api.post(base, { ...f, ...(pipelineId ? {} : { roles }), probation_end: noProb ? null : f.probation_end, salary: f.salary === '' ? null : f.salary, node_id: Number(f.node_id), course_id: f.course_id || null });
       ondone?.();
     } catch (x) { msg = x instanceof ApiError ? ({ already: L.already, login_taken: L.taken, invalid: L.invalid } as any)[x.code] ?? L.err : L.err; } finally { busy = false; }
   }
@@ -72,6 +81,12 @@
         <label class="f">{L.course}<select bind:value={f.course_id}><option value="">{L.none}</option>{#each meta.courses as c}<option value={c.id}>{uz ? c.title_uz || c.title_ru : c.title_ru}</option>{/each}</select></label>
       </div>
       <label class="chk"><input type="checkbox" bind:checked={noProb} /> {L.noProb}</label>
+      {#if !pipelineId}
+        <div class="muted small">{uz ? 'Rollar (bir nechta bo‘lishi mumkin) · «Xodim» / «Yangi xodim» — turiga qarab' : 'Роли (можно несколько) · «Сотрудник» / «Новичок» — по типу'}</div>
+        {#each ROLE_GROUPS as g}
+          <div class="ob-roles"><span class="muted xs">{uz ? g.uz : g.ru}</span>{#each g.roles as r}<label class="chk chip" class:on={roles.includes(r)}><input type="checkbox" class="sr" checked={roles.includes(r)} onchange={() => toggleRole(r)} />{roleLabel(r)}</label>{/each}</div>
+        {/each}
+      {/if}
       {#if msg}<div class="alert">{msg}</div>{/if}
       <div class="row"><button type="button" class="btn" onclick={onclose}>{L.cancel}</button><button class="btn grad" disabled={busy || !f.node_id}>{L.go}</button></div>
     </form>
@@ -79,6 +94,8 @@
 </Modal>
 
 <style>
+  .ob-roles { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .ob-roles > span { min-width: 9rem; }
   .ob-grid { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
   .ob-access { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; padding: 14px; border: 1px dashed var(--border); border-radius: 14px; }
   .ob-access img { background: #fff; border-radius: 10px; padding: 6px; }

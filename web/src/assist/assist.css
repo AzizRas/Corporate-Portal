@@ -119,10 +119,10 @@
 .fl .fv small { display: block; width: 100%; color: var(--muted); font-size: 12px; margin-top: 2px; }
 .req { color: var(--bad); margin-left: 3px; }
 textarea.desc { min-height: 96px; font-size: 14.5px; }
-.chk { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.chk label { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
-.chk input { margin-top: 4px; width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
-.chk .fmt { display: block; color: var(--muted); font-size: 12.5px; }
+ul.chk { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+ul.chk label { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
+ul.chk input { margin-top: 4px; width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+ul.chk .fmt { display: block; color: var(--muted); font-size: 12.5px; }
 .acts { display: flex; gap: 10px; flex-wrap: wrap; }
 .wcard { border: 1px solid var(--border); border-radius: 18px; padding: 14px 18px; background: var(--card-2); }
 .wcard summary { cursor: pointer; }
