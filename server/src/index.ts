@@ -10,6 +10,7 @@ import { cleanupPhotos } from './modules/attendance.js';
 import { applyDueTransfers, syncAllManagers } from './org-core.js';
 import { hireDigest } from './modules/hire.js';
 import { probationReminders } from './modules/hire-onboard.js';
+import { retrainingReminders } from './modules/retraining.js';
 import { recordUsageSnapshot, refreshWeeklyAi } from './modules/usage.js';
 import { every, startWorker, stopJobs } from './jobs.js';
 import { dueReminders, syncAssignments } from './training-assign.js';
@@ -47,7 +48,7 @@ async function main() {
   every('hire_trash', 3600_000, () => purgeApplicantTrash().then(log('удалено из корзины кандидатов')), 40_000);
   // утром: HR — просроченные шаги подбора, руководителю — ждущие решения, администратору — ждущие оформления
   every('hire_sla', 900_000, () => hireSlaDigest().then(log('напоминаний о сроках подбора')), 35_000);
-  every('hire', 3600_000, () => hireDigest().then(log('найм: просрочено карточек')).then(() => probationReminders()).then(log('напоминаний об испытательном сроке')), 20_000);
+  every('hire', 3600_000, () => hireDigest().then(log('найм: просрочено карточек')).then(() => probationReminders()).then(log('напоминаний об испытательном сроке')).then(() => retrainingReminders()).then(log('напоминаний о повторном обучении')), 20_000);
   // обучение: автоназначение курсов новым подходящим (приём, перевод, новая должность) и напоминания о сроке курса
   // сопровождение стажёра по этапам: сообщения, встречи 1:1, пульс-опросы (экран 13)
   every('training_stages', 1800_000, () => stageEvents().then(log('событий сопровождения')), 50_000);

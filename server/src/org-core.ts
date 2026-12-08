@@ -74,7 +74,7 @@ export async function branchNodes(userIds: number[]): Promise<number[]> {
   return [...set];
 }
 
-export interface OrgCtx { node_id: number | null; employment: 'intern' | 'staff' | 'dismissed'; branch_nodes: number[]; acting_for: number[]; extra_roles: string[]; external: string[] | null; dept_head: boolean }
+export interface OrgCtx { node_id: number | null; employment: 'intern' | 'staff' | 'retraining' | 'dismissed'; branch_nodes: number[]; acting_for: number[]; extra_roles: string[]; external: string[] | null; dept_head: boolean }
 /** Права по дереву для сотрудника: его ветка, делегирование от руководителя на срок, внешнее подразделение. */
 export async function orgContext(u: { id: number; node_id: number | null; employment: OrgCtx['employment']; roles: string[] }): Promise<OrgCtx> {
   const acting = (await q(
@@ -118,6 +118,8 @@ export const leaveSql = (userCol: string, dateExpr: string) =>
 /** Увольнение: доступ закрыт, сессии завершены, фото (отметки прихода и профиля) удалены, руководство узлами снято. */
 export async function dismissCleanup(userId: number) {
   await q('DELETE FROM sessions WHERE user_id=$1', [userId]);
+  // повторное обучение уволенного закрывается без результата
+  await q(`UPDATE retrainings SET status='no_result', closed_at=now(), result_note=CASE WHEN result_note='' THEN 'уволен' ELSE result_note END WHERE user_id=$1 AND status='active'`, [userId]);
   const marks = (await q(`SELECT id,photo_path FROM attendance_marks WHERE user_id=$1 AND photo_path IS NOT NULL AND photo_deleted_at IS NULL`, [userId])).rows;
   for (const m of marks) await fs.rm(path.join(config.uploadDir, m.photo_path), { force: true }).catch(() => {});
   await q(`UPDATE attendance_marks SET photo_deleted_at=now() WHERE user_id=$1 AND photo_path IS NOT NULL AND photo_deleted_at IS NULL`, [userId]);

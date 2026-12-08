@@ -6,6 +6,7 @@
   import Avatar from '../components/Avatar.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import ErrorState from '../components/ErrorState.svelte';
+  import Retraining from './Retraining.svelte';
   import './team.css';
 
   let { id }: { id: number } = $props();
@@ -13,7 +14,7 @@
   const L = $derived(uz
     ? { back: 'Jamoaga', manager: 'Rahbar', hired: 'Ishga kirgan', today: 'Bugun', schedule: 'Keyingi 2 hafta (o‘zgarishlar)', noChanges: 'Odatdagi jadval bo‘yicha', att: 'Kelish (14 kun)', tasks: 'Vazifalar', tests: 'Testlar', history: 'Tarix', none: 'Yo‘q', growth: 'O‘sish va 360°', talk: '1:1 suhbat', task: 'Vazifa berish', test: 'Test tayinlash', done: 'bajarildi', due: 'muddat', off: 'Dam olish', work: 'Ish kuni', leave: 'Ta’til', pending: 'kutilmoqda', came: 'keldi', left: 'ketdi', intern: 'stajyor', direct: 'to‘g‘ridan-to‘g‘ri' }
     : { back: 'К команде', manager: 'Руководитель', hired: 'В компании с', today: 'Сегодня', schedule: 'Ближайшие 2 недели (изменения графика)', noChanges: 'По обычному графику', att: 'Приход (14 дней)', tasks: 'Задачи', tests: 'Тесты', history: 'История', none: 'Нет', growth: 'Рост и 360°', talk: 'Беседа 1:1', task: 'Поставить задачу', test: 'Назначить тест', done: 'выполнено', due: 'срок', off: 'Выходной', work: 'Рабочий', leave: 'Отпуск', pending: 'ждёт решения', came: 'пришёл', left: 'ушёл', intern: 'стажёр', direct: 'прямой подчинённый' });
-  const EV: Record<string, [string, string]> = { hired: ['Принят', 'Qabul qilindi'], internship_start: ['Начало стажировки', 'Stajirovka boshlandi'], transfer: ['Перевод', 'Ko‘chirish'], transfer_applied: ['Перевод вступил в силу', 'Ko‘chirish kuchga kirdi'], to_staff: ['Переведён в штат', 'Shtatga o‘tkazildi'], vacation: ['Отпуск', 'Ta’til'], sick: ['Больничный', 'Kasallik'], dismiss: ['Уволен', 'Bo‘shatildi'], restore: ['Восстановлен', 'Tiklandi'] };
+  const EV: Record<string, [string, string]> = { hired: ['Принят', 'Qabul qilindi'], internship_start: ['Начало стажировки', 'Stajirovka boshlandi'], transfer: ['Перевод', 'Ko‘chirish'], transfer_applied: ['Перевод вступил в силу', 'Ko‘chirish kuchga kirdi'], to_staff: ['Переведён в штат', 'Shtatga o‘tkazildi'], vacation: ['Отпуск', 'Ta’til'], sick: ['Больничный', 'Kasallik'], dismiss: ['Уволен', 'Bo‘shatildi'], restore: ['Восстановлен', 'Tiklandi'], retraining_start: ['Направлен на повторное обучение', 'Qayta o‘qishga yuborildi'], retraining_end: ['Повторное обучение завершено', 'Qayta o‘qish tugadi'] };
 
   let data: any = $state(null), err: unknown = $state(null);
   // нет прав на рабочий вид (человек не из вашей ветки) — открываем карточку роста: она сама скажет, что доступа нет, или покажет то, что вам разрешено (ТЗ №4, A4: /people/:id)
@@ -32,7 +33,7 @@
     <Avatar u={{ id: p.id, name: p.name, avatar_v: p.avatar_v }} size={64} />
     <div class="tm-body">
       <h2>{p.name}</h2>
-      <p class="muted small">{p.position}{#if p.node} · {p.node}{/if}{#if p.employment === 'intern'} · <span class="chip">{L.intern}</span>{/if}</p>
+      <p class="muted small">{p.position}{#if p.node} · {p.node}{/if}{#if p.employment === 'intern'} · <span class="chip">{L.intern}</span>{:else if p.employment === 'retraining'} · <span class="chip">{uz ? 'qayta o‘qishda' : 'на повторном обучении'}</span>{/if}</p>
       <p class="muted xs">{L.manager}: {p.manager_name ?? '—'}{#if p.direct} · {L.direct}{/if}{#if p.hired_at} · {L.hired} {fmtDate(p.hired_at)}{/if}</p>
     </div>
     <div class="tm-actions">
@@ -42,6 +43,8 @@
       <a class="btn sm" href="#/tests">{L.test}</a>
     </div>
   </section>
+
+  <Retraining {id} onchange={load} />
 
   <div class="grid tm-cols">
     <section class="card stack">

@@ -35,7 +35,7 @@ export interface AuthUser {
   roles: Role[];
   // структура компании
   node_id: number | null;
-  employment: 'intern' | 'staff' | 'dismissed';
+  employment: 'intern' | 'staff' | 'retraining' | 'dismissed';
   is_system: boolean;                // служебная учётная запись (users.is_system): техническая учётка администратора, а не человек в штате
   branch_nodes: number[];            // узлы, которыми руководит (и вложенные), с учётом делегирования
   acting_for: number[];              // кого замещает по делегированию

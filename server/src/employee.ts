@@ -112,3 +112,12 @@ export async function createEmployee(e: NewEmployee, o: CreateOpts): Promise<Fin
   const cr = o.client ? await insertEmployee(o.client, e, o) : await tx((c) => insertEmployee(c, e, o));
   return afterCreate(cr, e, o);
 }
+
+/** Стажёр допущен на линию или переведён в штат: руководителю — договориться о еженедельном выходном (один раз). */
+export async function dayOffTask(userId: number, by: number | null): Promise<void> {
+  const u = (await q('SELECT name, manager_id FROM users WHERE id=$1 AND active', [userId])).rows[0];
+  if (!u?.manager_id) return;
+  const title = `Согласуйте с ${u.name} еженедельный выходной`;
+  if ((await q('SELECT 1 FROM tasks WHERE user_id=$1 AND title=$2', [u.manager_id, title])).rows.length) return;
+  await q('INSERT INTO tasks(user_id,title,note,due,created_by) VALUES($1,$2,$3,$4,$5)', [u.manager_id, title, 'Один выходной в неделю — по договорённости с сотрудником; отметьте его в графике.', addDays(tzDate(), 3), by]);
+}

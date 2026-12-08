@@ -15,7 +15,7 @@ import { POSITIONS } from '../model.js';
 import { loginFrom, positionInfo, simplePassword } from './users.js';
 import { decide, decideAvailable } from '../ai-decide.js';
 import { internNode, supervisorGroups } from '../internship.js';
-import { createEmployee, type NewEmployee } from '../employee.js';
+import { createEmployee, dayOffTask, type NewEmployee } from '../employee.js';
 
 const require = createRequire(import.meta.url);
 const fontDir = () => require.resolve('dejavu-fonts-ttf/package.json').replace(/package\.json$/, 'ttf/');
@@ -333,6 +333,7 @@ ${rows.map(([k, v]) => `<p style="margin:6px 0"><span style="color:#666">${esc(k
         await q(`INSERT INTO user_roles VALUES($1,'employee') ON CONFLICT DO NOTHING`, [uid]);
       }
       await logEmployment(uid, 'to_staff', { probation: 'passed' }, u.id);
+      await dayOffTask(uid, u.id);
       await notify([uid], 'org', 'Испытательный срок пройден', 'Поздравляем! Вы в штате.', '#/profile');
     } else await logEmployment(uid, `probation_${status}`, { ends_on: b.ends_on ?? null }, u.id);
     await audit(req, 'probation_decide', String(uid), { status });
