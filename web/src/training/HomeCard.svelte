@@ -6,9 +6,23 @@
   import { tt, lf } from './tr18n';
   let d: any = $state(null);
   api.get('/api/training/home').then((r) => (d = r)).catch(() => {});
+  // повторное обучение: уроки, день N из M; пройдены — ждём, когда руководитель вернёт на линию
+  let rt: any = $state(null);
+  api.get('/api/retraining/me').then((r) => (rt = r.active)).catch(() => {});
+  const rtNext = $derived(rt?.lessons.find((l: any) => !l.done));
   const I = $derived(d?.intern), R = $derived(d?.required), M = $derived(d?.mentor), L = $derived(d?.lead);
 </script>
 
+{#if rt}
+  <a class="card hl trh" href={rtNext ? `#/training/lesson/${rtNext.id}` : '#/training'}>
+    <div class="card-head"><h3>{tt('rt_title')}</h3><span class="aside">{tt('day_of', { n: rt.day, m: rt.days })}</span></div>
+    <div class="trh-bar"><i style:width={`${rt.lessons.length ? (rt.done / rt.lessons.length) * 100 : 0}%`}></i></div>
+    {#if rtNext}<p class="small">{tt('hm_next')}: <b>{lf(rtNext, 'title')}</b> · {rt.done}/{rt.lessons.length}</p>
+    {:else}<p class="small">{tt('rt_done')}</p>{/if}
+    <p class="muted xs">{tt('rt_early', { d: fmtDate(rt.due_on) })}</p>
+    {#if rtNext}<p class="trh-go">{tt('hm_continue')} →</p>{/if}
+  </a>
+{/if}
 {#if I}
   <a class="card hl trh" href={I.pulse ? '#/training/pulse' : '#/training'}>
     <div class="card-head"><h3>{I.program ? tt('hm_plan') : lf(I, 'title')}</h3>

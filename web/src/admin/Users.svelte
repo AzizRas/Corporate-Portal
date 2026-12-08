@@ -114,7 +114,7 @@
     <thead><tr><th>Таб.</th><th>ФИО</th><th>Должность</th><th>Отдел</th><th>Роли</th><th></th></tr></thead>
     <tbody>
       {#each shown as u (u.id)}
-        <tr style:opacity={u.active ? 1 : .5}><td>{u.tab_number ?? ''}</td><td><button type="button" class="u-who" title={uz ? 'Profilni ko‘rish' : 'Посмотреть профиль'} onclick={() => (card = u)}><Avatar u={{ id: u.id, name: u.name, avatar_v: u.avatar_v }} size={36} /><span><b>{u.name}</b><span class="muted xs">{u.login}</span></span></button></td><td>{u.position}</td><td>{nodePath(u.node_id) || deptName(u.dept_id)}{#if u.employment === 'intern'} <span class="chip">стажёр</span>{/if}{#if u.is_system} <span class="chip">{uz ? 'xizmat hisobi' : 'служебная'}</span>{/if}</td>
+        <tr style:opacity={u.active ? 1 : .5}><td>{u.tab_number ?? ''}</td><td><button type="button" class="u-who" title={uz ? 'Profilni ko‘rish' : 'Посмотреть профиль'} onclick={() => (card = u)}><Avatar u={{ id: u.id, name: u.name, avatar_v: u.avatar_v }} size={36} /><span><b>{u.name}</b><span class="muted xs">{u.login}</span></span></button></td><td>{u.position}</td><td>{nodePath(u.node_id) || deptName(u.dept_id)}{#if u.employment === 'intern'} <span class="chip">{uz ? 'stajyor' : 'стажёр'}</span>{:else if u.employment === 'retraining'} <span class="chip">{uz ? 'qayta o‘qishda' : 'повторное обучение'}</span>{/if}{#if u.is_system} <span class="chip">{uz ? 'xizmat hisobi' : 'служебная'}</span>{/if}</td>
           <td>{#each u.roles as r}<span class="chip u-ec1174f">{roleLabel(r)}</span>{/each}</td>
           <td><div class="row wrap">
             <button class="btn sm" onclick={() => (card = u)}>{uz ? 'Profilni ko‘rish' : 'Посмотреть профиль'}</button>
@@ -178,7 +178,7 @@
       <!-- сотрудник: основное правится здесь; место в структуре, статус и увольнение — своими действиями (журнал, руководитель, выходное интервью) -->
       <div class="uc-chips">
         {#if !edit.active}<span class="chip bad">{t('уволен', 'bo‘shatilgan')}{#if edit.dismissed_at}&nbsp;· {fmtDate(edit.dismissed_at)}{/if}</span>
-        {:else if edit.employment === 'intern'}<span class="chip">{t('стажёр', 'stajyor')}</span>{:else}<span class="chip">{t('штат', 'shtat')}</span>{/if}
+        {:else if edit.employment === 'intern'}<span class="chip">{t('стажёр', 'stajyor')}</span>{:else if edit.employment === 'retraining'}<span class="chip">{t('на повторном обучении', 'qayta o‘qishda')}</span>{:else}<span class="chip">{t('штат', 'shtat')}</span>{/if}
         <span class="muted xs">@{edit.login}</span>
       </div>
 
@@ -201,7 +201,7 @@
         <dt>{t('Руководитель', 'Rahbar')}</dt><dd>{mgrName(edit.manager_id)} <span class="muted xs">({t('по структуре', 'tuzilma bo‘yicha')})</span></dd>
         <dt>{t('Принят', 'Qabul qilingan')}</dt><dd>{edit.hired_at ? fmtDate(edit.hired_at) : '—'}</dd>
         <dt>{t('Статус', 'Holat')}</dt><dd>{#if edit.employment === 'intern'}{t('Стажёр', 'Stajyor')}{#if edit.mentor_name}&nbsp;· {t('наставник', 'murabbiy')} {edit.mentor_name}{:else}&nbsp;· <span class="bad">{t('без наставника', 'murabbiysiz')}</span>{/if}
-            {#if edit.active} <button class="btn xs" onclick={() => act('staff')}>{t('Перевести в штат', 'Shtatga o‘tkazish')}</button>{/if}{:else if edit.active}{t('Штат', 'Shtat')}{:else}{t('Уволен', 'Bo‘shatilgan')}{#if edit.dismiss_reason}&nbsp;· {edit.dismiss_reason}{/if}{/if}</dd>
+            {#if edit.active} <button class="btn xs" onclick={() => act('staff')}>{t('Перевести в штат', 'Shtatga o‘tkazish')}</button>{/if}{:else if edit.employment === 'retraining'}{t('На повторном обучении (вне штата)', 'Qayta o‘qishda (shtatdan tashqari)')} <a class="btn xs" href="#/team/{edit.id}">{t('Открыть', 'Ochish')}</a>{:else if edit.active}{t('Штат', 'Shtat')}{:else}{t('Уволен', 'Bo‘shatilgan')}{#if edit.dismiss_reason}&nbsp;· {edit.dismiss_reason}{/if}{/if}</dd>
         {#if edit.probation}<dt>{t('Испытательный срок', 'Sinov muddati')}</dt><dd>{t('до', 'gacha')} {fmtDate(edit.probation.ends_on)} · {({ active: t('идёт', 'davom etmoqda'), extended: t('продлён', 'uzaytirilgan'), passed: t('пройден', 'o‘tdi'), failed: t('не пройден', 'o‘tmadi') } as any)[edit.probation.status] ?? edit.probation.status}</dd>{/if}
       </dl>
 

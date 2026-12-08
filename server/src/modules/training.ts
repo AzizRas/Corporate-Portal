@@ -1,5 +1,7 @@
 // Обучение новых операторов: план на 7 рабочих дней, уроки с проверкой, ИИ-проверка «своими словами», тренажёр диалогов,
 // интервью «готов ли к линии», прогресс команды и допуск на линию. Без ANTHROPIC_API_KEY всё работает во встроенном режиме.
+import { retrainingProgress } from './retraining.js';
+import { dayOffTask } from '../employee.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { q, tx } from '../db.js';
 import { audit, hasRole, requireAuth, requireRole, teamIds, type AuthUser, isLead } from '../auth.js';
@@ -225,7 +227,7 @@ async function planLessons(userId: number, courseId: number) {
   return (await q(
     `SELECT l.id,l.day,l.sort,l.kind,l.area,l.title_ru,l.title_uz,l.link,l.video_url<>'' AS has_video,jsonb_array_length(l.quiz)::int AS quiz_n,l.pass_score,
             p.status,p.score,p.done_at,COALESCE(p.extra_tries,0)::int AS extra_tries,COALESCE((p.answer->>'added_later')::boolean,false) AS added,
-            (SELECT count(*)::int FROM quiz_attempts a WHERE a.user_id=$1 AND a.lesson_id=l.id AND a.finished_at IS NOT NULL AND NOT a.passed) AS fails
+            (SELECT count(*)::int FROM quiz_attempts a WHERE a.user_id=$1 AND a.lesson_id=l.id AND a.finished_at IS NOT NULL AND NOT a.passed AND NOT a.archived) AS fails
        FROM lessons l LEFT JOIN lesson_progress p ON p.lesson_id=l.id AND p.user_id=$1
       WHERE l.course_id=$2 AND l.active ORDER BY l.day,l.sort,l.id`, [userId, courseId])).rows;
 }
@@ -246,6 +248,10 @@ export async function onboardingOf(u: { id: number; roles: string[]; employment:
 }
 
 async function setDone(userId: number, lessonId: number, score: number | null, patch: Record<string, unknown> = {}) {
+  await setDoneRow(userId, lessonId, score, patch);
+  await retrainingProgress(userId);   // последний урок повторного обучения — сообщение руководителю
+}
+async function setDoneRow(userId: number, lessonId: number, score: number | null, patch: Record<string, unknown>) {
   await q(
     `INSERT INTO lesson_progress(user_id,lesson_id,status,score,answer,done_at,updated_at) VALUES($1,$2,'done',$3,$4,now(),now())
      ON CONFLICT (user_id,lesson_id) DO UPDATE SET status='done', score=COALESCE($3,lesson_progress.score), answer=lesson_progress.answer || $4::jsonb,
@@ -581,6 +587,8 @@ export async function trainingRoutes(app: FastifyInstance) {
    *  Кто не записан на курс (автор, HR смотрят урок) — без замка. */
   const dayLock = async (uid: number, l: any): Promise<number | null> => {
     if (!(await q('SELECT 1 FROM enrollments WHERE user_id=$1 AND course_id=$2', [uid, l.course_id])).rows.length) return null;
+    // урок повторного обучения открыт сразу: проходится выборочно, а не по дням курса
+    if ((await q(`SELECT 1 FROM retrainings WHERE user_id=$1 AND status='active' AND $2 = ANY(lessons)`, [uid, l.id])).rows.length) return null;
     const r = (await q(
       `SELECT min(l.day)::int d FROM lessons l LEFT JOIN lesson_progress p ON p.lesson_id=l.id AND p.user_id=$1
         WHERE l.course_id=$2 AND l.active AND l.day<$3 AND p.status IS DISTINCT FROM 'done'`, [uid, l.course_id, l.day])).rows[0];
@@ -594,7 +602,9 @@ export async function trainingRoutes(app: FastifyInstance) {
 
   /** Состояние теста у сотрудника: попытки, пауза, замок после 3 неудач. */
   const quizState = async (uid: number, l: any) => {
-    const at = (await q('SELECT id,n,qs,items,answers,score,passed,started_at,finished_at FROM quiz_attempts WHERE user_id=$1 AND lesson_id=$2 ORDER BY n', [uid, l.id])).rows;
+    // попытки до повторного обучения (archived) — в истории, но не в текущем прохождении; номер новой — после всех
+    const all = (await q('SELECT id,n,qs,items,answers,score,passed,started_at,finished_at,archived FROM quiz_attempts WHERE user_id=$1 AND lesson_id=$2 ORDER BY n', [uid, l.id])).rows;
+    const at = all.filter((a) => !a.archived), nextN = (all.length ? all[all.length - 1].n : 0) + 1;
     const p = (await q('SELECT status,extra_tries,unlocked_at FROM lesson_progress WHERE user_id=$1 AND lesson_id=$2', [uid, l.id])).rows[0];
     const done = at.filter((a) => a.finished_at);
     const fails = done.filter((a) => !a.passed);
@@ -609,7 +619,7 @@ export async function trainingRoutes(app: FastifyInstance) {
       if (until > new Date()) wait = until.toISOString();
     }
     const locked = !passed && !open && fails.length >= max;
-    return { at, done, open, passed, passedAt, fails: fails.length, max, wait, locked };
+    return { at, done, open, passed, passedAt, fails: fails.length, max, wait, locked, nextN };
   };
   /** Позиции вопросов попытки, отвеченных неверно (по снимку попытки). */
   const wrongPos = (l: any, a: any) => { const it = itemsOf(a, l.quiz); return (a.qs as number[]).map((_, pos) => pos).filter((pos) => !rightOf(it[pos], a.answers?.[pos])); };
@@ -622,8 +632,8 @@ export async function trainingRoutes(app: FastifyInstance) {
     return (await q(`SELECT id,title_ru,COALESCE(NULLIF(title_uz,''),title_ru) AS title_uz FROM lessons WHERE id = ANY($1::int[]) AND course_id=$2 AND active ORDER BY day,sort,id`, [ids, l.course_id])).rows;
   };
   const newAttempt = async (uid: number, l: any, st: Awaited<ReturnType<typeof quizState>>) => {
-    const qs = drawQuestions((l.quiz as unknown[]).length, askOf(l), st.done.map((a) => ({ qs: a.qs, wrong: wrongOf(l, a) })), seedOf(uid, l.id, st.at.length + 1));
-    const n = st.at.length + 1;
+    const n = st.nextN;
+    const qs = drawQuestions((l.quiz as unknown[]).length, askOf(l), st.done.map((a) => ({ qs: a.qs, wrong: wrongOf(l, a) })), seedOf(uid, l.id, n));
     return (await q(`INSERT INTO quiz_attempts(user_id,lesson_id,n,qs,items) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING *`, [uid, l.id, n, qs, JSON.stringify(snapOf(l.quiz, qs, n))])).rows[0];
   };
   const stateOut = (st: Awaited<ReturnType<typeof quizState>>) => ({
@@ -767,6 +777,7 @@ export async function trainingRoutes(app: FastifyInstance) {
     await q(`INSERT INTO lesson_progress(user_id,lesson_id,status,score,done_at,updated_at) VALUES($1,$2,$3,$4,CASE WHEN $3='done' THEN now() END,now())
              ON CONFLICT (user_id,lesson_id) DO UPDATE SET status=$3, score=$4, done_at=CASE WHEN $3='done' THEN now() ELSE lesson_progress.done_at END, updated_at=now()`,
       [u.id, l.id, passed ? 'done' : 'failed', score]);
+    if (passed) await retrainingProgress(u.id);
     const after = await quizState(u.id, l);
     if (after.locked) {   // попытки кончились — наставнику и руководителю нужно решение
       const en = (await q(`SELECT e.mentor_id,u.manager_id FROM enrollments e JOIN users u ON u.id=e.user_id WHERE e.user_id=$1 AND e.course_id=$2`, [u.id, l.course_id])).rows[0];
@@ -1108,7 +1119,7 @@ export async function trainingRoutes(app: FastifyInstance) {
     const locked = rows.length ? (await q(
       `SELECT x.* FROM (
          SELECT e.user_id,l.id AS lesson_id,l.day,l.title_ru,l.title_uz,l.pass_score,COALESCE(p.extra_tries,0)::int AS extra,
-                (SELECT count(*)::int FROM quiz_attempts a WHERE a.user_id=e.user_id AND a.lesson_id=l.id AND a.finished_at IS NOT NULL AND NOT a.passed) AS fails,
+                (SELECT count(*)::int FROM quiz_attempts a WHERE a.user_id=e.user_id AND a.lesson_id=l.id AND a.finished_at IS NOT NULL AND NOT a.passed AND NOT a.archived) AS fails,
                 (SELECT a.score FROM quiz_attempts a WHERE a.user_id=e.user_id AND a.lesson_id=l.id AND a.finished_at IS NOT NULL ORDER BY a.n DESC LIMIT 1) AS score,
                 (SELECT row_to_json(a) FROM (SELECT a.n,a.qs,a.items,a.answers FROM quiz_attempts a WHERE a.user_id=e.user_id AND a.lesson_id=l.id AND a.finished_at IS NOT NULL ORDER BY a.n DESC LIMIT 1) a) AS last,
                 l.quiz,l.area
@@ -1197,6 +1208,7 @@ export async function trainingRoutes(app: FastifyInstance) {
     if (ready?.verdict !== 'ready' && !reason) return reply.code(400).send({ error: 'reason_required' });
     await q('UPDATE enrollments SET cleared_by=$2, cleared_at=now(), clearance_reason=$3 WHERE id=$1', [en.id, req.user!.id, reason || null]);
     await autoDone(en.user_id, 'd10_clear');
+    await dayOffTask(en.user_id, req.user!.id);   // после стажировки — выходной по договорённости с руководителем
     await audit(req, 'training_clear', String(en.user_id), { reason: reason || null });
     await notifyL([en.user_id], (l) => l === 'uz'
       ? ['Siz liniyaga ruxsat oldingiz!', `${req.user!.name} sizga liniyada ishlashga ruxsat berdi. Omad!`]

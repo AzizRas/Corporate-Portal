@@ -129,7 +129,7 @@
               <span class="muted xs">{p.position || ''}</span>
               {#if p.node_path}<span class="muted xs path">{p.node_path}</span>{/if}
             </div>
-            <span class="chip st">{p.employment === 'intern' ? pt('p_intern') : pt('p_staff')}</span>
+            <span class="chip st">{p.employment === 'intern' ? pt('p_intern') : p.employment === 'retraining' ? pt('p_retraining') : pt('p_staff')}</span>
           </div>
 
           {#if s.leave.now}<p class="small pill-warn"><Icon inline name="palm" /> {pt('p_on_leave')}</p>{/if}

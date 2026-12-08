@@ -1,6 +1,6 @@
 // Структура компании и жизненный цикл сотрудника: дерево (админ правит), переводы, штат, отпуск/больничный, делегирование, увольнение, архив, удаление, Excel.
 import { startInternship } from '../internship.js';
-import { createEmployee } from '../employee.js';
+import { createEmployee, dayOffTask } from '../employee.js';
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import ExcelJS from 'exceljs';
@@ -301,6 +301,7 @@ export async function orgRoutes(app: FastifyInstance) {
     await q(`DELETE FROM user_roles WHERE user_id=$1 AND role='newbie'`, [id]);
     await q(`INSERT INTO user_roles VALUES($1,'employee') ON CONFLICT DO NOTHING`, [id]);   // история обучения остаётся нетронутой
     await logEmployment(id, 'to_staff', null, req.user!.id);
+    await dayOffTask(id, req.user!.id);
     await audit(req, 'emp_to_staff', String(id));
     await notify([id], 'org', 'Вы переведены в штат', 'Теперь вам доступны раздел «ЗП и KPI» и все материалы.', '#/profile/pay');
     return { ok: true };
@@ -457,7 +458,7 @@ export async function orgRoutes(app: FastifyInstance) {
     wu.addRow(['Логин', 'ФИО', 'Табельный', 'Должность', 'Узел (путь)', 'Роли', 'Состояние', 'Телефон', 'Язык']);
     for (const r of (await q(`SELECT u.login,u.name,u.tab_number,u.position,u.node_id,u.phone,u.lang,u.employment,
           COALESCE((SELECT string_agg(role,',' ORDER BY role) FROM user_roles WHERE user_id=u.id),'') AS roles FROM users u WHERE u.active ORDER BY u.name`)).rows)
-      wu.addRow([r.login, r.name, r.tab_number ?? '', r.position, pathName(all, r.node_id), r.roles, r.employment === 'intern' ? 'стажёр' : 'в штате', r.phone ?? '', r.lang]);
+      wu.addRow([r.login, r.name, r.tab_number ?? '', r.position, pathName(all, r.node_id), r.roles, r.employment === 'intern' ? 'стажёр' : r.employment === 'retraining' ? 'повторное обучение' : 'в штате', r.phone ?? '', r.lang]);
     for (const w of [ws, wu]) { w.getRow(1).font = { bold: true }; w.columns.forEach((c) => { c.width = 26; }); }
     await audit(req, 'org_export');
     reply.header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').header('content-disposition', 'attachment; filename="structure.xlsx"');

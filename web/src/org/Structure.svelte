@@ -242,7 +242,7 @@
               <div class="op-row">
                 <a href="#/people/{p.id}?tab=profile" aria-label={p.name}><Avatar u={{ ...p, bday: false }} size={38} /></a>
                 <div class="op-info">
-                  <a href="#/people/{p.id}?tab=profile"><b>{p.name}</b></a> <span class="chip" class:warn={p.employment === 'intern'}>{p.employment === 'intern' ? wt('o_e_intern') : wt('o_e_staff')}</span>
+                  <a href="#/people/{p.id}?tab=profile"><b>{p.name}</b></a> <span class="chip" class:warn={p.employment === 'intern' || p.employment === 'retraining'}>{p.employment === 'intern' ? wt('o_e_intern') : p.employment === 'retraining' ? wt('o_e_retraining') : wt('o_e_staff')}</span>
                   {#if p.on_leave}<span class="chip"><Icon inline name="palm" /> {wt('o_on_leave')}</span>{/if}
                   {#if p.pending_transfer}<span class="chip">↪ {wt('o_pending_tr', { d: fmtDate(p.pending_transfer.effective_date) })}</span>{/if}
                   <div class="muted xs">{p.position}</div>
