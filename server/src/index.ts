@@ -12,6 +12,7 @@ import { hireDigest } from './modules/hire.js';
 import { probationReminders } from './modules/hire-onboard.js';
 import { recordUsageSnapshot, refreshWeeklyAi } from './modules/usage.js';
 import { every, startWorker, stopJobs } from './jobs.js';
+import { dueReminders, syncAssignments } from './training-assign.js';
 import { registerJobHandlers } from './job-handlers.js';
 import { lintKb, reindexStale } from './kb-rag.js';
 import { getSetting } from './settings.js';
@@ -46,6 +47,8 @@ async function main() {
   // утром: HR — просроченные шаги подбора, руководителю — ждущие решения, администратору — ждущие оформления
   every('hire_sla', 900_000, () => hireSlaDigest().then(log('напоминаний о сроках подбора')), 35_000);
   every('hire', 3600_000, () => hireDigest().then(log('найм: просрочено карточек')).then(() => probationReminders()).then(log('напоминаний об испытательном сроке')), 20_000);
+  // обучение: автоназначение курсов новым подходящим (приём, перевод, новая должность) и напоминания о сроке курса
+  every('training_assign', 3600_000, () => syncAssignments().then(log('назначено курсов')).then(() => dueReminders()).then(log('напоминаний о сроке курса')), 45_000);
   // использование разделов: раз в неделю снимок и короткий вывод ИИ
   every('usage', 3600_000, () => recordUsageSnapshot().then(() => refreshWeeklyAi()), 30_000);
   // база знаний: переиндексация изменённых статей и еженедельная проверка вики

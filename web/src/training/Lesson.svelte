@@ -24,6 +24,8 @@
   const failed = $derived(isQuiz ? !!result && !result.passed && !inAttempt : data?.progress?.status === 'failed');
   const nAnswered = $derived(Object.keys(picked).length);
   const isInternal = $derived(!!L?.link && L.link.startsWith('#'));
+  // назад — к курсу этого урока (у стажёра это его план, у сотрудника на линии — один из его курсов)
+  const courseHref = $derived(L?.course_id ? `#/training/course/${L.course_id}` : '#/training/course');
 
   async function load() {
     try {
@@ -121,7 +123,7 @@
 <svelte:window onscroll={onScroll} onresize={onScroll} />
 
 <div class="tr-ltop">
-  <a class="tr-x" href="#/training/course" aria-label={tt('close_lesson')} title={tt('close_lesson')}><Icon name="close" /></a>
+  <a class="tr-x" href={courseHref} aria-label={tt('close_lesson')} title={tt('close_lesson')}><Icon name="close" /></a>
   <div class="tr-ltop-m">
     <span class="muted small">{pos ? tt('lesson_pos', { d: pos.d, i: pos.i, n: pos.n }) : tt('back_plan')}</span>
     <div class="tr-bar sm" role="progressbar" aria-valuenow={barPct} aria-valuemin="0" aria-valuemax="100"><i style:width={`${barPct}%`}></i></div>
@@ -130,7 +132,7 @@
 
 {#if lockedDay != null}
   <div class="card tr-dlock"><span class="tr-badge-i lg" aria-hidden="true"><Icon name="lock" /></span>
-    <div><b>{tt('day_locked_h')}</b><p class="muted">{tt('day_locked_t', { n: lockedDay })}</p><a class="btn grad" href="#/training/course">{tt('to_plan')}</a></div></div>
+    <div><b>{tt('day_locked_h')}</b><p class="muted">{tt('day_locked_t', { n: lockedDay })}</p><a class="btn grad" href={courseHref}>{tt('to_plan')}</a></div></div>
 {:else if err && !data}<div class="card"><p class="muted">{err}</p></div>
 {:else if !data}<div class="tr-center"><span class="spin"></span></div>
 {:else}
@@ -192,7 +194,7 @@
           <div class="row wrap u-72373b5">
             {#if !result.passed && !QS.locked}
               <button class="btn grad" disabled={busy || waitLeft > 0} onclick={retake}>{waitLeft > 0 ? tt('retake_in', { t: mmss(waitLeft) }) : tt('retake')}</button>
-              <a class="btn" href="#/training/course">{tt('reread')}</a>
+              <a class="btn" href={courseHref}>{tt('reread')}</a>
             {/if}
             {#if result.passed && data.next}<a class="btn grad" href="#/training/lesson/{data.next}">{tt('next_lesson')} →</a>{/if}
           </div>
@@ -271,7 +273,7 @@
       <span class="tr-lbar-sp"></span>
       {#if !isQuiz && !showNote && !done}<button class="btn grad" disabled={busy || !reachedEnd || readLeft > 0} onclick={studyNext}>{!reachedEnd ? tt('read_to_end') : readLeft > 0 ? tt('read_wait', { n: readLeft }) : tt('studied_next')}</button>
       {:else if data.next}<a class="btn" class:grad={done} href="#/training/lesson/{data.next}">{tt('next_lesson')}</a>
-      {:else}<a class="btn" class:grad={done} href="#/training/course">{tt('to_plan')}</a>{/if}
+      {:else}<a class="btn" class:grad={done} href={courseHref}>{tt('to_plan')}</a>{/if}
     </nav>
   </article>
 {/if}

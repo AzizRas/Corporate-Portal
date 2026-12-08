@@ -8,6 +8,7 @@ import { notify } from '../notify.js';
 import { tzDate } from '../settings.js';
 import { planDate, planDayOn, startInternship } from '../internship.js';
 import { AREAS, BANK, COURSE, LESSONS, SCENARIOS, type Area, type Crit } from '../training-seed.js';
+import { catalogFor, syncAssignments } from '../training-assign.js';
 
 export const AI_DAILY_LIMIT = 60;
 const trainModel = () => process.env.TRAIN_MODEL || 'claude-sonnet-5-5';
@@ -142,9 +143,10 @@ async function primaryEnrollment(userId: number) {
   return (await q(
     `SELECT e.*, c.title_ru AS c_title_ru, c.title_uz AS c_title_uz, c.descr_ru AS c_descr_ru, c.descr_uz AS c_descr_uz, mu.name AS mentor_name,
             ru.name AS recommended_name, cu.name AS cleared_name
-       FROM enrollments e JOIN courses c ON c.id=e.course_id AND c.active
+       FROM enrollments e JOIN courses c ON c.id=e.course_id AND c.active AND c.status='published'
        LEFT JOIN users mu ON mu.id=e.mentor_id LEFT JOIN users ru ON ru.id=e.recommended_by LEFT JOIN users cu ON cu.id=e.cleared_by
-      WHERE e.user_id=$1 ORDER BY e.started_at DESC, e.id DESC LIMIT 1`, [userId])).rows[0];
+      WHERE e.user_id=$1 AND (c.is_default OR e.source NOT IN ('auto','self'))   -- назначенный курс и курс «по желанию» — в «Курсах», а не план стажёра
+      ORDER BY c.is_default DESC, e.started_at DESC, e.id DESC LIMIT 1`, [userId])).rows[0];
 }
 async function planLessons(userId: number, courseId: number) {
   return (await q(
@@ -348,6 +350,58 @@ export async function trainingRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  /* ---------- мои курсы: обязательные, мои по желанию, каталог, пройдено (макет 1b) ---------- */
+  const COURSE_COLS = `c.id,c.title_ru,c.title_uz,c.descr_ru,c.descr_uz,c.icon,c.color,c.required,c.is_default,
+    (SELECT count(*) FROM lessons l WHERE l.course_id=c.id AND l.active)::int AS total,
+    EXISTS(SELECT 1 FROM lessons l WHERE l.course_id=c.id AND l.active AND l.kind IN ('quiz','exam')) AS has_test`;
+  app.get('/api/training/courses', auth, async (req) => {
+    const u = req.user!;
+    await syncAssignments(u.id);   // кто попал под условия курса позже (перевод, новая должность), получает его при первом заходе
+    const mine = (await q(
+      `SELECT ${COURSE_COLS}, e.source, to_char(e.due_on,'YYYY-MM-DD') AS due_on, e.cleared_at, e.started_at,
+              (SELECT count(*) FROM lesson_progress p JOIN lessons l ON l.id=p.lesson_id AND l.active WHERE p.user_id=$1 AND l.course_id=c.id AND p.status='done')::int AS done
+         FROM enrollments e JOIN courses c ON c.id=e.course_id AND c.active AND c.status='published'
+        WHERE e.user_id=$1 ORDER BY e.due_on NULLS LAST, e.started_at DESC`, [u.id])).rows;
+    const passed = (r: any) => (r.total > 0 && r.done >= r.total) || (r.is_default && !!r.cleared_at);
+    const cat = await catalogFor(u.id);
+    const catalog = cat.length ? (await q(`SELECT ${COURSE_COLS} FROM courses c WHERE c.id = ANY($1::int[])`, [cat])).rows.sort((a, b) => cat.indexOf(a.id) - cat.indexOf(b.id)) : [];
+    const open = mine.filter((r) => !passed(r));
+    return {
+      today: tzDate(),
+      required: open.filter((r) => r.source !== 'self'),
+      mine: open.filter((r) => r.source === 'self'),
+      catalog, passed: mine.filter(passed),
+    };
+  });
+  app.post('/api/training/courses/:id/enroll', auth, async (req, reply) => {
+    const u = req.user!, id = num((req.params as any).id);
+    if (!(await catalogFor(u.id)).includes(id)) return reply.code(404).send({ error: 'not_found' });
+    await q(`INSERT INTO enrollments(user_id,course_id,source) VALUES($1,$2,'self') ON CONFLICT DO NOTHING`, [u.id, id]);
+    await audit(req, 'training_self_enroll', String(id));
+    return { ok: true };
+  });
+  /** Курс по id: дни и уроки со статусами. Автор (админка) видит и черновик — «как увидит сотрудник». */
+  app.get('/api/training/courses/:id', auth, async (req, reply) => {
+    const u = req.user!, id = num((req.params as any).id);
+    const c = (await q(`SELECT ${COURSE_COLS},c.status,c.active FROM courses c WHERE c.id=$1`, [id])).rows[0];
+    const author = hasRole(u, ...ADMIN_ROLES);
+    if (!c || ((c.status !== 'published' || !c.active) && !author)) return reply.code(404).send({ error: 'not_found' });
+    const en = (await q(`SELECT e.*,to_char(e.due_on,'YYYY-MM-DD') AS due,m.name AS mentor_name FROM enrollments e LEFT JOIN users m ON m.id=e.mentor_id WHERE e.user_id=$1 AND e.course_id=$2`, [u.id, id])).rows[0];
+    const canEnroll = !en && (await catalogFor(u.id)).includes(id);
+    if (!en && !author && !canEnroll) return reply.code(404).send({ error: 'not_found' });
+    const rows = await planLessons(u.id, id);
+    const sm = summarize(rows);
+    const openTill = en ? rows.find((r) => r.status !== 'done')?.day ?? Infinity : Infinity;
+    const days = [...new Set(rows.map((r) => r.day))].sort((a, b) => a - b).map((d) => ({ day: d, date: null, locked: d > openTill, lessons: rows.filter((r) => r.day === d) }));
+    return {
+      course: { id: c.id, title_ru: c.title_ru, title_uz: c.title_uz, descr_ru: c.descr_ru, descr_uz: c.descr_uz, icon: c.icon, color: c.color, required: c.required, status: c.status, is_default: c.is_default },
+      enrolled: !!en, preview: !en && author && !canEnroll, can_enroll: canEnroll, due_on: en?.due ?? null, today: tzDate(),
+      mentor: en?.mentor_id ? { id: en.mentor_id, name: en.mentor_name } : null,
+      progress: { total: sm.total, done: sm.done, pct: sm.pct, day: sm.day, days_total: sm.days_total },
+      next: en && sm.next ? { id: sm.next.id, day: sm.next.day } : null, days,
+    };
+  });
+
   /* ---------- пульс-опрос стажёра ---------- */
   app.post('/api/training/pulse', auth, async (req, reply) => {
     const u = req.user!, b = (req.body ?? {}) as { day?: number; answers?: unknown; comment?: string };
@@ -377,7 +431,7 @@ export async function trainingRoutes(app: FastifyInstance) {
     const cond = (cols: string, from: number) => stems.map((_, i) => `(${cols}) ILIKE $${i + from}`).join(' AND ') || 'true';
     const lessons = (await q(
       `SELECT l.id,l.day,l.kind,l.title_ru,l.title_uz,l.body_ru,l.body_uz,l.link,l.video_url<>'' AS has_video,c.title_ru AS c_ru,c.title_uz AS c_uz
-         FROM lessons l JOIN courses c ON c.id=l.course_id AND c.active JOIN enrollments e ON e.course_id=c.id AND e.user_id=$1
+         FROM lessons l JOIN courses c ON c.id=l.course_id AND c.active AND c.status='published' JOIN enrollments e ON e.course_id=c.id AND e.user_id=$1
         WHERE l.active AND ${cond("l.title_ru||' '||l.title_uz||' '||l.body_ru||' '||l.body_uz", 2)}
         ORDER BY l.day,l.sort,l.id LIMIT 60`, [u.id, ...like])).rows;
     const scripts = (await q(
@@ -393,7 +447,7 @@ export async function trainingRoutes(app: FastifyInstance) {
   });
 
   /* ---------- урок ---------- */
-  const getLesson = async (id: number) => (await q('SELECT l.*, c.active AS c_active FROM lessons l JOIN courses c ON c.id=l.course_id WHERE l.id=$1 AND l.active', [id])).rows[0];
+  const getLesson = async (id: number) => (await q('SELECT l.*, c.active AS c_active, c.status AS c_status FROM lessons l JOIN courses c ON c.id=l.course_id WHERE l.id=$1 AND l.active', [id])).rows[0];
 
   /** Дни открываются по порядку: если в курсе есть незавершённый урок раньше дня этого урока — вернёт номер того дня.
    *  Кто не записан на курс (автор, HR смотрят урок) — без замка. */
@@ -442,7 +496,7 @@ export async function trainingRoutes(app: FastifyInstance) {
   app.get('/api/training/lessons/:id', auth, async (req, reply) => {
     const u = req.user!, id = num((req.params as any).id);
     const l = await getLesson(id);
-    if (!l) return reply.code(404).send({ error: 'not_found' });
+    if (!l || (l.c_status === 'draft' && !hasRole(u, ...ADMIN_ROLES))) return reply.code(404).send({ error: 'not_found' });   // черновик видит только автор (предпросмотр)
     if (await lockedReply(u.id, l, reply)) return;
     const isQuiz = (l.kind === 'quiz' || l.kind === 'exam') && (l.quiz as unknown[]).length > 0;
     if (!isQuiz) {   // время открытия — чтобы урок нельзя было «прочитать» за секунду
@@ -942,24 +996,20 @@ export async function trainingRoutes(app: FastifyInstance) {
   const goodLink = (s: string) => !s || /^(#\/|https?:\/\/|\/)/i.test(s);
   const goodVideo = (s: string) => !s || /^https?:\/\//i.test(s);
 
-  app.get(A, adm, async () => ({
-    ai: aiEnabled(), ai_limit: AI_DAILY_LIMIT, model: trainModel(),
+  app.get(A, adm, async (req) => ({
+    ai: aiEnabled(), ai_limit: AI_DAILY_LIMIT, model: trainModel(), can_author: hasRole(req.user!, 'head'), me: req.user!.id,
     courses: (await q(`SELECT c.*,(SELECT count(*) FROM lessons l WHERE l.course_id=c.id)::int AS lessons,(SELECT count(*) FROM enrollments e WHERE e.course_id=c.id)::int AS enrolled FROM courses c ORDER BY c.id`)).rows,
   }));
 
-  app.post(`${A}/courses`, adm, async (req, reply) => {
-    const b = (req.body ?? {}) as any;
-    const title = str(b.title_ru, 200).trim();
-    if (!title) return reply.code(400).send({ error: 'invalid' });
-    const code = `c${Date.now().toString(36)}`;
-    const c = (await q(`INSERT INTO courses(code,title_ru,title_uz,descr_ru,descr_uz) VALUES($1,$2,$3,$4,$5) RETURNING *`, [code, title, str(b.title_uz, 200).trim(), str(b.descr_ru, 1000), str(b.descr_uz, 1000)])).rows[0];
-    await audit(req, 'training_course_add', String(c.id));
-    return { course: c };
-  });
+  // новый курс создаётся в конструкторе (training-builder.ts): черновик, автор — администратор или руководитель отдела
+  /** Руководитель без ролей HR/редактора меняет и удаляет только свои курсы (созданные в конструкторе). */
+  const ownCourse = (u: AuthUser, c: any) => hasRole(u, 'hr', 'editor') || c.created_by === u.id;
   app.patch(`${A}/courses/:id`, adm, async (req, reply) => {
     const id = num((req.params as any).id), b = (req.body ?? {}) as any;
     const c = (await q('SELECT * FROM courses WHERE id=$1', [id])).rows[0];
     if (!c) return reply.code(404).send({ error: 'not_found' });
+    if (!ownCourse(req.user!, c)) return reply.code(403).send({ error: 'forbidden' });
+    if (b.is_default !== undefined && !hasRole(req.user!, 'hr', 'editor')) return reply.code(403).send({ error: 'forbidden' });   // программа стажёра — на всю компанию
     await tx(async (cl) => {
       if (b.is_default === true) await cl.query('UPDATE courses SET is_default=false');
       await cl.query(`UPDATE courses SET title_ru=$2,title_uz=$3,descr_ru=$4,descr_uz=$5,active=$6,is_default=$7 WHERE id=$1`, [id,
@@ -972,8 +1022,9 @@ export async function trainingRoutes(app: FastifyInstance) {
   });
   app.delete(`${A}/courses/:id`, adm, async (req, reply) => {
     const id = num((req.params as any).id);
-    const c = (await q('SELECT is_default FROM courses WHERE id=$1', [id])).rows[0];
+    const c = (await q('SELECT is_default,created_by FROM courses WHERE id=$1', [id])).rows[0];
     if (!c) return reply.code(404).send({ error: 'not_found' });
+    if (!ownCourse(req.user!, c)) return reply.code(403).send({ error: 'forbidden' });
     if (c.is_default) return reply.code(409).send({ error: 'default' });
     await q('DELETE FROM courses WHERE id=$1', [id]);
     await audit(req, 'training_course_del', String(id));
@@ -1006,6 +1057,8 @@ export async function trainingRoutes(app: FastifyInstance) {
       body_ru: b.body_ru !== undefined ? str(b.body_ru) : base?.body_ru ?? '', body_uz: b.body_uz !== undefined ? str(b.body_uz) : base?.body_uz ?? '',
       quiz: b.quiz !== undefined ? cleanQuiz(b.quiz) : base?.quiz ?? [], open_q: b.open_q !== undefined ? cleanOpen(b.open_q) : base?.open_q ?? [],
       pass: b.pass_score !== undefined ? Math.min(100, Math.max(1, num(b.pass_score) || 70)) : base?.pass_score ?? 70,
+      // вопросов в одной попытке: пусто — по правилу (все, в большом тесте 8)
+      ask: b.ask !== undefined ? (b.ask === null || b.ask === '' || !(num(b.ask) >= 1) ? null : Math.min(60, num(b.ask))) : base?.ask ?? null,
       active: b.active !== undefined ? !!b.active : base?.active ?? true,
     };
   };
@@ -1016,8 +1069,8 @@ export async function trainingRoutes(app: FastifyInstance) {
     if (f.err || !f.title_ru) return reply.code(400).send({ error: f.err ?? 'title' });
     const sort = (await q('SELECT COALESCE(max(sort),0)+1 AS s FROM lessons WHERE course_id=$1 AND day=$2', [cid, f.day])).rows[0].s;
     const l = (await q(
-      `INSERT INTO lessons(course_id,day,sort,kind,area,title_ru,title_uz,body_ru,body_uz,video_url,link,quiz,open_q,pass_score,active) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
-      [cid, f.day, sort, f.kind, f.area, f.title_ru, f.title_uz, f.body_ru, f.body_uz, f.video, f.link, JSON.stringify(f.quiz), JSON.stringify(f.open_q), f.pass, f.active])).rows[0];
+      `INSERT INTO lessons(course_id,day,sort,kind,area,title_ru,title_uz,body_ru,body_uz,video_url,link,quiz,open_q,pass_score,active,ask) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+      [cid, f.day, sort, f.kind, f.area, f.title_ru, f.title_uz, f.body_ru, f.body_uz, f.video, f.link, JSON.stringify(f.quiz), JSON.stringify(f.open_q), f.pass, f.active, f.ask])).rows[0];
     await audit(req, 'training_lesson_add', String(l.id));
     return { lesson: l };
   });
@@ -1029,8 +1082,8 @@ export async function trainingRoutes(app: FastifyInstance) {
     let sort = base.sort;
     if (f.day !== base.day && b.sort === undefined) sort = (await q('SELECT COALESCE(max(sort),0)+1 AS s FROM lessons WHERE course_id=$1 AND day=$2', [base.course_id, f.day])).rows[0].s;
     if (b.sort !== undefined && num(b.sort) >= 0) sort = num(b.sort);
-    await q(`UPDATE lessons SET day=$2,sort=$3,kind=$4,area=$5,title_ru=$6,title_uz=$7,body_ru=$8,body_uz=$9,video_url=$10,link=$11,quiz=$12,open_q=$13,pass_score=$14,active=$15 WHERE id=$1`,
-      [id, f.day, sort, f.kind, f.area, f.title_ru, f.title_uz, f.body_ru, f.body_uz, f.video, f.link, JSON.stringify(f.quiz), JSON.stringify(f.open_q), f.pass, f.active]);
+    await q(`UPDATE lessons SET day=$2,sort=$3,kind=$4,area=$5,title_ru=$6,title_uz=$7,body_ru=$8,body_uz=$9,video_url=$10,link=$11,quiz=$12,open_q=$13,pass_score=$14,active=$15,ask=$16 WHERE id=$1`,
+      [id, f.day, sort, f.kind, f.area, f.title_ru, f.title_uz, f.body_ru, f.body_uz, f.video, f.link, JSON.stringify(f.quiz), JSON.stringify(f.open_q), f.pass, f.active, f.ask]);
     await audit(req, 'training_lesson_edit', String(id));
     return { ok: true };
   });

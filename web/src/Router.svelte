@@ -34,6 +34,7 @@
   const trainingTeamLoader = () => import('./training/Team.svelte');
   const testsLoader = () => import('./tests/Tests.svelte');
   const testTeamLoader = () => import('./tests/TestTeam.svelte');
+  const trainingAdminLoader = () => import('./admin/TrainingAdmin.svelte');
   const libraryLoader = () => import('./library/Library.svelte');
   const structureLoader = () => import('./org/Structure.svelte');
   const assistantLoader = () => import('./ai/Assistant.svelte');
@@ -120,6 +121,7 @@
         {#if query.get('view') === 'leaves'}<Lazy load={leavesLoader} />{/if}
       {:else if parts[1] === 'newbies'}<Lazy load={trainingTeamLoader} />
       {:else if parts[1] === 'learning'}<Lazy load={testTeamLoader} />
+      {:else if parts[1] === 'courses'}<Lazy load={trainingAdminLoader} mode="courses" />
       {:else if parts[1] === 'growth'}
         {#if query.get('user')}<Lazy load={talkLoader} who={num(query.get('user'))} />{:else}<Lazy load={reserveLoader} />{/if}
       {:else if parts[1] === 'tasks'}<Lazy load={tasksLoader} title="team_tasks" />
