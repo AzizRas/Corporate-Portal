@@ -7,7 +7,7 @@ import { requireAuth } from '../auth.js';
 import { tzDate } from '../settings.js';
 import { planDayOn } from '../internship.js';
 import { orgNodes, subtreeIds } from '../org-core.js';
-import { rightOf, variantOf } from './training.js';
+import { itemsOf, rightOf } from './training.js';
 
 const DAY = 86_400_000;
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
@@ -83,24 +83,26 @@ export async function trainingOverviewRoutes(app: FastifyInstance) {
 
     /* где чаще ошибаются: доля неверных ответов по вопросу (не меньше 3 ответов) */
     const atts = (await q(
-      `SELECT a.lesson_id,a.n,a.qs,a.answers FROM quiz_attempts a JOIN users u ON u.id=a.user_id
+      `SELECT a.lesson_id,a.n,a.qs,a.items,a.answers FROM quiz_attempts a JOIN users u ON u.id=a.user_id
         WHERE a.finished_at >= $2 AND ${inScope}`, [scope, since])).rows;
     const lessonIds = [...new Set(atts.map((a) => a.lesson_id))];
     const ls = new Map((lessonIds.length ? (await q('SELECT id,title_ru,quiz FROM lessons WHERE id = ANY($1::int[])', [lessonIds])).rows : []).map((l) => [l.id, l]));
-    const stat = new Map<string, { lesson: number; i: number; n: number; wrong: number }>();
+    // вопрос — по номеру в банке урока, текст — из снимка попытки (правки урока статистику не путают)
+    const stat = new Map<string, { lesson: number; q: string; n: number; wrong: number }>();
     for (const a of atts) {
       const l = ls.get(a.lesson_id);
       if (!l) continue;
+      const it = itemsOf(a, l.quiz);
       (a.qs as number[]).forEach((qi, pos) => {
-        const ans = (a.answers ?? {})[pos];
-        if (ans === undefined || !l.quiz[qi]) return;
-        const k = `${a.lesson_id}:${qi}`, s = stat.get(k) ?? { lesson: a.lesson_id, i: qi, n: 0, wrong: 0 };
-        s.n++; if (!rightOf(variantOf(l.quiz[qi], a.n), ans)) s.wrong++;
+        const ans = (a.answers ?? {})[pos], x = it[pos];
+        if (ans === undefined || !x) return;
+        const k = `${a.lesson_id}:${qi}`, s = stat.get(k) ?? { lesson: a.lesson_id, q: x.q_ru, n: 0, wrong: 0 };
+        s.n++; if (!rightOf(x, ans)) s.wrong++;
         stat.set(k, s);
       });
     }
     const hard = [...stat.values()].filter((s) => s.n >= 3 && s.wrong > 0)
-      .map((s) => ({ lesson_id: s.lesson, lesson: ls.get(s.lesson).title_ru, q: ls.get(s.lesson).quiz[s.i].q_ru, n: s.n, pct: Math.round((s.wrong / s.n) * 100) }))
+      .map((s) => ({ lesson_id: s.lesson, lesson: ls.get(s.lesson).title_ru, q: s.q, n: s.n, pct: Math.round((s.wrong / s.n) * 100) }))
       .sort((a, b) => b.pct - a.pct || b.n - a.n).slice(0, 5);
 
     /* нужно внимание: низкий пульс, отставание, нет входов, заметка наставника */

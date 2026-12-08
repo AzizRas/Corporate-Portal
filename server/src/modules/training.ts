@@ -29,12 +29,29 @@ async function seedLessons(courseId: number): Promise<number> {
   for (const l of LESSONS) {
     const r = await q(
       `INSERT INTO lessons(course_id,seed_key,day,sort,kind,area,title_ru,title_uz,body_ru,body_uz,link,quiz,open_q,pass_score,ask)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT (course_id,seed_key) DO NOTHING`,
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT (course_id,seed_key) DO NOTHING RETURNING id`,
       [courseId, l.key, l.day, l.sort, l.kind, l.area ?? null, l.title_ru, l.title_uz, l.body_ru, l.body_uz, l.link, JSON.stringify(l.quiz), JSON.stringify(l.open_q), l.pass_score, l.ask ?? null]);
     n += r.rowCount ?? 0;
+    if (r.rows[0]) await creditPassedDay(r.rows[0].id);   // восстановленный урок не закрывает дни тем, кто их уже прошёл
   }
   await resolveSeedReview(courseId);
   return n;
+}
+/** Урок появился в дне, который сотрудник уже прошёл (добавлен, перенесён или снова включён в опубликованном курсе):
+ *  засчитывается ему как «добавлен позже» — не закрывает следующие дни и не делает «отстающим»; открыть его можно, в плане он с пометкой «Новое».
+ *  Прошёл день — все остальные уроки до этого дня включительно сделаны и есть сделанный урок в этом дне или позже. Идемпотентно. */
+export async function creditPassedDay(lessonId: number): Promise<number> {
+  const r = await q(
+    `INSERT INTO lesson_progress(user_id,lesson_id,status,answer,done_at,updated_at)
+     SELECT e.user_id, nl.id, 'done', '{"added_later":true}'::jsonb, now(), now()
+       FROM lessons nl JOIN enrollments e ON e.course_id=nl.course_id
+      WHERE nl.id=$1 AND nl.active
+        AND NOT EXISTS (SELECT 1 FROM lessons l LEFT JOIN lesson_progress p ON p.lesson_id=l.id AND p.user_id=e.user_id
+                         WHERE l.course_id=nl.course_id AND l.active AND l.id<>nl.id AND l.day<=nl.day AND p.status IS DISTINCT FROM 'done')
+        AND EXISTS (SELECT 1 FROM lessons l JOIN lesson_progress p ON p.lesson_id=l.id AND p.user_id=e.user_id AND p.status='done'
+                     WHERE l.course_id=nl.course_id AND l.id<>nl.id AND l.day>=nl.day)
+     ON CONFLICT (user_id,lesson_id) DO NOTHING`, [lessonId]);
+  return r.rowCount ?? 0;
 }
 /** rv (ключ урока) в вопросах засеянного курса → review (id урока этого курса). */
 async function resolveSeedReview(courseId: number) {
@@ -88,7 +105,14 @@ export async function ensureTraining() {
     await seedLessons(c.id);
   }
   if (!(await q('SELECT 1 FROM trainer_scenarios LIMIT 1')).rows.length) await seedScenarios();
+  await snapshotOldAttempts();
   await upgradeSeedBank();
+}
+/** Попыткам до снимков (миграция 077) — снимок вопросов по текущему уроку; вопроса уже нет — null. */
+export async function snapshotOldAttempts(): Promise<number> {
+  const rows = (await q(`SELECT a.id,a.n,a.qs,l.quiz FROM quiz_attempts a JOIN lessons l ON l.id=a.lesson_id WHERE a.items IS NULL`)).rows;
+  for (const a of rows) await q('UPDATE quiz_attempts SET items=$2 WHERE id=$1', [a.id, JSON.stringify(snapOf(a.quiz, a.qs, a.n))]);
+  return rows.length;
 }
 
 /* ============================== утилиты ============================== */
@@ -192,7 +216,7 @@ export async function primaryEnrollment(userId: number) {
 async function planLessons(userId: number, courseId: number) {
   return (await q(
     `SELECT l.id,l.day,l.sort,l.kind,l.area,l.title_ru,l.title_uz,l.link,l.video_url<>'' AS has_video,jsonb_array_length(l.quiz)::int AS quiz_n,l.pass_score,
-            p.status,p.score,p.done_at,COALESCE(p.extra_tries,0)::int AS extra_tries,
+            p.status,p.score,p.done_at,COALESCE(p.extra_tries,0)::int AS extra_tries,COALESCE((p.answer->>'added_later')::boolean,false) AS added,
             (SELECT count(*)::int FROM quiz_attempts a WHERE a.user_id=$1 AND a.lesson_id=l.id AND a.finished_at IS NOT NULL AND NOT a.passed) AS fails
        FROM lessons l LEFT JOIN lesson_progress p ON p.lesson_id=l.id AND p.user_id=$1
       WHERE l.course_id=$2 AND l.active ORDER BY l.day,l.sort,l.id`, [userId, courseId])).rows;
@@ -238,7 +262,7 @@ export function badgesOf(rows: any[], x: { behind: number; cleared: boolean; rea
   const days = [...new Set(rows.map((r) => r.day))].sort((a, b) => a - b);
   const ofDay = (d: number) => rows.filter((r) => r.day === d);
   const dayDone = (d: number) => ofDay(d).length > 0 && ofDay(d).every(done);
-  const quizzes = (area: string) => rows.filter((r) => r.area === area && (r.kind === 'quiz' || r.kind === 'exam'));
+  const quizzes = (area: string) => rows.filter((r) => r.area === area && (r.kind === 'quiz' || r.kind === 'exam') && !r.added);
   const out: { key: string; got: boolean; at: string | null }[] = [];
   const add = (key: string, got: unknown, at: string | null = null) => out.push({ key, got: !!got, at: got ? at : null });
   add('welcome', days.length && dayDone(days[0]), days.length ? lastAt(ofDay(days[0])) : null);
@@ -267,6 +291,12 @@ export const variantOf = (x: QuizQ | undefined, n: number): QuizQ | undefined =>
   const k = (Math.max(1, n) - 1) % (x.alts.length + 1);
   return k === 0 ? x : { ...x, ...x.alts[k - 1], alts: undefined };
 };
+/** Снимок вопросов попытки: показанный вариант целиком (без запасных вариантов); вопроса нет — null. */
+export const snapOf = (pool: QuizQ[], qs: number[], n: number): (QuizQ | null)[] =>
+  qs.map((qi) => { const v = variantOf(pool[qi], n); if (!v) return null; const { alts: _a, ...x } = v; return x; });
+/** Вопросы попытки: из её снимка (правки урока на попытку не влияют); у старой попытки без снимка — по уроку. */
+export const itemsOf = (a: { qs: number[]; n: number; items?: (QuizQ | null)[] | null }, pool: QuizQ[]): (QuizQ | undefined)[] =>
+  Array.isArray(a.items) && a.items.length === a.qs.length ? a.items.map((x) => x ?? undefined) : a.qs.map((qi) => variantOf(pool[qi], a.n));
 export const QTYPES = ['one', 'multi', 'yesno'] as const;
 const YESNO = { ru: ['Да', 'Нет'], uz: ['Ha', 'Yo‘q'] };
 /** Ответ верный? У «нескольких ответов» — совпадает весь набор, без лишних и пропущенных. */
@@ -552,7 +582,7 @@ export async function trainingRoutes(app: FastifyInstance) {
 
   /** Состояние теста у сотрудника: попытки, пауза, замок после 3 неудач. */
   const quizState = async (uid: number, l: any) => {
-    const at = (await q('SELECT id,n,qs,answers,score,passed,started_at,finished_at FROM quiz_attempts WHERE user_id=$1 AND lesson_id=$2 ORDER BY n', [uid, l.id])).rows;
+    const at = (await q('SELECT id,n,qs,items,answers,score,passed,started_at,finished_at FROM quiz_attempts WHERE user_id=$1 AND lesson_id=$2 ORDER BY n', [uid, l.id])).rows;
     const p = (await q('SELECT status,extra_tries,unlocked_at FROM lesson_progress WHERE user_id=$1 AND lesson_id=$2', [uid, l.id])).rows[0];
     const done = at.filter((a) => a.finished_at);
     const fails = done.filter((a) => !a.passed);
@@ -569,16 +599,20 @@ export async function trainingRoutes(app: FastifyInstance) {
     const locked = !passed && !open && fails.length >= max;
     return { at, done, open, passed, passedAt, fails: fails.length, max, wait, locked };
   };
-  const wrongOf = (l: any, a: any) => (a.qs as number[]).filter((qi, pos) => !rightOf(variantOf((l.quiz as QuizQ[])[qi], a.n), a.answers?.[pos]));
+  /** Позиции вопросов попытки, отвеченных неверно (по снимку попытки). */
+  const wrongPos = (l: any, a: any) => { const it = itemsOf(a, l.quiz); return (a.qs as number[]).map((_, pos) => pos).filter((pos) => !rightOf(it[pos], a.answers?.[pos])); };
+  const wrongOf = (l: any, a: any) => wrongPos(l, a).map((pos) => (a.qs as number[])[pos]);
   /** Что повторить после неудачной попытки: уроки, указанные у вопросов с ошибкой (сами ответы не раскрываются). */
   const reviewOf = async (l: any, a: any) => {
-    const ids = [...new Set(wrongOf(l, a).map((qi) => (l.quiz as QuizQ[])[qi]?.review).filter((x): x is number => !!x))];
+    const it = itemsOf(a, l.quiz);
+    const ids = [...new Set(wrongPos(l, a).map((pos) => it[pos]?.review).filter((x): x is number => !!x))];
     if (!ids.length) return [];
     return (await q(`SELECT id,title_ru,COALESCE(NULLIF(title_uz,''),title_ru) AS title_uz FROM lessons WHERE id = ANY($1::int[]) AND course_id=$2 AND active ORDER BY day,sort,id`, [ids, l.course_id])).rows;
   };
   const newAttempt = async (uid: number, l: any, st: Awaited<ReturnType<typeof quizState>>) => {
     const qs = drawQuestions((l.quiz as unknown[]).length, askOf(l), st.done.map((a) => ({ qs: a.qs, wrong: wrongOf(l, a) })), seedOf(uid, l.id, st.at.length + 1));
-    return (await q(`INSERT INTO quiz_attempts(user_id,lesson_id,n,qs) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING *`, [uid, l.id, st.at.length + 1, qs])).rows[0];
+    const n = st.at.length + 1;
+    return (await q(`INSERT INTO quiz_attempts(user_id,lesson_id,n,qs,items) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING *`, [uid, l.id, n, qs, JSON.stringify(snapOf(l.quiz, qs, n))])).rows[0];
   };
   const stateOut = (st: Awaited<ReturnType<typeof quizState>>) => ({
     attempt: st.open?.n ?? null, fails: st.fails, tries: st.max, wait_until: st.wait, locked: st.locked, passed: st.passed,
@@ -599,24 +633,32 @@ export async function trainingRoutes(app: FastifyInstance) {
     let quiz: any[] = [], qstate: any = null, result: any = null;
     if (isQuiz) {
       let st = await quizState(u.id, l);
-      if (!st.at.length && !st.passed) { await newAttempt(u.id, l, st); st = await quizState(u.id, l); }   // первая попытка — сразу
       const pool = l.quiz as QuizQ[];
+      if (st.open && itemsOf(st.open, pool).some((x) => !x)) {   // старая попытка без снимка, вопрос из неё удалён — та же попытка с новыми вопросами
+        await q('DELETE FROM quiz_attempts WHERE id=$1', [st.open.id]);
+        st = await quizState(u.id, l);
+        await newAttempt(u.id, l, st); st = await quizState(u.id, l);
+      }
+      if (!st.at.length && !st.passed) { await newAttempt(u.id, l, st); st = await quizState(u.id, l); }   // первая попытка — сразу
       const last = st.done[st.done.length - 1];
       if (st.open) {   // идёт попытка: только вопросы и свой выбор, без правильных ответов
-        quiz = (st.open.qs as number[]).map((qi, pos) => {
-          const v: any = quizView(variantOf(pool[qi], st.open.n)!, seedOf(u.id, id, st.open.n, pos));
+        const it = itemsOf(st.open, pool);
+        quiz = (st.open.qs as number[]).map((_qi, pos) => {
+          const v: any = quizView(it[pos]!, seedOf(u.id, id, st.open.n, pos));
           if (st.open.answers?.[pos] !== undefined) v.answered = { choice: st.open.answers[pos] };
           return v;
         });
-      } else if (st.passedAt) {   // сдан: разбор с правильными ответами и пояснениями
-        const a = st.passedAt;
-        quiz = (a.qs as number[]).map((qi, pos) => {
-          const x = variantOf(pool[qi], a.n)!, ch = a.answers?.[pos];
-          return { ...quizView(x, seedOf(u.id, id, a.n, pos)), answered: { choice: ch, correct: rightOf(x, ch), a: x.a, ...(x.t === 'multi' ? { as: x.as } : {}), e_ru: x.e_ru, e_uz: x.e_uz || x.e_ru } };
+      } else if (st.passedAt) {   // сдан: разбор с правильными ответами и пояснениями (вопросы, которых уже нет у старых попыток, пропускаются)
+        const a = st.passedAt, it = itemsOf(a, pool);
+        quiz = (a.qs as number[]).flatMap((_qi, pos) => {
+          const x = it[pos], ch = a.answers?.[pos];
+          if (!x) return [];
+          return [{ ...quizView(x, seedOf(u.id, id, a.n, pos)), answered: { choice: ch, correct: rightOf(x, ch), a: x.a, ...(x.t === 'multi' ? { as: x.as } : {}), e_ru: x.e_ru, e_uz: x.e_uz || x.e_ru } }];
         });
       }
       if (last) {
-        const correct = (last.qs as number[]).filter((qi: number, pos: number) => rightOf(variantOf(pool[qi], last.n), last.answers?.[pos])).length;
+        const lit = itemsOf(last, pool);
+        const correct = (last.qs as number[]).filter((_qi: number, pos: number) => rightOf(lit[pos], last.answers?.[pos])).length;
         result = { score: last.score, passed: last.passed, correct, total: last.qs.length, pass_score: l.pass_score, review: last.passed ? [] : await reviewOf(l, last) };
       }
       qstate = stateOut(st);
@@ -674,7 +716,9 @@ export async function trainingRoutes(app: FastifyInstance) {
     const b = (req.body ?? {}) as { i?: number; choice?: number | number[] };
     const i = num(b.i), qs = st.open.qs as number[];
     if (!(i >= 0 && i < qs.length)) return reply.code(400).send({ error: 'invalid' });
-    const x = variantOf((l.quiz as QuizQ[])[qs[i]], st.open.n)!, n = x.o_ru.length, okK = (k: number) => k >= 0 && k < n;
+    const x = itemsOf(st.open, l.quiz)[i];
+    if (!x) return reply.code(409).send({ error: 'changed' });   // старая попытка без снимка, вопрос удалён — обновите урок
+    const n = x.o_ru.length, okK = (k: number) => k >= 0 && k < n;
     // «несколько ответов» — массив отмеченных вариантов, остальные — один номер
     let choice: number | number[];
     if (x.t === 'multi') {
@@ -699,9 +743,10 @@ export async function trainingRoutes(app: FastifyInstance) {
     if (!l) return;
     const st = await quizState(u.id, l);
     if (!st.open) return reply.code(409).send({ error: st.passed ? 'finished' : 'no_attempt' });
-    const a = st.open, qs = a.qs as number[], pool = l.quiz as QuizQ[];
+    const a = st.open, qs = a.qs as number[], it = itemsOf(a, l.quiz);
     if (qs.some((_, i) => a.answers?.[i] === undefined)) return reply.code(400).send({ error: 'incomplete' });
-    const correct = qs.filter((qi, i) => rightOf(variantOf(pool[qi], a.n), a.answers[i])).length;
+    if (it.some((x) => !x)) return reply.code(409).send({ error: 'changed' });
+    const correct = qs.filter((_qi, i) => rightOf(it[i], a.answers[i])).length;
     const score = Math.round((correct / qs.length) * 100), passed = score >= l.pass_score;
     const fin = await q(`UPDATE quiz_attempts SET score=$2, passed=$3, finished_at=now() WHERE id=$1 AND finished_at IS NULL RETURNING id`, [a.id, score, passed]);
     if (!fin.rows.length) return reply.code(409).send({ error: 'finished' });
@@ -1027,7 +1072,7 @@ export async function trainingRoutes(app: FastifyInstance) {
          SELECT e.user_id,l.id AS lesson_id,l.day,l.title_ru,l.title_uz,l.pass_score,COALESCE(p.extra_tries,0)::int AS extra,
                 (SELECT count(*)::int FROM quiz_attempts a WHERE a.user_id=e.user_id AND a.lesson_id=l.id AND a.finished_at IS NOT NULL AND NOT a.passed) AS fails,
                 (SELECT a.score FROM quiz_attempts a WHERE a.user_id=e.user_id AND a.lesson_id=l.id AND a.finished_at IS NOT NULL ORDER BY a.n DESC LIMIT 1) AS score,
-                (SELECT row_to_json(a) FROM (SELECT a.n,a.qs,a.answers FROM quiz_attempts a WHERE a.user_id=e.user_id AND a.lesson_id=l.id AND a.finished_at IS NOT NULL ORDER BY a.n DESC LIMIT 1) a) AS last,
+                (SELECT row_to_json(a) FROM (SELECT a.n,a.qs,a.items,a.answers FROM quiz_attempts a WHERE a.user_id=e.user_id AND a.lesson_id=l.id AND a.finished_at IS NOT NULL ORDER BY a.n DESC LIMIT 1) a) AS last,
                 l.quiz,l.area
            FROM enrollments e JOIN lessons l ON l.course_id=e.course_id AND l.active AND l.kind IN ('quiz','exam')
            JOIN lesson_progress p ON p.lesson_id=l.id AND p.user_id=e.user_id AND p.status='failed'
@@ -1044,8 +1089,9 @@ export async function trainingRoutes(app: FastifyInstance) {
       locked: locked.map(({ last, quiz, area, extra, ...x }) => {
         // тема, где больше всего ошибок в последней попытке
         const miss = new Map<string, number>();
-        (last?.qs ?? []).forEach((qi: number, pos: number) => {
-          const v = variantOf(quiz[qi], last.n), ar = quiz[qi]?.area ?? area;
+        const it = last ? itemsOf(last, quiz) : [];
+        (last?.qs ?? []).forEach((_qi: number, pos: number) => {
+          const v = it[pos], ar = v?.area ?? area;
           if (v && ar && !rightOf(v, (last.answers ?? {})[pos])) miss.set(ar, (miss.get(ar) ?? 0) + 1);
         });
         const weak = [...miss.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
@@ -1325,6 +1371,7 @@ export async function trainingRoutes(app: FastifyInstance) {
     const l = (await q(
       `INSERT INTO lessons(course_id,day,sort,kind,area,title_ru,title_uz,body_ru,body_uz,video_url,link,quiz,open_q,pass_score,active,ask,blocks) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
       [cid, f.day, sort, f.kind, f.area, f.title_ru, f.title_uz, f.body_ru, f.body_uz, f.video, f.link, JSON.stringify(f.quiz), JSON.stringify(f.open_q), f.pass, f.active, f.ask, JSON.stringify(f.blocks)])).rows[0];
+    await creditPassedDay(l.id);
     await audit(req, 'training_lesson_add', String(l.id));
     return { lesson: l };
   });
@@ -1339,6 +1386,7 @@ export async function trainingRoutes(app: FastifyInstance) {
     if (b.sort !== undefined && num(b.sort) >= 0) sort = num(b.sort);
     await q(`UPDATE lessons SET day=$2,sort=$3,kind=$4,area=$5,title_ru=$6,title_uz=$7,body_ru=$8,body_uz=$9,video_url=$10,link=$11,quiz=$12,open_q=$13,pass_score=$14,active=$15,ask=$16,blocks=$17 WHERE id=$1`,
       [id, f.day, sort, f.kind, f.area, f.title_ru, f.title_uz, f.body_ru, f.body_uz, f.video, f.link, JSON.stringify(f.quiz), JSON.stringify(f.open_q), f.pass, f.active, f.ask, JSON.stringify(f.blocks)]);
+    if (f.day !== base.day || (f.active && !base.active)) await creditPassedDay(id);   // перенесён в прошлый день или снова включён
     await audit(req, 'training_lesson_edit', String(id));
     return { ok: true };
   });

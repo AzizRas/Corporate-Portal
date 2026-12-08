@@ -27,9 +27,9 @@
     {#each d.lessons as l}
       <li>
         <a class="trd-l {st(l)}" class:nx={l.id === nextId} href={d.locked ? undefined : `#/training/lesson/${l.id}`} aria-disabled={d.locked}>
-          <span class="trd-li" aria-hidden="true"><Icon name={l.status === 'done' ? 'check' : KIND_SVG[l.kind] ?? 'news'} /></span>
+          <span class="trd-li" aria-hidden="true"><Icon name={l.status === 'done' && !l.added ? 'check' : KIND_SVG[l.kind] ?? 'news'} /></span>
           <span class="trd-lt"><b>{lf(l, 'title')}</b>
-            <small>{tkind(l.kind)}{#if l.status === 'done' && l.score != null}{' · '}{l.score}%{/if}{' · '}{l.id === nextId ? tt('next_mark') : stText(l.status)}</small></span>
+            <small>{tkind(l.kind)}{#if l.status === 'done' && l.score != null}{' · '}{l.score}%{/if}{' · '}{l.id === nextId ? tt('next_mark') : l.added ? tt('added_later') : stText(l.status)}</small></span>
           {#if l.id === nextId}<span class="trd-go" aria-hidden="true"><Icon name="chev" /></span>{/if}
         </a>
       </li>

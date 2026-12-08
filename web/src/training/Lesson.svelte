@@ -55,7 +55,7 @@
     if (picked[i] !== undefined || busy) return;
     busy = true;
     try { const r = await api.post(`/api/training/lessons/${id}/answer`, { i, choice: k }); picked[i] = r.choice; if (i < L.quiz.length - 1) setTimeout(() => { if (cur === i) cur = i + 1; }, 350); }
-    catch (e) { err = e instanceof ApiError && e.code === 'finished' ? '' : tt('error'); }
+    catch (e) { if (e instanceof ApiError && e.code === 'changed') await load(); else err = e instanceof ApiError && e.code === 'finished' ? '' : tt('error'); }
     finally { busy = false; }
   }
   async function finish() {
