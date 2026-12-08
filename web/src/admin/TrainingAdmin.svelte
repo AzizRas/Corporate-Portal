@@ -121,7 +121,7 @@
         {#if ov.can_author}<button class="btn grad sm" onclick={() => (newTitle = '')}>+ Новый курс</button>{/if}
       </div>
       <div class="tra-courses">
-        {#each mode === 'courses' ? ov.courses.filter((c: any) => c.created_by === ov.me) : ov.courses as c (c.id)}
+        {#each mode === 'courses' && !ov.is_admin ? ov.courses.filter((c: any) => c.created_by === ov.me) : ov.courses as c (c.id)}
           <button class="card tra-cc" onclick={() => (courseId = c.id)}>
             <span class="tr-i lg c-{c.color ?? 'cyan'}" aria-hidden="true"><Icon name={c.icon ?? 'training'} /></span>
             <span class="tra-cc-t"><b>{c.title_ru}</b>

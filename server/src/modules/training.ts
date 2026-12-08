@@ -998,7 +998,7 @@ export async function trainingRoutes(app: FastifyInstance) {
   const goodVideo = (s: string) => !s || /^https?:\/\//i.test(s);
 
   app.get(A, adm, async (req) => ({
-    ai: aiEnabled(), ai_limit: AI_DAILY_LIMIT, model: trainModel(), can_author: canAuthor(req.user!), me: req.user!.id,
+    ai: aiEnabled(), ai_limit: AI_DAILY_LIMIT, model: trainModel(), can_author: canAuthor(req.user!), is_admin: req.user!.roles.includes('admin'), me: req.user!.id,
     courses: (await q(`SELECT c.*,(SELECT count(*) FROM lessons l WHERE l.course_id=c.id)::int AS lessons,(SELECT count(*) FROM enrollments e WHERE e.course_id=c.id)::int AS enrolled FROM courses c ORDER BY c.id`)).rows,
   }));
 
