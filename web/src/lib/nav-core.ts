@@ -28,7 +28,7 @@ export interface HubDef { id: string; icon: string; items: string[] }
 export const HUBS: HubDef[] = [
   { id: 'home', icon: 'home', items: ['today', 'inbox'] },
   { id: 'chat', icon: 'chat', items: ['chat'] },
-  { id: 'team', icon: 'team', items: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire'] },
+  { id: 'team', icon: 'team', items: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_courses', 'team_growth', 'team_tasks', 'team_hire'] },
   { id: 'work', icon: 'briefcase', items: ['schedule', 'requests', 'pay'] },
   { id: 'learn', icon: 'training', items: ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school'] },
   { id: 'grow', icon: 'growth', items: ['path', 'talks', 'reviews', 'self', 'advisor'] },
@@ -69,7 +69,7 @@ export const TAB_ITEMS: Record<string, string[]> = {
   home: ['today', 'inbox'], chat: ['chat'], schedule: ['schedule'], start: ['start'], inbox: ['inbox'], people: ['people'],
   news: ['news'], kb: ['kb'], help: ['help'],
   learn: ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school'],
-  team: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire'],
+  team: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_courses', 'team_growth', 'team_tasks', 'team_hire'],
   manage: ADMIN_HUBS.flatMap((h) => h.items),
 };
 /** Основные вкладки персоны в порядке показа (§3.6). */
@@ -186,6 +186,7 @@ const RULES: Record<string, (c: VisCtx) => boolean> = {
   team_schedule: (c) => inner(c) && c.hasTeam,
   team_newbies: (c) => inner(c) && (c.hasTeam || c.own('senior', 'mentor')),     // старший — рекомендует допуск по своему узлу, наставник — видит своих подопечных
   team_learning: (c) => inner(c) && c.hasTeam,
+  team_courses: (c) => inner(c) && c.hasTeam && c.own('head'),   // конструктор курсов руководителя отдела: курсы для своей ветки структуры
   team_growth: (c) => inner(c) && c.hasTeam,
   team_tasks: (c) => inner(c) && c.hasTeam,
   team_hire: (c) => inner(c) && c.own('hr', 'head', 'admin'),

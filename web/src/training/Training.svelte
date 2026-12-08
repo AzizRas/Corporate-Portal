@@ -8,6 +8,7 @@
   import Plan from './Plan.svelte';
   import Courses from './Courses.svelte';
   import Course from './Course.svelte';
+  import CoursePage from './CoursePage.svelte';
   import Badges from './Badges.svelte';
   import Pulse from './Pulse.svelte';
   import Reference from './Reference.svelte';
@@ -16,7 +17,7 @@
   import Ready from './Ready.svelte';
   import './training.css';
 
-  // маршруты: #/training («Мой старт» у стажёра), #/training/courses («Курсы» сотрудника на линии), #/training/course (дни курса), #/training/badges (значки), #/training/pulse (пульс-опрос), #/training/reference (справочник),
+  // маршруты: #/training («Мой старт» у стажёра), #/training/courses («Курсы» сотрудника на линии), #/training/course[/<id>] (дни курса), #/training/badges (значки), #/training/pulse (пульс-опрос), #/training/reference (справочник),
   // #/training/lesson/<id>, #/training/trainer, #/training/ready;
   // #/training/team переехал в «Мою команду» (REDIRECTS). Вкладки раздела «Обучение» рисует HubTabs, своих рядов вкладок у страницы нет.
   const parts = $derived(app.route.split('?')[0].split('/').filter(Boolean).slice(1).map(decodeURIComponent));
@@ -39,7 +40,9 @@
   {:else if sec === 'trainer'}<Trainer />
   {:else if sec === 'ready'}<Ready />
   {:else if sec === 'courses'}<Courses />
-  {:else if sec === 'course'}<Course />
+  {:else if sec === 'course'}
+    <!-- #/training/course — план стажёра; #/training/course/<id> — любой курс (свой план стажёра открывается прежней страницей) -->
+    {#if parts[1] && !(T.me.enrolled && Number(parts[1]) === T.me.course?.id)}{#key parts[1]}<CoursePage id={Number(parts[1])} />{/key}{:else}<Course />{/if}
   {:else if sec === 'badges'}<Badges />
   {:else if sec === 'pulse'}<Pulse />
   {:else if sec === 'reference'}<Reference />

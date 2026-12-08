@@ -400,7 +400,7 @@ test('админка: права и CRUD уроков, перестановка,
   const op1 = await login('op1'), dil = await login('dilnoza'), hr = await login('hr'), editor = await login('editor');
   assert.equal((await get(op1, '/api/admin/training')).statusCode, 403);
   assert.equal((await get(dil, '/api/admin/training')).statusCode, 403);
-  assert.equal((await send(op1, 'POST', '/api/admin/training/courses', { title_ru: 'x' })).statusCode, 403);
+  assert.equal((await send(op1, 'POST', '/api/admin/training/builder/courses', { title_ru: 'x' })).statusCode, 403);
   assert.equal((await get(hr, '/api/admin/training')).statusCode, 200);
   const ov = (await get(editor, '/api/admin/training')).json();
   assert.equal(ov.ai, false);
@@ -443,7 +443,7 @@ test('админка: права и CRUD уроков, перестановка,
   assert.equal((await send(hr, 'POST', `/api/admin/training/courses/${cid}/restore-defaults`)).json().lessons, 0);
   // курс по умолчанию нельзя удалить; свой курс — можно
   assert.equal((await send(hr, 'DELETE', `/api/admin/training/courses/${cid}`)).statusCode, 409);
-  const c2 = (await send(hr, 'POST', '/api/admin/training/courses', { title_ru: 'Курс 2' })).json().course;
+  const c2 = (await send(await login('admin', 'admin-test-1'), 'POST', '/api/admin/training/builder/courses', { title_ru: 'Курс 2' })).json().course;
   assert.equal((await send(hr, 'DELETE', `/api/admin/training/courses/${c2.id}`)).statusCode, 200);
 });
 

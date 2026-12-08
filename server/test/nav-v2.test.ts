@@ -58,7 +58,7 @@ test('A1 «Реестр»: 7 разделов в фиксированном по
   assert.deepEqual(nav.ADMIN_HUBS.map((h: any) => h.id), ['m_staff', 'm_hire', 'm_talent', 'm_learn', 'm_content', 'm_pay', 'm_system']);
   assert.deepEqual(nav.UTIL, ['profile', 'settings', 'help']);
   assert.deepEqual(nav.HUBS.find((h: any) => h.id === 'learn').items, ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school']);
-  assert.deepEqual(nav.HUBS.find((h: any) => h.id === 'team').items, ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire']);
+  assert.deepEqual(nav.HUBS.find((h: any) => h.id === 'team').items, ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_courses', 'team_growth', 'team_tasks', 'team_hire']);
   const bad: string[] = [];
   for (const f of walk(dirOf(webUrl('src/'))).filter((x) => /\.(svelte|ts)$/.test(x))) {
     const s = fs.readFileSync(f, 'utf8');
@@ -159,6 +159,8 @@ test('A1 «Меню по персонам»: руководитель — 7 ра
   assert.deepEqual(Object.keys(lead), ['home', 'chat', 'team', 'work', 'learn', 'grow', 'company']);
   assert.deepEqual(lead.team, ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks']);
   assert.deepEqual(tabsOf(user(['employee','head'])).team,['team_hire']);
+  assert.ok(tabsOf(user(['employee', 'manager', 'head'], { team_nodes: 2 })).team.includes('team_courses'), 'руководитель отдела с командой — «Курсы отдела»');
+  assert.ok(!tabsOf(FIX.lead).team.includes('team_courses'), 'супервайзер курсы не создаёт');
   assert.deepEqual(lead.learn, ['courses', 'reference', 'trainer', 'tests', 'library', 'lead_school']);
   for (const who of [FIX.senior, FIX.mentor]) {
     const t = tabsOf(who);
@@ -461,7 +463,7 @@ test('A4 «Роутер»: каждый новый адрес из §3.8.В им
     ['/inbox', /head === 'inbox'/], ['/requests', /head === 'requests'/], ['/training/lead', /head === 'training' && parts\[1\] === 'lead'/],
     ['/growth/self', /head === 'growth' && parts\[1\] === 'self'/], ['/surveys', /head === 'surveys'/],
     ['/people, /people/:id', /head === 'people'/], ['/chat/:id/info', /parts\[2\] === 'info'/],
-    ['/team/schedule', /parts\[1\] === 'schedule'/], ['/team/newbies', /parts\[1\] === 'newbies'/], ['/team/learning', /parts\[1\] === 'learning'/],
+    ['/team/schedule', /parts\[1\] === 'schedule'/], ['/team/newbies', /parts\[1\] === 'newbies'/], ['/team/learning', /parts\[1\] === 'learning'/], ['/team/courses', /parts\[1\] === 'courses'/],
     ['/team/growth', /parts\[1\] === 'growth'/], ['/team/tasks', /parts\[1\] === 'tasks'/], ['/team/hire', /parts\[1\] === 'hire'/],
     ['/admin/org', /parts\[1\] === 'org'/], ['/admin/onboarding', /parts\[1\] === 'onboarding'/], ['/admin/offboarding', /parts\[1\] === 'offboarding'/],
     ['/admin/analytics', /parts\[1\] === 'analytics'/], ['/admin/leaves', /parts\[1\] === 'leaves'/], ['/admin/reviews', /parts\[1\] === 'reviews'/],
@@ -972,7 +974,7 @@ test('E1 «Словари»: у каждого раздела, вкладки, �
   for (const u of nav.UTIL) keys.push(`i2_${u}`);
   for (const t of [...Object.keys(nav.TAB_ITEMS), 'more']) keys.push(`mt_${t}`);
   keys.push('am_enter', 'am_back', 'ut_profile_settings', 'ut_help', 'ut_logout', 'na_title', 'na_text', 'na_home', 'no_node');
-  assert.equal(keys.length, 109, 'разделы (7 × 2) + вкладки (30) + группы «Управления» (7) + их вкладки (33) + утилиты (3) + панель телефона (13) + 9 общих ключей');
+  assert.equal(keys.length, 110, 'разделы (7 × 2) + вкладки (31) + группы «Управления» (7) + их вкладки (33) + утилиты (3) + панель телефона (13) + 9 общих ключей');
   assert.deepEqual(keys.filter((k) => !d.ru[k] || !d.uz[k]), [], 'нет ключа в блоке ru или uz');
   assert.deepEqual(keys.filter((k) => /[А-Яа-яЁё]/.test(d.uz[k])), [], 'узбекский — латиница, без кириллицы');
   assert.deepEqual(keys.filter((k) => /[A-Za-z]/.test(d.ru[k].replace(/KPI|9-box|Jev|HR/g, ''))), [], 'русские подписи без латиницы (кроме KPI, 9-box, Jev, HR)');
@@ -996,7 +998,7 @@ test('E1 «Словари»: у каждого раздела, вкладки, �
 test('E1 «Словари»: запрещённые слова не называют ни раздел, ни вкладку, ни группу, ни вкладку нижней панели; «O‘qitish» нигде в словарях меню', () => {
   const src = web('lib/w18n.ts'), d = dictOf(src);
   const family = (blk: Record<string, string>) => Object.keys(blk).filter(menuKey);
-  assert.equal(family(d.ru).length, 100, 'n2_ 7 + hs_ 7 + i2_ 33 + ai_ 33 + m_ 7 + mt_ 13'); assert.equal(family(d.uz).length, 100);
+  assert.equal(family(d.ru).length, 101, 'n2_ 7 + hs_ 7 + i2_ 34 + ai_ 33 + m_ 7 + mt_ 13'); assert.equal(family(d.uz).length, 101);
   assert.deepEqual(family(d.ru).filter((k) => RETIRED_RU.includes(d.ru[k])), [], 'ru: старое название среди подписей меню');
   assert.deepEqual(family(d.uz).filter((k) => RETIRED_UZ.includes(d.uz[k])), [], 'uz: старое название среди подписей меню');
   assert.deepEqual(family(d.ru).filter((k) => /ЧАВО|Админк|ИИ-наставник|Очередь вопросов|Помощник руководителя|Развити|Сводк/.test(d.ru[k])), [], 'ru: старое название внутри подписи');
