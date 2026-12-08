@@ -169,3 +169,11 @@ test('B3 карточка сотрудника: место в структуре
   const bot = (await pool.query(`SELECT id FROM users WHERE login='bot1'`)).rows[0].id;
   assert.equal((await send(a, 'PATCH', `/api/admin/users/${bot}`, { active: false })).statusCode, 200);
 });
+
+test('«Новый сотрудник» у админа: роли выбираются в форме; «Сотрудник» / «Новичок» — по типу', async () => {
+  const a = await adm(), node = await grp();
+  const s = (await send(a, 'POST', '/api/admin/onboard', { name: 'С Ролями', login: 'with.roles', node_id: node, employment: 'staff', roles: ['editor', 'manager', 'newbie', 'нет_такой'] })).json();
+  assert.deepEqual((await pool.query(`SELECT role FROM user_roles WHERE user_id=$1 ORDER BY role`, [s.user_id])).rows.map((x) => x.role), ['editor', 'employee', 'manager']);
+  const i = (await send(a, 'POST', '/api/admin/onboard', { name: 'Стажёр Ролей', login: 'intern.roles', node_id: node, employment: 'intern', roles: ['employee'] })).json();
+  assert.deepEqual((await pool.query(`SELECT role FROM user_roles WHERE user_id=$1 ORDER BY role`, [i.user_id])).rows.map((x) => x.role), ['newbie']);
+});
