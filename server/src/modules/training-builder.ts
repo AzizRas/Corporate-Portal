@@ -99,7 +99,8 @@ export async function trainingBuilderRoutes(app: FastifyInstance) {
   app.get(`${A}/builder/templates`, author, async () => ({
     templates: (await q(
       `SELECT c.id,c.title_ru,c.title_uz,c.descr_ru,c.icon,c.color,c.is_default,c.is_template,u.name AS author,
-              count(l.id)::int AS lessons, count(DISTINCT l.day)::int AS days, COALESCE(sum(jsonb_array_length(l.quiz)),0)::int AS questions
+              count(l.id)::int AS lessons, count(DISTINCT l.day)::int AS days,
+              (SELECT count(DISTINCT x->>'q_ru') FROM lessons l2, jsonb_array_elements(l2.quiz) x WHERE l2.course_id=c.id AND l2.active)::int AS questions
          FROM courses c LEFT JOIN lessons l ON l.course_id=c.id AND l.active LEFT JOIN users u ON u.id=c.created_by
         WHERE c.active AND (c.is_template OR c.is_default)
         GROUP BY c.id,u.name ORDER BY c.is_default DESC, c.title_ru`)).rows,

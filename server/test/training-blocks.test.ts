@@ -146,6 +146,7 @@ test('шаблоны: курс отмечается шаблоном, новый
   assert.equal((await get(op1, `${B}/templates`)).statusCode, 403);
   let list = (await get(adm, `${B}/templates`)).json().templates;
   assert.ok(list[0].is_default, 'программа стажёра — первой, рекомендуемой');
+  assert.equal(list[0].questions, 96, 'вопросы без повторов (экзамен берёт их из уроков)');
   assert.ok(!list.some((t: any) => t.id === src.id));
   const defId = list[0].id;
   assert.equal((await send(head, "POST", `${B}/courses/${defId}/template`, { on: false })).statusCode, 403, "чужой курс");

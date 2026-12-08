@@ -54,10 +54,11 @@ async function passQuiz(who: any, key: string, wrong = 0) {
   const les = (await get(who, `/api/training/lessons/${id}`)).json();
   const uidOf = (await pool.query(`SELECT user_id FROM quiz_attempts WHERE lesson_id=$1 AND finished_at IS NULL ORDER BY id DESC LIMIT 1`, [id])).rows[0].user_id;
   const att = (await pool.query(`SELECT qs FROM quiz_attempts WHERE lesson_id=$1 AND user_id=$2 AND finished_at IS NULL`, [id, uidOf])).rows[0];
-  const db = (await pool.query('SELECT quiz FROM lessons WHERE id=$1', [id])).rows[0].quiz as { a: number; o_ru: string[] }[];
+  const db = (await pool.query('SELECT quiz FROM lessons WHERE id=$1', [id])).rows[0].quiz as { t?: string; a: number; as?: number[]; o_ru: string[] }[];
   for (const [i, qi] of (att.qs as number[]).entries()) {
     const x = db[qi];
-    const choice = i < wrong ? (x.a + 1) % x.o_ru.length : x.a;
+    // «несколько ответов» — весь набор; ошибка — набор без одного верного
+    const choice = x.t === 'multi' ? (i < wrong ? x.as!.slice(1) : x.as) : i < wrong ? (x.a + 1) % x.o_ru.length : x.a;
     const r = await send(who, 'POST', `/api/training/lessons/${id}/answer`, { i, choice });
     assert.equal(r.statusCode, 200);
     assert.equal(r.json().correct, undefined, 'верно или нет — не сообщаем до конца');
@@ -171,7 +172,7 @@ test('урок: чтение до конца, тест без подсказок
 
 test('3 неудачные попытки → тест закрыт, наставник разрешает ещё одну; вопрос с ошибкой заменяется', async () => {
   const id = await lessonId('d1_quiz');
-  // запас: 5 вопросов, в попытке 3 — есть чем заменить
+  // запас банка больше, чем в попытке (3) — есть чем заменить
   await pool.query(`UPDATE lessons SET ask=3 WHERE id=$1`, [id]);
   await createUser({ login: 'tq1', name: 'Тест Попыток', roles: ['employee', 'newbie'], password: 'demo12345', dept: 'call', position: 'Оператор' });
   const who = await login('tq1'), me1 = await uid('tq1');
@@ -208,7 +209,7 @@ test('3 неудачные попытки → тест закрыт, наста�
   assert.equal((await send(who, 'POST', `/api/training/lessons/${id}/retry`)).statusCode, 200, 'после разрешения — без паузы');
   const fin = (await passQuiz(who, 'd1_quiz', 0)).json();
   assert.equal(fin.passed, true);
-  await pool.query(`UPDATE lessons SET ask=NULL WHERE id=$1`, [id]);
+  await pool.query(`UPDATE lessons SET ask=5 WHERE id=$1`, [id]);   // как в программе стажёра
 });
 
 test('ИИ-проверка без ключа: готовые вопросы и сверка по ключевым словам', async () => {
@@ -573,4 +574,30 @@ test('справочник: только мои курсы, поиск по ос
   assert.ok(scripts.length > 0 && scripts.every((s: any) => s.text), 'скрипт можно скопировать');
   const ed = (await get(await login('editor'), '/api/training/reference')).json();   // не записан на курсы — уроков нет
   assert.equal(ed.items.filter((i: any) => i.type === 'lesson').length, 0);
+});
+
+test('банк v2: 96 вопросов, «сколько в попытке» и «что повторить»; старый курс дописывается без перестановки', async () => {
+  const cid = (await pool.query('SELECT id FROM courses WHERE is_default')).rows[0].id;
+  const ls = (await pool.query('SELECT id,seed_key,quiz,ask FROM lessons WHERE course_id=$1', [cid])).rows;
+  const all = new Set(ls.flatMap((l) => (l.quiz as any[]).map((x) => x.q_ru)));
+  assert.equal(all.size, 96, 'как в макете: 96 вопросов');
+  const by = (k: string) => ls.find((l) => l.seed_key === k)!;
+  assert.equal(by('d1_quiz').ask, 5); assert.equal(by('d10_exam').ask, 10); assert.equal(by('d9_quiz').ask, null, 'тренажёр помощника — все 13');
+  const gas = (by('d2_quiz').quiz as any[]).find((x) => x.t === 'multi');
+  assert.ok(gas, 'есть вопросы «несколько ответов»'); assert.equal(gas.review, by('d2_safety').id); assert.equal(gas.area, 'safety');
+  assert.ok((by('d3_quiz').quiz as any[]).some((x) => x.t === 'yesno'));
+  assert.ok(ls.every((l) => (l.quiz as any[]).every((x) => !('rv' in x))), 'служебный ключ урока не остаётся в банке');
+  for (const l of ls) for (const x of l.quiz as any[]) if (x.t === 'multi') assert.ok(x.as.length >= 2 && x.as.every((i: number) => i < x.o_ru.length));
+
+  // курс, засеянный до v2: 5 вопросов в старом порядке, без ask — обновление дописывает в конец
+  const d1 = by('d1_quiz'), old = (d1.quiz as any[]).slice(0, 5).map(({ review, area, ...x }) => x);
+  await pool.query(`UPDATE lessons SET quiz=$2, ask=NULL WHERE id=$1`, [d1.id, JSON.stringify(old)]);
+  await pool.query(`DELETE FROM settings WHERE key='training_bank_v2'`);
+  const { upgradeSeedBank } = await import('../src/modules/training.js');
+  assert.equal(await upgradeSeedBank(), 12);
+  const now = (await pool.query('SELECT quiz,ask FROM lessons WHERE id=$1', [d1.id])).rows[0];
+  assert.equal(now.quiz.length, 17); assert.equal(now.ask, 5);
+  assert.deepEqual(now.quiz.slice(0, 5).map((x: any) => x.q_ru), old.map((x: any) => x.q_ru), 'номера прежних вопросов не сдвинулись');
+  assert.ok(now.quiz[0].review, 'старым вопросам добавлен урок «что повторить»');
+  assert.equal(await upgradeSeedBank(), 0, 'один раз');
 });
