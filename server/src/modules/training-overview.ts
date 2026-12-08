@@ -1,8 +1,9 @@
-// «Обучение — обзор» для HR (макет Dashboard): показатели стажировки, воронка, сложные вопросы, «нужно внимание»,
-// группы и курсы. Фильтры: подразделение (вся ветка) и период (30 или 90 дней). Только HR и администратор.
+// Обзор обучения для руководителя («Моя команда → Обучение»): показатели стажировки, «нужно внимание», по группам,
+// «Где чаще ошибаются». Видит только свою ветку структуры (руководитель группы — группу, отдела — отдел); администратор — всю компанию.
+// HR этот экран не нужен: стажёрами занимаются руководители. Фильтры: узел внутри своей ветки и период (30 или 90 дней).
 import type { FastifyInstance } from 'fastify';
 import { q } from '../db.js';
-import { requireRole } from '../auth.js';
+import { requireAuth } from '../auth.js';
 import { tzDate } from '../settings.js';
 import { planDayOn } from '../internship.js';
 import { orgNodes, subtreeIds } from '../org-core.js';
@@ -13,13 +14,17 @@ const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.le
 const round1 = (x: number | null) => (x == null ? null : Math.round(x * 10) / 10);
 
 export async function trainingOverviewRoutes(app: FastifyInstance) {
-  app.get('/api/admin/training/overview', { preHandler: requireRole('hr') }, async (req) => {
+  app.get('/api/training/team/overview', { preHandler: requireAuth }, async (req, reply) => {
+    const u = req.user!, admin = u.roles.includes('admin');
+    if (!admin && !u.branch_nodes.length) return reply.code(403).send({ error: 'forbidden' });
     const qs = req.query as { node?: string; days?: string };
     const days = qs.days === '90' ? 90 : 30, since = new Date(Date.now() - days * DAY), today = tzDate();
     const all = await orgNodes();
+    const branch = admin ? null : u.branch_nodes;                 // своя ветка (с вложенными узлами и делегированием)
     const nodeId = Number(qs.node) || null;
-    const scope = nodeId && all.some((n) => n.id === nodeId) ? subtreeIds(all, nodeId) : null;
-    const nodes = all.filter((n) => !n.archived && (n.kind === 'dept' || n.kind === 'subdept' || n.kind === 'group'))
+    const sub = nodeId && all.some((n) => n.id === nodeId) ? subtreeIds(all, nodeId).filter((id) => !branch || branch.includes(id)) : [];
+    const scope = sub.length ? sub : branch;
+    const nodes = all.filter((n) => !n.archived && (!branch || branch.includes(n.id)) && (n.kind === 'dept' || n.kind === 'subdept' || n.kind === 'group'))
       .map((n) => ({ id: n.id, parent_id: n.parent_id, kind: n.kind, name_ru: n.name_ru, name_uz: n.name_uz }));
     const inScope = `u.active AND NOT u.is_system AND ($1::int[] IS NULL OR u.node_id = ANY($1::int[]))`;
 
@@ -138,7 +143,9 @@ export async function trainingOverviewRoutes(app: FastifyInstance) {
         GROUP BY c.id ORDER BY c.is_default DESC, count(e.id) DESC, c.title_ru`, [scope, today])).rows;
 
     return {
-      days, node: scope ? nodeId : null, nodes,
+      days, node: sub.length ? nodeId : null, nodes,
+      // разбор по группам и сложным вопросам — руководителю отдела (в ветке несколько узлов) и администратору
+      deep: admin || u.roles.includes('head') || nodes.length > 1,
       kpi: {
         learning: active.length, on_plan: active.filter((r) => r.p.behind === 0).length, behind: active.filter((r) => r.p.behind >= 2).length,
         upcoming: learning.length - active.length,

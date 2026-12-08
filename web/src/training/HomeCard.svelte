@@ -1,12 +1,12 @@
 <script lang="ts">
   // Карточка «Обучение» на главной: стажёр — день плана и следующий урок; сотрудник — обязательные курсы;
-  // наставник — его стажёры; HR — вся компания. Нечего показать — карточки нет.
+  // наставник — его стажёры; руководитель отдела — стажёры своей ветки. Нечего показать — карточки нет.
   import { api } from '../lib/api';
   import { fmtDate } from '../lib/format';
   import { tt, lf } from './tr18n';
   let d: any = $state(null);
   api.get('/api/training/home').then((r) => (d = r)).catch(() => {});
-  const I = $derived(d?.intern), R = $derived(d?.required), M = $derived(d?.mentor), H = $derived(d?.hr);
+  const I = $derived(d?.intern), R = $derived(d?.required), M = $derived(d?.mentor), L = $derived(d?.lead);
 </script>
 
 {#if I}
@@ -39,15 +39,15 @@
     <p class="trh-go">{tt('hm_open')} →</p>
   </a>
 {/if}
-{#if H}
-  <a class="card hl trh" href="#/admin/training">
-    <div class="card-head"><h3>{tt('hm_hr')}</h3>{#if H.upcoming}<span class="aside">{tt('hm_upcoming', { n: H.upcoming })}</span>{/if}</div>
+{#if L}
+  <a class="card hl trh" href="#/team/newbies">
+    <div class="card-head"><h3>{tt('hm_hr')}</h3>{#if L.upcoming}<span class="aside">{tt('hm_upcoming', { n: L.upcoming })}</span>{/if}</div>
     <div class="trh-nums">
-      <span><b>{H.learning}</b><i>{tt('hm_learning')}</i></span>
-      <span class:warn={H.behind}><b>{H.behind}</b><i>{tt('hm_behind')}</i></span>
-      <span class:hot={H.attention}><b>{H.attention}</b><i>{tt('hm_attention')}</i></span>
+      <span><b>{L.learning}</b><i>{tt('hm_learning')}</i></span>
+      <span class:warn={L.behind}><b>{L.behind}</b><i>{tt('hm_behind')}</i></span>
+      <span class:hot={L.attention}><b>{L.attention}</b><i>{tt('hm_attention')}</i></span>
     </div>
-    <p class="trh-go">{tt('hm_overview')} →</p>
+    <p class="trh-go">{tt('hm_open')} →</p>
   </a>
 {/if}
 

@@ -1,8 +1,8 @@
 // Карточка «Обучение» на главной: у каждого своё — стажёр (день плана, следующий урок, пульс-опрос), сотрудник (обязательные курсы),
-// наставник (мои стажёры: нужно решение, отстают), HR (на обучении, отстают, нужно внимание). Пусто — карточки нет.
+// наставник (мои стажёры: нужно решение, отстают), руководитель отдела (стажёры его ветки). HR карточки не получает. Пусто — карточки нет.
 import type { FastifyInstance } from 'fastify';
 import { q } from '../db.js';
-import { hasRole, requireAuth } from '../auth.js';
+import { requireAuth } from '../auth.js';
 import { tzDate } from '../settings.js';
 import { planDayOn } from '../internship.js';
 import { pulseDaysOf } from '../training-stages.js';
@@ -82,11 +82,14 @@ export async function trainingHomeRoutes(app: FastifyInstance) {
       out.mentor = { ...s, total: mine.length, decide: mine.filter((r) => r.locked || r.ready).length };
     }
 
-    /* HR: вся компания */
-    if (hasRole(u, 'hr')) {
-      const all = (await q(INTERNS_SQL)).rows;
-      const s = summarize(all, today);
-      out.hr = { ...s, attention: all.filter((r) => today >= r.start && (r.behind || r.pulse_low || r.note === 'risk' || r.note === 'help')).length };
+    /* руководитель (отдела или группы, где он не наставник): стажёры его ветки структуры */
+    if (u.branch_nodes.length) {
+      const all = (await q(`${INTERNS_SQL} AND u.node_id = ANY($1::int[]) AND u.id<>$2 AND e.mentor_id IS DISTINCT FROM $2`, [u.branch_nodes, u.id])).rows;
+      if (all.length) {
+        const s = summarize(all, today);
+        out.lead = { ...s, decide: all.filter((r) => r.locked || r.ready).length,
+          attention: all.filter((r) => today >= r.start && (r.behind || r.pulse_low || r.note === 'risk' || r.note === 'help')).length };
+      }
     }
     return out;
   });

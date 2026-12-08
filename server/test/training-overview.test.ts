@@ -42,12 +42,12 @@ const send = (who: any, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string
 const uid = async (l: string) => (await pool.query(`SELECT id FROM users WHERE login=$1`, [l])).rows[0].id as number;
 
 
-const O = '/api/admin/training/overview';
+const O = '/api/training/team/overview';
 
-test('обзор обучения: только HR и админ; показатели, воронка, сложные вопросы, «нужно внимание», группы, курсы, фильтр', async () => {
-  const hr = await login('hr'), op1 = await login('op1'), rus = await login('rustam');
+test('обзор обучения: руководителю по своей ветке (отдел — с разбором по группам и вопросам), HR и сотруднику — нет', async () => {
+  const hr = await login('hr'), op1 = await login('op1'), rus = await login('rustam'), head = await login('head'), adm = await login('admin', 'admin-test-1');
   assert.equal((await get(op1, O)).statusCode, 403);
-  assert.equal((await get(rus, O)).statusCode, 403, 'руководитель — свой экран «Мои стажёры»');
+  assert.equal((await get(hr, O)).statusCode, 403, 'HR обзор не нужен: стажёрами занимаются руководители');
   const ids: Record<string, number> = {};
   for (const l of ['op1', 'op2', 'op3', 'op4']) ids[l] = await uid(l);
   const en = async (l: string) => (await pool.query(`SELECT e.id FROM enrollments e JOIN courses c ON c.id=e.course_id AND c.is_default WHERE e.user_id=$1`, [ids[l]])).rows[0].id;
@@ -64,7 +64,8 @@ test('обзор обучения: только HR и админ; показат
       [ids[l], d2.id, JSON.stringify({ 0: wrong })]);
   await pool.query(`INSERT INTO quiz_attempts(user_id,lesson_id,n,qs,answers,score,passed,finished_at) VALUES($1,$2,2,'{1}','{}',100,true,now())`, [ids.op1, d2.id]);
 
-  const r = (await get(hr, O)).json();
+  const r = (await get(head, O)).json();
+  assert.equal(r.deep, true, 'руководитель отдела видит разбор');
   assert.equal(r.days, 30);
   assert.equal(r.kpi.cleared, 1); assert.ok(r.kpi.to_clear > 0); assert.equal(r.kpi.plan_days, 10);
   assert.ok(r.kpi.learning >= 3); assert.ok(r.kpi.behind >= 1);
@@ -80,16 +81,24 @@ test('обзор обучения: только HR и админ; показат
   const def = r.courses.find((c: any) => c.is_default);
   assert.ok(def.assigned >= 4); assert.ok(r.nodes.length > 0);
 
-  // фильтр: другое подразделение — стажёров колл-центра там нет
+  // руководитель группы: только своя группа, без разбора по группам и вопросам
+  const g = (await get(rus, O)).json();
+  assert.equal(g.deep, false); assert.equal(g.kpi.learning, r.kpi.learning, 'все стажёры колл-центра — в группе Рустама');
+  assert.ok(g.attention.some((a: any) => a.user.id === ids.op1)); assert.ok(g.nodes.length <= 1);
+  // чужой узел в фильтре руководителя — игнорируется, остаётся своя ветка
+  const out = (await pool.query(`SELECT id FROM org_nodes WHERE kind='dept' AND head_user_id IS DISTINCT FROM $1 LIMIT 1`, [await uid('head')])).rows[0];
+  if (out) assert.equal((await get(rus, `${O}?node=${out.id}`)).json().kpi.learning, g.kpi.learning);
+
+  // администратор: фильтр — другое подразделение, стажёров колл-центра там нет
   const other = (await pool.query(`SELECT n.id FROM org_nodes n WHERE n.kind='dept' AND NOT EXISTS (SELECT 1 FROM users u WHERE u.node_id=n.id AND u.employment='intern')
                                      AND NOT EXISTS (SELECT 1 FROM org_nodes c WHERE c.parent_id=n.id) LIMIT 1`)).rows[0];
   if (other) {
-    const f = (await get(hr, `${O}?node=${other.id}&days=90`)).json();
+    const f = (await get(adm, `${O}?node=${other.id}&days=90`)).json();
     assert.equal(f.days, 90); assert.equal(f.node, other.id); assert.equal(f.kpi.learning, 0); assert.equal(f.attention.length, 0);
   }
 });
 
-test('главная: карточка «Обучение» — у стажёра план, у наставника его стажёры, у HR вся компания, у остальных пусто', async () => {
+test('главная: карточка «Обучение» — у стажёра план, у наставника его стажёры, у руководителя отдела его ветка, у HR и остальных пусто', async () => {
   const H = '/api/training/home';
   const op1 = (await get(await login('op1'), H)).json();
   assert.ok(op1.intern, 'стажёр видит свой план');
@@ -99,8 +108,10 @@ test('главная: карточка «Обучение» — у стажёр�
   assert.equal(op2.intern, undefined, 'допущенный — без плана стажёра');
   const rus = (await get(await login('rustam'), H)).json();
   assert.ok(rus.mentor.total >= 3, 'наставник: стажёры до допуска'); assert.ok(rus.mentor.behind >= 1);
-  const hr = (await get(await login('hr'), H)).json();
-  assert.ok(hr.hr.learning >= 3); assert.ok(hr.hr.attention >= 2, 'отстаёт, низкий пульс, риск ухода');
+  assert.equal(rus.lead, undefined, 'руководитель группы — его стажёры уже в «Мои стажёры»');
+  const head = (await get(await login('head'), H)).json();
+  assert.ok(head.lead.learning >= 3); assert.ok(head.lead.attention >= 2, 'отстаёт, низкий пульс, риск ухода');
+  assert.deepEqual((await get(await login('hr'), H)).json(), {}, 'HR карточки обучения нет');
   const buh = (await get(await login('buh'), H)).json();
   assert.deepEqual(buh, {}, 'нечего показать — карточки нет');
   // обязательный курс со сроком

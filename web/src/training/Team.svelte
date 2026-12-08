@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LeadOverview from './LeadOverview.svelte';
   import { confirmBox } from '../lib/dialog.svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/state.svelte';
@@ -118,6 +119,8 @@
       </div>
     </section>
   {/if}
+
+  <LeadOverview />
 
   <section class="trv-sec" aria-label={tt('sv_all')}>
     <div class="row wrap trv-between">
