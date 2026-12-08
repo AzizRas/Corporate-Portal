@@ -6,13 +6,14 @@
   import Avatar from '../components/Avatar.svelte';
   import UserCard from './UserCard.svelte';
   import { roleLabel } from '../lib/w18n';
+  import Onboard from '../hire/Onboard.svelte';
   const amAdmin = $derived(!!app.user?.roles.includes('admin'));
   const uz = $derived(app.lang === 'uz');
 
   // роли показываются словами на языке пользователя (roleLabel), а не кодами
   const ROLES = ['employee', 'newbie', 'mentor', 'senior', 'manager', 'head', 'hr', 'recruiter', 'accountant', 'editor', 'admin'];
   let users: any[] = $state([]), depts: any[] = $state([]), edit: any = $state(null), isNew = $state(false), msg = $state(''), tempPw = $state(''), q = $state('');
-  let imp: any = $state(null);
+  let imp: any = $state(null), onboard = $state(false);   // «+ Сотрудник» — общая форма оформления (как из найма)
   let card: any = $state(null);   // карточка сотрудника как в мессенджере (имя, аватар, «Посмотреть профиль»)
   let profile: any = $state(null), deleteTarget: any = $state(null), deleting = $state(false), listError = $state('');
   async function runImport(commit: boolean) {
@@ -76,7 +77,7 @@
   const mgrName = (id: number | null) => users.find((x) => x.id === id)?.name ?? '—';
 </script>
 
-<div class="row u-87c136d"><input class="u-3521b3d" type="search" placeholder="Поиск" bind:value={q} /><span class="sp"></span><button class="btn" onclick={() => (imp = { dept: '', file: null, res: null, busy: false })}>Импорт из Excel</button><button class="btn grad" onclick={() => open(null)}>+ Сотрудник</button></div>
+<div class="row u-87c136d"><input class="u-3521b3d" type="search" placeholder="Поиск" bind:value={q} /><span class="sp"></span><button class="btn" onclick={() => (imp = { dept: '', file: null, res: null, busy: false })}>Импорт из Excel</button>{#if amAdmin}<button class="btn" title="Учётная запись без структуры и графика (бот, интеграция)" onclick={() => { open(null); edit.is_system = true; edit.roles = []; }}>+ Служебная запись</button><button class="btn grad" onclick={() => (onboard = true)}>+ Сотрудник</button>{/if}</div>
 {#if listError}<p class="alert" role="alert">{listError}</p>{/if}
 <div class="card scroll-x u-fdf20b9">
   <table class="table">
@@ -96,6 +97,7 @@
   </table>
 </div>
 
+{#if onboard}<Onboard onclose={() => (onboard = false)} ondone={load} />{/if}
 {#if card}<UserCard u={card} dept={nodePath(card.node_id) || deptName(card.dept_id)} manager={mgrName(card.manager_id)} onclose={() => (card = null)} onedit={() => open(card)} />{/if}
 {#if profile}
   <Modal onclose={() => (profile = null)}>
@@ -130,7 +132,7 @@
 
 {#if edit}
   <Modal onclose={() => (edit = null)} wide>
-    <h2>{isNew ? 'Новый сотрудник' : edit.name}</h2>
+    <h2>{isNew ? 'Служебная учётная запись' : edit.name}</h2>
     <div class="grid u-e5976ac">
       <label class="f">ФИО<input bind:value={edit.name} /></label>
       <label class="f">Логин (латиница){#if !isNew}<input value={edit.login} disabled />{:else}<input bind:value={edit.login} minlength="3" maxlength="32" pattern="[a-zA-Z0-9_.-]{3,32}" autocomplete="off" /><span class="muted xs">От 3 до 32 символов: латинские буквы, цифры, точка, дефис или подчёркивание. Например: hr1</span>{/if}</label>

@@ -113,6 +113,7 @@ export async function trainingOverviewRoutes(app: FastifyInstance) {
       const idle = r.p.started && Date.now() - new Date(r.last_at ?? r.started_at).getTime() >= 3 * DAY && r.start < tzDate(new Date(Date.now() - 3 * DAY));
       if (idle) sig.push({ k: 'idle', v: Math.floor((Date.now() - new Date(r.last_at ?? r.started_at).getTime()) / DAY) });
       if (r.note === 'risk' || r.note === 'help') sig.push({ k: `note_${r.note}` });
+      if (!r.mentor_id) sig.push({ k: 'no_mentor' });   // стажёр без наставника: назначьте супервайзера (фильтр «Без наставника»)
       return { user: { id: r.user_id, name: r.name }, signals: sig };
     }).filter((x) => x.signals.length).sort((a, b) => b.signals.length - a.signals.length || a.user.name.localeCompare(b.user.name, 'ru'));
 

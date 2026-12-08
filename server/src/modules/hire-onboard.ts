@@ -5,19 +5,17 @@ import type { FastifyInstance } from 'fastify';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 import { createRequire } from 'node:module';
-import { q, tx } from '../db.js';
+import { q } from '../db.js';
 import { audit, hasRole, isLead, requireAuth, requireRole, teamIds, type AuthUser } from '../auth.js';
-import { adminIds, approversOf, logEmployment, mayDecideFor, membershipChanged, orgNodes, pathName, placeUser, syncManager, syncUserDept } from '../org-core.js';
+import { adminIds, approversOf, logEmployment, mayDecideFor, orgNodes, pathName } from '../org-core.js';
 import { getSetting, tzDate } from '../settings.js';
 import { transition } from '../hire-flow.js';
 import { notify } from '../notify.js';
-import { hashPasswordAsync } from '../security.js';
 import { POSITIONS } from '../model.js';
 import { loginFrom, positionInfo, simplePassword } from './users.js';
-import { schedulePolicy } from './schedule.js';
-import { dropPanelCache } from '../panel-cache.js';
 import { decide, decideAvailable } from '../ai-decide.js';
-import { internNode, startInternship, supervisorGroups } from '../internship.js';
+import { internNode, supervisorGroups } from '../internship.js';
+import { createEmployee, type NewEmployee } from '../employee.js';
 
 const require = createRequire(import.meta.url);
 const fontDir = () => require.resolve('dejavu-fonts-ttf/package.json').replace(/package\.json$/, 'ttf/');
@@ -38,6 +36,9 @@ async function pipeInfo(pid: number) {
        FROM hire_pipeline p JOIN hire_applicants a ON a.id=p.applicant_id JOIN hire_vacancies v ON v.id=p.vacancy_id
        JOIN hire_statuses s ON s.id=p.status_id LEFT JOIN hire_offers o ON o.pipeline_id=p.id WHERE p.id=$1`, [pid])).rows[0];
 }
+/** Роли нового сотрудника по должности: руководящие роли даёт структура, а не форма; стажёр — newbie вместо employee. */
+const onboardRoles = (position: string, intern: boolean) =>
+  [...new Set([...positionInfo(position).roles.filter((r) => r !== 'manager' && r !== 'head'), ...(intern ? ['newbie'] : ['employee'])])].filter((r) => !(intern && r === 'employee'));
 const fullName = (r: any) => [r.last_name, r.first_name, r.middle_name].filter(Boolean).join(' ').trim();
 
 export async function hireOnboardRoutes(app: FastifyInstance) {
@@ -109,41 +110,39 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
     const intern = b.employment === 'intern';
     // стажёр встаёт в группу супервайзера (тот и наставник); выбрали отдел — группа наименее загруженного супервайзера в нём
     const placeId = intern ? await internNode(node.id) : node.id;
-    const roles = [...new Set([...positionInfo(String(b.position ?? POSITIONS[code].ru)).roles.filter((r) => r !== 'manager' && r !== 'head'), ...(intern ? ['newbie'] : ['employee'])])]
-      .filter((r) => !(intern && r === 'employee'));
+    const roles = onboardRoles(String(b.position ?? POSITIONS[code].ru), intern);
     const password = quick ? `Qd!${simplePassword()}` : simplePassword();
-    const pol = await schedulePolicy();
-    let uid: number;
+    const position = String(b.position ?? POSITIONS[code].ru).slice(0, 120);
+    const emp: NewEmployee = {
+      login, password, name, position, position_code: code, node_id: placeId, employment: intern ? 'intern' : 'staff', roles,
+      lang: b.lang, phone: String(b.phone ?? p.phone ?? '').slice(0, 40) || null, hired_at: start, birthday: isDay(b.birthday) ? b.birthday : p.birthday,
+      probation_end: probEnd, salary, salary_note: 'оффер', course_id: Number(b.course_id) || null,
+    };
+    let done: Awaited<ReturnType<typeof createEmployee>>;
     try {
-      uid = await tx(async (c) => {
-        // защита от двойного нажатия: карточка блокируется на время транзакции
-        const lock = (await c.query('SELECT user_id,flow_step FROM hire_pipeline WHERE id=$1 FOR UPDATE', [pid])).rows[0];
-        if (p.guided && lock?.flow_step !== 'ready') throw Object.assign(new Error('approval_required'), { code:'approval_required' });
-        // Lock the applicant too: the same person can apply to multiple vacancies.
-        const applicant = (await c.query('SELECT user_id,anonymized FROM hire_applicants WHERE id=$1 FOR UPDATE',[p.applicant_id])).rows[0];
-        if (applicant?.anonymized) throw Object.assign(new Error('approval_required'), {code:'approval_required'});
-        if (applicant?.user_id) throw Object.assign(new Error('already'), { code:'already' });
-        if (lock?.user_id) throw Object.assign(new Error('already'), { code: 'already' });
-        const id = (await c.query(
-          `INSERT INTO users(login,pass_hash,name,position,position_code,node_id,employment,lang,phone,hired_at,birthday,shift_start,shift_end,days_off,must_change_password)
-           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::time,$13::time,'{}',true) RETURNING id`,
-          [login, await hashPasswordAsync(password), name, String(b.position ?? POSITIONS[code].ru).slice(0, 120), code, placeId, intern ? 'intern' : 'staff',
-           b.lang === 'uz' ? 'uz' : 'ru', String(b.phone ?? p.phone ?? '').slice(0, 40) || null, start, isDay(b.birthday) ? b.birthday : p.birthday, pol.start, pol.end])).rows[0].id as number;
-        for (const r of roles) await c.query('INSERT INTO user_roles VALUES($1,$2) ON CONFLICT DO NOTHING', [id, r]);
-        await c.query('UPDATE hire_pipeline SET user_id=$2, hired_at=COALESCE(hired_at, now()) WHERE id=$1', [pid, id]);
-        if (p.guided) await transition(c, pid, 'onboard', me.id, { today: tzDate() });     // also moves the board stage to «Принят»
-        await c.query('UPDATE hire_applicants SET user_id=$2 WHERE id=$1', [p.applicant_id, id]);
-        await c.query(`UPDATE hire_offers SET status='accepted', updated_at=now() WHERE pipeline_id=$1 AND status<>'accepted'`, [pid]);
-        if (salary !== null) await c.query('INSERT INTO employee_compensation(user_id,base_salary,effective_from,note,created_by) VALUES($1,$2,$3,$4,$5)', [id, salary, start, 'оффер', me.id]);
-        if (probEnd) await c.query('INSERT INTO probations(user_id,starts_on,ends_on) VALUES($1,$2,$3)', [id, start, probEnd]);
-        // карточка переходит на этап «Принят», если ещё не там
-        const hiredSt = (await c.query(`SELECT id FROM hire_statuses WHERE type='hired' AND active ORDER BY ord LIMIT 1`)).rows[0];
-        if (hiredSt && !p.guided && p.status_type !== 'hired') {
-          await c.query('UPDATE hire_pipeline SET status_id=$2, status_changed_at=now() WHERE id=$1', [pid, hiredSt.id]);
-          await c.query('UPDATE hire_stage_history SET left_at=now() WHERE pipeline_id=$1 AND left_at IS NULL', [pid]);
-          await c.query('INSERT INTO hire_stage_history(pipeline_id,status_id,by_id) VALUES($1,$2,$3)', [pid, hiredSt.id, me.id]);
-        }
-        return id;
+      done = await createEmployee(emp, {
+        by: me.id, via: 'hire', log: { pipeline_id: pid, vacancy_id: p.vacancy_id },
+        inTx: async (c, id) => {
+          // защита от двойного нажатия: карточка блокируется на время транзакции
+          const lock = (await c.query('SELECT user_id,flow_step FROM hire_pipeline WHERE id=$1 FOR UPDATE', [pid])).rows[0];
+          if (p.guided && lock?.flow_step !== 'ready') throw Object.assign(new Error('approval_required'), { code:'approval_required' });
+          // Lock the applicant too: the same person can apply to multiple vacancies.
+          const applicant = (await c.query('SELECT user_id,anonymized FROM hire_applicants WHERE id=$1 FOR UPDATE',[p.applicant_id])).rows[0];
+          if (applicant?.anonymized) throw Object.assign(new Error('approval_required'), {code:'approval_required'});
+          if (applicant?.user_id) throw Object.assign(new Error('already'), { code:'already' });
+          if (lock?.user_id) throw Object.assign(new Error('already'), { code: 'already' });
+          await c.query('UPDATE hire_pipeline SET user_id=$2, hired_at=COALESCE(hired_at, now()) WHERE id=$1', [pid, id]);
+          if (p.guided) await transition(c, pid, 'onboard', me.id, { today: tzDate() });     // also moves the board stage to «Принят»
+          await c.query('UPDATE hire_applicants SET user_id=$2 WHERE id=$1', [p.applicant_id, id]);
+          await c.query(`UPDATE hire_offers SET status='accepted', updated_at=now() WHERE pipeline_id=$1 AND status<>'accepted'`, [pid]);
+          // карточка переходит на этап «Принят», если ещё не там
+          const hiredSt = (await c.query(`SELECT id FROM hire_statuses WHERE type='hired' AND active ORDER BY ord LIMIT 1`)).rows[0];
+          if (hiredSt && !p.guided && p.status_type !== 'hired') {
+            await c.query('UPDATE hire_pipeline SET status_id=$2, status_changed_at=now() WHERE id=$1', [pid, hiredSt.id]);
+            await c.query('UPDATE hire_stage_history SET left_at=now() WHERE pipeline_id=$1 AND left_at IS NULL', [pid]);
+            await c.query('INSERT INTO hire_stage_history(pipeline_id,status_id,by_id) VALUES($1,$2,$3)', [pid, hiredSt.id, me.id]);
+          }
+        },
       });
     } catch (e: any) {
       if (e.code === 'approval_required') return err(reply,409,'approval_required');
@@ -151,26 +150,12 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
       if (e.code === '23505') return err(reply, 409, 'login_taken');
       throw e;
     }
-    // после транзакции: структура, руководитель, чаты, журнал, обучение, задачи
-    await placeUser(uid); await syncUserDept(uid); await syncManager(uid); await membershipChanged(uid);
-    await logEmployment(uid, 'hired', { pipeline_id: pid, vacancy_id: p.vacancy_id, intern }, me.id);
-    // стажировка: запись на курс (выбранный или по умолчанию) с даты выхода, наставник — супервайзер группы; задачи и уведомления — там же
-    const course = Number(b.course_id) || null;
-    const internship = intern ? await startInternship(uid, { courseId: course, start, by: me.id }) : null;
-    if (!intern && course) await q(`INSERT INTO enrollments(user_id,course_id,started_at) VALUES($1,$2,($3::date)::timestamptz) ON CONFLICT (user_id,course_id) DO NOTHING`, [uid, course, start]);
-    const mentor = internship?.mentor_id ?? null;
-    const mgr = (await q('SELECT manager_id FROM users WHERE id=$1', [uid])).rows[0]?.manager_id as number | null;
-    if (mgr) {
-      const t = (title: string, due: string) => q('INSERT INTO tasks(user_id,title,note,due,created_by) VALUES($1,$2,$3,$4,$5)', [mgr, title, `${name} — ${String(b.position ?? '')}`, due, me.id]);
-      if (!internship?.created) await t(`Встретить нового сотрудника: ${name}`, start);   // у стажёра первый день — в задачах стажировки
-      await t(`Беседа 1:1 через неделю: ${name}`, addDays(start, 7));
-      if (probEnd) { await t(`Испытательный срок, 30 дней: ${name}`, addDays(start, 30)); await t(`Итог испытательного срока: ${name}`, addDays(probEnd, -7)); }
-      dropPanelCache();
-    }
+    // структура, журнал, обучение, задачи и уведомление руководителю — в createEmployee; здесь — владелец вакансии
+    const uid = done.id, internship = done.internship, mentor = internship?.mentor_id ?? null;
     const vac = (await q(`SELECT v.quota, (SELECT count(*)::int FROM hire_pipeline x JOIN hire_statuses s ON s.id=x.status_id WHERE x.vacancy_id=v.id AND s.type='hired') AS hired FROM hire_vacancies v WHERE v.id=$1`, [p.vacancy_id])).rows[0];
     // наставник стажёра уже получил своё уведомление «Новый стажёр» (internship.ts)
-    const notifyIds = [...new Set([mgr, p.owner_id])].filter((x): x is number => !!x && x !== me.id && !(internship?.created && x === mentor));
-    await notify(notifyIds, 'org', `Новый сотрудник: ${name}`, `${String(b.position ?? '')}, выход ${ddmmyyyy(start)}`, `#/team/${uid}`);
+    const notifyIds = [p.owner_id].filter((x): x is number => !!x && x !== me.id && x !== done.manager_id && !(internship?.created && x === mentor));
+    if (notifyIds.length) await notify(notifyIds, 'org', `Новый сотрудник: ${name}`, `${position}, выход ${ddmmyyyy(start)}`, `#/team/${uid}`);
     await audit(req, 'hire_onboard', String(uid), { pipeline_id: pid, login, node: placeId, salary: salary !== null });   // пароль в журнал не пишется
     const url = baseUrl(req);
     return {
@@ -180,6 +165,51 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
       qr: await QRCode.toDataURL(url, { margin: 1, width: 200 }),
       quota_reached: vac ? vac.hired >= vac.quota : false,
     };
+  });
+
+  /* ---------------- «Новый сотрудник» у админа: та же форма и тот же createEmployee, только без вакансии ---------------- */
+  const adminOnly = { preHandler: requireRole('admin') };
+  app.get('/api/admin/onboard', adminOnly, async () => {
+    const all = await orgNodes(), start = tzDate();
+    const courses = (await q('SELECT id, title_ru, title_uz, is_default FROM courses WHERE active ORDER BY is_default DESC, id')).rows;
+    return {
+      done: null,
+      prefill: { name: '', phone: '', birthday: null, position: POSITIONS.op.ru, position_code: 'op', node_id: '', employment: 'staff', start_date: start,
+        probation_end: addMonths(start, 3), salary: null, login: '', lang: 'ru', course_id: courses.find((c) => c.is_default)?.id ?? null },
+      positions: Object.entries(POSITIONS).map(([c, x]) => ({ code: c, ru: x.ru, uz: x.uz })),
+      nodes: all.filter((n) => !n.archived && n.kind !== 'root').map((n) => ({ id: n.id, name: pathName(all, n.id) })),
+      courses,
+      groups: (await supervisorGroups(all.find((n) => n.kind === 'root')?.id ?? null)).map((g) => ({ ...g, path: pathName(all, g.node_id) })),
+    };
+  });
+
+  app.post('/api/admin/onboard', adminOnly, async (req, reply) => {
+    const me = req.user!, b = (req.body ?? {}) as any;
+    const name = String(b.name ?? '').trim().replace(/\s+/g, ' ').slice(0, 120);
+    const login = String(b.login ?? '').trim().toLowerCase();
+    const code = POSITIONS[b.position_code] ? String(b.position_code) : 'op';
+    const node = (await orgNodes()).find((n) => n.id === Number(b.node_id) && !n.archived && n.kind !== 'root');
+    const start = isDay(b.start_date) ? b.start_date : tzDate();
+    const probEnd = b.probation_end === null || b.probation_end === '' ? null : isDay(b.probation_end) ? b.probation_end : addMonths(start, 3);
+    const salary = b.salary === null || b.salary === '' || b.salary === undefined ? null : Number(b.salary);
+    if (!name || !/^[a-z0-9_.-]{3,32}$/.test(login) || !node || (salary !== null && !(salary >= 0)) || (probEnd && probEnd < start)) return err(reply, 400, 'invalid');
+    if ((await q('SELECT 1 FROM users WHERE lower(login)=$1', [login])).rows.length) return err(reply, 409, 'login_taken');
+    const intern = b.employment === 'intern', position = String(b.position || POSITIONS[code].ru).slice(0, 120);
+    const password = simplePassword();
+    try {
+      const done = await createEmployee({
+        login, password, name, position, position_code: code, node_id: intern ? await internNode(node.id) : node.id, employment: intern ? 'intern' : 'staff',
+        roles: onboardRoles(position, intern), lang: b.lang, phone: String(b.phone ?? '').slice(0, 40) || null, hired_at: start,
+        birthday: isDay(b.birthday) ? b.birthday : null, probation_end: probEnd, salary, course_id: Number(b.course_id) || null,
+      }, { by: me.id, via: 'admin' });
+      await audit(req, 'user_create', String(done.id), { via: 'onboard', salary: salary !== null });
+      const url = baseUrl(req), m = done.internship;
+      return { user_id: done.id, login, password, url, name, qr: await QRCode.toDataURL(url, { margin: 1, width: 200 }),
+        mentor: m?.mentor ? { id: m.mentor_id, name: m.mentor, supervisor: m.supervisor } : null };
+    } catch (e: any) {
+      if (e.code === '23505') return err(reply, 409, 'login_taken');
+      throw e;
+    }
   });
 
   /* ---------------- G: первичная оценка соответствия вакансии (Jev) ---------------- */
@@ -321,7 +351,7 @@ ${rows.map(([k, v]) => `<p style="margin:6px 0"><span style="color:#666">${esc(k
     const months = 12;
     const flow = (await q(
       `SELECT to_char(date_trunc('month', at), 'YYYY-MM') AS m,
-              count(*) FILTER (WHERE event IN ('hired','hire','hire_intern'))::int AS hired,
+              count(*) FILTER (WHERE event='hired' AND COALESCE(data->>'via','') NOT IN ('import','org_import','backfill'))::int AS hired,   -- импорт и дозапись — не найм
               count(*) FILTER (WHERE event='dismiss')::int AS dismissed
          FROM employment_log WHERE at > now() - ($1 || ' months')::interval GROUP BY 1 ORDER BY 1`, [months])).rows;
     const head = (await q(`SELECT count(*)::int n FROM users WHERE active AND NOT is_system`)).rows[0].n;

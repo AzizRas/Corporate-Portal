@@ -1,8 +1,10 @@
+import { afterCreate, createEmployee, insertEmployee, type Created, type NewEmployee } from '../employee.js';
 import { startInternship } from '../internship.js';
+import { tzDate } from '../settings.js';
 import type { FastifyInstance } from 'fastify';
 import { q, tx } from '../db.js';
 import { ALL_ROLES, audit, requireRole } from '../auth.js';
-import { dismissCleanup, membershipChanged, placeUser, syncManager, syncUserDept } from '../org-core.js';
+import { dismissCleanup, membershipChanged, syncManager, syncUserDept } from '../org-core.js';
 import crypto from 'node:crypto';
 import ExcelJS from 'exceljs';
 import { hashPasswordAsync } from '../security.js';
@@ -47,6 +49,8 @@ async function parseEmployees(buf: Buffer) {
 }
 
 /** Роли, которые выдаёт и снимает только администратор: иначе HR мог бы сделать себя админом. */
+const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
+
 export const PRIVILEGED = ['admin', 'hr', 'accountant'];
 const rolesNow = async (id: number) => (await q('SELECT role FROM user_roles WHERE user_id=$1', [id])).rows.map((r) => r.role as string);
 const isAdmin = (u: any) => (u?.roles ?? []).includes('admin');
@@ -74,25 +78,35 @@ export async function usersRoutes(app: FastifyInstance) {
     if (!/^[a-z0-9_.-]{3,32}$/.test(login)) return reply.code(400).send({ error: 'invalid_login' });
     const password = b.password ? String(b.password) : simplePassword();
     if (!isAdmin(req.user) && (rolesOf(b).some((r) => PRIVILEGED.includes(r)) || b.is_system)) { await audit(req, 'access_denied', 'user_create_privileged'); return reply.code(403).send({ error: 'forbidden_role' }); }
+    if (b.is_system) {
+      // служебная учётная запись — не сотрудник: без структуры, журнала «Принят», испытательного срока и обучения
+      try {
+        const id = await tx(async (c) => {
+          const id = (await c.query(`INSERT INTO users(login,pass_hash,name,position,lang,is_system,must_change_password) VALUES($1,$2,$3,$4,$5,true,true) RETURNING id`,
+            [login, await hashPasswordAsync(password), String(b.name).trim().slice(0, 120), b.position || '', b.lang === 'uz' ? 'uz' : 'ru'])).rows[0].id as number;
+          for (const r of rolesOf(b)) await c.query('INSERT INTO user_roles VALUES($1,$2)', [id, r]);
+          return id;
+        });
+        await audit(req, 'user_create', String(id), { system: true });
+        return { id, password, login };
+      } catch (e: any) { if (e.code === '23505') return reply.code(409).send({ error: 'exists' }); throw e; }
+    }
+    const roles = rolesOf(b), intern = roles.includes('newbie') || b.employment === 'intern';
+    if (b.hired_at && !isDay(b.hired_at)) return reply.code(400).send({ error: 'invalid_date' });
+    if (b.probation_end && (!isDay(b.probation_end) || b.probation_end < (b.hired_at || tzDate()))) return reply.code(400).send({ error: 'invalid_probation' });
+    const salary = b.salary === null || b.salary === '' || b.salary === undefined ? null : Number(b.salary);
+    if (salary !== null && !(salary >= 0)) return reply.code(400).send({ error: 'invalid_salary' });
     try {
-      const pol = await schedulePolicy();   // новый сотрудник: стандартные часы компании и плавающий выходной
-      const id = await tx(async (c) => {
-        const r = await c.query(
-          `INSERT INTO users(tab_number,login,pass_hash,name,position,position_code,dept_id,manager_id,node_id,employment,lang,phone,hired_at,shift_start,shift_end,days_off)
-           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,COALESCE($14::time,$16::time),COALESCE($15::time,$17::time),'{}') RETURNING id`,
-          [b.tab_number || null, login, await hashPasswordAsync(password), String(b.name).slice(0, 120), b.position || '',
-           b.position_code || 'op', b.dept_id || null, b.manager_id || null, b.node_id || null,
-           rolesOf(b).includes('newbie') || b.employment === 'intern' ? 'intern' : 'staff', b.lang === 'uz' ? 'uz' : 'ru',
-           b.phone || null, b.hired_at || null, b.shift_start || null, b.shift_end || null, pol.start, pol.end],
-        );
-        for (const role of rolesOf(b)) await c.query('INSERT INTO user_roles VALUES($1,$2)', [r.rows[0].id, role]);
-        return r.rows[0].id as number;
-      });
-      await placeUser(id);
-      if (b.node_id) await syncManager(id);
-      await startInternship(id, { start: b.hired_at || null, by: req.user!.id });   // стажёр — сразу на обучение (не стажёр — ничего не делает)
-      await audit(req, 'user_create', String(id));
-      return { id, password };   // временный пароль показывается один раз
+      // тот же путь, что и оформление из найма: журнал «Принят», испытательный срок (3 мес. по умолчанию; null — без), стажировка, задачи руководителю
+      const done = await createEmployee({
+        login, password, name: String(b.name).trim(), position: b.position || '', position_code: b.position_code || 'op', dept_id: b.dept_id || null,
+        manager_id: b.manager_id || null, node_id: b.node_id || null, employment: intern ? 'intern' : 'staff', roles: intern && !roles.includes('newbie') ? [...roles, 'newbie'] : roles,
+        lang: b.lang, phone: b.phone || null, tab_number: b.tab_number || null, hired_at: b.hired_at || null, birthday: b.birthday || null,
+        shift_start: b.shift_start || null, shift_end: b.shift_end || null, probation_end: b.probation_end === null || b.no_probation ? null : b.probation_end || undefined,
+        salary, course_id: Number(b.course_id) || null,
+      }, { by: req.user!.id, via: 'admin' });
+      await audit(req, 'user_create', String(done.id));
+      return { id: done.id, password, login, mentor: done.internship?.mentor ? { id: done.internship.mentor_id, name: done.internship.mentor } : null };   // временный пароль показывается один раз
     } catch (e: any) {
       if (e.code === '23505') return reply.code(409).send({ error: 'exists' });
       throw e;
@@ -186,18 +200,19 @@ export async function usersRoutes(app: FastifyInstance) {
       // хэши считаем заранее и асинхронно: пачка из сотен человек не должна останавливать сервер
       const hashes = new Map<string, string>();
       for (const r of rows) if (r.status === 'new') hashes.set(r.login, await hashPasswordAsync(r.password!));
-      const createdIds: number[] = [];
+      // тот же путь, что и у всех (журнал «Принят», узел, руководитель, чаты, стажировка), но «тихо»: люди уже работают —
+      // без уведомлений, задач и испытательного срока
+      const made: { cr: Created; e: NewEmployee }[] = [];
+      const pol = await schedulePolicy();
       await tx(async (c) => {
         for (const r of rows) {
           if (r.status !== 'new') continue;
-          const id = (await c.query(
-            `INSERT INTO users(login,pass_hash,name,position,position_code,dept_id,hired_at,must_change_password) VALUES($1,$2,$3,$4,$5,$6,$7,true) RETURNING id`,
-            [r.login, hashes.get(r.login), r.name, r.position, r.code, deptId, r.hired])).rows[0].id;
-          for (const role of r.roles!) await c.query('INSERT INTO user_roles VALUES($1,$2)', [id, role]);
-          createdIds.push(id);
+          const e: NewEmployee = { login: r.login, pass_hash: hashes.get(r.login), name: r.name, position: r.position, position_code: r.code, dept_id: deptId,
+            employment: r.roles!.includes('newbie') ? 'intern' : 'staff', roles: r.roles!, hired_at: r.hired ?? null, probation_end: null };
+          made.push({ cr: await insertEmployee(c, e, { by: req.user!.id, via: 'import' }, pol), e });
         }
       });
-      for (const uid of createdIds) { await placeUser(uid); await syncUserDept(uid); await membershipChanged(uid); }   // узел структуры, отдел и чат-группы
+      for (const m of made) await afterCreate(m.cr, m.e, { by: req.user!.id, via: 'import', silent: true });
       await audit(req, 'users_import', null as any, { created: rows.filter((r) => r.status === 'new').length });
     }
     return { committed: commit, rows };

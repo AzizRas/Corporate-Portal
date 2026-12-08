@@ -4,7 +4,7 @@
   import { api } from '../lib/api';
   import { tt } from './tr18n';
 
-  let node = $state(''), days = $state('30');
+  let node = $state(''), days = $state('30'), noMentor = $state(false);   // «Без наставника» — только стажёры, которым не назначен наставник
   let d: any = $state(null), busy = $state(false);
 
   async function load() {
@@ -25,8 +25,10 @@
   });
   const fmt1 = (x: number | null) => (x == null ? '—' : String(x).replace('.', ','));
   const sigText = (s: any) =>
-    s.k === 'pulse' ? tt('lo_s_pulse', { v: s.v }) : s.k === 'behind' ? tt('behind', { n: s.v }) : s.k === 'idle' ? tt('lo_s_idle', { n: s.v }) : s.k === 'note_risk' ? tt('lo_s_risk') : tt('lo_s_help');
-  const sigCls = (s: any) => (s.k === 'pulse' || s.k === 'note_risk' ? 'bad' : s.k === 'behind' || s.k === 'note_help' ? 'warn' : '');
+    s.k === 'pulse' ? tt('lo_s_pulse', { v: s.v }) : s.k === 'behind' ? tt('behind', { n: s.v }) : s.k === 'idle' ? tt('lo_s_idle', { n: s.v }) : s.k === 'note_risk' ? tt('lo_s_risk') : s.k === 'no_mentor' ? tt('lo_s_nomentor') : tt('lo_s_help');
+  const sigCls = (s: any) => (s.k === 'pulse' || s.k === 'note_risk' || s.k === 'no_mentor' ? 'bad' : s.k === 'behind' || s.k === 'note_help' ? 'warn' : '');
+  const lonely = $derived((d?.attention ?? []).filter((a: any) => a.signals.some((s: any) => s.k === 'no_mentor')).length);
+  const att = $derived((d?.attention ?? []).filter((a: any) => !noMentor || a.signals.some((s: any) => s.k === 'no_mentor')));
   const pctCls = (p: number) => (p >= 40 ? 'bad' : p >= 25 ? 'warn' : '');
   const pulseCls = (v: number | null) => (v == null ? '' : v >= 4 ? 'good' : v >= 3 ? 'warn' : 'bad');
 </script>
@@ -47,8 +49,9 @@
 
     {#if d.attention.length}
       <div class="card tro-card tro-att on">
-        <b>{tt('lo_att')} · {d.attention.length}</b>
-        {#each d.attention as a (a.user.id)}
+        <div class="tro-atth"><b>{tt('lo_att')} · {att.length}</b>
+          {#if lonely}<label class="chk xs"><input type="checkbox" bind:checked={noMentor} /> {tt('lo_f_nomentor')} · {lonely}</label>{/if}</div>
+        {#each att as a (a.user.id)}
           <a class="tro-line" href="#/team/newbies?u={a.user.id}"><b class="tro-name">{a.user.name}</b><span class="tro-chips">{#each a.signals as s}<span class="tro-chip {sigCls(s)}">{sigText(s)}</span>{/each}</span></a>
         {/each}
         <small class="muted">{tt('lo_att_sub')}</small>
