@@ -13,6 +13,7 @@
   import Skeleton from '../components/Skeleton.svelte';
   import ErrorState from '../components/ErrorState.svelte';
   import EmptyState from '../components/EmptyState.svelte';
+  import TrainingCard from '../training/HomeCard.svelte';
 
   let pay: any = $state(null), path: any = $state(null), sched: any = $state(null), q = $state('');
   // у каждой карточки своё состояние: загрузка (серые полосы), ошибка (понятный текст и «Повторить»), готово
@@ -39,6 +40,7 @@
 <MoodCard />
 
 <div class="grid u-3115482">
+  <TrainingCard />
   <a class="card hl u-38b741b" href="#/schedule">
     <div class="card-head"><h3>{st('n_schedule')}</h3><span class="aside">{t('att_today')}</span></div>
     {#if sched}

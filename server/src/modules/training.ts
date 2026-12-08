@@ -180,7 +180,7 @@ async function notifyL(ids: (number | null | undefined)[], build: (l: 'ru' | 'uz
 }
 
 /* ============================== план и прогресс ============================== */
-async function primaryEnrollment(userId: number) {
+export async function primaryEnrollment(userId: number) {
   return (await q(
     `SELECT e.*, c.title_ru AS c_title_ru, c.title_uz AS c_title_uz, c.descr_ru AS c_descr_ru, c.descr_uz AS c_descr_uz, mu.name AS mentor_name,
             ru.name AS recommended_name, cu.name AS cleared_name
