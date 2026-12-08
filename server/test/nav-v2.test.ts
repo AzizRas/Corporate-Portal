@@ -1413,8 +1413,8 @@ test('E6 «Роли»: в Профиле роли словами в «Мои д�
   assert.ok(profile.slice(settingsAt, meAt).indexOf("t('role')") < 0, 'в «Настройках» блока «Роли» нет');
   assert.doesNotMatch(profile, /style="/);
   // Users.svelte: ни одной роли кодом
-  assert.doesNotMatch(users, /\{r\}/, 'в списке ролей нет голого {r}'); assert.match(users, /import \{ roleLabel \} from '\.\.\/lib\/w18n'/);
-  assert.match(users, /\{#each u\.roles as r\}<span class="chip u-ec1174f">\{roleLabel\(r\)\}<\/span>\{\/each\}/); assert.match(users, /\{#each ROLES as r\}[\s\S]*\{roleLabel\(r\)\}<\/label>\{\/each\}/);
+  assert.doesNotMatch(users, /\{r\}/, 'в списке ролей нет голого {r}'); assert.match(users, /import \{ roleLabel, wt \} from '\.\.\/lib\/w18n'/);
+  assert.match(users, /\{#each u\.roles as r\}<span class="chip u-ec1174f">\{roleLabel\(r\)\}<\/span>\{\/each\}/); assert.match(users, /\{#each g\.roles as r\}[\s\S]*\{roleLabel\(r\)\}<\/label>\{\/each\}/, 'роли сотрудника — группами, словами');
   assert.doesNotMatch(users, /'Админ'|'Рекрутер'|супервайзер/, 'старые подписи ролей в Users.svelte удалены');
   // во всём интерфейсе роли не выводятся кодом: нет шаблонов вида {r} / {role} внутри перебора ролей
   const bad: string[] = [];

@@ -145,3 +145,27 @@ test('«Обучение команды»: стажёр без наставни�
   const me = ov.attention.find((x: any) => x.user.id === r.user_id);
   assert.ok(me?.signals.some((s: any) => s.k === 'no_mentor'));
 });
+
+test('B3 карточка сотрудника: место в структуре и увольнение — только действиями; данные для карточки; служебной — можно напрямую', async () => {
+  const a = await adm(), id = await uid('op4'), other = (await pool.query(`SELECT id FROM org_nodes WHERE kind='dept' LIMIT 1`)).rows[0].id;
+  const cur = (await pool.query(`SELECT node_id FROM users WHERE id=$1`, [id])).rows[0].node_id;
+  assert.deepEqual([(await send(a, 'PATCH', `/api/admin/users/${id}`, { node_id: other })).json().error], ['use_transfer']);
+  assert.equal((await send(a, 'PATCH', `/api/admin/users/${id}`, { node_id: cur, name: 'Оператор Четыре' })).statusCode, 200, 'тот же узел — не перевод');
+  assert.equal((await send(a, 'PATCH', `/api/admin/users/${id}`, { active: false })).json().error, 'use_dismiss');
+  assert.equal((await send(a, 'PATCH', `/api/admin/users/${id}`, { birthday: '1999-02-30x' })).statusCode, 400);
+  assert.equal((await send(a, 'PATCH', `/api/admin/users/${id}`, { birthday: '1999-02-03', roles: ['employee', 'manager'] })).statusCode, 200, 'роль руководителя можно выдать вручную');
+  const list = (await get(a, '/api/admin/users')).json();
+  const me = list.users.find((u: any) => u.id === id);
+  assert.equal(me.birthday, '1999-02-03'); assert.ok(me.roles.includes('manager'));
+  assert.ok(list.positions.some((p: any) => p.code === 'sr' && p.uz));
+  const intern = list.users.find((u: any) => u.login === 'new.intern');
+  assert.equal(intern.mentor_name, 'Рустам А.');
+  assert.ok(list.users.find((u: any) => u.login === 'new.staff').probation.ends_on);
+  // увольнение и восстановление — своими действиями
+  assert.equal((await send(a, 'POST', `/api/org/users/${id}/dismiss`, { reason: 'Переезд' })).statusCode, 200);
+  assert.equal((await send(a, 'PATCH', `/api/admin/users/${id}`, { active: true })).json().error, 'use_restore');
+  assert.match((await send(a, 'POST', `/api/org/users/${id}/restore`)).json().password, /\w{6,}/);
+  // служебная: активность — галочкой
+  const bot = (await pool.query(`SELECT id FROM users WHERE login='bot1'`)).rows[0].id;
+  assert.equal((await send(a, 'PATCH', `/api/admin/users/${bot}`, { active: false })).statusCode, 200);
+});

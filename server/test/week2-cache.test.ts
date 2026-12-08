@@ -87,8 +87,9 @@ test('P3: изменения в админке (роли, увольнение) 
   assert.equal((await send(adm, 'PATCH', `/api/admin/users/${id}`, { roles })).statusCode, 200);
   assert.ok((await get(op, '/api/me')).json().user.roles.includes('manager'), 'новая роль применилась сразу');
   assert.equal((await get(op, '/api/panel')).statusCode, 200);
-  // отключение учётной записи: следующий же запрос — отказ
-  assert.equal((await send(adm, 'PATCH', `/api/admin/users/${id}`, { active: false })).statusCode, 200);
+  // увольнение: следующий же запрос — отказ (галочкой «Активен» сотрудника больше не увольняют — только действием «Уволить»)
+  assert.equal((await send(adm, 'PATCH', `/api/admin/users/${id}`, { active: false })).statusCode, 400);
+  assert.equal((await send(adm, 'POST', `/api/org/users/${id}/dismiss`, { reason: 'тест' })).statusCode, 200);
   assert.equal((await get(op, '/api/me')).statusCode, 401, 'уволенный не входит, даже если был в кэше');
 });
 
