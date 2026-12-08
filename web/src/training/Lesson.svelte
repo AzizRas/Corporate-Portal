@@ -13,7 +13,8 @@
   let { id }: { id: number } = $props();
   let data: any = $state(null), err = $state(''), busy = $state(false), lockedDay = $state<number | null>(null);
   let cur = $state(0);                                  // текущий вопрос попытки
-  let picked: Record<number, number> = $state({});      // выбор в текущей попытке (верно или нет — не показываем до конца)
+  let picked: Record<number, number | number[]> = $state({});   // выбор в текущей попытке (верно или нет — не показываем до конца)
+  let multi: Record<number, number[]> = $state({});              // «несколько ответов»: отмечено, но ещё не отправлено
   let note = $state(''), noteSaved = $state(false);
 
   const L = $derived(data?.lesson);
@@ -44,7 +45,13 @@
   }
   load();
 
-  async function pick(i: number, k: number) {
+  const isChosen = (i: number, k: number) => { const p = picked[i]; return Array.isArray(p) ? p.includes(k) : p === k; };
+  function toggle(i: number, k: number) {
+    if (picked[i] !== undefined) return;
+    const cur = multi[i] ?? [];
+    multi[i] = cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k];
+  }
+  async function pick(i: number, k: number | number[]) {
     if (picked[i] !== undefined || busy) return;
     busy = true;
     try { const r = await api.post(`/api/training/lessons/${id}/answer`, { i, choice: k }); picked[i] = r.choice; if (i < L.quiz.length - 1) setTimeout(() => { if (cur === i) cur = i + 1; }, 350); }
@@ -78,6 +85,7 @@
   const waitLeft = $derived(QS?.wait_until ? Math.max(0, Math.ceil((+new Date(QS.wait_until) - now) / 1000)) : 0);
   $effect(() => { if (QS?.wait_until && waitLeft === 0 && !inAttempt) load(); });   // пауза кончилась — кнопка сама станет доступной
   const readLeft = $derived(Math.max(0, Math.ceil((readUntil - now) / 1000)));
+  const optText = (q: any, k: number | number[]) => (Array.isArray(k) ? k : [k]).map((x) => q.opts.find((o: any) => o.k === x)?.[app.lang === 'uz' ? 'uz' : 'ru']).filter(Boolean).join('; ');
   const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   const showNote = $derived(L && (L.kind === 'task' || L.kind === 'practice'));
   /** «Изучил — дальше»: отмечает урок и сразу открывает следующий. */
@@ -166,14 +174,28 @@
           <div class="tr-qhead"><span class="muted small">{tt('q_of', { n: cur + 1, m: L.quiz.length })} · {tt('try_of', { n: QS.attempt, m: QS.tries })} · {tt('pass_need', { n: L.pass_score })}</span>
             <div class="tr-segs" aria-hidden="true">{#each L.quiz as _, i}<i class:ans={picked[i] !== undefined} class:cur={i === cur}></i>{/each}</div></div>
           <h3 class="tr-q">{lf(q, 'q')}</h3>
-          <div class="tr-opts" role="radiogroup">
-            {#each q.opts as o}
-              <button class="tr-opt" role="radio" aria-checked={picked[cur] === o.k} disabled={picked[cur] !== undefined || busy} class:chosen={picked[cur] === o.k}
-                onclick={() => pick(cur, o.k)}>
-                <span class="tr-mark" aria-hidden="true">{#if picked[cur] === o.k}<Icon name="check" />{/if}</span><span>{app.lang === 'uz' ? o.uz : o.ru}</span>
-              </button>
-            {/each}
-          </div>
+          {#if q.img}<img class="tr-qimg" src={q.img} alt="" />{/if}
+          {#if q.t === 'multi'}
+            <p class="muted small">{tt('q_multi')}</p>
+            <div class="tr-opts" role="group">
+              {#each q.opts as o}
+                {@const on = picked[cur] !== undefined ? isChosen(cur, o.k) : (multi[cur] ?? []).includes(o.k)}
+                <button class="tr-opt sq" role="checkbox" aria-checked={on} disabled={picked[cur] !== undefined || busy} class:chosen={on} onclick={() => toggle(cur, o.k)}>
+                  <span class="tr-mark" aria-hidden="true">{#if on}<Icon name="check" />{/if}</span><span>{app.lang === 'uz' ? o.uz : o.ru}</span>
+                </button>
+              {/each}
+            </div>
+            {#if picked[cur] === undefined}<div><button class="btn grad" disabled={busy || !(multi[cur] ?? []).length} onclick={() => pick(cur, multi[cur])}>{tt('q_answer')}</button></div>{/if}
+          {:else}
+            <div class="tr-opts" role="radiogroup">
+              {#each q.opts as o}
+                <button class="tr-opt" role="radio" aria-checked={isChosen(cur, o.k)} disabled={picked[cur] !== undefined || busy} class:chosen={isChosen(cur, o.k)}
+                  onclick={() => pick(cur, o.k)}>
+                  <span class="tr-mark" aria-hidden="true">{#if isChosen(cur, o.k)}<Icon name="check" />{/if}</span><span>{app.lang === 'uz' ? o.uz : o.ru}</span>
+                </button>
+              {/each}
+            </div>
+          {/if}
           <p class="muted xs">{tt('quiz_rules')}</p>
           <div class="row wrap">
             {#if cur > 0}<button class="btn" onclick={() => (cur -= 1)}>{tt('prev')}</button>{/if}
@@ -194,6 +216,10 @@
             {:else}
               <p class="muted small">{tt('tries_left', { n: QS.tries - QS.fails, m: QS.tries })} {tt('quiz_swap')}</p>
             {/if}
+            {#if result.review?.length}
+              <div class="tr-review"><b>{tt('review_h')}</b>
+                <ul>{#each result.review as rl}<li><a href="#/training/lesson/{rl.id}">{lf(rl, 'title')}</a></li>{/each}</ul></div>
+            {/if}
           {/if}
           <div class="row wrap u-72373b5">
             {#if !result.passed && !QS.locked}
@@ -210,8 +236,8 @@
                 <li class:okq={p?.correct} class:badq={p && !p.correct}>
                   <b>{lf(q, 'q')}</b>
                   {#if p}
-                    {#if !p.correct}<div class="small tr-bad">{tt('your_answer')}: {q.opts.find((o: any) => o.k === p.choice)?.[app.lang === 'uz' ? 'uz' : 'ru']}</div>{/if}
-                    <div class="small">{tt('right_is')}: {q.opts.find((o: any) => o.k === p.a)?.[app.lang === 'uz' ? 'uz' : 'ru']}</div>
+                    {#if !p.correct}<div class="small tr-bad">{tt('your_answer')}: {optText(q, p.choice)}</div>{/if}
+                    <div class="small">{tt('right_is')}: {optText(q, p.as ?? p.a)}</div>
                     <div class="muted small">{app.lang === 'uz' ? p.e_uz : p.e_ru}</div>
                   {/if}
                 </li>
