@@ -37,16 +37,20 @@
   const deptName = (id: number) => depts.find((d) => d.id === id)?.name_ru ?? '';
 
   const blank = () => ({ name: '', login: '', tab_number: '', position: '', position_code: 'op', dept_id: '', node_id: '', lang: 'ru', is_system: false, roles: ['employee'], active: true, shift_start: '09:00', shift_end: '18:00' });
-  function open(u: any | null) { isNew = !u; edit = u ? { ...u, roles: [...u.roles], shift_start: u.shift_start?.slice(0, 5), shift_end: u.shift_end?.slice(0, 5) } : blank(); msg = ''; tempPw = ''; }
+  function open(u: any | null, system = false) { isNew = !u; svc = u ? !!u.is_system : system; edit = u ? { ...u, roles: [...u.roles], shift_start: u.shift_start?.slice(0, 5), shift_end: u.shift_end?.slice(0, 5) } : system ? { name: '', login: '', lang: 'ru', is_system: true, roles: [] } : blank(); msg = ''; tempPw = ''; }
+  // служебная учётная запись — не сотрудник: только название, логин, язык и роли доступа; структуры, должности, смены и ролей сотрудника нет
+  let svc = $state(false);   // фиксируется при открытии: галочка в карточке сотрудника не меняет форму на лету
+  const SVC_ROLES = ['admin', 'editor', 'accountant', 'recruiter', 'hr'];
   const toggleRole = (r: string) => (edit.roles = edit.roles.includes(r) ? edit.roles.filter((x: string) => x !== r) : [...edit.roles, r]);
 
   async function save() {
     msg = '';
     try {
       const { manager_id, ...rest } = edit;   // прямой руководитель вычисляется из структуры
-      const body: any = { ...rest, dept_id: edit.node_id ? undefined : edit.dept_id || null, node_id: edit.node_id || null };
+      const body: any = svc ? { name: edit.name, lang: edit.lang, roles: edit.roles, ...(isNew ? { login: edit.login, is_system: true } : { active: edit.active }) }
+        : { ...rest, dept_id: edit.node_id ? undefined : edit.dept_id || null, node_id: edit.node_id || null };
       if (!amAdmin) delete body.is_system;
-      if (isNew) { const r = await api.post('/api/admin/users', body); tempPw = r.password; isNew = false; edit.id = r.id; }
+      if (isNew) { const r = await api.post('/api/admin/users', body); tempPw = r.password; isNew = false; edit.id = r.id; edit.active = true; }
       else { await api.patch(`/api/admin/users/${edit.id}`, body); edit = null; }
       await load();
     } catch (e) { msg = e instanceof ApiError ? ({ exists: 'Такой логин или табельный уже есть', invalid: 'Проверьте введённые данные', invalid_login: 'Логин должен быть латиницей и содержать от 3 до 32 символов', invalid_name: 'Укажите ФИО', invalid_roles: 'Выберите роли из списка', invalid_shift: 'Укажите время начала и окончания смены', self_lock: 'Нельзя заблокировать себя или снять с себя роль администратора', forbidden_role: 'Роли администратора, HR и бухгалтерии и их учётные записи меняет только администратор', self: 'Свой пароль меняйте в профиле' } as any)[e.code] ?? e.code : 'Ошибка'; }
@@ -77,14 +81,14 @@
   const mgrName = (id: number | null) => users.find((x) => x.id === id)?.name ?? '—';
 </script>
 
-<div class="row u-87c136d"><input class="u-3521b3d" type="search" placeholder="Поиск" bind:value={q} /><span class="sp"></span><button class="btn" onclick={() => (imp = { dept: '', file: null, res: null, busy: false })}>Импорт из Excel</button>{#if amAdmin}<button class="btn" title="Учётная запись без структуры и графика (бот, интеграция)" onclick={() => { open(null); edit.is_system = true; edit.roles = []; }}>+ Служебная запись</button><button class="btn grad" onclick={() => (onboard = true)}>+ Сотрудник</button>{/if}</div>
+<div class="row u-87c136d"><input class="u-3521b3d" type="search" placeholder="Поиск" bind:value={q} /><span class="sp"></span><button class="btn" onclick={() => (imp = { dept: '', file: null, res: null, busy: false })}>Импорт из Excel</button>{#if amAdmin}<button class="btn" title="Учётная запись без структуры и графика (бот, интеграция)" onclick={() => open(null, true)}>+ Служебная запись</button><button class="btn grad" onclick={() => (onboard = true)}>+ Сотрудник</button>{/if}</div>
 {#if listError}<p class="alert" role="alert">{listError}</p>{/if}
 <div class="card scroll-x u-fdf20b9">
   <table class="table">
     <thead><tr><th>Таб.</th><th>ФИО</th><th>Должность</th><th>Отдел</th><th>Роли</th><th></th></tr></thead>
     <tbody>
       {#each shown as u (u.id)}
-        <tr style:opacity={u.active ? 1 : .5}><td>{u.tab_number ?? ''}</td><td><button type="button" class="u-who" title={uz ? 'Profilni ko‘rish' : 'Посмотреть профиль'} onclick={() => (card = u)}><Avatar u={{ id: u.id, name: u.name, avatar_v: u.avatar_v }} size={36} /><span><b>{u.name}</b><span class="muted xs">{u.login}</span></span></button></td><td>{u.position}</td><td>{nodePath(u.node_id) || deptName(u.dept_id)}{#if u.employment === 'intern'} <span class="chip">стажёр</span>{/if}</td>
+        <tr style:opacity={u.active ? 1 : .5}><td>{u.tab_number ?? ''}</td><td><button type="button" class="u-who" title={uz ? 'Profilni ko‘rish' : 'Посмотреть профиль'} onclick={() => (card = u)}><Avatar u={{ id: u.id, name: u.name, avatar_v: u.avatar_v }} size={36} /><span><b>{u.name}</b><span class="muted xs">{u.login}</span></span></button></td><td>{u.position}</td><td>{nodePath(u.node_id) || deptName(u.dept_id)}{#if u.employment === 'intern'} <span class="chip">стажёр</span>{/if}{#if u.is_system} <span class="chip">{uz ? 'xizmat hisobi' : 'служебная'}</span>{/if}</td>
           <td>{#each u.roles as r}<span class="chip u-ec1174f">{roleLabel(r)}</span>{/each}</td>
           <td><div class="row wrap">
             <button class="btn sm" onclick={() => (card = u)}>{uz ? 'Profilni ko‘rish' : 'Посмотреть профиль'}</button>
@@ -132,10 +136,22 @@
 
 {#if edit}
   <Modal onclose={() => (edit = null)} wide>
-    <h2>{isNew ? 'Служебная учётная запись' : edit.name}</h2>
+    <h2>{isNew ? (uz ? 'Xizmat hisobi' : 'Служебная учётная запись') : edit.name}{#if svc && !isNew} <span class="chip">{uz ? 'xizmat' : 'служебная'}</span>{/if}</h2>
+    {#if svc}
+      <p class="muted small">{uz ? 'Xodim emas (bot, integratsiya, texnik kirish): tuzilma, jadval va odamlar ro‘yxatida yo‘q. Faqat kirish huquqlari beriladi.'
+        : 'Не сотрудник (бот, интеграция, технический вход): нет в структуре, графике и списках людей. Выдаются только права доступа.'}</p>
+      <div class="grid u-e5976ac">
+        <label class="f">{uz ? 'Nomi' : 'Название'}<input bind:value={edit.name} placeholder={uz ? 'Masalan: Telegram-bot' : 'Например: Telegram-бот'} /></label>
+        <label class="f">{uz ? 'Login (lotin)' : 'Логин (латиница)'}{#if !isNew}<input value={edit.login} disabled />{:else}<input bind:value={edit.login} minlength="3" maxlength="32" pattern={'[a-zA-Z0-9_.-]{3,32}'} autocomplete="off" />{/if}</label>
+        <label class="f">{uz ? 'Til' : 'Язык'}<select bind:value={edit.lang}><option value="ru">RU</option><option value="uz">UZ</option></select></label>
+      </div>
+      <div class="muted small u-fdf33f2">{uz ? 'Kirish huquqlari' : 'Права доступа'}</div>
+      <div class="row wrap u-2b583d7">{#each SVC_ROLES as r}<label class="chk chip" class:on={edit.roles.includes(r)}><input type="checkbox" class="sr" checked={edit.roles.includes(r)} onchange={() => toggleRole(r)} />{roleLabel(r)}</label>{/each}</div>
+      {#if !isNew}<label class="chk u-2b583d7"><input type="checkbox" bind:checked={edit.active} /> {uz ? 'Faol' : 'Активна'}</label>{/if}
+    {:else}
     <div class="grid u-e5976ac">
       <label class="f">ФИО<input bind:value={edit.name} /></label>
-      <label class="f">Логин (латиница){#if !isNew}<input value={edit.login} disabled />{:else}<input bind:value={edit.login} minlength="3" maxlength="32" pattern="[a-zA-Z0-9_.-]{3,32}" autocomplete="off" /><span class="muted xs">От 3 до 32 символов: латинские буквы, цифры, точка, дефис или подчёркивание. Например: hr1</span>{/if}</label>
+      <label class="f">Логин (латиница){#if !isNew}<input value={edit.login} disabled />{:else}<input bind:value={edit.login} minlength="3" maxlength="32" pattern={'[a-zA-Z0-9_.-]{3,32}'} autocomplete="off" /><span class="muted xs">От 3 до 32 символов: латинские буквы, цифры, точка, дефис или подчёркивание. Например: hr1</span>{/if}</label>
       <label class="f">Табельный №<input bind:value={edit.tab_number} /></label>
       <label class="f">Должность<input bind:value={edit.position} /></label>
       <label class="f">Код должности<select bind:value={edit.position_code}>{#each ['op', 'sr', 'sv', 'hd', 'wh', 'ex'] as c}<option>{c}</option>{/each}</select></label>
@@ -149,7 +165,8 @@
     <div class="muted small u-fdf33f2">Роли (можно несколько)</div>
     <div class="row wrap u-2b583d7">{#each ROLES as r}<label class="chk chip" class:on={edit.roles.includes(r)}><input type="checkbox" class="sr" checked={edit.roles.includes(r)} onchange={() => toggleRole(r)} />{roleLabel(r)}</label>{/each}</div>
     {#if !isNew}<label class="chk u-2b583d7"><input type="checkbox" bind:checked={edit.active} /> Активен (при снятии фото прихода удаляются)</label>{/if}
-    {#if amAdmin}<label class="chk u-2b583d7"><input type="checkbox" bind:checked={edit.is_system} /> Служебная учётная запись (не сотрудник: нет в структуре, графике и списках людей)</label>{/if}
+    {/if}
+    {#if amAdmin && !svc && !isNew}<label class="chk u-2b583d7"><input type="checkbox" bind:checked={edit.is_system} /> Служебная учётная запись (не сотрудник: нет в структуре, графике и списках людей)</label>{/if}
     {#if tempPw}<div class="alert ok">Временный пароль (показывается один раз): <b class="u-28fa523">{tempPw}</b></div>{/if}
     {#if msg}<div class="alert">{msg}</div>{/if}
     <div class="row u-ee23b8e">
