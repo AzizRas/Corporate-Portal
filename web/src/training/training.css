@@ -337,10 +337,6 @@ a.tr-course:hover { text-decoration: none; border-color: var(--accent); }
 .tr-aisum p { margin-top: 6px; line-height: 1.5; }
 
 /* ============ Команда ============ */
-.tr-trow { display: grid; grid-template-columns: 44px minmax(150px, 1.2fr) minmax(150px, 1fr) minmax(170px, 1.1fr) auto; gap: 16px; align-items: center; padding: 16px 20px; text-align: left; cursor: pointer; color: var(--text); font: inherit; border-radius: 22px; width: 100%; }
-.tr-trow:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
-.tr-tmain { min-width: 0; overflow-wrap: anywhere; }
-.tr-tmeta > div + div { margin-top: 2px; }
 .tr-mhead { display: flex; gap: 14px; align-items: center; }
 .tr-mdays { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); margin-top: 8px; }
 .tr-mday { background: var(--card-2); padding: 10px 12px; border-radius: 14px; display: flex; flex-direction: column; gap: 6px; }
@@ -372,9 +368,6 @@ a.tr-course:hover { text-decoration: none; border-color: var(--accent); }
 
 /* ============ Планшет и телефон ============ */
 @media (max-width: 1000px) {
-  .tr-trow { grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1fr); }
-  .tr-trow .tr-tmeta { grid-column: 2 / -1; }
-  .tr-trow .tr-tstat { grid-column: 2 / -1; }
   .tra-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 880px) {
@@ -396,8 +389,6 @@ a.tr-course:hover { text-decoration: none; border-color: var(--accent); }
   .tr .tr-q { font-size: 17px; }
   .tr-opt { padding: 12px 14px; }
   .tr-bubble { font-size: 16px; }
-  .tr-trow { grid-template-columns: 40px minmax(0, 1fr); padding: 14px 16px; }
-  .tr-trow .tr-tprog, .tr-trow .tr-tmeta, .tr-trow .tr-tstat { grid-column: 1 / -1; }
   .tr-optrev li { flex-direction: column; gap: 4px; }
   .tr-optrev .tr-r { min-width: 0; }
   .tra-opt { grid-template-columns: 1fr; }
@@ -793,3 +784,36 @@ a.tro-line:hover .tro-name { color: var(--accent-ink); }
 .tro-table table { width: 100%; border-collapse: collapse; min-width: 720px; }
 .tro-table th { font-weight: 500; color: var(--muted); text-align: left; font-size: 13px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
 .tro-table td { padding: 12px; border-bottom: 1px solid var(--border); font-size: 14px; }
+
+/* ---------- «Мои стажёры» (макет Supervisor) ---------- */
+.trv-head { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+.trv-head h2, .trv-head p { margin: 0; }
+.trv-sec { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
+.trv-sec h3 { margin: 0; font-size: 17px; }
+.trv-between { justify-content: space-between; align-items: center; gap: 10px; }
+.trv-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+.trv-card { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.trv-card.lock { border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
+.trv-card.clear { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.trv-card p { margin: 0; }
+.trv-card .row { gap: 8px; }
+.trv-who { gap: 12px; align-items: center; }
+.btn.ok-btn { background: var(--good); color: #0e0e10; font-weight: 700; border: 0; }
+.trv-list { padding: 0; overflow: hidden; }
+.trv-row { font: inherit; color: var(--text); background: none; border: 0; border-bottom: 1px solid var(--border); cursor: pointer; text-align: left; width: 100%;
+  display: flex; gap: 14px; align-items: center; padding: 14px 18px; flex-wrap: wrap; }
+.trv-row:last-child { border-bottom: 0; }
+.trv-row:hover { background: var(--card-2); }
+.trv-name { flex: 1 1 200px; display: flex; flex-direction: column; min-width: 0; }
+.trv-prog { flex: 1 1 220px; display: flex; flex-direction: column; gap: 6px; }
+.trv-bar.behind i { background: var(--warn); }
+.trv-bar.ready i, .trv-bar.cleared i { background: var(--good); }
+.trv-chip { font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 999px; background: var(--chip); color: var(--muted); }
+.trv-chip.ok, .trv-chip.cleared { background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good); }
+.trv-chip.behind { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.trv-chip.ready { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent-ink); }
+.trv-empty { padding: 18px; margin: 0; }
+.trv-tasks { padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+.trv-task { display: flex; gap: 12px; align-items: center; font-size: 14px; cursor: pointer; }
+.trv-task input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.trv-task.done span { text-decoration: line-through; color: var(--muted); }

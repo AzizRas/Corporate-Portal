@@ -121,3 +121,20 @@ test('сопровождение: события срабатывают по п�
   const seen = (await get(hr, `/api/training/team/${id}`)).json().notes;
   assert.equal(seen[0].body, 'Скрипты знает, путается в гарантии.'); assert.equal(seen[0].event, 'Знакомство');
 });
+
+test('«Мои стажёры»: тест с закончившимися попытками — в «нужно ваше решение» с темой ошибок; задачи наставника', async () => {
+  const rus = await login('rustam'), id = await uid('op1');
+  const l = (await pool.query(`SELECT id,quiz FROM lessons WHERE seed_key='d2_quiz'`)).rows[0];
+  const wrong = (l.quiz[0].a + 1) % l.quiz[0].o_ru.length;
+  for (const n of [1, 2, 3])
+    await pool.query(`INSERT INTO quiz_attempts(user_id,lesson_id,n,qs,answers,score,passed,finished_at) VALUES($1,$2,$3,'{0}',$4,${n * 10},false,now())`, [id, l.id, n, JSON.stringify({ 0: wrong })]);
+  await pool.query(`INSERT INTO lesson_progress(user_id,lesson_id,status) VALUES($1,$2,'failed') ON CONFLICT (user_id,lesson_id) DO UPDATE SET status='failed'`, [id, l.id]);
+  const r = (await get(rus, '/api/training/team')).json();
+  const lk = r.locked.find((x: any) => x.user_id === id && x.lesson_id === l.id);
+  assert.ok(lk, 'попытки закончились — нужно решение наставника');
+  assert.equal(lk.fails, 3); assert.equal(lk.tries, 3); assert.equal(lk.score, 30); assert.equal(lk.weak, 'safety');
+  assert.ok(r.tasks.some((t: any) => t.title.startsWith('Встреча 1:1 со стажёром')), 'задачи от встреч сопровождения');
+  // разрешил попытку — из «нужно решение» уходит
+  assert.equal((await send(rus, 'POST', `/api/training/team/${id}/lessons/${l.id}/unlock`)).statusCode, 200);
+  assert.ok(!(await get(rus, '/api/training/team')).json().locked.some((x: any) => x.user_id === id && x.lesson_id === l.id));
+});

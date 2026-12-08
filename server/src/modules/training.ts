@@ -996,6 +996,8 @@ export async function trainingRoutes(app: FastifyInstance) {
            (SELECT count(DISTINCT a.scenario_id)::int FROM trainer_attempts a WHERE a.user_id=e.user_id AND a.rating='best') AS tr_best
       FROM enrollments e JOIN users u ON u.id=e.user_id
       LEFT JOIN users mu ON mu.id=e.mentor_id LEFT JOIN users ru ON ru.id=e.recommended_by LEFT JOIN users cu ON cu.id=e.cleared_by`;
+  /** Какую запись показывать в «Новичках»: пока стажёр не допущен — программу стажёра, иначе самый свежий курс. */
+  const EN_ORDER = (a: string) => `(SELECT is_default FROM courses WHERE id=${a}.course_id) AND ${a}.cleared_at IS NULL DESC, ${a}.started_at DESC, ${a}.id DESC`;
   const teamPlan = (r: any) => {
     const start = tzDate(new Date(r.started_at)), today = tzDate(), last = r.last_day ?? 1;
     const day = planDayOn(start, today, r.days_off);
@@ -1018,8 +1020,38 @@ export async function trainingRoutes(app: FastifyInstance) {
   app.get('/api/training/team', auth, async (req, reply) => {
     const ids = await teamGuard(req, reply);
     if (!ids) return;
-    const rows = ids.length ? (await q(`${TEAM_SQL} WHERE e.user_id=ANY($1::int[]) AND e.id=(SELECT id FROM enrollments x WHERE x.user_id=e.user_id ORDER BY x.started_at DESC,x.id DESC LIMIT 1) ORDER BY u.name`, [ids])).rows : [];
-    return { rows: rows.map(teamRow), can_clear: canClear(req.user!), can_recommend: canRecommend(req.user!) };
+    const rows = ids.length ? (await q(`${TEAM_SQL} WHERE e.user_id=ANY($1::int[]) AND e.id=(SELECT id FROM enrollments x WHERE x.user_id=e.user_id ORDER BY ${EN_ORDER('x')} LIMIT 1) ORDER BY u.name`, [ids])).rows : [];
+    // «Нужно ваше решение» (макет «Мои стажёры»): тесты, где попытки закончились, — разрешить ещё одну
+    const locked = rows.length ? (await q(
+      `SELECT x.* FROM (
+         SELECT e.user_id,l.id AS lesson_id,l.day,l.title_ru,l.title_uz,l.pass_score,COALESCE(p.extra_tries,0)::int AS extra,
+                (SELECT count(*)::int FROM quiz_attempts a WHERE a.user_id=e.user_id AND a.lesson_id=l.id AND a.finished_at IS NOT NULL AND NOT a.passed) AS fails,
+                (SELECT a.score FROM quiz_attempts a WHERE a.user_id=e.user_id AND a.lesson_id=l.id AND a.finished_at IS NOT NULL ORDER BY a.n DESC LIMIT 1) AS score,
+                (SELECT row_to_json(a) FROM (SELECT a.n,a.qs,a.answers FROM quiz_attempts a WHERE a.user_id=e.user_id AND a.lesson_id=l.id AND a.finished_at IS NOT NULL ORDER BY a.n DESC LIMIT 1) a) AS last,
+                l.quiz,l.area
+           FROM enrollments e JOIN lessons l ON l.course_id=e.course_id AND l.active AND l.kind IN ('quiz','exam')
+           JOIN lesson_progress p ON p.lesson_id=l.id AND p.user_id=e.user_id AND p.status='failed'
+          WHERE e.id = ANY($1::int[]) AND e.cleared_at IS NULL) x
+        WHERE x.fails >= $2 + x.extra ORDER BY x.day`, [rows.map((r) => r.enrollment_id), QUIZ_TRIES])).rows : [];
+    // мои задачи по стажировке: от начала стажировки и от событий сопровождения
+    const tasks = (await q(
+      `SELECT id,title,to_char(due,'YYYY-MM-DD') AS due,done_at FROM tasks
+        WHERE user_id=$1 AND (note='Стажировка' OR title LIKE 'Встреча 1:1 со стажёром%' OR title LIKE 'Поговорить со стажёром%')
+          AND (done_at IS NULL OR done_at > now() - interval '2 days')
+        ORDER BY done_at IS NOT NULL, due NULLS LAST, id LIMIT 30`, [req.user!.id])).rows;
+    return {
+      rows: rows.map(teamRow), can_clear: canClear(req.user!), can_recommend: canRecommend(req.user!), me: req.user!.id,
+      locked: locked.map(({ last, quiz, area, extra, ...x }) => {
+        // тема, где больше всего ошибок в последней попытке
+        const miss = new Map<string, number>();
+        (last?.qs ?? []).forEach((qi: number, pos: number) => {
+          const v = variantOf(quiz[qi], last.n), ar = quiz[qi]?.area ?? area;
+          if (v && ar && !rightOf(v, (last.answers ?? {})[pos])) miss.set(ar, (miss.get(ar) ?? 0) + 1);
+        });
+        const weak = [...miss.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+        return { ...x, tries: QUIZ_TRIES + extra, weak };
+      }), tasks,
+    };
   });
 
   app.get('/api/training/team/:uid', auth, async (req, reply) => {
@@ -1027,7 +1059,7 @@ export async function trainingRoutes(app: FastifyInstance) {
     if (!ids) return;
     const uid = num((req.params as any).uid);
     if (!ids.includes(uid)) return reply.code(403).send({ error: 'forbidden' });
-    const row = (await q(`${TEAM_SQL} WHERE e.user_id=$1 ORDER BY e.started_at DESC,e.id DESC LIMIT 1`, [uid])).rows[0];
+    const row = (await q(`${TEAM_SQL} WHERE e.user_id=$1 ORDER BY ${EN_ORDER('e')} LIMIT 1`, [uid])).rows[0];
     if (!row) return reply.code(404).send({ error: 'not_found' });
     const lessons = await planLessons(uid, row.course_id);
     const sessions = (await q(`SELECT id,finished_at,score,verdict,ai,detail->'areas' AS areas FROM readiness_sessions WHERE user_id=$1 AND finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 10`, [uid])).rows;
@@ -1047,7 +1079,7 @@ export async function trainingRoutes(app: FastifyInstance) {
     const v = req.user!, uid = num((req.params as any).uid);
     if (!roleOk(v)) { await audit(req, 'access_denied', req.url); reply.code(403).send({ error: 'forbidden' }); return null; }
     if (!(await canSeeUser(v, uid))) { reply.code(403).send({ error: 'forbidden' }); return null; }
-    const en = (await q(`SELECT e.*,u.name,u.manager_id FROM enrollments e JOIN users u ON u.id=e.user_id WHERE e.user_id=$1 ORDER BY e.started_at DESC,e.id DESC LIMIT 1`, [uid])).rows[0];
+    const en = (await q(`SELECT e.*,u.name,u.manager_id FROM enrollments e JOIN users u ON u.id=e.user_id WHERE e.user_id=$1 ORDER BY ${EN_ORDER('e')} LIMIT 1`, [uid])).rows[0];
     if (!en) { reply.code(404).send({ error: 'not_found' }); return null; }
     return en;
   };
