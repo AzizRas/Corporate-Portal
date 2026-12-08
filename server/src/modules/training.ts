@@ -5,9 +5,9 @@ import { q, tx } from '../db.js';
 import { audit, hasRole, requireAuth, requireRole, teamIds, type AuthUser, isLead } from '../auth.js';
 import { AiUnavailable, aiCall, aiEnabled, aiStatus, parseJson } from '../ai.js';
 import { notify } from '../notify.js';
-import { tzDate } from '../settings.js';
+import { getSetting, setSetting, tzDate } from '../settings.js';
 import { planDate, planDayOn, startInternship } from '../internship.js';
-import { AREAS, BANK, COURSE, LESSONS, SCENARIOS, type Area, type Crit } from '../training-seed.js';
+import { AREAS, BANK, COURSE, LESSON_BANKS, LESSONS, SCENARIOS, seedQuestions, type Area, type Crit } from '../training-seed.js';
 import { catalogFor, syncAssignments } from '../training-assign.js';
 import { canAuthor } from './training-builder.js';
 import { blocksOut, blocksText, checkUpload, cleanBlocks, courseFileSet, fileIdsOf, firstVideo, type Block } from '../training-blocks.js';
@@ -28,12 +28,46 @@ async function seedLessons(courseId: number): Promise<number> {
   let n = 0;
   for (const l of LESSONS) {
     const r = await q(
-      `INSERT INTO lessons(course_id,seed_key,day,sort,kind,area,title_ru,title_uz,body_ru,body_uz,link,quiz,open_q,pass_score)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT (course_id,seed_key) DO NOTHING`,
-      [courseId, l.key, l.day, l.sort, l.kind, l.area ?? null, l.title_ru, l.title_uz, l.body_ru, l.body_uz, l.link, JSON.stringify(l.quiz), JSON.stringify(l.open_q), l.pass_score]);
+      `INSERT INTO lessons(course_id,seed_key,day,sort,kind,area,title_ru,title_uz,body_ru,body_uz,link,quiz,open_q,pass_score,ask)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT (course_id,seed_key) DO NOTHING`,
+      [courseId, l.key, l.day, l.sort, l.kind, l.area ?? null, l.title_ru, l.title_uz, l.body_ru, l.body_uz, l.link, JSON.stringify(l.quiz), JSON.stringify(l.open_q), l.pass_score, l.ask ?? null]);
     n += r.rowCount ?? 0;
   }
+  await resolveSeedReview(courseId);
   return n;
+}
+/** rv (ключ урока) в вопросах засеянного курса → review (id урока этого курса). */
+async function resolveSeedReview(courseId: number) {
+  const ls = (await q('SELECT id,seed_key,quiz FROM lessons WHERE course_id=$1', [courseId])).rows;
+  const byKey = new Map(ls.filter((l) => l.seed_key).map((l) => [l.seed_key, l.id]));
+  for (const l of ls) {
+    if (!(l.quiz as any[]).some((x) => 'rv' in x)) continue;
+    const quiz = (l.quiz as any[]).map(({ rv, ...x }) => (rv && byKey.has(rv) && !x.review ? { ...x, review: byKey.get(rv) } : x));
+    await q('UPDATE lessons SET quiz=$2 WHERE id=$1', [l.id, JSON.stringify(quiz)]);
+  }
+}
+/** Банк v2 (96 вопросов) для уже засеянной программы стажёра: один раз дописывает недостающие вопросы в конец банка урока
+ *  (порядок прежних не меняется — попытки ссылаются на номера), ставит «сколько в попытке», если не задано, и «что повторить».
+ *  Вопросы, которые автор удалил или переписал, остаются как у автора: сверка — по тексту вопроса. */
+export async function upgradeSeedBank(): Promise<number> {
+  if (await getSetting('training_bank_v2', false)) return 0;
+  let added = 0;
+  const courses = (await q(`SELECT id FROM courses WHERE is_default OR code=$1`, [COURSE.code])).rows;
+  for (const c of courses) {
+    for (const l of (await q(`SELECT id,seed_key,quiz,ask FROM lessons WHERE course_id=$1 AND seed_key = ANY($2::text[])`, [c.id, Object.keys(LESSON_BANKS)])).rows) {
+      const want = seedQuestions(l.seed_key)!, quiz = [...(l.quiz as any[])];
+      const at = new Map(quiz.map((x, i) => [String(x.q_ru).trim(), i]));
+      for (const w of want) {
+        const i = at.get(w.q_ru.trim());
+        if (i === undefined) { quiz.push(w); added++; }
+        else quiz[i] = { area: w.area, ...quiz[i], ...(quiz[i].review ? {} : { rv: w.rv }) };
+      }
+      await q('UPDATE lessons SET quiz=$2, ask=COALESCE(ask,$3) WHERE id=$1', [l.id, JSON.stringify(quiz), LESSON_BANKS[l.seed_key].ask]);
+    }
+    await resolveSeedReview(c.id);
+  }
+  await setSetting('training_bank_v2', true);
+  return added;
 }
 async function seedScenarios(): Promise<number> {
   let n = 0;
@@ -54,6 +88,7 @@ export async function ensureTraining() {
     await seedLessons(c.id);
   }
   if (!(await q('SELECT 1 FROM trainer_scenarios LIMIT 1')).rows.length) await seedScenarios();
+  await upgradeSeedBank();
 }
 
 /* ============================== утилиты ============================== */

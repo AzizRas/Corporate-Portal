@@ -6,12 +6,14 @@
 export type Area = 'product' | 'crm' | 'safety' | 'situation' | 'uz';
 export const AREAS: Area[] = ['product', 'crm', 'safety', 'situation', 'uz'];
 
-export interface QItem { id: string; area: Area; q_ru: string; q_uz: string; o_ru: string[]; o_uz: string[]; a: number; e_ru: string; e_uz: string }
+/** t/as — тип вопроса (по умолчанию один ответ); rv — ключ урока «что повторить» при ошибке (в курсе станет id урока). */
+export interface QItem { id: string; area: Area; q_ru: string; q_uz: string; o_ru: string[]; o_uz: string[]; a: number; e_ru: string; e_uz: string; t?: 'one' | 'multi' | 'yesno'; as?: number[]; rv?: string }
 export interface Crit { ru: string; uz: string; kw: string[] }
 export interface OpenQ { q_ru: string; q_uz: string; crit: Crit[]; model_ru: string; model_uz: string }
 export interface SeedLesson {
   key: string; day: number; sort: number; kind: 'read' | 'video' | 'task' | 'quiz' | 'scenario' | 'practice' | 'exam'; area?: Area;
-  title_ru: string; title_uz: string; body_ru: string; body_uz: string; link: string; quiz: Omit<QItem, 'id' | 'area'>[]; open_q: OpenQ[]; pass_score: number;
+  title_ru: string; title_uz: string; body_ru: string; body_uz: string; link: string; quiz: Omit<QItem, 'id'>[]; open_q: OpenQ[]; pass_score: number;
+  ask?: number;   // сколько вопросов из банка урока в одной попытке
 }
 export interface SeedScenario {
   key: string; area: Area; lang: 'ru' | 'uz'; title_ru: string; title_uz: string; client_ru: string; client_uz: string; context_ru: string; context_uz: string;
@@ -20,8 +22,8 @@ export interface SeedScenario {
 }
 
 // ---------------------------------------------------------------- банк вопросов
-const Q = (id: string, area: Area, q: [string, string], o_ru: string[], o_uz: string[], a: number, e: [string, string]): QItem =>
-  ({ id, area, q_ru: q[0], q_uz: q[1], o_ru, o_uz, a, e_ru: e[0], e_uz: e[1] });
+const Q = (id: string, area: Area, q: [string, string], o_ru: string[], o_uz: string[], a: number, e: [string, string], x: { t?: QItem['t']; as?: number[]; rv?: string } = {}): QItem =>
+  ({ id, area, q_ru: q[0], q_uz: q[1], o_ru, o_uz, a, e_ru: e[0], e_uz: e[1], ...x });
 
 export const BANK: QItem[] = [
   // ---- 13 вопросов тренажёра помощника (QUIZ) ----
@@ -194,15 +196,233 @@ export const BANK: QItem[] = [
   Q('q39', 'product', ['Модель начинается с 7B0… (цифра ноль). Что это?', 'Model 7B0… (nol raqami) bilan boshlanadi. Bu nima?'],
     ['Духовой шкаф — в модели часто пишут цифру 0 вместо буквы O', 'Микроволновая печь', 'Кофе машина'], ['Duxovka — modelda ko‘pincha O harfi o‘rniga 0 raqami yoziladi', 'Mikroto‘lqinli pech', 'Kofe mashina'], 0,
     ['7BO — духовой шкаф; в модели часто пишут цифру 0 вместо буквы O. 7MW/7BM — микроволновки, 7CM — кофемашины.', '7BO — duxovka; modelda ko‘pincha O harfi o‘rniga 0 raqami yoziladi. 7MW/7BM — mikroto‘lqinli pechlar, 7CM — kofe mashinalar.']),
+  // ---- банк v2 (до 96 вопросов, как в макете): по одному факту из уроков дней 1–8; rv — урок «что повторить» при ошибке ----
+  // День 1: amoCRM, поля, фразы
+  Q('q40', 'crm', ['Какие этапы воронки ставит система сама, а не оператор?', 'Voronkaning qaysi bosqichlarini operator emas, tizimning o‘zi qo‘yadi?'],
+    ['«Передано в DCRM»', '«Ожидание ремонта»', '«Требуется сервис»', '«Ремонт завершен»'], ['«Передано в DCRM»', '«Ожидание ремонта»', '«Требуется сервис»', '«Ремонт завершен»'], 0,
+    ['«Передано в DCRM», «Ожидание ремонта» и «Ремонт завершен» ставит система. «Требуется сервис» ставит оператор, когда нужен мастер и заполнены 5 полей.',
+      '«Передано в DCRM», «Ожидание ремонта» va «Ремонт завершен»ni tizim qo‘yadi. «Требуется сервис»ni usta kerak bo‘lganda va 5 maydon to‘ldirilganda operator qo‘yadi.'], { t: 'multi', as: [0, 1, 3], rv: 'd1_crm' }),
+  Q('q41', 'crm', ['Поля «Сервисный центр» и «Плановая дата окончания» оператор заполняет сам?', '«Сервисный центр» va «Плановая дата окончания» maydonlarini operator o‘zi to‘ldiradimi?'],
+    ['Да', 'Нет'], ['Ha', 'Yo‘q'], 1,
+    ['Нет. «Сервисный центр», «Инженер», «DCRM ID», «D-crm link», «Плановая дата окончания» и SLA заполняет DCRM — их не трогаем.',
+      'Yo‘q. «Сервисный центр», «Инженер», «DCRM ID», «D-crm link», «Плановая дата окончания» va SLAni DCRM to‘ldiradi — ularga tegmaymiz.'], { t: 'yesno', rv: 'd1_crm' }),
+  Q('q42', 'crm', ['Как заполнить поле «Адрес / Город»?', '«Адрес / Город» maydonini qanday to‘ldirish kerak?'],
+    ['Только улица и дом — город мастер знает', 'С области: город/область → район → махалля → улица → дом, кв. → ориентир', 'Только ориентир: «возле базара»'],
+    ['Faqat ko‘cha va uy — shaharni usta biladi', 'Viloyatdan: shahar/viloyat → tuman → mahalla → ko‘cha → uy, xonadon → mo‘ljal', 'Faqat mo‘ljal: «bozor yonida»'], 1,
+    ['Адрес пишем с области и до ориентира: по адресу DCRM выбирает сервисный центр региона.', 'Manzilni viloyatdan mo‘ljalgacha yozamiz: manzil bo‘yicha DCRM hudud servis markazini tanlaydi.'], { rv: 'd1_fields' }),
+  Q('q43', 'crm', ['Какой «Тип обращения» ставим, если нужен ремонт?', 'Ta’mir kerak bo‘lsa, qaysi «Тип обращения» qo‘yiladi?'],
+    ['Диагностика', 'Консультация', 'Другое'], ['Диагностика', 'Консультация', 'Другое'], 0,
+    ['Ремонт — «Диагностика». «Консультация» у заявки на ремонт — частая ошибка: заявка зависает без мастера.', 'Ta’mir — «Диагностика». Ta’mir arizasida «Консультация» — tez-tez uchraydigan xato: ariza ustasiz qolib ketadi.'], { rv: 'd1_fields' }),
+  Q('q44', 'crm', ['Как правильно записать «Магазин покупки»?', '«Магазин покупки»ni qanday to‘g‘ri yozish kerak?'],
+    ['«магазин»', '«Abu Sahiy, Toshkent» — название и город', 'Номер чека'], ['«magazin»', '«Abu Sahiy, Toshkent» — nomi va shahar', 'Chek raqami'], 1,
+    ['Название магазина и город. «магазин» или «magazin» стояло в 228 сделках — по такому полю ничего не понять.', 'Do‘kon nomi va shahar. «magazin» 228 ta bitimda yozilgan — bunday maydondan hech narsa tushunib bo‘lmaydi.'], { rv: 'd1_fields' }),
+  Q('q45', 'crm', ['Модель и серийный номер спрашиваем вместе, потому что они на одной наклейке?', 'Model va seriya raqamini birga so‘raymiz, chunki ular bitta yorliqdami?'],
+    ['Да', 'Нет'], ['Ha', 'Yo‘q'], 0,
+    ['Да. Модель и серийный номер — на одной наклейке. Серийный номер был заполнен лишь в 44 из 1 071 сделки.', 'Ha. Model va seriya raqami — bitta yorliqda. Seriya raqami 1 071 ta bitimdan faqat 44 tasida to‘ldirilgan.'], { t: 'yesno', rv: 'd1_fields' }),
+  Q('q46', 'crm', ['Когда работает горячая линия 7TECH?', '7TECH qaynoq liniyasi qachon ishlaydi?'],
+    ['Пн–Сб, 09:00–19:00', 'Круглосуточно', 'Пн–Пт, 09:00–18:00'], ['Du–Sh, 09:00–19:00', 'Kecha-kunduz', 'Du–Ju, 09:00–18:00'], 0,
+    ['Горячая линия +998 71 230 70 00 работает с понедельника по субботу, 09:00–19:00.', 'Qaynoq liniya +998 71 230 70 00 dushanbadan shanbagacha, 09:00–19:00 ishlaydi.'], { rv: 'd1_crm' }),
+  Q('q47', 'uz', ['«Iltimos, ism-familiyangizni, manzilingizni va texnikaning modelini ayting». Что вы просите?', '«Iltimos, ism-familiyangizni, manzilingizni va texnikaning modelini ayting». Nimani so‘rayapsiz?'],
+    ['ФИО, адрес и модель техники', 'Дату покупки и чек', 'Номер телефона'], ['FIO, manzil va texnika modeli', 'Xarid sanasi va chek', 'Telefon raqami'], 0,
+    ['Это фраза «что нужно от клиента»: имя и фамилия, адрес и модель с наклейки.', 'Bu «mijozdan nima kerak» iborasi: ism-familiya, manzil va yorliqdagi model.'], { rv: 'd1_phrases' }),
+
+  // День 2: безопасность
+  Q('q48', 'safety', ['Клиент видит пламя у включённого прибора. Чего делать НЕЛЬЗЯ?', 'Mijoz yoqilgan asbob yonida alanga ko‘ryapti. Nima qilish MUMKIN EMAS?'],
+    ['Лить воду на включённый прибор', 'Звонить 101', 'Выключить автомат в щитке'], ['Yoqilgan asbobga suv quyish', '101 ga qo‘ng‘iroq qilish', 'Shchitdagi avtomatni o‘chirish'], 0,
+    ['Воду на включённый прибор не льём — удар током. Выключить, если видно пламя — 101.', 'Yoqilgan asbobga suv quymaymiz — tok urishi mumkin. O‘chirish, alanga ko‘rinsa — 101.'], { rv: 'd2_safety' }),
+  Q('q49', 'safety', ['Какой номер называем, если видно пламя?', 'Alanga ko‘rinsa, qaysi raqamni aytamiz?'],
+    ['101', '103', '104'], ['101', '103', '104'], 0,
+    ['101 — пожарная служба. 103 — скорая, 104 — аварийная газовая служба.', '101 — o‘t o‘chirish xizmati. 103 — tez yordam, 104 — favqulodda gaz xizmati.'], { rv: 'd2_safety' }),
+  Q('q50', 'safety', ['Человека ударило током, ему плохо. Какой номер?', 'Odamni tok urdi, u o‘zini yomon his qilyapti. Qaysi raqam?'],
+    ['101', '103', '104'], ['101', '103', '104'], 1,
+    ['103 — скорая помощь. Технику отключить сухой рукой и не пользоваться до мастера.', '103 — tez yordam. Texnikani quruq qo‘l bilan uzish va usta kelguncha foydalanmaslik.'], { rv: 'd2_safety' }),
+  Q('q51', 'safety', ['Запах газа. Что клиент должен сделать?', 'Gaz hidi. Mijoz nima qilishi kerak?'],
+    ['Закрыть газовый кран на трубе', 'Открыть окна и двери, выйти', 'Выключить свет, чтобы не искрило', 'Позвонить 104 с улицы или от соседей'],
+    ['Quvurdagi gaz kranini yopish', 'Deraza va eshiklarni ochib, chiqish', 'Uchqun chiqmasligi uchun chiroqni o‘chirish', 'Ko‘chadan yoki qo‘shnilardan 104 ga qo‘ng‘iroq qilish'], 0,
+    ['Свет не включать и не выключать: выключатель может дать искру. Кран, окна, выйти, 104.', 'Chiroqni yoqmaslik ham, o‘chirmaslik ham: o‘chirgich uchqun berishi mumkin. Kran, derazalar, chiqish, 104.'], { t: 'multi', as: [0, 1, 3], rv: 'd2_safety' }),
+  Q('q52', 'safety', ['Из прибора шёл дым. Клиент: «Я осторожно попользуюсь до мастера». Соглашаемся?', 'Asbobdan tutun chiqqan. Mijoz: «Usta kelguncha ehtiyot bo‘lib ishlataman». Rozi bo‘lamizmi?'],
+    ['Да', 'Нет'], ['Ha', 'Yo‘q'], 1,
+    ['Нет. После дыма, гари или искр прибор не включают до визита мастера, даже «на минутку».', 'Yo‘q. Tutun, kuyik hidi yoki uchqundan keyin asbob usta kelguncha «bir daqiqaga» ham yoqilmaydi.'], { t: 'yesno', rv: 'd2_safety' }),
+  Q('q53', 'safety', ['Вода у розетки. Что первым?', 'Rozetka yonida suv. Birinchi nima?'],
+    ['Вытереть воду', 'Выключить автомат в щитке, мокрую вилку не трогать', 'Вынуть вилку из розетки'], ['Suvni artish', 'Shchitdagi avtomatni o‘chirish, nam vilkaga tegmaslik', 'Vilkani rozetkadan sug‘urish'], 1,
+    ['Сначала обесточить автоматом: мокрая вилка опасна. Потом кран воды, потом убрать воду.', 'Avval avtomat bilan tokni uzish: nam vilka xavfli. Keyin suv krani, keyin suvni yig‘ish.'], { rv: 'd2_safety' }),
+  Q('q54', 'safety', ['Как оформить эскалацию по опасной ситуации (P1)?', 'Xavfli vaziyat (P1) bo‘yicha eskalatsiya qanday rasmiylashtiriladi?'],
+    ['Тег «срочно» + сообщение в группу «7 tech support» с отметкой @davron_kk: номер сделки, адрес, что случилось', 'Сказать супервайзеру завтра на планёрке', 'Закрыть сделку и ждать звонка клиента'],
+    ['«срочно» tegi + «7 tech support» guruhiga @davron_kk belgisi bilan xabar: bitim raqami, manzil, nima bo‘ldi', 'Ertaga yig‘ilishda supervayzerga aytish', 'Bitimni yopib, mijoz qo‘ng‘irog‘ini kutish'], 0,
+    ['P1 — тег «срочно» и сразу сообщение в «7 tech support» с @davron_kk. Но только после того, как клиент в безопасности.', 'P1 — «срочно» tegi va darhol @davron_kk bilan «7 tech support»ga xabar. Lekin faqat mijoz xavfsiz bo‘lgandan keyin.'], { rv: 'd2_safety' }),
+
+  // День 3: гарантия и исключения
+  Q('q55', 'product', ['Что пишем в «Дата окончания гарантии» для 7TECH?', '7TECH uchun «Дата окончания гарантии»ga nima yoziladi?'],
+    ['Дата покупки + 12 месяцев', 'Дата покупки + 24 месяца', 'Дата покупки + 36 месяцев'], ['Xarid sanasi + 12 oy', 'Xarid sanasi + 24 oy', 'Xarid sanasi + 36 oy'], 0,
+    ['Полная гарантия — 12 месяцев. Ставили то 12, то 24, то 36 — это ошибка. Помощник считает дату сам.', 'To‘liq kafolat — 12 oy. Goh 12, goh 24, goh 36 qo‘yilgan — bu xato. Yordamchi sanani o‘zi hisoblaydi.'], { rv: 'd3_warranty' }),
+  Q('q56', 'product', ['Второй год после покупки 7TECH. Что бесплатно?', '7TECH xarididan keyingi ikkinchi yil. Nima bepul?'],
+    ['Работа мастера; запчасти — платно', 'Всё: и работа, и запчасти', 'Ничего — ремонт платный'], ['Usta ishi; ehtiyot qismlar — pullik', 'Hammasi: ish ham, ehtiyot qismlar ham', 'Hech narsa — ta’mir pullik'], 0,
+    ['До 24 месяцев — бесплатное сервисное обслуживание: работа бесплатно, детали платно, цену мастер называет до ремонта.', '24 oygacha — bepul servis: ish bepul, qismlar pullik, narxni usta ta’mirdan oldin aytadi.'], { rv: 'd3_warranty' }),
+  Q('q57', 'product', ['Клиент потерял чек. Что подойдёт для гарантии?', 'Mijoz chekni yo‘qotgan. Kafolat uchun nima mos keladi?'],
+    ['Электронный гарантийный талон в приложении 7TECH', 'Дубликат чека из магазина покупки', 'Фото коробки от техники'], ['7TECH ilovasidagi elektron kafolat taloni', 'Xarid do‘konidan chek dublikati', 'Texnika qutisining surati'], 0,
+    ['Подойдёт талон в приложении 7TECH или дубликат чека из магазина. Коробка покупку не подтверждает.', '7TECH ilovasidagi talon yoki do‘kondan chek dublikati mos keladi. Quti xaridni tasdiqlamaydi.'], { t: 'multi', as: [0, 1], rv: 'd3_warranty' }),
+  Q('q58', 'product', ['Может ли оператор по телефону окончательно отказать в гарантии?', 'Operator telefonda kafolatni butunlay rad eta oladimi?'],
+    ['Да', 'Нет'], ['Ha', 'Yo‘q'], 1,
+    ['Нет. «Такие случаи гарантия обычно не покрывает, но окончательное решение принимает сервисный центр после осмотра».', 'Yo‘q. «Bunday holatlarni kafolat odatda qoplamaydi, lekin yakuniy qarorni servis markazi ko‘rikdan keyin qabul qiladi».'], { t: 'yesno', rv: 'd3_exc' }),
+  Q('q59', 'product', ['Что из этого гарантия НЕ покрывает?', 'Bulardan qaysi birini kafolat QOPLAMAYDI?'],
+    ['Пульт ДУ и батарейки', 'Фильтры и шланги подачи воды', 'Заводской дефект платы управления', 'Тарелку и решётку микроволновки'],
+    ['Pult va batareyalar', 'Suv filtrlari va shlanglari', 'Boshqaruv platasining zavod nuqsoni', 'Mikroto‘lqinli pech tarelkasi va panjarasi'], 0,
+    ['Пульты, батарейки, фильтры, шланги, тарелки и решётки микроволновок — исключения. Заводской дефект — гарантийный случай.', 'Pultlar, batareyalar, filtrlar, shlanglar, pech tarelkalari va panjaralari — istisnolar. Zavod nuqsoni — kafolat holati.'], { t: 'multi', as: [0, 1, 3], rv: 'd3_exc' }),
+  Q('q60', 'product', ['Кондиционер не холодит после монтажа сторонней бригадой. Что говорите?', 'Konditsioner boshqa brigada o‘rnatgandan keyin sovitmayapti. Nima deysiz?'],
+    ['Это вопрос к монтажу; окончательно решит сервисный центр после осмотра', 'Обещаю бесплатный ремонт', 'Сразу отказываю в гарантии'], ['Bu montaj masalasi; yakuniy qarorni servis markazi ko‘rikdan keyin qiladi', 'Bepul ta’mirni va’da qilaman', 'Darhol kafolatni rad etaman'], 0,
+    ['Монтаж сторонней бригадой — красный флаг. Бесплатный ремонт не обещаем и отказ не объявляем: решает СЦ.', 'Boshqa brigada montaji — qizil bayroq. Bepul ta’mirni va’da qilmaymiz va rad etmaymiz: SM hal qiladi.'], { rv: 'd3_exc' }),
+  Q('q61', 'product', ['В новой поставке разбито стекло плиты. Что это?', 'Yangi yetkazib berishda plita oynasi singan. Bu nima?'],
+    ['Транспортное повреждение — через продавца', 'Гарантийный ремонт', 'Скачок напряжения'], ['Transport shikasti — sotuvchi orqali', 'Kafolat ta’miri', 'Kuchlanish sakrashi'], 0,
+    ['Битое стекло или вмятины в новой поставке — повреждение при транспортировке, решается через продавца.', 'Yangi yetkazilganda singan oyna yoki botiqlar — tashishdagi shikast, sotuvchi orqali hal qilinadi.'], { rv: 'd3_exc' }),
+  Q('q62', 'product', ['Мастер видит посторонние винты и сорванную пломбу. Что это значит?', 'Usta begona vintlar va uzilgan plombani ko‘ryapti. Bu nimani anglatadi?'],
+    ['Самостоятельный ремонт — гарантия не покрывает', 'Транспортное повреждение', 'Заводской дефект'], ['Mustaqil ta’mir — kafolat qoplamaydi', 'Transport shikasti', 'Zavod nuqsoni'], 0,
+    ['Следы вскрытия — самостоятельный ремонт или ремонт неуполномоченными лицами: это исключение из гарантии.', 'Ochilgan izlar — mustaqil yoki vakolatsiz shaxslar ta’miri: bu kafolatdan istisno.'], { rv: 'd3_exc' }),
+
+  // День 4: модели и коды
+  Q('q63', 'product', ['Модель 7CM… Какой «Тип устройство»?', 'Model 7CM… «Qurilma turi» qaysi?'],
+    ['Кофе машина', 'Куллер', 'Пылесос'], ['Kofe mashina', 'Kuller', 'Changyutgich'], 0,
+    ['7CM — кофе машина. Её ошибочно отмечали как кулер или пылесос.', '7CM — kofe mashina. Uni xato bilan kuller yoki changyutgich deb belgilashgan.'], { rv: 'd4_model' }),
+  Q('q64', 'product', ['Модель 7GS… или 7GF… Что это?', 'Model 7GS… yoki 7GF… Bu nima?'],
+    ['Газовая плита — отдельно стоящая, с духовкой', 'Газовая варочная панель', 'Вытяжка'], ['Gaz plita — alohida turadigan, duxovkali', 'Gaz varochnaya panel', 'Vytyajka'], 0,
+    ['7GS/7GF — газовая плита. 7GH — варочная панель без духовки. Не путать!', '7GS/7GF — gaz plita. 7GH — duxovkasiz varochnaya panel. Adashtirmang!'], { rv: 'd4_model' }),
+  Q('q65', 'product', ['Модель 7CR… Как выбрать «Тип устройство»?', 'Model 7CR… «Qurilma turi»ni qanday tanlash kerak?'],
+    ['Уточнить: крышка сверху — «Морозильный ларь», дверца спереди — «Морозильник»', 'Всегда «Холодильник»', 'Выбрать оба значения'], ['Aniqlash: qopqoq tepada — «Морозильный ларь», eshik oldida — «Морозильник»', 'Doim «Холодильник»', 'Ikkala qiymatni tanlash'], 0,
+    ['7CR — морозильный ларь или морозильник: спросите, где открывается. Значение — всегда одно.', '7CR — muzlatish sandig‘i yoki muzlatgich: qayerdan ochilishini so‘rang. Qiymat — doim bitta.'], { rv: 'd4_model' }),
+  Q('q66', 'product', ['Модель 7DW… Что это?', 'Model 7DW… Bu nima?'],
+    ['Посудомоечная машина', 'Сушильная машина', 'Стиральная машина'], ['Idish yuvish mashinasi', 'Quritish mashinasi', 'Kir yuvish mashinasi'], 0,
+    ['7DW и 7BW — посудомоечная машина. 7TD/7CD — сушильная, 7WM/7WN/7WT — стиральная.', '7DW va 7BW — idish yuvish mashinasi. 7TD/7CD — quritish, 7WM/7WN/7WT — kir yuvish.'], { rv: 'd4_model' }),
+  Q('q67', 'product', ['Модель 7TD… Что это?', 'Model 7TD… Bu nima?'],
+    ['Сушильная машина', 'Телевизор', 'Пылесос'], ['Quritish mashinasi', 'Televizor', 'Changyutgich'], 0,
+    ['7TD и 7CD — сушильная машина. Телевизор — 7TV.', '7TD va 7CD — quritish mashinasi. Televizor — 7TV.'], { rv: 'd4_model' }),
+  Q('q68', 'product', ['Модель 7RN… Что это?', 'Model 7RN… Bu nima?'],
+    ['Вытяжка', 'Холодильник', 'Морозильник'], ['Vytyajka', 'Muzlatgich', 'Muzlatish kamerasi'], 0,
+    ['7RH, 7RN, 7RNN — вытяжка. Холодильники — 7REF, 7RF, 7R4…', '7RH, 7RN, 7RNN — vytyajka. Muzlatgichlar — 7REF, 7RF, 7R4…'], { rv: 'd4_model' }),
+  Q('q69', 'product', ['Модель не начинается с «7». Это может быть другой бренд?', 'Model «7» bilan boshlanmaydi. Bu boshqa brend bo‘lishi mumkinmi?'],
+    ['Да', 'Нет'], ['Ha', 'Yo‘q'], 0,
+    ['Да. Модель 7TECH всегда начинается с «7». Иначе — проверьте бренд (сценарий «Другой бренд»; Ziffler — вида T80-P12INW).', 'Ha. 7TECH modeli doim «7» bilan boshlanadi. Aks holda — brendni tekshiring («Boshqa brend» ssenariysi; Ziffler — T80-P12INW ko‘rinishida).'], { t: 'yesno', rv: 'd4_model' }),
+  Q('q70', 'product', ['На кондиционере код CL (A.CLEAN). Что это?', 'Konditsionerda CL (A.CLEAN) kodi. Bu nima?'],
+    ['Обычная функция автоочистки, не ошибка', 'Поломка — заявка P2', 'Опасно — P1'], ['Oddiy avtotozalash funksiyasi, xato emas', 'Nosozlik — P2 ariza', 'Xavfli — P1'], 0,
+    ['A.CLEAN (CL) — автоочистка кондиционера, это не ошибка. Мастер не нужен.', 'A.CLEAN (CL) — konditsionerning avtotozalanishi, bu xato emas. Usta kerak emas.'], { rv: 'd4_codes' }),
+  Q('q71', 'product', ['Как записать код ошибки с дисплея?', 'Displeydagi xato kodini qanday yozish kerak?'],
+    ['Дословно в «Описание неисправности»', 'Своими словами в комментарий', 'Не записывать — мастер увидит сам'], ['So‘zma-so‘z «Описание неисправности»ga', 'O‘z so‘zlarim bilan izohga', 'Yozmaslik — usta o‘zi ko‘radi'], 0,
+    ['Код пишем дословно в «Описание неисправности». Сначала — безопасный совет из карточки кода.', 'Kodni so‘zma-so‘z «Описание неисправности»ga yozamiz. Avval — kod kartochkasidagi xavfsiz maslahat.'], { rv: 'd4_codes' }),
+  Q('q72', 'product', ['Какие префиксы означают стиральную машину?', 'Qaysi prefikslar kir yuvish mashinasini bildiradi?'],
+    ['7WM', '7WN', '7WD', '7WT'], ['7WM', '7WN', '7WD', '7WT'], 0,
+    ['7WM, 7WN, 7WT (и 7WMW) — стиральная машина. 7WD — кулер для воды, не стиральная машина.', '7WM, 7WN, 7WT (va 7WMW) — kir yuvish mashinasi. 7WD — suv kulleri, kir yuvish mashinasi emas.'], { t: 'multi', as: [0, 1, 3], rv: 'd4_model' }),
+
+  // День 5: деревья неисправностей
+  Q('q73', 'situation', ['Итог дерева — P4. Что это значит?', 'Daraxt natijasi — P4. Bu nimani anglatadi?'],
+    ['Решили по телефону, мастер не нужен', 'Работает с дефектом — заявка', 'Опасно — безопасность и эскалация'], ['Telefonda hal qilindi, usta kerak emas', 'Nuqson bilan ishlaydi — ariza', 'Xavfli — xavfsizlik va eskalatsiya'], 0,
+    ['P4 — без мастера. P3 — работает с дефектом, P2 — не работает (обе — заявка), P1 — опасно.', 'P4 — ustasiz. P3 — nuqson bilan ishlaydi, P2 — ishlamaydi (ikkalasi — ariza), P1 — xavfli.'], { rv: 'd5_trees' }),
+  Q('q74', 'situation', ['Техника работает, но с дефектом. Какой приоритет?', 'Texnika ishlaydi, lekin nuqson bilan. Qaysi ustuvorlik?'],
+    ['P3 — заявка в сервисный центр', 'P1', 'P4 — без мастера'], ['P3 — servis markaziga ariza', 'P1', 'P4 — ustasiz'], 0,
+    ['P3 — работает с дефектом: заявка в СЦ, плановый срок 7 дней.', 'P3 — nuqson bilan ishlaydi: SMga ariza, rejali muddat 7 kun.'], { rv: 'd5_trees' }),
+  Q('q75', 'situation', ['Не сливает воду. Что сказать клиенту до того, как он откроет лючок фильтра?', 'Suvni chiqarmayapti. Filtr qopqog‘ini ochishdan oldin mijozga nima deysiz?'],
+    ['Подставить низкую ёмкость и тряпку — выльется до 2 литров', 'Выключить автомат в щитке и звонить 104', 'Ничего — сразу вызвать мастера'], ['Past idish va latta qo‘ying — 2 litrgacha suv chiqadi', 'Shchitdagi avtomatni o‘chirib, 104 ga qo‘ng‘iroq qiling', 'Hech narsa — darhol usta chaqirish'], 0,
+    ['Фильтр сливного насоса — причина примерно половины обращений. Из лючка выльется до 2 литров.', 'To‘kish nasosi filtri — murojaatlarning taxminan yarmining sababi. Qopqoqdan 2 litrgacha suv chiqadi.'], { rv: 'd5_trees' }),
+  Q('q76', 'situation', ['Кондиционер не охлаждает. С чего начать?', 'Konditsioner sovitmayapti. Nimadan boshlash kerak?'],
+    ['Режим «снежинка», температура на 4–5° ниже текущей, скорость вентилятора; подождать 15 минут', 'Сразу заявка P2', 'Это P1 — эскалация'], ['«Qor parchasi» rejimi, harorat joriydan 4–5° past, ventilyator tezligi; 15 daqiqa kutish', 'Darhol P2 ariza', 'Bu P1 — eskalatsiya'], 0,
+    ['Часто дело в режиме. Сначала проверить режим и вентилятор и дать 15 минут; не помогло — заявка.', 'Ko‘pincha gap rejimda. Avval rejim va ventilyatorni tekshirib, 15 daqiqa berish; yordam bermasa — ariza.'], { rv: 'd5_trees' }),
+  Q('q77', 'situation', ['Снятие транспортировочных болтов — гарантийный случай?', 'Transport boltlarini olib tashlash — kafolat holatimi?'],
+    ['Да', 'Нет'], ['Ha', 'Yo‘q'], 1,
+    ['Нет. Работа с болтами — не гарантийный случай. После снятия 3–4 болтов проверить горизонт по ножкам.', 'Yo‘q. Boltlar bilan ish — kafolat holati emas. 3–4 boltni olgach, oyoqchalar bo‘yicha gorizontni tekshirish.'], { t: 'yesno', rv: 'd5_trees' }),
+  Q('q78', 'situation', ['Кондиционер не включается после отключения света; перезапуск через 10 минут не помог. Что дальше?', 'Konditsioner svet o‘chgandan keyin yonmayapti; 10 daqiqadan keyin qayta yoqish yordam bermadi. Keyin nima?'],
+    ['Заявка P2 с пометкой «после отключения света»', 'P1 и эскалация', 'Закрыть как консультацию'], ['«Svet o‘chgandan keyin» belgisi bilan P2 ariza', 'P1 va eskalatsiya', 'Konsultatsiya sifatida yopish'], 0,
+    ['Не помог автомат и перезапуск — P2 с пометкой: повреждение от напряжения решает СЦ.', 'Avtomat va qayta yoqish yordam bermadi — belgi bilan P2: kuchlanishdan shikastni SM hal qiladi.'], { rv: 'd5_trees' }),
+  Q('q79', 'situation', ['Ситуация не опасная, клиент сразу просит мастера. Всё равно начинаем с дерева?', 'Vaziyat xavfli emas, mijoz darhol usta so‘rayapti. Baribir daraxtdan boshlaymizmi?'],
+    ['Да', 'Нет'], ['Ha', 'Yo‘q'], 0,
+    ['Да. Часть проблем решается по телефону — клиенту не нужно ждать мастера до 7 дней.', 'Ha. Muammolarning bir qismi telefonda hal bo‘ladi — mijoz ustani 7 kungacha kutishi shart emas.'], { t: 'yesno', rv: 'd5_trees' }),
+
+  // День 6: сделка и закрытие
+  Q('q80', 'crm', ['Как считается «Плановая дата окончания» ремонта?', 'Ta’mirning «Плановая дата окончания» qanday hisoblanadi?'],
+    ['Дата регистрации + 7 дней', 'Дата регистрации + 3 дня', 'Дата регистрации + 14 дней'], ['Ro‘yxatga olingan sana + 7 kun', 'Ro‘yxatga olingan sana + 3 kun', 'Ro‘yxatga olingan sana + 14 kun'], 0,
+    ['DCRM ставит плановую дату: регистрация + 7 дней. Поэтому «мастер завтра» не обещаем.', 'DCRM rejali sanani qo‘yadi: ro‘yxatga olish + 7 kun. Shuning uchun «usta ertaga» deb va’da bermaymiz.'], { rv: 'd6_deal' }),
+  Q('q81', 'crm', ['Какая задача появляется сама после перевода в «Требуется сервис»?', '«Требуется сервис»ga o‘tkazgandan keyin qaysi vazifa o‘zi paydo bo‘ladi?'],
+    ['Позвонить клиенту и уточнить, решён ли вопрос — срок 2 часа', 'Happy Call — срок 24 часа', 'Никакая'], ['Mijozga qo‘ng‘iroq qilib, masala hal bo‘lganini aniqlash — muddat 2 soat', 'Happy Call — muddat 24 soat', 'Hech qanday'], 0,
+    ['После «Требуется сервис» — задача на 2 часа. Happy Call (24 часа) появляется на «Ремонт завершен».', '«Требуется сервис»dan keyin — 2 soatlik vazifa. Happy Call (24 soat) «Ремонт завершен»da paydo bo‘ladi.'], { rv: 'd6_deal' }),
+  Q('q82', 'crm', ['Пропущенный звонок. В какой срок перезваниваем?', 'O‘tkazib yuborilgan qo‘ng‘iroq. Qancha muddatda qayta qo‘ng‘iroq qilamiz?'],
+    ['В течение часа', 'В течение суток', 'Когда будет время, до недели'], ['Bir soat ichida', 'Bir sutka ichida', 'Vaqt bo‘lganda, bir haftagacha'], 0,
+    ['Задача «Перезвонить <номер>» — срок 1 час. Пропущенные висели в «Перезвонить» до недели — это ошибка.', '«Перезвонить <raqam>» vazifasi — muddat 1 soat. O‘tkazib yuborilganlar «Перезвонить»da bir haftagacha turgan — bu xato.'], { rv: 'd6_deal' }),
+  Q('q83', 'crm', ['Когда делаем три попытки дозвониться, прежде чем закрыть «недозвон»?', '«Недозвон»ni yopishdan oldin uch urinish qachon qilinadi?'],
+    ['Сразу', 'Через 2–3 часа', 'На следующий рабочий день', 'Через неделю'], ['Darhol', '2–3 soatdan keyin', 'Keyingi ish kunida', 'Bir haftadan keyin'], 0,
+    ['Правило 3 попыток: сразу, через 2–3 часа и на следующий рабочий день. Потом — «недозвон».', '3 urinish qoidasi: darhol, 2–3 soatdan keyin va keyingi ish kunida. Keyin — «недозвон».'], { t: 'multi', as: [0, 1, 2], rv: 'd6_deal' }),
+  Q('q84', 'crm', ['Когда сделку закрывают как «Закрыто (успешно)»?', 'Bitim qachon «Закрыто (успешно)» deb yopiladi?'],
+    ['Только после ремонта и Happy Call', 'После любой консультации', 'При недозвоне'], ['Faqat ta’mir va Happy Calldan keyin', 'Har qanday konsultatsiyadan keyin', 'Javob bermaganda'], 0,
+    ['«Закрыто (успешно)» — ремонт выполнен и Happy Call проведён. Всё без ремонта — «Закрыто и не реализовано».', '«Закрыто (успешно)» — ta’mir bajarilgan va Happy Call o‘tkazilgan. Ta’mirsiz hammasi — «Закрыто и не реализовано».'], { rv: 'd6_close' }),
+  Q('q85', 'crm', ['Клиент хотел узнать цену и купить. Какой текст в «причина отказа»?', 'Mijoz narxni bilib, sotib olmoqchi edi. «причина отказа»ga qaysi matn?'],
+    ['«Покупка: дан контакт отдела продаж»', '«другое»', '«0»'], ['«Покупка: дан контакт отдела продаж»', '«другое»', '«0»'], 0,
+    ['Причина «вопрос о покупке» и текст из таблицы: «Покупка: дан контакт отдела продаж».', '«вопрос о покупке» sababi va jadvaldagi matn: «Покупка: дан контакт отдела продаж».'], { rv: 'd6_close' }),
+  Q('q86', 'crm', ['Техника не 7TECH и не Everal (например, Artel). Как закрываем?', 'Texnika 7TECH ham, Everal ham emas (masalan, Artel). Qanday yopamiz?'],
+    ['«Другой бренд: …, дан номер бренда»', 'Переводим в «Требуется сервис»', '«Ошиблись номером»'], ['«Другой бренд: …, дан номер бренда»', '«Требуется сервис»ga o‘tkazamiz', '«Ошиблись номером»'], 0,
+    ['Другой бренд — даём номер бренда и закрываем с текстом «Другой бренд: …, дан номер бренда».', 'Boshqa brend — brend raqamini beramiz va «Другой бренд: …, дан номер бренда» matni bilan yopamiz.'], { rv: 'd6_close' }),
+  Q('q87', 'crm', ['Можно написать в «причина отказа» просто «-», если причина и так понятна?', 'Sabab tushunarli bo‘lsa, «причина отказа»ga shunchaki «-» yozsa bo‘ladimi?'],
+    ['Да', 'Нет'], ['Ha', 'Yo‘q'], 1,
+    ['Нет. По этому полю строятся отчёты: «0», «.», «-» — около 1 600 закрытий без смысла. Берите текст кнопкой «копировать».', 'Yo‘q. Bu maydon bo‘yicha hisobotlar tuziladi: «0», «.», «-» — 1 600 ga yaqin ma’nosiz yopish. Matnni «копировать» tugmasi bilan oling.'], { t: 'yesno', rv: 'd6_close' }),
+  Q('q88', 'crm', ['Неисправность устранили по вашей подсказке. Как закрыть сделку?', 'Nosozlik sizning maslahatingiz bilan bartaraf etildi. Bitimni qanday yopasiz?'],
+    ['«Решено по телефону: …», тип обращения «вопрос решён по телефону»', '«Требуется сервис»', '«Закрыто (успешно)»'], ['«Решено по телефону: …», murojaat turi «вопрос решён по телефону»', '«Требуется сервис»', '«Закрыто (успешно)»'], 0,
+    ['Без ремонта — «Закрыто и не реализовано» с текстом «Решено по телефону: …». «Успешно» — только после ремонта.', 'Ta’mirsiz — «Решено по телефону: …» matni bilan «Закрыто и не реализовано». «Успешно» — faqat ta’mirdan keyin.'], { rv: 'd6_close' }),
+
+  // День 8: Happy Call
+  Q('q89', 'crm', ['Что спрашиваем на Happy Call?', 'Happy Callda nima so‘raymiz?'],
+    ['Работает ли техника, оценку мастера 1–5 и оценку оператора 1–5', 'Только «всё хорошо?»', 'Дату покупки и номер чека'], ['Texnika ishlayaptimi, usta bahosi 1–5 va operator bahosi 1–5', 'Faqat «hammasi yaxshimi?»', 'Xarid sanasi va chek raqami'], 0,
+    ['Работает ли техника, оценки мастера и оператора от 1 до 5 и дословно, что сказал клиент.', 'Texnika ishlayaptimi, usta va operator baholari 1 dan 5 gacha va mijoz nima deganini so‘zma-so‘z.'], { rv: 'd8_hc_read' }),
+  Q('q90', 'crm', ['Happy Call: проблема осталась после ремонта. Что делаете?', 'Happy Call: ta’mirdan keyin muammo qolgan. Nima qilasiz?'],
+    ['Не закрываю как успешную; новая сделка, тип «Жалоба», описание «ПОВТОРНО, первая заявка № …», эскалация', 'Закрываю «Закрыто (успешно)»', 'Прошу перезвонить через неделю'],
+    ['Muvaffaqiyatli deb yopmayman; yangi bitim, turi «Жалоба», tavsif «ПОВТОРНО, первая заявка № …», eskalatsiya', '«Закрыто (успешно)» deb yopaman', 'Bir haftadan keyin qo‘ng‘iroq qilishni so‘rayman'], 0,
+    ['Повторная неисправность — повторная заявка с приоритетом: «Жалоба», «ПОВТОРНО…» и эскалация.', 'Takroriy nosozlik — ustuvor takroriy ariza: «Жалоба», «ПОВТОРНО…» va eskalatsiya.'], { rv: 'd8_hc_read' }),
+  Q('q91', 'crm', ['Клиент не ответил на Happy Call 3 раза. Как закрыть?', 'Mijoz Happy Callga 3 marta javob bermadi. Qanday yopiladi?'],
+    ['«Закрыто (успешно)» с комментарием «Happy Call: не дозвонились»', '«Закрыто и не реализовано», причина «недозвон»', 'Оставить открытой'], ['«Happy Call: не дозвонились» izohi bilan «Закрыто (успешно)»', '«Закрыто и не реализовано», sabab «недозвон»', 'Ochiq qoldirish'], 0,
+    ['Ремонт сделан — сделка успешная; после 3 попыток Happy Call пишем «Happy Call: не дозвонились».', 'Ta’mir qilingan — bitim muvaffaqiyatli; 3 urinishdan keyin «Happy Call: не дозвонились» yozamiz.'], { rv: 'd8_hc_read' }),
+
+  // Экзамен: вопросы на весь курс
+  Q('q92', 'uz', ['«Murojaatingiz uchun rahmat!» — это…', '«Murojaatingiz uchun rahmat!» — bu…'],
+    ['Благодарность за обращение — начало прощания', 'Приветствие', 'Подтверждение заявки'], ['Murojaat uchun minnatdorchilik — xayrlashish boshlanishi', 'Salomlashish', 'Arizani tasdiqlash'], 0,
+    ['«Спасибо за обращение!» — так начинается прощание, дальше — номер 71 230 70 00.', '«Murojaatingiz uchun rahmat!» — xayrlashish shunday boshlanadi, keyin — 71 230 70 00 raqami.'], { rv: 'd1_phrases' }),
+  Q('q93', 'crm', ['«Одна сделка — …»', '«Bitta bitim — …»'],
+    ['одна техника клиента', 'один клиент со всей техникой', 'один звонок'], ['mijozning bitta texnikasi', 'butun texnikasi bilan bitta mijoz', 'bitta qo‘ng‘iroq'], 0,
+    ['Одна сделка — одна техника. Две сломанные техники — две сделки.', 'Bitta bitim — bitta texnika. Ikkita buzilgan texnika — ikkita bitim.'], { rv: 'd1_crm' }),
+  Q('q94', 'crm', ['Дата покупки, которую назвал клиент, позже даты обращения. Записываем как есть?', 'Mijoz aytgan xarid sanasi murojaat sanasidan keyin. Shundayligicha yozamizmi?'],
+    ['Да', 'Нет'], ['Ha', 'Yo‘q'], 1,
+    ['Нет — переспросить. Такая ошибка уже была в 9 сделках.', 'Yo‘q — qayta so‘rash. Bunday xato allaqachon 9 ta bitimda bo‘lgan.'], { t: 'yesno', rv: 'd6_errors' }),
+  Q('q95', 'crm', ['Как писать результат задачи?', 'Vazifa natijasini qanday yozish kerak?'],
+    ['Словами: «Дозвонился, мастер был, работает»', '«+»', '«.»'], ['So‘z bilan: «Дозвонился, мастер был, работает»', '«+»', '«.»'], 0,
+    ['Результат — словами. «.» и «+» в большинстве задач — ошибка: по ним ничего не понять.', 'Natija — so‘z bilan. Ko‘p vazifalardagi «.» va «+» — xato: ulardan hech narsa tushunib bo‘lmaydi.'], { rv: 'd6_errors' }),
+  Q('q96', 'product', ['Какие пары «модель — тип» верны?', 'Qaysi «model — tur» juftliklari to‘g‘ri?'],
+    ['7GH — газовая варочная панель', '7WD — куллер', '7BO — духовой шкаф', '7RN — холодильник'], ['7GH — gaz varochnaya panel', '7WD — kuller', '7BO — duxovka', '7RN — muzlatgich'], 0,
+    ['7RN — вытяжка, а не холодильник. Остальные пары верны.', '7RN — vytyajka, muzlatgich emas. Qolgan juftliklar to‘g‘ri.'], { t: 'multi', as: [0, 1, 2], rv: 'd4_model' }),
 ];
 
+/** Урок «что повторить» для вопросов банка v1 (у v2 — rv в самом вопросе). */
+const REVIEW_V1: Record<string, string> = {
+  q14: 'd1_fields', q15: 'd1_crm', q16: 'd6_deal', q33: 'd1_phrases', q34: 'd1_phrases', q35: 'd1_phrases', q36: 'd1_phrases', q37: 'd1_phrases', q38: 'd1_phrases',
+  q02: 'd2_safety', q22: 'd2_safety', q23: 'd2_safety', q24: 'd2_safety', q25: 'd2_safety', q26: 'd2_safety',
+  q09: 'd3_warranty', q17: 'd3_warranty', q18: 'd3_warranty', q19: 'd3_warranty', q21: 'd3_warranty', q20: 'd3_exc', q28: 'd3_exc',
+  q03: 'd4_model', q04: 'd4_model', q39: 'd4_model', q13: 'd4_codes',
+  q01: 'd5_trees', q07: 'd5_trees', q10: 'd5_trees', q11: 'd6_errors', q29: 'd5_trees', q30: 'd5_trees',
+  q05: 'd6_close', q06: 'd6_deal', q08: 'd6_deal', q12: 'd6_deal', q31: 'd6_deal', q32: 'd6_close', q27: 'd2_safety',
+};
 const bank = (id: string) => BANK.find((x) => x.id === id)!;
-const quizOf = (...ids: string[]) => ids.map((id) => { const { id: _i, area: _a, ...rest } = bank(id); return rest; });
+const quizOf = (...ids: string[]) => ids.map((id) => { const { id: _i, ...rest } = bank(id); return { ...rest, rv: rest.rv ?? REVIEW_V1[id] }; });
+/** Банк каждого урока-теста (v2): ключ урока → вопросы и сколько из них в попытке. Действует и при обновлении уже засеянного курса. */
+export const LESSON_BANKS: Record<string, { quiz: string[]; ask: number }> = {
+  d1_quiz: { quiz: ['q14', 'q15', 'q16', 'q33', 'q37', 'q34', 'q35', 'q36', 'q38', 'q40', 'q41', 'q42', 'q43', 'q44', 'q45', 'q46', 'q47'], ask: 5 },
+  d2_quiz: { quiz: ['q02', 'q22', 'q23', 'q24', 'q25', 'q26', 'q48', 'q49', 'q50', 'q51', 'q52', 'q53', 'q54'], ask: 5 },
+  d3_quiz: { quiz: ['q17', 'q18', 'q19', 'q20', 'q21', 'q09', 'q28', 'q55', 'q56', 'q57', 'q58', 'q59', 'q60', 'q61', 'q62'], ask: 5 },
+  d4_quiz: { quiz: ['q03', 'q04', 'q13', 'q39', 'q63', 'q64', 'q65', 'q66', 'q67', 'q68', 'q69', 'q70', 'q71', 'q72'], ask: 4 },
+  d5_quiz: { quiz: ['q01', 'q10', 'q29', 'q30', 'q07', 'q11', 'q73', 'q74', 'q75', 'q76', 'q77', 'q78', 'q79'], ask: 4 },
+  d6_quiz: { quiz: ['q05', 'q08', 'q12', 'q32', 'q06', 'q31', 'q80', 'q81', 'q82', 'q83', 'q84', 'q85', 'q86', 'q87', 'q88'], ask: 4 },
+  d10_exam: { quiz: ['q02', 'q05', 'q06', 'q09', 'q10', 'q12', 'q17', 'q24', 'q27', 'q31', 'q89', 'q90', 'q91', 'q92', 'q93', 'q94', 'q95', 'q96',
+    'q14', 'q20', 'q26', 'q40', 'q51', 'q58', 'q59', 'q64', 'q70', 'q73', 'q83', 'q84', 'q87'], ask: 10 },
+};
+/** Вопрос банка в виде для урока (по тексту вопроса узнаём, есть ли он уже в курсе). */
+export const seedQuestions = (key: string) => (LESSON_BANKS[key] ? quizOf(...LESSON_BANKS[key].quiz) : null);
 
 // ---------------------------------------------------------------- план на 10 дней
 const L = (key: string, day: number, sort: number, kind: SeedLesson['kind'], area: Area | undefined, title: [string, string], body: [string, string], link: string,
   extra: { quiz?: string[]; open?: OpenQ[]; pass?: number } = {}): SeedLesson =>
-  ({ key, day, sort, kind, area, title_ru: title[0], title_uz: title[1], body_ru: body[0], body_uz: body[1], link, quiz: extra.quiz ? quizOf(...extra.quiz) : [], open_q: extra.open ?? [], pass_score: extra.pass ?? 70 });
+  ({ key, day, sort, kind, area, title_ru: title[0], title_uz: title[1], body_ru: body[0], body_uz: body[1], link,
+    quiz: LESSON_BANKS[key] ? quizOf(...LESSON_BANKS[key].quiz) : extra.quiz ? quizOf(...extra.quiz) : [], ask: LESSON_BANKS[key]?.ask,
+    open_q: extra.open ?? [], pass_score: extra.pass ?? 70 });
 
 export const COURSE = {
   code: 'newbie10',
@@ -306,7 +526,7 @@ Model va seriya raqami — bitta yorliqdan: birga so‘rang. Xarid sanasi — ch
 ## Qanday o‘rganish
 Ovoz chiqarib o‘qing. Mijozga u murojaat qilgan tilda javob bering. Qolgan iboralar (gaz, tutun, tok, suv, holat, boshqa brend, Happy Call) — yordamchining «Фразы RU / UZ» bo‘limida.`], '#/assist/p/scripts'),
   L('d1_quiz', 1, 4, 'quiz', 'crm', ['Проверка дня 1', '1-kun tekshiruvi'], [
-    'Пять вопросов по amoCRM, обязательным полям и фразам. После каждого ответа — разбор.', 'amoCRM, majburiy maydonlar va iboralar bo‘yicha beshta savol. Har bir javobdan keyin — tahlil.'], '', { quiz: ['q14', 'q15', 'q16', 'q33', 'q37'], pass: 70 }),
+    'Пять вопросов по amoCRM, обязательным полям и фразам. После каждого ответа — разбор.', 'amoCRM, majburiy maydonlar va iboralar bo‘yicha beshta savol. Har bir javobdan keyin — tahlil.'], '', { pass: 70 }),
 
   /* ---------- День 2: безопасность ---------- */
   L('d2_safety', 2, 1, 'read', 'safety', ['Безопасность: газ, дым, ток, вода у розетки', 'Xavfsizlik: gaz, tutun, tok, rozetka yonida suv'], [
@@ -355,7 +575,7 @@ Avval tokdan uzing: shchitdagi avtomatni o‘chiring, **nam vilkaga tegmang**; k
         { ru: 'безопасность важнее заявки', uz: 'xavfsizlik arizadan muhimroq', kw: ['безопасн', 'сначала', 'потом', 'xavfsiz', 'avval', 'keyin'] }],
       model_ru: 'Закройте газовый кран, не включайте и не выключайте свет, не зажигайте огонь, откройте окна, выйдите и позвоните 104. Адрес и заявка P1 — только потом: при запахе газа сначала безопасность.',
       model_uz: 'Gaz kranini yoping, chiroqni yoqmang ham o‘chirmang ham, olov yoqmang, derazalarni oching, chiqing va 104 ga qo‘ng‘iroq qiling. Manzil va P1 ariza — faqat keyin: gaz hidida avval xavfsizlik.' }] }),
-  L('d2_quiz', 2, 2, 'quiz', 'safety', ['Проверка: безопасность', 'Tekshiruv: xavfsizlik'], ['Пять вопросов по газу, дыму, току и воде. Здесь ошибаться дороже всего — читайте разбор.', 'Gaz, tutun, tok va suv bo‘yicha beshta savol. Bu yerda xato eng qimmatga tushadi — tahlilni o‘qing.'], '', { quiz: ['q02', 'q22', 'q23', 'q24', 'q25'], pass: 80 }),
+  L('d2_quiz', 2, 2, 'quiz', 'safety', ['Проверка: безопасность', 'Tekshiruv: xavfsizlik'], ['Пять вопросов по газу, дыму, току и воде. Здесь ошибаться дороже всего — читайте разбор.', 'Gaz, tutun, tok va suv bo‘yicha beshta savol. Bu yerda xato eng qimmatga tushadi — tahlilni o‘qing.'], '', { pass: 80 }),
   L('d2_trainer', 2, 3, 'scenario', 'safety', ['Тренажёр: опасные ситуации', 'Trenajyor: xavfli vaziyatlar'], [
     'Откройте тренажёр и отработайте сценарии «газ», «дым», «бьёт током», «вода у розетки». Выберите вариант или напишите свой ответ — после ответа будет разбор. Когда пройдёте опасные сценарии, отметьте урок выполненным.',
     'Trenajyorni oching va «gaz», «tutun», «tok uryapti», «rozetka yonida suv» ssenariylarini mashq qiling. Variantni tanlang yoki o‘z javobingizni yozing — javobdan keyin tahlil bo‘ladi. Xavfli ssenariylarni o‘tgach, darsni bajarilgan deb belgilang.'], '#/training/trainer'),
@@ -447,7 +667,7 @@ Boshqa brendlar (Everal, Ziffler, Immer…) — o‘z muddatlari: «Гарант
 
 ## Asosiy qoida
 Operator **telefonda yakuniy rad javobini aytmaydi**: «Bunday holatlarni kafolat odatda qoplamaydi, lekin yakuniy qarorni servis markazi ko‘rikdan keyin qabul qiladi.» Bepul ta’mirga oldindan va’da bermaymiz.`], '#/assist/p/exc'),
-  L('d3_quiz', 3, 3, 'quiz', 'product', ['Проверка: гарантия', 'Tekshiruv: kafolat'], ['Пять вопросов по срокам, исключениям и фразам про гарантию.', 'Muddatlar, istisnolar va kafolat haqidagi iboralar bo‘yicha beshta savol.'], '', { quiz: ['q17', 'q18', 'q19', 'q20', 'q21'], pass: 80 }),
+  L('d3_quiz', 3, 3, 'quiz', 'product', ['Проверка: гарантия', 'Tekshiruv: kafolat'], ['Пять вопросов по срокам, исключениям и фразам про гарантию.', 'Muddatlar, istisnolar va kafolat haqidagi iboralar bo‘yicha beshta savol.'], '', { pass: 80 }),
 
   /* ---------- День 4: модель и коды ---------- */
   L('d4_model', 4, 1, 'read', 'product', ['Расшифровка модели: что стоит на наклейке', 'Model shifri: yorliqda nima yozilgan'], [
@@ -498,7 +718,7 @@ Yordamchida «Коды ошибок» bo‘limini oching (konditsionerlar, Ziffl
 - Misol: Ziffler T60/T80/T90da E1 kodi — 8 daqiqada suv to‘lmadi; ko‘pincha kran yopiq yoki bosim past. Kran va shlanglarni tekshirib, qayta yoqishni so‘raymiz; yordam bermasa — Ziffler liniyasi raqamini beramiz (Ziffler ta’miri brend liniyasida).
 
 Kod va model haqida ishonchingiz komil bo‘lmasa — supervayzerdan so‘rang, taxmin qilmang.`], '#/assist/codes'),
-  L('d4_quiz', 4, 3, 'quiz', 'product', ['Проверка: модели и коды', 'Tekshiruv: modellar va kodlar'], ['Четыре вопроса: расшифровка модели и коды ошибок Ziffler.', 'To‘rtta savol: model shifri va Ziffler xato kodlari.'], '', { quiz: ['q03', 'q04', 'q13', 'q39'], pass: 75 }),
+  L('d4_quiz', 4, 3, 'quiz', 'product', ['Проверка: модели и коды', 'Tekshiruv: modellar va kodlar'], ['Четыре вопроса: расшифровка модели и коды ошибок Ziffler.', 'To‘rtta savol: model shifri va Ziffler xato kodlari.'], '', { pass: 75 }),
 
   /* ---------- День 5: деревья неисправностей ---------- */
   L('d5_trees', 5, 1, 'read', 'situation', ['Деревья неисправностей: как идти по вопросам', 'Nosozlik daraxtlari: savollar bo‘yicha qanday borish'], [
@@ -537,7 +757,7 @@ Muammolarning bir qismi telefonda hal bo‘ladi — doim daraxtdan boshlang. Ust
 3. **Konditsioner → Yonmayapti, shu jumladan svet o‘chgandan keyin**
 
 Dars izohida (pastda) har bir holatda qanday natija (P4/P3/P2) chiqqanini yozing va darsni bajarilgan deb belgilang.`], '#/assist/sym/washer/w2'),
-  L('d5_quiz', 5, 3, 'quiz', 'situation', ['Проверка: деревья', 'Tekshiruv: daraxtlar'], ['Четыре вопроса: течь, кондиционер после отключения света, вибрация, слив.', 'To‘rtta savol: oqish, svet o‘chgandan keyingi konditsioner, tebranish, suv chiqarish.'], '', { quiz: ['q01', 'q10', 'q29', 'q30'], pass: 75 }),
+  L('d5_quiz', 5, 3, 'quiz', 'situation', ['Проверка: деревья', 'Tekshiruv: daraxtlar'], ['Четыре вопроса: течь, кондиционер после отключения света, вибрация, слив.', 'To‘rtta savol: oqish, svet o‘chgandan keyingi konditsioner, tebranish, suv chiqarish.'], '', { pass: 75 }),
 
   /* ---------- День 6: ведение сделки ---------- */
   L('d6_deal', 6, 1, 'read', 'crm', ['Ведение сделки от звонка до закрытия', 'Bitimni qo‘ng‘iroqdan yopilishgacha yuritish'], [
@@ -638,7 +858,7 @@ Ta’mirsiz hamma narsa **«Закрыто и не реализовано»** si
 - Mijozga «usta ertaga» deb va’da beriladi → rejalashtirilgan muddat 7 kun, vaqtni usta kelishadi.
 - O‘tkazib yuborilganlar «Перезвонить»da haftagacha turadi → bir soat ichida qayta qo‘ng‘iroq, keyin 3 urinish qoidasi.
 - Xuddi shu ariza bo‘yicha takroriy qo‘ng‘iroq dublikat sifatida yopilmagan → asosiy bitimga izoh, yangisini yopish.`], '#/assist/p/errors'),
-  L('d6_quiz', 6, 4, 'quiz', 'crm', ['Проверка: ведение сделки', 'Tekshiruv: bitimni yuritish'], ['Четыре вопроса: закрытие, недозвон, две техники, звонок по открытой заявке.', 'To‘rtta savol: yopish, nedozvon, ikki texnika, ochiq ariza bo‘yicha qo‘ng‘iroq.'], '', { quiz: ['q05', 'q08', 'q12', 'q32'], pass: 75 }),
+  L('d6_quiz', 6, 4, 'quiz', 'crm', ['Проверка: ведение сделки', 'Tekshiruv: bitimni yuritish'], ['Четыре вопроса: этапы и сроки, недозвон, закрытие сделок без ремонта.', 'To‘rtta savol: bosqichlar va muddatlar, nedozvon, ta’mirsiz bitimlarni yopish.'], '', { pass: 75 }),
 
   /* ---------- День 7: слушаем звонки + тренажёр ---------- */
   L('d7_listen', 7, 1, 'practice', 'situation', ['Слушаем 3 звонка опытного оператора', 'Tajribali operatorning 3 ta qo‘ng‘irog‘ini tinglaymiz'], [
@@ -732,7 +952,7 @@ Qo‘ng‘iroqdan keyin izohga nima chiqqanini va supervayzer nimani maslahat be
   /* ---------- День 10: экзамен, интервью ИИ, допуск ---------- */
   L('d10_exam', 10, 1, 'exam', undefined, ['Итоговый экзамен', 'Yakuniy imtihon'], [
     'Десять вопросов по всем темам курса: безопасность, гарантия, CRM, ситуации. Нужно набрать не менее 80%. Можно пересдать.', 'Kursning barcha mavzulari bo‘yicha o‘nta savol: xavfsizlik, kafolat, CRM, vaziyatlar. Kamida 80% to‘plash kerak. Qayta topshirish mumkin.'],
-    '', { quiz: ['q02', 'q05', 'q06', 'q09', 'q10', 'q12', 'q17', 'q24', 'q27', 'q31'], pass: 80 }),
+    '', { pass: 80 }),
   L('d10_ready', 10, 2, 'practice', undefined, ['Интервью «готов ли к линии»', '«Liniyaga tayyormisiz» intervyusi'], [
     'Пройдите интервью: 12 вопросов вперемешку — знание продукта, CRM, безопасность, ситуации и узбекские фразы. По итогам вы увидите результат по областям, вердикт («готов», «почти готов», «пока не готов») и рекомендации, какие уроки повторить. С подключённым ИИ он может задать уточняющие вопросы. Урок засчитывается автоматически при вердикте «готов».',
     'Intervyudan o‘ting: 12 ta aralash savol — mahsulotni bilish, CRM, xavfsizlik, vaziyatlar va o‘zbekcha iboralar. Yakunda sohalar bo‘yicha natijani, hukmni («tayyor», «deyarli tayyor», «hali tayyor emas») va qaysi darslarni takrorlash bo‘yicha tavsiyalarni ko‘rasiz. AI ulangan bo‘lsa, u aniqlashtiruvchi savollar berishi mumkin. Dars «tayyor» hukmida avtomatik hisoblanadi.'], '#/training/ready'),
