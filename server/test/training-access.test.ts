@@ -94,9 +94,10 @@ test('интервью: в программе из одного дня откр�
   const cid = (await pool.query(`SELECT id FROM courses WHERE is_default`)).rows[0].id;
   await pool.query(`UPDATE enrollments SET started_at=now()-interval '1 day' WHERE user_id=$1 AND course_id=$2`, [id, cid]);
   assert.equal((await get(op, '/api/training/ready')).json().can_start, false, 'обычный план: сначала уроки');
+  const was = (await pool.query(`SELECT id,day FROM lessons WHERE course_id=$1`, [cid])).rows;
   await pool.query(`UPDATE lessons SET day=1 WHERE course_id=$1`, [cid]);
   assert.equal((await get(op, '/api/training/ready')).json().can_start, true, 'один день — итоговый');
-  await pool.query(`UPDATE lessons l SET day=s.day FROM (SELECT id, (row_number() OVER (ORDER BY id) % 10) + 1 AS day FROM lessons WHERE course_id=$1) s WHERE s.id=l.id`, [cid]);
+  for (const r of was) await pool.query(`UPDATE lessons SET day=$2 WHERE id=$1`, [r.id, r.day]);
 });
 
 test('снова стажёр после перевода в штат: прежняя стажировка открывается заново, без старого допуска', async () => {
