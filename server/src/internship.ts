@@ -15,7 +15,7 @@ const isoDow = (d: string) => ((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7)
 const SUPERVISOR_SQL = (id: string) => `EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=${id} AND r.role='manager') AND NOT EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=${id} AND r.role='head')`;
 const ddmm = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
 
-/** Выходные стажёра для плана: из его графика; если график не задан — воскресенье (план «10 рабочих дней»). */
+/** Выходные стажёра для плана: из его графика; если график не задан — воскресенье (план «7 рабочих дней»). */
 const offDays = (daysOff: number[] | null | undefined) => (daysOff?.length ? daysOff : [7]);
 
 /** Дата n-го рабочего дня плана (n = 1 — день выхода или ближайший рабочий после него). */
@@ -104,8 +104,10 @@ export async function startInternship(userId: number, o: { courseId?: number | n
     await notify([mgr], 'training', `Новый стажёр: ${u.name}`, `Вы наставник. Обучение начинается ${ddmm(start)}.`, '#/team/newbies');
   } else if (mgr && supervisor) {
     await task(mgr, `Стажёр ${u.name}: знакомство и первый день`, start);
-    await task(mgr, `Стажёр ${u.name}: промежуточная проверка (5-й день)`, planDate(start, 5));
-    await task(mgr, `Стажёр ${u.name}: решение о допуске на линию`, planDate(start, 10));
+    // дни — по длине программы: середина и последний день
+    const last = Number((await q('SELECT max(day) AS d FROM lessons WHERE course_id=$1', [courseId])).rows[0]?.d) || 7, mid = Math.ceil(last / 2);
+    await task(mgr, `Стажёр ${u.name}: промежуточная проверка (${mid}-й день)`, planDate(start, mid));
+    await task(mgr, `Стажёр ${u.name}: решение о допуске на линию`, planDate(start, last));
     await notify([mgr], 'training', `Новый стажёр: ${u.name}`, `Вы наставник. Обучение начинается ${ddmm(start)}.`, '#/team/newbies');
   } else if (mgr) {
     // в ветке нет супервайзера: пока наставник — руководитель, ему задача найти супервайзера

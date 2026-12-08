@@ -67,7 +67,7 @@ test('обзор обучения: руководителю по своей ве
   const r = (await get(head, O)).json();
   assert.equal(r.deep, true, 'руководитель отдела видит разбор');
   assert.equal(r.days, 30);
-  assert.equal(r.kpi.cleared, 1); assert.ok(r.kpi.to_clear > 0); assert.equal(r.kpi.plan_days, 10);
+  assert.equal(r.kpi.cleared, 1); assert.ok(r.kpi.to_clear > 0); assert.equal(r.kpi.plan_days, 7);
   assert.ok(r.kpi.learning >= 3); assert.ok(r.kpi.behind >= 1);
   assert.equal(r.kpi.first_try, 0, 'сдал со 2-й попытки'); assert.equal(r.kpi.passes, 1);
   assert.deepEqual(r.funnel.map((f: any) => f.key), ['hired', 'learning', 'interview', 'cleared', 'probation']);

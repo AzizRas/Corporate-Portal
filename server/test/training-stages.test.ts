@@ -55,12 +55,12 @@ test('сопровождение: стандартный набор у прог�
   for (const bad of [[{ kind: 'x', day: 1, title_ru: 'a' }], [{ kind: 'meet', day: -1, title_ru: 'a' }], [{ kind: 'msg', day: 1, title_ru: '' }], [{ kind: 'behind', day: 30, title_ru: 'a' }]])
     assert.equal((await send(adm, 'PUT', `${B}/courses/${def}/events`, { events: bad })).statusCode, 400, JSON.stringify(bad));
   // правка: убрать опрос дня 30, поменять текст, добавить сообщение
-  const list = r.events.filter((e: any) => !(e.kind === 'pulse' && e.day === 30)).map((e: any) => (e.day === 5 && e.kind === 'msg' ? { ...e, title_ru: 'Полпути!' } : e));
+  const list = r.events.filter((e: any) => !(e.kind === 'pulse' && e.day === 30)).map((e: any) => (e.day === 4 && e.kind === 'msg' ? { ...e, title_ru: 'Полпути!' } : e));
   list.push({ kind: 'msg', day: 2, recipients: 'mentor', title_ru: 'Проверьте первые тесты {имя}', body_ru: '' });
   const saved = (await send(adm, 'PUT', `${B}/courses/${def}/events`, { events: list })).json().events;
   assert.equal(saved.length, 10);
   const kept = saved.find((e: any) => e.title_ru === 'Полпути!');
-  assert.equal(kept.id, r.events.find((e: any) => e.kind === 'msg' && e.day === 5).id, 'id события сохраняется — отправленное не уйдёт повторно');
+  assert.equal(kept.id, r.events.find((e: any) => e.kind === 'msg' && e.day === 4).id, 'id события сохраняется — отправленное не уйдёт повторно');
   assert.equal(saved.find((e: any) => e.kind === 'meet').minutes, 30);
   // пульс-опрос стажёра теперь по событиям: дня 30 нет
   const { pulseDaysOf } = await import('../src/training-stages.js');
@@ -111,7 +111,7 @@ test('сопровождение: события срабатывают по п�
   const det = (await get(rus, `/api/training/team/${id}`)).json();
   assert.equal(det.can_note, true);
   const m1 = det.meetings.find((m: any) => m.day === 1);
-  assert.equal(m1.on, '2026-03-02'); assert.equal(det.meetings.find((m: any) => m.day === 10).on, '2026-03-12', 'рабочие дни: выходной — только воскресенье');
+  assert.equal(m1.on, '2026-03-02'); assert.equal(det.meetings.find((m: any) => m.day === 7).on, '2026-03-09', 'рабочие дни: выходной — только воскресенье');
   assert.equal((await send(op1, 'POST', `/api/training/team/${id}/notes`, { body: 'я молодец' })).statusCode, 403, 'стажёр заметки не пишет');
   assert.equal((await send(rus, 'POST', `/api/training/team/${id}/notes`, { body: '  ' })).statusCode, 400);
   const n = (await send(rus, 'POST', `/api/training/team/${id}/notes`, { body: 'Скрипты знает, путается в гарантии.', status: 'risk', event_id: m1.id })).json().note;

@@ -92,7 +92,7 @@ test('старая попытка без снимка: при запуске с�
 
 test('урок, добавленный в уже пройденный день, не закрывает следующие дни; тем, кто до него не дошёл, — обычный урок', async () => {
   const adm = await login('admin', 'admin-test-1'), op = await login('op4'), id4 = await uid('op4'), id2 = await uid('op2');
-  const d3 = await lessonOf('d3_quiz'), cid = d3.course_id;
+  const d3 = await lessonOf('d4_quiz'), cid = d3.course_id;
   await passTill(id4, cid, 2);                       // op4 прошёл дни 1–2 и начал день 3
   await pool.query(`INSERT INTO lesson_progress(user_id,lesson_id,status,done_at) SELECT $1,id,'done',now() FROM lessons WHERE course_id=$2 AND day=3 AND kind<>'quiz' AND active ON CONFLICT (user_id,lesson_id) DO UPDATE SET status='done'`, [id4, cid]);
   await pool.query(`DELETE FROM lesson_progress p USING lessons l WHERE l.id=p.lesson_id AND p.user_id=$1 AND l.course_id=$2`, [id2, cid]);   // op2 ещё ничего не сделал
@@ -108,7 +108,31 @@ test('урок, добавленный в уже пройденный день, 
   assert.ok(plan.days.find((d: any) => d.day === 2).lessons.some((x: any) => x.id === nl && x.added), 'в плане — с пометкой «новое»');
   assert.equal((await pool.query(`SELECT 1 FROM lesson_progress WHERE user_id=$1 AND lesson_id=$2`, [id2, nl])).rows.length, 0, 'кто не дошёл — пройдёт как обычно');
   // перенос урока в прошлый день — то же правило
-  const d5 = await lessonOf('d5_crm_status') ?? (await pool.query(`SELECT * FROM lessons WHERE course_id=$1 AND day=5 AND kind='read' AND active LIMIT 1`, [cid])).rows[0];
+  const d5 = await lessonOf('d5_crm_status') ?? (await pool.query(`SELECT * FROM lessons WHERE course_id=$1 AND day=4 AND kind='read' AND active LIMIT 1`, [cid])).rows[0];
   assert.equal((await send(adm, 'PATCH', `/api/admin/training/lessons/${d5.id}`, { day: 1 })).statusCode, 200);
   assert.equal((await pool.query(`SELECT status FROM lesson_progress WHERE user_id=$1 AND lesson_id=$2`, [id4, d5.id])).rows[0]?.status, 'done');
+});
+
+test('миграция 079: программа 10 дней → 7, порядок уроков тот же; правки из конструктора не трогаются', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { LESSONS, COURSE } = await import('../src/training-seed.js');
+  await (await import('../src/training-stages.js')).ensureDefaultEvents();
+  const cid = (await pool.query(`SELECT id FROM courses WHERE is_default`)).rows[0].id;
+  const order = async () => (await pool.query(`SELECT seed_key FROM lessons WHERE course_id=$1 AND seed_key IS NOT NULL ORDER BY day,sort,id`, [cid])).rows.map((r) => r.seed_key);
+  // как было до миграции: день из ключа (d1…d10), старое название, события на 5 и 10 день; одно событие переименовано в конструкторе
+  await pool.query(`UPDATE lessons SET day=substring(seed_key from '^d([0-9]+)_')::int WHERE course_id=$1 AND seed_key ~ '^d[0-9]+_'`, [cid]);
+  await pool.query(`UPDATE courses SET title_ru='Новый оператор: 10 рабочих дней' WHERE id=$1`, [cid]);
+  await pool.query(`UPDATE course_events SET day=CASE WHEN day=4 THEN 5 WHEN day=7 AND kind='meet' THEN 10 ELSE day END WHERE course_id=$1`, [cid]);
+  await pool.query(`UPDATE course_events SET title_ru='Промежуточная встреча' WHERE course_id=$1 AND title_ru='Промежуточная проверка'`, [cid]);
+  assert.equal((await pool.query(`SELECT max(day)::int d FROM lessons WHERE course_id=$1`, [cid])).rows[0].d, 10);
+  await pool.query(readFileSync(new URL('../migrations/079_internship_7_days.sql', import.meta.url), 'utf8'));
+  const rows = (await pool.query(`SELECT seed_key,day,sort FROM lessons WHERE course_id=$1 AND seed_key IS NOT NULL`, [cid])).rows;
+  for (const s of LESSONS) { const r = rows.find((x) => x.seed_key === s.key); if (r) assert.deepEqual([r.day, r.sort], [s.day, s.sort], s.key); }
+  const old = [...LESSONS].sort((a, b) => Number(a.key.match(/^d(\d+)_/)![1]) - Number(b.key.match(/^d(\d+)_/)![1])).map((s) => s.key);   // порядок 10-дневной программы
+  assert.deepEqual(await order(), old.filter((k) => rows.some((r) => r.seed_key === k)), 'порядок уроков не изменился');
+  assert.equal((await pool.query(`SELECT title_ru FROM courses WHERE id=$1`, [cid])).rows[0].title_ru, COURSE.title_ru);
+  const ev = (await pool.query(`SELECT kind,day,title_ru FROM course_events WHERE course_id=$1`, [cid])).rows;
+  assert.equal(ev.find((e) => e.title_ru === 'Решение о допуске на линию').day, 7);
+  assert.equal(ev.find((e) => e.title_ru === 'Половина пути пройдена').day, 4);
+  assert.equal(ev.find((e) => e.title_ru === 'Промежуточная встреча').day, 5, 'переименованное в конструкторе — не трогаем');
 });

@@ -1,4 +1,4 @@
-// Данные обучения по умолчанию: банк вопросов, план на 10 рабочих дней, сценарии тренажёра.
+// Данные обучения по умолчанию: банк вопросов, план на 7 рабочих дней, сценарии тренажёра.
 // ВАЖНО: все факты взяты ТОЛЬКО из «Помощника оператора» (assist/seed.json, web/src/assist/content.ts).
 // ВАЖНО: узбекские тексты (латиница) написаны без носителя языка — перевод нужно проверить и поправить силами носителя.
 // Фразы клиентам (приветствие, газ, бренд и т. п.) взяты из коллекции UZ помощника как есть.
@@ -426,7 +426,7 @@ const L = (key: string, day: number, sort: number, kind: SeedLesson['kind'], are
 
 export const COURSE = {
   code: 'newbie10',
-  title_ru: 'Новый оператор: 10 рабочих дней', title_uz: 'Yangi operator: 10 ish kuni',
+  title_ru: 'Новый оператор: 7 рабочих дней', title_uz: 'Yangi operator: 7 ish kuni',
   descr_ru: 'От входа в amoCRM до допуска на линию. Материалы — из «Помощника оператора».', descr_uz: 'amoCRMga kirishdan liniyaga ruxsatgacha. Materiallar — «Operator yordamchisi»dan.',
 };
 
@@ -529,6 +529,7 @@ Ovoz chiqarib o‘qing. Mijozga u murojaat qilgan tilda javob bering. Qolgan ibo
     'Пять вопросов по amoCRM, обязательным полям и фразам. После каждого ответа — разбор.', 'amoCRM, majburiy maydonlar va iboralar bo‘yicha beshta savol. Har bir javobdan keyin — tahlil.'], '', { pass: 70 }),
 
   /* ---------- День 2: безопасность ---------- */
+  /* ---------- День 2 ---------- */
   L('d2_safety', 2, 1, 'read', 'safety', ['Безопасность: газ, дым, ток, вода у розетки', 'Xavfsizlik: gaz, tutun, tok, rozetka yonida suv'], [
 `## Сначала безопасность, потом заявка
 При любой из четырёх ситуаций оператор **не ищет причину по телефону**: диктует действия, ждёт ответа «сделал», и только потом оформляет заявку **P1** и эскалацию (тег «срочно» + сообщение в группу «7 tech support» с отметкой @davron_kk: номер сделки, адрес, что случилось).
@@ -581,7 +582,7 @@ Avval tokdan uzing: shchitdagi avtomatni o‘chiring, **nam vilkaga tegmang**; k
     'Trenajyorni oching va «gaz», «tutun», «tok uryapti», «rozetka yonida suv» ssenariylarini mashq qiling. Variantni tanlang yoki o‘z javobingizni yozing — javobdan keyin tahlil bo‘ladi. Xavfli ssenariylarni o‘tgach, darsni bajarilgan deb belgilang.'], '#/training/trainer'),
 
   /* ---------- День 3: гарантия ---------- */
-  L('d3_warranty', 3, 1, 'read', 'product', ['Гарантия 7TECH: 1 год полная, дальше бесплатный сервис', '7TECH kafolati: 1 yil to‘liq, keyin bepul servis'], [
+  L('d3_warranty', 2, 4, 'read', 'product', ['Гарантия 7TECH: 1 год полная, дальше бесплатный сервис', '7TECH kafolati: 1 yil to‘liq, keyin bepul servis'], [
 `## Условия 7TECH
 - **1 год — полная гарантия:** работа и запчасти бесплатно.
 - **Бесплатное сервисное обслуживание — до 24 месяцев с покупки:** работа мастера бесплатна, запчасти платные. Цену деталей мастер называет до ремонта.
@@ -626,7 +627,7 @@ Boshqa brendlar (Everal, Ziffler, Immer…) — o‘z muddatlari: «Гарант
         { ru: 'цену деталей мастер называет до ремонта', uz: 'qismlar narxini usta ta’mirdan oldin aytadi', kw: ['до ремонта', 'до начала', 'назов', 'oldin', 'aytadi'] }],
       model_ru: 'Гарантийный год закончился, но действует бесплатное сервисное обслуживание: работа мастера бесплатна, запчасти — платно. Стоимость деталей мастер назовёт до ремонта.',
       model_uz: 'Kafolatning birinchi yili tugagan, lekin bepul servis davri amal qiladi: usta ishi bepul, ehtiyot qismlar pullik. Narxini usta ta’mirdan oldin aytadi.' }] }),
-  L('d3_exc', 3, 2, 'read', 'product', ['Исключения из гарантии и красные флаги', 'Kafolatdan istisnolar va qizil bayroqlar'], [
+  L('d3_exc', 2, 5, 'read', 'product', ['Исключения из гарантии и красные флаги', 'Kafolatdan istisnolar va qizil bayroqlar'], [
 `## Что гарантия не покрывает
 - Механические повреждения: падения, удары, сколы, трещины; повреждения при транспортировке.
 - Попадание воды и других жидкостей внутрь.
@@ -667,10 +668,11 @@ Boshqa brendlar (Everal, Ziffler, Immer…) — o‘z muddatlari: «Гарант
 
 ## Asosiy qoida
 Operator **telefonda yakuniy rad javobini aytmaydi**: «Bunday holatlarni kafolat odatda qoplamaydi, lekin yakuniy qarorni servis markazi ko‘rikdan keyin qabul qiladi.» Bepul ta’mirga oldindan va’da bermaymiz.`], '#/assist/p/exc'),
-  L('d3_quiz', 3, 3, 'quiz', 'product', ['Проверка: гарантия', 'Tekshiruv: kafolat'], ['Пять вопросов по срокам, исключениям и фразам про гарантию.', 'Muddatlar, istisnolar va kafolat haqidagi iboralar bo‘yicha beshta savol.'], '', { pass: 80 }),
+  L('d3_quiz', 2, 6, 'quiz', 'product', ['Проверка: гарантия', 'Tekshiruv: kafolat'], ['Пять вопросов по срокам, исключениям и фразам про гарантию.', 'Muddatlar, istisnolar va kafolat haqidagi iboralar bo‘yicha beshta savol.'], '', { pass: 80 }),
 
   /* ---------- День 4: модель и коды ---------- */
-  L('d4_model', 4, 1, 'read', 'product', ['Расшифровка модели: что стоит на наклейке', 'Model shifri: yorliqda nima yozilgan'], [
+  /* ---------- День 3 ---------- */
+  L('d4_model', 3, 1, 'read', 'product', ['Расшифровка модели: что стоит на наклейке', 'Model shifri: yorliqda nima yozilgan'], [
 `## Модель 7TECH всегда начинается с «7»
 По первым буквам определяется «Тип устройство» — **одно значение**. Примеры префиксов из справочника помощника:
 - 7WM, 7WN, 7WT, 7WMW — стиральная машина; 7AC, 7AS, 7AI — кондиционер.
@@ -697,7 +699,7 @@ Birinchi harflar bo‘yicha «Qurilma turi» aniqlanadi — **bitta qiymat**. Yo
 Istalgan modelni yordamchining «Расшифровка модели» bo‘limiga kiriting. Model «7» bilan boshlanmasa — boshqa brend bo‘lishi mumkin («Boshqa brend» ssenariysi; Ziffler — T80-P12INW ko‘rinishidagi model bo‘yicha).
 
 Seriya raqamini model bilan birga so‘rang — bu bitta yorliq. CRMda u 1 071 ta bitimning faqat 44 tasida to‘ldirilgan.`], '#/assist/p/model'),
-  L('d4_codes', 4, 2, 'read', 'product', ['Коды ошибок: как искать и что говорить', 'Xato kodlari: qanday qidirish va nima deyish'], [
+  L('d4_codes', 3, 2, 'read', 'product', ['Коды ошибок: как искать и что говорить', 'Xato kodlari: qanday qidirish va nima deyish'], [
 `## Как пользоваться
 Откройте в помощнике «Коды ошибок» (кондиционеры, стиральные машины Ziffler и другие таблицы), выберите модель или серию и введите код с дисплея. Карточка кода показывает, что он значит и **безопасный совет клиенту**.
 
@@ -718,10 +720,10 @@ Yordamchida «Коды ошибок» bo‘limini oching (konditsionerlar, Ziffl
 - Misol: Ziffler T60/T80/T90da E1 kodi — 8 daqiqada suv to‘lmadi; ko‘pincha kran yopiq yoki bosim past. Kran va shlanglarni tekshirib, qayta yoqishni so‘raymiz; yordam bermasa — Ziffler liniyasi raqamini beramiz (Ziffler ta’miri brend liniyasida).
 
 Kod va model haqida ishonchingiz komil bo‘lmasa — supervayzerdan so‘rang, taxmin qilmang.`], '#/assist/codes'),
-  L('d4_quiz', 4, 3, 'quiz', 'product', ['Проверка: модели и коды', 'Tekshiruv: modellar va kodlar'], ['Четыре вопроса: расшифровка модели и коды ошибок Ziffler.', 'To‘rtta savol: model shifri va Ziffler xato kodlari.'], '', { pass: 75 }),
+  L('d4_quiz', 3, 3, 'quiz', 'product', ['Проверка: модели и коды', 'Tekshiruv: modellar va kodlar'], ['Четыре вопроса: расшифровка модели и коды ошибок Ziffler.', 'To‘rtta savol: model shifri va Ziffler xato kodlari.'], '', { pass: 75 }),
 
   /* ---------- День 5: деревья неисправностей ---------- */
-  L('d5_trees', 5, 1, 'read', 'situation', ['Деревья неисправностей: как идти по вопросам', 'Nosozlik daraxtlari: savollar bo‘yicha qanday borish'], [
+  L('d5_trees', 3, 4, 'read', 'situation', ['Деревья неисправностей: как идти по вопросам', 'Nosozlik daraxtlari: savollar bo‘yicha qanday borish'], [
 `## Идея
 Для каждой техники и симптома в помощнике есть дерево: вопрос → ответ клиента → следующий вопрос → итог. Итог бывает: **P4** (решили по телефону), **P3** (работает с дефектом — заявка), **P2** (не работает — заявка), **P1** (опасно — безопасность и эскалация).
 
@@ -744,7 +746,7 @@ Har bir texnika va simptom uchun yordamchida daraxt bor: savol → mijoz javobi 
 
 ## Qoida
 Muammolarning bir qismi telefonda hal bo‘ladi — doim daraxtdan boshlang. Usta kerak bo‘lsa, xato kodini so‘zma-so‘z, model va seriya raqamini yozing.`], '#/assist/app/washer'),
-  L('d5_task', 5, 2, 'task', 'situation', ['Практика: пройдите 3 дерева в помощнике', 'Amaliyot: yordamchida 3 ta daraxtdan o‘ting'], [
+  L('d5_task', 3, 5, 'task', 'situation', ['Практика: пройдите 3 дерева в помощнике', 'Amaliyot: yordamchida 3 ta daraxtdan o‘ting'], [
 `Откройте помощник и пройдите по дереву, выбирая ответы клиента:
 1. **Стиральная машина → Не сливает воду**
 2. **Стиральная машина → Сильно вибрирует**
@@ -757,10 +759,11 @@ Muammolarning bir qismi telefonda hal bo‘ladi — doim daraxtdan boshlang. Ust
 3. **Konditsioner → Yonmayapti, shu jumladan svet o‘chgandan keyin**
 
 Dars izohida (pastda) har bir holatda qanday natija (P4/P3/P2) chiqqanini yozing va darsni bajarilgan deb belgilang.`], '#/assist/sym/washer/w2'),
-  L('d5_quiz', 5, 3, 'quiz', 'situation', ['Проверка: деревья', 'Tekshiruv: daraxtlar'], ['Четыре вопроса: течь, кондиционер после отключения света, вибрация, слив.', 'To‘rtta savol: oqish, svet o‘chgandan keyingi konditsioner, tebranish, suv chiqarish.'], '', { pass: 75 }),
+  L('d5_quiz', 3, 6, 'quiz', 'situation', ['Проверка: деревья', 'Tekshiruv: daraxtlar'], ['Четыре вопроса: течь, кондиционер после отключения света, вибрация, слив.', 'To‘rtta savol: oqish, svet o‘chgandan keyingi konditsioner, tebranish, suv chiqarish.'], '', { pass: 75 }),
 
   /* ---------- День 6: ведение сделки ---------- */
-  L('d6_deal', 6, 1, 'read', 'crm', ['Ведение сделки от звонка до закрытия', 'Bitimni qo‘ng‘iroqdan yopilishgacha yuritish'], [
+  /* ---------- День 4 ---------- */
+  L('d6_deal', 4, 1, 'read', 'crm', ['Ведение сделки от звонка до закрытия', 'Bitimni qo‘ng‘iroqdan yopilishgacha yuritish'], [
 `## Путь сделки
 1. Звонок → телефония сама создаёт сделку в «Новое обращение» («Входящий 99…», «Пропущенный 99…» и т. д.).
 2. Консультация: «Первичная консультация» + поле «Тип обращения».
@@ -789,7 +792,7 @@ Dars izohida (pastda) har bir holatda qanday natija (P4/P3/P2) chiqqanini yozing
 
 ## O‘tkazib yuborilgan va nedozvon
 Bir soat ichida qayta qo‘ng‘iroq qiling. Javob bermadi: «Перезвонить» bosqichi, 2–3 soatdan keyin «Связаться» vazifasi, natija «Не ответил, попытка 1 из 3». 3 urinishdan keyin (darhol, 2–3 soatdan keyin, keyingi ish kuni) — «Закрыто и не реализовано», sabab «недозвон».`], '#/assist/p/crm'),
-  L('d6_close', 6, 2, 'read', 'crm', ['Причины закрытия сделок', 'Bitimlarni yopish sabablari'], [
+  L('d6_close', 4, 2, 'read', 'crm', ['Причины закрытия сделок', 'Bitimlarni yopish sabablari'], [
 `## Правило
 Всё без ремонта закрывается как **«Закрыто и не реализовано»** с причиной из списка (недозвон, ошиблись номером, вопрос о покупке, статус заявки, вопрос о магазине, другое) и **текстом в поле «причина отказа»** из таблицы «Причины закрытия». «Закрыто (успешно)» — только после ремонта и Happy Call.
 
@@ -829,7 +832,7 @@ Ta’mirsiz hamma narsa **«Закрыто и не реализовано»** si
         { ru: 'текст «Магазин: дан адрес шоурума или магазина»', uz: 'matn «Магазин: дан адрес шоурума или магазина»', kw: ['дан адрес', 'адрес шоурум', 'адрес магазин'] }],
       model_ru: '«Закрыто и не реализовано», причина «вопрос о магазине», в «причина отказа» — «Магазин: дан адрес шоурума или магазина». Не писать «0», «.» или «magazin».',
       model_uz: '«Закрыто и не реализовано», sabab «вопрос о магазине», «причина отказа»ga — «Магазин: дан адрес шоурума или магазина». «0», «.» yoki «magazin» yozmang.' }] }),
-  L('d6_errors', 6, 3, 'read', 'crm', ['Частые ошибки в CRM (реальные, из сентября)', 'CRMdagi tez-tez uchraydigan xatolar (sentyabrdagi haqiqiy)'], [
+  L('d6_errors', 4, 3, 'read', 'crm', ['Частые ошибки в CRM (реальные, из сентября)', 'CRMdagi tez-tez uchraydigan xatolar (sentyabrdagi haqiqiy)'], [
 `Это настоящие ошибки операторов из CRM. Не повторяйте их.
 - В «Тип устройство» выбрано сразу несколько значений (чаще всего все 16) → **одно значение**.
 - Заявка на ремонт оставлена в «Первичная консультация» с типом «Консультация» (до 34 дней без мастера) → «Диагностика» → «Требуется сервис» сразу после звонка.
@@ -858,10 +861,11 @@ Ta’mirsiz hamma narsa **«Закрыто и не реализовано»** si
 - Mijozga «usta ertaga» deb va’da beriladi → rejalashtirilgan muddat 7 kun, vaqtni usta kelishadi.
 - O‘tkazib yuborilganlar «Перезвонить»da haftagacha turadi → bir soat ichida qayta qo‘ng‘iroq, keyin 3 urinish qoidasi.
 - Xuddi shu ariza bo‘yicha takroriy qo‘ng‘iroq dublikat sifatida yopilmagan → asosiy bitimga izoh, yangisini yopish.`], '#/assist/p/errors'),
-  L('d6_quiz', 6, 4, 'quiz', 'crm', ['Проверка: ведение сделки', 'Tekshiruv: bitimni yuritish'], ['Четыре вопроса: этапы и сроки, недозвон, закрытие сделок без ремонта.', 'To‘rtta savol: bosqichlar va muddatlar, nedozvon, ta’mirsiz bitimlarni yopish.'], '', { pass: 75 }),
+  L('d6_quiz', 4, 4, 'quiz', 'crm', ['Проверка: ведение сделки', 'Tekshiruv: bitimni yuritish'], ['Четыре вопроса: этапы и сроки, недозвон, закрытие сделок без ремонта.', 'To‘rtta savol: bosqichlar va muddatlar, nedozvon, ta’mirsiz bitimlarni yopish.'], '', { pass: 75 }),
 
   /* ---------- День 7: слушаем звонки + тренажёр ---------- */
-  L('d7_listen', 7, 1, 'practice', 'situation', ['Слушаем 3 звонка опытного оператора', 'Tajribali operatorning 3 ta qo‘ng‘irog‘ini tinglaymiz'], [
+  /* ---------- День 5 ---------- */
+  L('d7_listen', 5, 1, 'practice', 'situation', ['Слушаем 3 звонка опытного оператора', 'Tajribali operatorning 3 ta qo‘ng‘irog‘ini tinglaymiz'], [
 `Сядьте рядом с опытным оператором (или подключитесь с разрешения супервайзера) и послушайте **3 звонка** с открытым помощником на экране.
 
 На что смотреть:
@@ -882,12 +886,12 @@ Nimaga e’tibor berish kerak:
 - qo‘ng‘iroqni va bitimni qanday yopadi.
 
 Har bir qo‘ng‘iroqdan keyin dars izohiga o‘zlashtirmoqchi bo‘lgan bitta narsani va murabbiyga bitta savolni yozing. So‘ng darsni bajarilgan deb belgilang.`], '#/assist'),
-  L('d7_trainer', 7, 2, 'scenario', 'situation', ['Диалоговый тренажёр: 6 сценариев', 'Dialog trenajyori: 6 ta ssenariy'], [
+  L('d7_trainer', 5, 2, 'scenario', 'situation', ['Диалоговый тренажёр: 6 сценариев', 'Dialog trenajyori: 6 ta ssenariy'], [
     'Откройте тренажёр и пройдите **минимум 6 сценариев**: статус заявки, не сливает вода, гарантия, нет чека, грубый клиент, другой бренд. Часть клиентов пишет по-узбекски. После каждого ответа читайте разбор «Лучше ответить так… Потому что…».',
     'Trenajyorni oching va **kamida 6 ta ssenariydan** o‘ting: ariza holati, suv chiqmayapti, kafolat, chek yo‘q, qo‘pol mijoz, boshqa brend. Ba’zi mijozlar o‘zbekcha yozadi. Har bir javobdan keyin «Quyidagicha javob berish yaxshiroq… Chunki…» tahlilini o‘qing.'], '#/training/trainer'),
 
   /* ---------- День 8: первый звонок и Happy Call ---------- */
-  L('d8_first', 8, 1, 'practice', 'crm', ['Первый звонок с супервайзером рядом', 'Supervayzer yonida birinchi qo‘ng‘iroq'], [
+  L('d8_first', 5, 3, 'practice', 'crm', ['Первый звонок с супервайзером рядом', 'Supervayzer yonida birinchi qo‘ng‘iroq'], [
 `Примите первый настоящий звонок с супервайзером рядом. Путь: **«Новый звонок» → дерево → карточка amoCRM**.
 
 Чек-лист:
@@ -918,7 +922,8 @@ Cheklist:
 10. Xayrlashing.
 
 Qo‘ng‘iroqdan keyin izohga nima chiqqanini va supervayzer nimani maslahat bergani yozing.`], '#/assist'),
-  L('d8_hc_read', 8, 2, 'read', 'crm', ['Happy Call после ремонта', 'Ta’mirdan keyingi Happy Call'], [
+  /* ---------- День 6 ---------- */
+  L('d8_hc_read', 6, 1, 'read', 'crm', ['Happy Call после ремонта', 'Ta’mirdan keyingi Happy Call'], [
 `## Когда
 Этап «Ремонт завершен»: автоматически появляется задача «Позвоните клиенту для Happy Call», срок — 24 часа.
 
@@ -937,26 +942,27 @@ Qo‘ng‘iroqdan keyin izohga nima chiqqanini va supervayzer nimani maslahat be
 3. Ha: «Assalomu alaykum! 7TECH xizmatidan bezovta qilyapmiz. Yaqinda texnikangiz ta’mirlandi — hozir yaxshi ishlayaptimi?» Usta ishini 1 dan 5 gacha va operator ishini 1 dan 5 gacha baholashni so‘rang, mijoz aytganini so‘zma-so‘z yozing. Maydonlarni to‘ldiring, bitimni «Happy Call»ga, so‘ng «Закрыто (успешно)»ga o‘tkazing. Vazifa natijasi: «Дозвонился, работает, оценки 5/5».
 4. Yo‘q, muammo qoldi: muammo qolganidan afsusdamiz; ustuvor takroriy ariza rasmiylashtiramiz. Bitimni muvaffaqiyatli deb **yopmaymiz**; xuddi shu kontakda yangi bitim, «Тип обращения» — Жалоба, tavsif «ПОВТОРНО, первая заявка № …» bilan boshlanadi, eskalatsiya.
 5. Javob bermadi: natija «Не ответил, попытка N», ertaga uchun yangi Happy Call vazifasi; 3 urinishdan keyin — «Закрыто (успешно)», izoh «Happy Call: не дозвонились».`], '#/assist/flow/hc'),
-  L('d8_hc_task', 8, 3, 'task', 'crm', ['Практика: проведите один Happy Call', 'Amaliyot: bitta Happy Call o‘tkazing'], [
+  L('d8_hc_task', 6, 2, 'task', 'crm', ['Практика: проведите один Happy Call', 'Amaliyot: bitta Happy Call o‘tkazing'], [
     'Проведите один настоящий Happy Call по задаче в amoCRM (или вместе с супервайзером): заполните поля опроса, поставьте результат задачи словами. В заметке урока напишите номер сделки и оценки клиента, затем отметьте урок выполненным.',
     'amoCRMdagi vazifa bo‘yicha (yoki supervayzer bilan birga) bitta haqiqiy Happy Call o‘tkazing: so‘rov maydonlarini to‘ldiring, vazifa natijasini so‘zlar bilan qo‘ying. Dars izohiga bitim raqamini va mijoz baholarini yozing, so‘ng darsni bajarilgan deb belgilang.'], '#/assist/flow/hc'),
 
   /* ---------- День 9: тренажёр 11 из 13 ---------- */
-  L('d9_quiz', 9, 1, 'quiz', 'situation', ['Тренажёр помощника: 11 из 13 и выше', 'Yordamchi trenajyori: 13 tadan 11 va undan yuqori'], [
+  L('d9_quiz', 6, 3, 'quiz', 'situation', ['Тренажёр помощника: 11 из 13 и выше', 'Yordamchi trenajyori: 13 tadan 11 va undan yuqori'], [
     'Все 13 вопросов тренажёра помощника оператора. Чтобы пройти, нужно ответить правильно **на 11 из 13 и больше**. Можно пересдать.', 'Operator yordamchisi trenajyorining barcha 13 ta savoli. O‘tish uchun **13 tadan 11 va undan ko‘p** to‘g‘ri javob kerak. Qayta topshirish mumkin.'],
     '#/assist/p/quiz', { quiz: ['q01', 'q02', 'q03', 'q04', 'q05', 'q06', 'q07', 'q08', 'q09', 'q10', 'q11', 'q12', 'q13'], pass: 84 }),
-  L('d9_trainer', 9, 2, 'scenario', 'situation', ['Диалоговый тренажёр: все сценарии', 'Dialog trenajyori: barcha ssenariylar'], [
+  L('d9_trainer', 6, 4, 'scenario', 'situation', ['Диалоговый тренажёр: все сценарии', 'Dialog trenajyori: barcha ssenariylar'], [
     'Пройдите в тренажёре диалогов все сценарии, особенно те, где вы получили «ок» или «плохо». Цель — «лучший ответ» в большинстве. Затем отметьте урок выполненным.',
     'Dialog trenajyorida barcha ssenariylardan o‘ting, ayniqsa «ok» yoki «yomon» baho olganlaridan. Maqsad — ko‘pchiligida «eng yaxshi javob». So‘ng darsni bajarilgan deb belgilang.'], '#/training/trainer'),
 
   /* ---------- День 10: экзамен, интервью ИИ, допуск ---------- */
-  L('d10_exam', 10, 1, 'exam', undefined, ['Итоговый экзамен', 'Yakuniy imtihon'], [
+  /* ---------- День 7 ---------- */
+  L('d10_exam', 7, 1, 'exam', undefined, ['Итоговый экзамен', 'Yakuniy imtihon'], [
     'Десять вопросов по всем темам курса: безопасность, гарантия, CRM, ситуации. Нужно набрать не менее 80%. Можно пересдать.', 'Kursning barcha mavzulari bo‘yicha o‘nta savol: xavfsizlik, kafolat, CRM, vaziyatlar. Kamida 80% to‘plash kerak. Qayta topshirish mumkin.'],
     '', { pass: 80 }),
-  L('d10_ready', 10, 2, 'practice', undefined, ['Интервью «готов ли к линии»', '«Liniyaga tayyormisiz» intervyusi'], [
+  L('d10_ready', 7, 2, 'practice', undefined, ['Интервью «готов ли к линии»', '«Liniyaga tayyormisiz» intervyusi'], [
     'Пройдите интервью: 12 вопросов вперемешку — знание продукта, CRM, безопасность, ситуации и узбекские фразы. По итогам вы увидите результат по областям, вердикт («готов», «почти готов», «пока не готов») и рекомендации, какие уроки повторить. С подключённым ИИ он может задать уточняющие вопросы. Урок засчитывается автоматически при вердикте «готов».',
     'Intervyudan o‘ting: 12 ta aralash savol — mahsulotni bilish, CRM, xavfsizlik, vaziyatlar va o‘zbekcha iboralar. Yakunda sohalar bo‘yicha natijani, hukmni («tayyor», «deyarli tayyor», «hali tayyor emas») va qaysi darslarni takrorlash bo‘yicha tavsiyalarni ko‘rasiz. AI ulangan bo‘lsa, u aniqlashtiruvchi savollar berishi mumkin. Dars «tayyor» hukmida avtomatik hisoblanadi.'], '#/training/ready'),
-  L('d10_clear', 10, 3, 'task', undefined, ['Допуск на линию', 'Liniyaga ruxsat'], [
+  L('d10_clear', 7, 3, 'task', undefined, ['Допуск на линию', 'Liniyaga ruxsat'], [
     'Допуск на линию выставляет супервайзер, руководитель отдела или HR. Старший оператор может **рекомендовать** допуск. Когда допуск будет выставлен, вы получите уведомление, а этот шаг отметится автоматически. До допуска все звонки принимайте с наставником или супервайзером рядом.',
     'Liniyaga ruxsatni supervayzer, bo‘lim rahbari yoki HR beradi. Katta operator ruxsatni **tavsiya qilishi** mumkin. Ruxsat berilganda sizga bildirishnoma keladi va bu qadam avtomatik belgilanadi. Ruxsatgacha barcha qo‘ng‘iroqlarni murabbiy yoki supervayzer yonida qabul qiling.'], '#/training/ready'),
 ];
