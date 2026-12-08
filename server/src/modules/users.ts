@@ -2,6 +2,7 @@ import { afterCreate, createEmployee, insertEmployee, type Created, type NewEmpl
 import { startInternship } from '../internship.js';
 import { tzDate } from '../settings.js';
 import type { FastifyInstance } from 'fastify';
+import { POSITIONS } from '../model.js';
 import { q, tx } from '../db.js';
 import { ALL_ROLES, audit, requireRole } from '../auth.js';
 import { dismissCleanup, membershipChanged, syncManager, syncUserDept } from '../org-core.js';
@@ -64,11 +65,13 @@ export async function usersRoutes(app: FastifyInstance) {
   app.get('/api/admin/users', pre, async () => {
     const r = await q(
       `SELECT u.id,u.tab_number,u.login,u.name,u.position,u.position_code,u.dept_id,u.manager_id,u.node_id,u.employment,u.is_system,u.lang,u.active,
-              u.hired_at,u.shift_start,u.shift_end,u.phone,u.locked_until,u.avatar_v,
-              COALESCE((SELECT array_agg(role) FROM user_roles WHERE user_id=u.id),'{}') AS roles
+              u.hired_at,u.shift_start,u.shift_end,u.phone,u.locked_until,u.avatar_v,u.days_off,to_char(u.birthday,'YYYY-MM-DD') AS birthday,u.dismissed_at,u.dismiss_reason,
+              COALESCE((SELECT array_agg(role) FROM user_roles WHERE user_id=u.id),'{}') AS roles,
+              (SELECT json_build_object('ends_on',to_char(p.ends_on,'YYYY-MM-DD'),'status',p.status) FROM probations p WHERE p.user_id=u.id) AS probation,
+              (SELECT m.name FROM active_internships ai JOIN enrollments e ON e.id=ai.id JOIN users m ON m.id=e.mentor_id WHERE ai.user_id=u.id LIMIT 1) AS mentor_name
          FROM users u ORDER BY u.name`,
     );
-    return { users: r.rows };
+    return { users: r.rows, positions: Object.entries(POSITIONS).map(([code, x]) => ({ code, ru: x.ru, uz: x.uz })) };
   });
 
   app.post('/api/admin/users', pre, async (req, reply) => {
@@ -130,6 +133,12 @@ export async function usersRoutes(app: FastifyInstance) {
     }
     if (id === req.user!.id && (b.active === false || (b.roles && !b.roles.includes('admin'))))
       return reply.code(400).send({ error: 'self_lock' });
+    // у сотрудника место в структуре, увольнение и восстановление — только своими действиями (журнал, руководитель, выходное интервью);
+    // напрямую — лишь у служебной учётной записи
+    const cur = (await q('SELECT node_id, active, is_system FROM users WHERE id=$1', [id])).rows[0];
+    if (!cur) return reply.code(404).send({ error: 'not_found' });
+    if (!cur.is_system && 'node_id' in b && (Number(b.node_id) || null) !== cur.node_id) return reply.code(400).send({ error: 'use_transfer' });
+    if (!cur.is_system && 'active' in b && b.active !== cur.active) return reply.code(400).send({ error: b.active ? 'use_restore' : 'use_dismiss' });
     const before = await rolesNow(id);
     if (!isAdmin(req.user)) {
       // HR не трогает привилегированных людей и не выдаёт/не снимает привилегированные роли
@@ -138,10 +147,11 @@ export async function usersRoutes(app: FastifyInstance) {
       if (before.some((r) => PRIVILEGED.includes(r) && r !== 'hr') || changed.length || 'is_system' in b) { await audit(req, 'access_denied', `user_update:${id}`); return reply.code(403).send({ error: 'forbidden_role' }); }
     }
     if ('manager_id' in b) delete b.manager_id;   // прямой руководитель вычисляется из структуры (syncManager), вручную не задаётся
+    if ('birthday' in b && b.birthday && !isDay(b.birthday)) return reply.code(400).send({ error: 'invalid_date' });
     const fields = ['name', 'position', 'position_code', 'dept_id', 'node_id', 'is_system', 'lang', 'phone', 'tab_number',
-      'active', 'hired_at', 'shift_start', 'shift_end'];
+      'active', 'hired_at', 'birthday', 'shift_start', 'shift_end'];
     const sets: string[] = []; const vals: unknown[] = [id];
-    const nullable = new Set(['dept_id', 'node_id', 'phone', 'tab_number', 'hired_at']);
+    const nullable = new Set(['dept_id', 'node_id', 'phone', 'tab_number', 'hired_at', 'birthday']);
     for (const f of fields) {
       if (!(f in b)) continue;
       const value = f === 'position' ? b[f] ?? '' : f === 'name' ? b[f].trim() : b[f];
