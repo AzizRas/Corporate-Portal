@@ -89,7 +89,14 @@ export async function startInternship(userId: number, o: { courseId?: number | n
   const ins = await q(
     `INSERT INTO enrollments(user_id,course_id,mentor_id,started_at) VALUES($1,$2,$3,($4::date)::timestamptz)
      ON CONFLICT (user_id,course_id) DO NOTHING RETURNING id`, [userId, courseId, mgr, start]);
-  const created = ins.rows.length > 0;
+  // снова стажёр (после перевода в штат или увольнения): прежняя стажировка закрыта — начинается заново с новой даты,
+  // прежний допуск снимается; пройденные уроки остаются пройденными
+  const reopened = !ins.rows.length && (await q(
+    `UPDATE enrollments SET closed_at=NULL, cleared_at=NULL, cleared_by=NULL, clearance_reason=NULL, ready_at=NULL, recommended_at=NULL, recommended_by=NULL,
+            started_at=($4::date)::timestamptz, mentor_id=$3
+      WHERE user_id=$1 AND course_id=$2 AND closed_at IS NOT NULL RETURNING id`, [userId, courseId, mgr, start])).rows.length > 0;
+  if (reopened) await q('DELETE FROM course_event_log WHERE enrollment_id=(SELECT id FROM enrollments WHERE user_id=$1 AND course_id=$2)', [userId, courseId]);
+  const created = ins.rows.length > 0 || reopened;
   if (!created) await q(`UPDATE enrollments SET mentor_id=$3 WHERE user_id=$1 AND course_id=$2 AND mentor_id IS NULL AND cleared_at IS NULL`, [userId, courseId, mgr]);
   const en = (await q(`SELECT e.id,e.mentor_id,m.name AS mentor,to_char(e.started_at,'YYYY-MM-DD') AS starts_on FROM enrollments e LEFT JOIN users m ON m.id=e.mentor_id
                         WHERE e.user_id=$1 AND e.course_id=$2`, [userId, courseId])).rows[0];

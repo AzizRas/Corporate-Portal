@@ -134,10 +134,12 @@ export async function stageEvents(o: { today?: string } = {}): Promise<number> {
             (SELECT max(l.day) FROM lessons l WHERE l.course_id=e.course_id AND l.active) AS last_day,
             (SELECT json_agg(ce ORDER BY ce.day,ce.sort,ce.id) FROM course_events ce WHERE ce.course_id=e.course_id
               AND NOT EXISTS (SELECT 1 FROM course_event_log g WHERE g.event_id=ce.id AND g.enrollment_id=e.id)) AS events
-       FROM active_internships e JOIN courses c ON c.id=e.course_id AND c.active AND c.status='published'
+       FROM enrollments e JOIN courses c ON c.id=e.course_id AND c.active AND c.status='published'
        JOIN users u ON u.id=e.user_id AND u.active AND NOT u.is_system AND u.employment<>'dismissed'
        LEFT JOIN users m ON m.id=e.mentor_id
       WHERE e.started_at > $1::date - 150 AND e.started_at < $1::date + 2
+        -- программа стажёра — пока стажёр на ней (до допуска и перевода в штат); другие курсы — пока запись не закрыта
+        AND (e.id IN (SELECT id FROM active_internships) OR (NOT c.is_default AND e.closed_at IS NULL))
         AND EXISTS (SELECT 1 FROM course_events ce WHERE ce.course_id=e.course_id)`, [today])).rows;
   let sent = 0;
   for (const r of rows) {

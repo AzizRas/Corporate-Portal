@@ -133,7 +133,7 @@
       <div class="tabs">
         <button class:on={filter === 'all'} onclick={() => (filter = 'all')}>{tt('tm_filter_all')}</button>
         <button class:on={filter === 'wait'} onclick={() => (filter = 'wait')}>{tt('tm_filter_wait')} · {data.rows.filter((r: any) => !r.cleared).length}</button>
-
+        <button class:on={filter === 'cleared'} onclick={() => (filter = 'cleared')} title={tt('tm_cleared_30')}>{tt('tm_filter_cleared')} · {data.rows.filter((r: any) => r.cleared).length}</button>
       </div>
     </div>
     <div class="card trv-list">
