@@ -17,7 +17,7 @@
     busy = id;
     try { await api.post(`/api/training/courses/${id}/enroll`); await load(); } finally { busy = 0; }
   }
-  // программа стажёра «для себя» (курс по умолчанию; у сотрудника на линии его нет в каталоге)
+  // Самостоятельно записаться на программу может только стажёр.
   async function enrollDefault() { busy = -1; try { await api.post('/api/training/enroll'); await loadMe(true); await load(); } finally { busy = 0; } }
 
   const daysTo = (d: string) => Math.round((Date.parse(`${d}T00:00:00Z`) - Date.parse(`${data.today}T00:00:00Z`)) / 86_400_000);
@@ -28,7 +28,7 @@
   };
   const soon = (c: any) => !!c.due_on && daysTo(c.due_on) <= 3;
   const meta = (c: any) => [c.done ? tt('lessons_done', { n: c.done, m: c.total }) : tt('lessons_cnt', { n: c.total }), c.has_test ? tt('with_test') : ''].filter(Boolean).join(' · ');
-  const showDefault = $derived(!!me && !me.enrolled && !!me.default_course);
+  const showDefault = $derived(!!me?.can_enroll && !me.enrolled && !!me.default_course);
 </script>
 
 {#snippet tile(c: any)}<span class="tr-i lg c-{c.color ?? 'cyan'}" aria-hidden="true"><Icon name={c.icon ?? 'training'} /></span>{/snippet}
@@ -95,6 +95,18 @@
     </section>
   {/if}
 
+  {#if data.closed?.length}
+    <section class="tr-csec">
+      <h3>{tt('closed_internships')}</h3>
+      {#each data.closed as c (c.id)}
+        <div class="card tr-course">
+          <span class="tr-course-t"><b>{lf(c, 'title')}</b><small class="muted">{tt('internship_closed')} · {fmtDate(c.closed_at)} · {tt('lessons_done', { n: c.done, m: c.total })}</small></span>
+          <a class="btn" href="#/training/course/{c.id}">{tt('materials')}</a>
+        </div>
+      {/each}
+    </section>
+  {/if}
+
   {#if data.passed.length}
     <section class="tr-csec">
       <h3>{tt('passed_h')}</h3>
@@ -109,6 +121,6 @@
     </section>
   {/if}
 
-  {#if !data.required.length && !data.mine.length && !data.catalog.length && !data.passed.length && !showDefault}<p class="muted">{tt('empty_courses')}</p>{/if}
+  {#if !data.required.length && !data.mine.length && !data.catalog.length && !data.passed.length && !data.closed?.length && !showDefault}<p class="muted">{tt('empty_courses')}</p>{/if}
   {#if ![...data.required, ...data.mine].some((c: any) => c.is_default)}<p class="muted small">{tt('courses_note')}</p>{/if}
 {/if}

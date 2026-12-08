@@ -307,7 +307,15 @@ const bankAnswers = async (who: any, id: number, mode: 'right' | 'wrong' | 'mix'
   }
 };
 
+async function finishPreInterviewLessons(loginName: string) {
+  await pool.query(`INSERT INTO lesson_progress(user_id,lesson_id,status,done_at)
+    SELECT $1,l.id,'done',now() FROM lessons l JOIN courses c ON c.id=l.course_id AND c.is_default
+    WHERE l.active AND l.day < (SELECT max(day) FROM lessons WHERE course_id=c.id AND active)
+    ON CONFLICT (user_id,lesson_id) DO UPDATE SET status='done',done_at=now()`, [await uid(loginName)]);
+}
+
 test('интервью: 12 вопросов, области, вердикты, сохранение и уведомление руководителю', async () => {
+  await finishPreInterviewLessons('op1');
   const op1 = await login('op1');
   const st = (await send(op1, 'POST', '/api/training/ready/start', {})).json();
   assert.equal(st.questions.length, 12);
@@ -426,7 +434,7 @@ test('админка: права и CRUD уроков, перестановка,
   const list = (await get(hr, `/api/admin/training/courses/${cid}/lessons`)).json().lessons;
   assert.ok(list.find((x: any) => x.id === l.id).quiz[0].a === 1, 'админ видит ответы');
   // новичку урок дня 4 откроется по порядку — после прошлых дней; автор/HR (не записан) видит его сразу
-  assert.equal((await get(op1, `/api/training/lessons/${l.id}`)).statusCode, 423);
+  assert.equal((await get(await login('op4'), `/api/training/lessons/${l.id}`)).statusCode, 423);
   assert.equal((await get(hr, `/api/training/lessons/${l.id}`)).statusCode, 200);
 
   assert.equal((await send(hr, 'DELETE', `/api/admin/training/lessons/${l.id}`)).statusCode, 200);
@@ -511,6 +519,7 @@ test('ИИ (подмена fetch): оценка свободного ответ�
     assert.equal(chk.ai, true);
     assert.equal(chk.ok, true);
 
+    await finishPreInterviewLessons('op2');
     // интервью с ИИ: уточняющие вопросы → итог
     const st = (await send(op2, 'POST', '/api/training/ready/start', {})).json();
     await bankAnswers(op2, st.id, 'wrong');

@@ -37,10 +37,10 @@
 
 {#if !me.enrolled}
   <div class="card hl tr-enroll">
-    <h2>{tt('enroll_h')}</h2>
-    <p class="muted">{tt('enroll_t')}</p>
-    {#if me.default_course}<p><b>{lf(me.default_course, 'title')}</b></p>{/if}
-    <button class="btn grad" disabled={busy || !me.default_course} onclick={enroll}>{tt('enroll_btn')}</button>
+    <h2>{tt(me.can_enroll ? 'enroll_h' : 'tm_employee_courses')}</h2>
+    {#if me.can_enroll}<p class="muted">{tt('enroll_t')}</p>{/if}
+    {#if me.can_enroll && me.default_course}<p><b>{lf(me.default_course, 'title')}</b></p>{/if}
+    {#if me.can_enroll}<button class="btn grad" disabled={busy || !me.default_course} onclick={enroll}>{tt('enroll_btn')}</button>{:else}<a class="btn" href="#/training/courses">{tt('tm_employee_courses')}</a>{/if}
   </div>
 {:else}
   {#if plan && !plan.started}

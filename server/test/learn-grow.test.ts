@@ -75,7 +75,7 @@ test('A2: допуск на линию снимает признак «нови�
   await get(op3, '/api/training/me');                                                  // запись на курс
   assert.equal((await me(op3)).onboarding.active, true);
   const rustam = await login('rustam');
-  const clear = await send(rustam, 'POST', `/api/training/team/${id}/clear`);
+  const clear = await send(rustam, 'POST', `/api/training/team/${id}/clear`, { reason: 'Практика проверена руководителем' });
   assert.equal(clear.statusCode, 200, 'руководитель выдаёт допуск');
   const cleared = (await me(op3)).onboarding;
   assert.deepEqual([cleared.active, cleared.cleared], [false, true], 'допуск выдан — новичка больше нет');

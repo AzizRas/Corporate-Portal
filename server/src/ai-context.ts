@@ -35,7 +35,7 @@ export async function workStats(ids: number[]): Promise<Map<number, WorkStats>> 
     `SELECT e.user_id, e.started_at,
             (SELECT count(*)::int FROM lessons l WHERE l.course_id=e.course_id AND l.active) AS total,
             (SELECT count(*)::int FROM lesson_progress p JOIN lessons l ON l.id=p.lesson_id AND l.course_id=e.course_id AND l.active WHERE p.user_id=e.user_id AND p.status='done') AS done
-       FROM enrollments e WHERE e.user_id = ANY($1::int[]) ORDER BY e.started_at`, [ids])).rows.map((r) => [r.user_id, r]));
+       FROM active_internships e WHERE e.user_id = ANY($1::int[]) ORDER BY e.started_at`, [ids])).rows.map((r) => [r.user_id, r]));
 
   const tests = new Map<number, any>((await q(
     `SELECT user_id, count(*)::int AS taken,
