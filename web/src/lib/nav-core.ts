@@ -30,7 +30,7 @@ export const HUBS: HubDef[] = [
   { id: 'chat', icon: 'chat', items: ['chat'] },
   { id: 'team', icon: 'team', items: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire'] },
   { id: 'work', icon: 'briefcase', items: ['schedule', 'requests', 'pay'] },
-  { id: 'learn', icon: 'training', items: ['start', 'courses', 'dept_courses', 'reference', 'trainer', 'tests', 'library', 'lead_school'] },
+  { id: 'learn', icon: 'training', items: ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school', 'dept_courses'] },
   { id: 'grow', icon: 'growth', items: ['path', 'talks', 'reviews', 'self', 'advisor'] },
   { id: 'company', icon: 'building', items: ['news', 'people', 'kb', 'assist', 'surveys'] },
 ];
@@ -68,7 +68,7 @@ export const hubOfActive = (hubs: Hub[], itemId: string | null | undefined): Hub
 export const TAB_ITEMS: Record<string, string[]> = {
   home: ['today', 'inbox'], chat: ['chat'], schedule: ['schedule'], start: ['start'], inbox: ['inbox'], people: ['people'],
   news: ['news'], kb: ['kb'], help: ['help'],
-  learn: ['start', 'courses', 'dept_courses', 'reference', 'trainer', 'tests', 'library', 'lead_school'],
+  learn: ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school', 'dept_courses'],
   team: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire'],
   manage: ADMIN_HUBS.flatMap((h) => h.items),
 };
