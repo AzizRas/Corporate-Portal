@@ -219,14 +219,44 @@ export function badgesOf(rows: any[], x: { behind: number; cleared: boolean; rea
 }
 
 /* ============================== вопросы ============================== */
-interface QuizQ { q_ru: string; q_uz: string; o_ru: string[]; o_uz: string[]; a: number; e_ru: string; e_uz: string }
-const cleanQuiz = (v: unknown): QuizQ[] => {
+/** Вопрос теста. t: one — один ответ (a), multi — несколько ответов (as, верно только при точном совпадении), yesno — «Да / нет».
+ *  area — тема для банка вопросов; img — фото к вопросу (файл курса); review — урок курса, который повторить при ошибке. */
+interface QuizQ { t?: 'one' | 'multi' | 'yesno'; q_ru: string; q_uz: string; o_ru: string[]; o_uz: string[]; a: number; as?: number[]; e_ru: string; e_uz: string; area?: string | null; img?: number | null; review?: number | null }
+export const QTYPES = ['one', 'multi', 'yesno'] as const;
+const YESNO = { ru: ['Да', 'Нет'], uz: ['Ha', 'Yo‘q'] };
+/** Ответ верный? У «нескольких ответов» — совпадает весь набор, без лишних и пропущенных. */
+export const rightOf = (x: QuizQ | undefined, ans: unknown): boolean => {
+  if (!x) return false;
+  if (x.t === 'multi') {
+    if (!Array.isArray(ans)) return false;
+    const a = [...new Set(ans as number[])].sort(), b = [...new Set(x.as ?? [])].sort();
+    return a.length === b.length && a.every((v, i) => v === b[i]);
+  }
+  return ans === x.a;
+};
+/** Чистит вопросы; ctx — файлы и уроки курса: чужое фото или урок для повтора отбрасываются. */
+const cleanQuiz = (v: unknown, ctx: { files?: Set<number>; lessons?: Set<number> } = {}): QuizQ[] => {
   if (!Array.isArray(v)) return [];
   const out: QuizQ[] = [];
   for (const x of v.slice(0, 60)) {
-    const o_ru = arr(x?.o_ru, 8), o_uz = arr(x?.o_uz, 8), a = num(x?.a);
-    if (!str(x?.q_ru).trim() || o_ru.length < 2 || !(a >= 0 && a < o_ru.length)) continue;
-    out.push({ q_ru: str(x.q_ru, 500).trim(), q_uz: str(x.q_uz, 500).trim(), o_ru, o_uz: o_uz.length === o_ru.length ? o_uz : [], a, e_ru: str(x.e_ru, 1500).trim(), e_uz: str(x.e_uz, 1500).trim() });
+    const t: QuizQ['t'] = QTYPES.includes(x?.t) ? x.t : 'one';
+    const q_ru = str(x?.q_ru, 500).trim();
+    let o_ru = arr(x?.o_ru, 8), o_uz = arr(x?.o_uz, 8), a = num(x?.a), as: number[] | undefined;
+    if (t === 'yesno') { o_ru = [...YESNO.ru]; o_uz = [...YESNO.uz]; if (!(a === 0 || a === 1)) a = 0; }
+    if (!q_ru || o_ru.length < 2) continue;
+    if (t === 'multi') {
+      const ks = [...new Set<number>((Array.isArray(x?.as) ? x.as : []).map(num))].filter((k) => k >= 0 && k < o_ru.length).sort((p, q) => p - q);
+      if (!ks.length) continue;
+      as = ks; a = ks[0];
+    } else if (!(a >= 0 && a < o_ru.length)) continue;
+    const img = num(x?.img), review = num(x?.review);
+    const q: QuizQ = { q_ru, q_uz: str(x.q_uz, 500).trim(), o_ru, o_uz: o_uz.length === o_ru.length ? o_uz : [], a, e_ru: str(x.e_ru, 1500).trim(), e_uz: str(x.e_uz, 1500).trim() };
+    if (t !== 'one') q.t = t;
+    if (as) q.as = as;
+    if (AREAS.includes(x?.area)) q.area = x.area;
+    if (img > 0 && ctx.files?.has(img)) q.img = img;
+    if (review > 0 && ctx.lessons?.has(review)) q.review = review;
+    out.push(q);
   }
   return out;
 };
@@ -241,7 +271,8 @@ const cleanOpen = (v: unknown) => (Array.isArray(v) ? v : []).slice(0, 6).map((o
 /** Вопрос для клиента: варианты в стабильном «перемешанном» порядке, k — исходный номер варианта. */
 function quizView(x: QuizQ, seed: number) {
   const perm = shuffled(x.o_ru.length, seed);
-  return { q_ru: x.q_ru, q_uz: x.q_uz || x.q_ru, opts: perm.map((k) => ({ k, ru: x.o_ru[k], uz: x.o_uz[k] || x.o_ru[k] })) };
+  const opts = (x.t === 'yesno' ? [0, 1] : perm).map((k) => ({ k, ru: x.o_ru[k], uz: x.o_uz[k] || x.o_ru[k] }));   // «Да / нет» — без перемешивания
+  return { t: x.t ?? 'one', q_ru: x.q_ru, q_uz: x.q_uz || x.q_ru, opts, ...(x.img ? { img: `/api/training/files/${x.img}` } : {}) };
 }
 
 /* ============================== правила тестов ============================== */
@@ -487,7 +518,13 @@ export async function trainingRoutes(app: FastifyInstance) {
     const locked = !passed && !open && fails.length >= max;
     return { at, done, open, passed, passedAt, fails: fails.length, max, wait, locked };
   };
-  const wrongOf = (l: any, a: any) => (a.qs as number[]).filter((qi, pos) => a.answers?.[pos] !== (l.quiz as QuizQ[])[qi]?.a);
+  const wrongOf = (l: any, a: any) => (a.qs as number[]).filter((qi, pos) => !rightOf((l.quiz as QuizQ[])[qi], a.answers?.[pos]));
+  /** Что повторить после неудачной попытки: уроки, указанные у вопросов с ошибкой (сами ответы не раскрываются). */
+  const reviewOf = async (l: any, a: any) => {
+    const ids = [...new Set(wrongOf(l, a).map((qi) => (l.quiz as QuizQ[])[qi]?.review).filter((x): x is number => !!x))];
+    if (!ids.length) return [];
+    return (await q(`SELECT id,title_ru,COALESCE(NULLIF(title_uz,''),title_ru) AS title_uz FROM lessons WHERE id = ANY($1::int[]) AND course_id=$2 AND active ORDER BY day,sort,id`, [ids, l.course_id])).rows;
+  };
   const newAttempt = async (uid: number, l: any, st: Awaited<ReturnType<typeof quizState>>) => {
     const qs = drawQuestions((l.quiz as unknown[]).length, askOf(l), st.done.map((a) => ({ qs: a.qs, wrong: wrongOf(l, a) })), seedOf(uid, l.id, st.at.length + 1));
     return (await q(`INSERT INTO quiz_attempts(user_id,lesson_id,n,qs) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING *`, [uid, l.id, st.at.length + 1, qs])).rows[0];
@@ -524,12 +561,12 @@ export async function trainingRoutes(app: FastifyInstance) {
         const a = st.passedAt;
         quiz = (a.qs as number[]).map((qi, pos) => {
           const x = pool[qi], ch = a.answers?.[pos];
-          return { ...quizView(x, seedOf(u.id, id, a.n, pos)), answered: { choice: ch, correct: ch === x.a, a: x.a, e_ru: x.e_ru, e_uz: x.e_uz || x.e_ru } };
+          return { ...quizView(x, seedOf(u.id, id, a.n, pos)), answered: { choice: ch, correct: rightOf(x, ch), a: x.a, ...(x.t === 'multi' ? { as: x.as } : {}), e_ru: x.e_ru, e_uz: x.e_uz || x.e_ru } };
         });
       }
       if (last) {
-        const correct = (last.qs as number[]).filter((qi: number, pos: number) => last.answers?.[pos] === pool[qi]?.a).length;
-        result = { score: last.score, passed: last.passed, correct, total: last.qs.length, pass_score: l.pass_score };
+        const correct = (last.qs as number[]).filter((qi: number, pos: number) => rightOf(pool[qi], last.answers?.[pos])).length;
+        result = { score: last.score, passed: last.passed, correct, total: last.qs.length, pass_score: l.pass_score, review: last.passed ? [] : await reviewOf(l, last) };
       }
       qstate = stateOut(st);
     }
@@ -583,11 +620,22 @@ export async function trainingRoutes(app: FastifyInstance) {
     if (!l) return;
     const st = await quizState(u.id, l);
     if (!st.open) return reply.code(409).send({ error: st.passed ? 'finished' : 'no_attempt' });
-    const b = (req.body ?? {}) as { i?: number; choice?: number };
-    const i = num(b.i), choice = num(b.choice), qs = st.open.qs as number[];
-    if (!(i >= 0 && i < qs.length) || !(choice >= 0 && choice < (l.quiz as QuizQ[])[qs[i]].o_ru.length)) return reply.code(400).send({ error: 'invalid' });
+    const b = (req.body ?? {}) as { i?: number; choice?: number | number[] };
+    const i = num(b.i), qs = st.open.qs as number[];
+    if (!(i >= 0 && i < qs.length)) return reply.code(400).send({ error: 'invalid' });
+    const x = (l.quiz as QuizQ[])[qs[i]], n = x.o_ru.length, okK = (k: number) => k >= 0 && k < n;
+    // «несколько ответов» — массив отмеченных вариантов, остальные — один номер
+    let choice: number | number[];
+    if (x.t === 'multi') {
+      const ks = [...new Set((Array.isArray(b.choice) ? b.choice : []).map((k) => (typeof k === 'number' ? num(k) : NaN)))].sort((p, q) => p - q);
+      if (!ks.length || !ks.every(okK)) return reply.code(400).send({ error: 'invalid' });
+      choice = ks;
+    } else {
+      choice = typeof b.choice === 'number' ? num(b.choice) : NaN;   // Number([1]) === 1 — массив сюда не пускаем
+      if (!okK(choice)) return reply.code(400).send({ error: 'invalid' });
+    }
     if (st.open.answers?.[i] === undefined) {
-      await q(`UPDATE quiz_attempts SET answers=answers || jsonb_build_object($2::text, $3::int) WHERE id=$1`, [st.open.id, String(i), choice]);
+      await q(`UPDATE quiz_attempts SET answers=answers || jsonb_build_object($2::text, $3::jsonb) WHERE id=$1`, [st.open.id, String(i), JSON.stringify(choice)]);
       await q(`INSERT INTO lesson_progress(user_id,lesson_id,status,updated_at) VALUES($1,$2,'in_progress',now())
                ON CONFLICT (user_id,lesson_id) DO UPDATE SET updated_at=now()`, [u.id, l.id]);
     }
@@ -602,7 +650,7 @@ export async function trainingRoutes(app: FastifyInstance) {
     if (!st.open) return reply.code(409).send({ error: st.passed ? 'finished' : 'no_attempt' });
     const a = st.open, qs = a.qs as number[], pool = l.quiz as QuizQ[];
     if (qs.some((_, i) => a.answers?.[i] === undefined)) return reply.code(400).send({ error: 'incomplete' });
-    const correct = qs.filter((qi, i) => a.answers[i] === pool[qi].a).length;
+    const correct = qs.filter((qi, i) => rightOf(pool[qi], a.answers[i])).length;
     const score = Math.round((correct / qs.length) * 100), passed = score >= l.pass_score;
     const fin = await q(`UPDATE quiz_attempts SET score=$2, passed=$3, finished_at=now() WHERE id=$1 AND finished_at IS NULL RETURNING id`, [a.id, score, passed]);
     if (!fin.rows.length) return reply.code(409).send({ error: 'finished' });
@@ -616,7 +664,7 @@ export async function trainingRoutes(app: FastifyInstance) {
         ? [`${u.name}: «${l.title_uz || l.title_ru}» testi bo‘yicha urinishlar tugadi`, `${after.fails} ta urinish, oxirgi natija ${score}%. Yana urinishga ruxsat bering yoki dars bo‘yicha gaplashing.`]
         : [`${u.name}: попытки по тесту «${l.title_ru}» закончились`, `${after.fails} попытки, последний результат ${score}%. Разрешите ещё попытку или разберите тему вместе.`], `#/training/team/${u.id}`);
     }
-    return { score, passed, correct, total: qs.length, pass_score: l.pass_score, state: stateOut(after) };
+    return { score, passed, correct, total: qs.length, pass_score: l.pass_score, review: passed ? [] : await reviewOf(l, a), state: stateOut(after) };
   });
 
   // новая попытка: после паузы и пока не кончились попытки; вопросы с ошибкой меняются
@@ -1093,7 +1141,7 @@ export async function trainingRoutes(app: FastifyInstance) {
     return { lessons: rows };
   });
 
-  const lessonFields = (b: any, base?: any, files: Set<number> = new Set()) => {
+  const lessonFields = (b: any, base?: any, files: Set<number> = new Set(), lessonIds: Set<number> = new Set()) => {
     const kind = b.kind !== undefined ? String(b.kind) : base?.kind ?? 'read';
     const link = b.link !== undefined ? str(b.link, 500).trim() : base?.link ?? '';
     const video = b.video_url !== undefined ? str(b.video_url, 500).trim() : base?.video_url ?? '';
@@ -1109,18 +1157,20 @@ export async function trainingRoutes(app: FastifyInstance) {
       title_ru: b.title_ru !== undefined ? str(b.title_ru, 300).trim() : base?.title_ru ?? '', title_uz: b.title_uz !== undefined ? str(b.title_uz, 300).trim() : base?.title_uz ?? '',
       body_ru: fromBlocks ? blocksText(blocks, 'ru') : b.body_ru !== undefined ? str(b.body_ru) : base?.body_ru ?? '',
       body_uz: fromBlocks ? blocksText(blocks, 'uz') : b.body_uz !== undefined ? str(b.body_uz) : base?.body_uz ?? '',
-      quiz: b.quiz !== undefined ? cleanQuiz(b.quiz) : base?.quiz ?? [], open_q: b.open_q !== undefined ? cleanOpen(b.open_q) : base?.open_q ?? [],
+      quiz: b.quiz !== undefined ? cleanQuiz(b.quiz, { files, lessons: lessonIds }) : base?.quiz ?? [], open_q: b.open_q !== undefined ? cleanOpen(b.open_q) : base?.open_q ?? [],
       pass: b.pass_score !== undefined ? Math.min(100, Math.max(1, num(b.pass_score) || 70)) : base?.pass_score ?? 70,
       // вопросов в одной попытке: пусто — по правилу (все, в большом тесте 8)
       ask: b.ask !== undefined ? (b.ask === null || b.ask === '' || !(num(b.ask) >= 1) ? null : Math.min(60, num(b.ask))) : base?.ask ?? null,
       active: b.active !== undefined ? !!b.active : base?.active ?? true,
     };
   };
+  const quizImgs = (v: unknown) => (Array.isArray(v) ? v : []).map((x: any) => num(x?.img)).filter((n) => n > 0);
+  const courseLessonSet = async (cid: number) => new Set((await q('SELECT id FROM lessons WHERE course_id=$1', [cid])).rows.map((r) => r.id as number));
   app.post(`${A}/courses/:id/lessons`, adm, async (req, reply) => {
     const cid = num((req.params as any).id);
     if (!(await editableCourse(req, reply, cid))) return;
     const b = (req.body ?? {}) as any;
-    const f = lessonFields(b, undefined, await courseFileSet(cid, fileIdsOf(b.blocks)));
+    const f = lessonFields(b, undefined, await courseFileSet(cid, [...fileIdsOf(b.blocks), ...quizImgs(b.quiz)]), await courseLessonSet(cid));
     if (f.err || !f.title_ru) return reply.code(400).send({ error: f.err ?? 'title' });
     const sort = (await q('SELECT COALESCE(max(sort),0)+1 AS s FROM lessons WHERE course_id=$1 AND day=$2', [cid, f.day])).rows[0].s;
     const l = (await q(
@@ -1133,7 +1183,7 @@ export async function trainingRoutes(app: FastifyInstance) {
     const id = num((req.params as any).id), base = (await q('SELECT * FROM lessons WHERE id=$1', [id])).rows[0];
     if (!base) return reply.code(404).send({ error: 'not_found' });
     if (!(await editableCourse(req, reply, base.course_id))) return;
-    const b = (req.body ?? {}) as any, f = lessonFields(b, base, await courseFileSet(base.course_id, fileIdsOf(b.blocks)));
+    const b = (req.body ?? {}) as any, f = lessonFields(b, base, await courseFileSet(base.course_id, [...fileIdsOf(b.blocks), ...quizImgs(b.quiz)]), await courseLessonSet(base.course_id));
     if (f.err || !f.title_ru) return reply.code(400).send({ error: f.err ?? 'title' });
     let sort = base.sort;
     if (f.day !== base.day && b.sort === undefined) sort = (await q('SELECT COALESCE(max(sort),0)+1 AS s FROM lessons WHERE course_id=$1 AND day=$2', [base.course_id, f.day])).rows[0].s;

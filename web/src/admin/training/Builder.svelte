@@ -7,6 +7,7 @@
   import Icon from '../../components/Icon.svelte';
   import Modal from '../../components/Modal.svelte';
   import LessonEditor, { kindName } from './LessonEditor.svelte';
+  import QuizBuilder from './QuizBuilder.svelte';
 
   let { course, canAuthor, canSetDefault = false, onback, onchanged }: { course: any; canAuthor: boolean; canSetDefault?: boolean; onback: () => void; onchanged: () => Promise<void> | void } = $props();
 
@@ -111,6 +112,8 @@
   const dayLessons = (d: number) => lessons.filter((l) => l.day === d);
   const tests = $derived(lessons.filter((l) => l.kind === 'quiz' || l.kind === 'exam'));
   let ed: { lesson: any | null; day: number } | null = $state(null);
+  let qb: any = $state(null);   // тест, открытый в конструкторе вопросов (шаг 4)
+  async function quizSaved() { await loadLessons(); qb = lessons.find((l) => l.id === qb?.id) ?? null; await onchanged(); }
   async function lessonSaved() { ed = null; await loadLessons(); await onchanged(); flash('Урок сохранён'); if (step === 5) loadCheck(); }
   async function delLesson(l: any) {
     if (!await confirmBox(`Удалить урок «${l.title_ru}»? Прогресс сотрудников по нему тоже удалится.`)) return;
@@ -314,13 +317,15 @@
           {:else}<p class="muted">В курсе пока нет уроков. Начните с «+ Урок».</p>{/each}
         </section>
 
+      {:else if step === 4 && qb}
+        <section class="card trb-sec">{#key qb.id}<QuizBuilder lesson={qb} {lessons} courseId={course.id} onback={() => (qb = null)} onsaved={quizSaved} onstep={(n) => { qb = null; go(n); }} />{/key}</section>
       {:else if step === 4}
         <section class="card trb-sec">
           <div><h3>Проверка</h3><p class="muted small">Тесты курса и их правила. Попыток без решения руководителя — 3, пауза после неудачной попытки — 30 минут; правильные ответы сотрудник видит, когда тест сдан.</p></div>
           {#each tests as l (l.id)}
             <article class="trb-test">
               <div class="row wrap trb-between"><div><b>{l.title_ru}</b><div class="muted xs">День {l.day} · {kindName(l.kind)} · вопросов в банке: {l.quiz.length}</div></div>
-                <button class="btn sm" onclick={() => (ed = { lesson: l, day: l.day })}>Вопросы</button></div>
+                <button class="btn sm grad" onclick={() => (qb = l)}>Вопросы</button></div>
               <div class="trb-rules">
                 <label class="f">Проходной балл, %<input type="number" min="1" max="100" value={l.pass_score} onchange={(e) => setRule(l, 'pass_score', (e.currentTarget as HTMLInputElement).value)} /></label>
                 <label class="f">Вопросов в попытке<input type="number" min="1" max="60" value={l.ask ?? ''} placeholder={String(askOf(l))} onchange={(e) => setRule(l, 'ask', (e.currentTarget as HTMLInputElement).value)} /></label>

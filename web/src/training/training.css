@@ -634,3 +634,51 @@ a.tr-course:hover { text-decoration: none; border-color: var(--accent); }
 .trb-bad { margin: 0; font-size: 13px; color: var(--bad); }
 .trb-bad.wide { grid-column: 1 / -1; }
 .trb-add { display: flex; gap: 8px; flex-wrap: wrap; padding: 12px; border-radius: 14px; border: 1px dashed var(--border); }
+
+/* ---------- тест: несколько ответов, фото, что повторить ---------- */
+.tr-qimg { width: 100%; max-height: 50vh; object-fit: contain; border-radius: 14px; background: var(--card-2); border: 1px solid var(--border); }
+.tr-opt.sq .tr-mark { height: 20px; border: 1.5px solid var(--border); border-radius: 6px; display: flex; align-items: center; justify-content: center; }
+.tr-review { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--warn) 14%, var(--card)); }
+.tr-review ul { margin: 0; padding-left: 20px; }
+
+/* ---------- конструктор теста (шаг 4, макет «Конструктор теста») ---------- */
+.trb-quiz-note { margin: 14px 0 0; }
+.trq-head { display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; }
+.trq-title { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.trq-title h2 { margin: 0; font-size: 24px; }
+.trq-rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; padding: 16px 18px; border-radius: 18px; background: var(--card-2); border: 1px solid var(--border); }
+.trq-ask { display: flex; gap: 8px; align-items: center; }
+.trq-ask input { width: 90px; }
+.trq-cols { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; }
+.trq-main { flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.trq-side { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.trq-q { border-radius: 18px; background: var(--card-2); border: 1px solid var(--border); }
+.trq-q.on { border-color: var(--accent); padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.trq-q.row { font: inherit; color: var(--text); text-align: left; cursor: pointer; padding: 14px 18px; display: flex; gap: 14px; align-items: center; width: 100%; }
+.trq-q.row:hover { border-color: var(--accent); }
+.trq-qt { flex: 1; min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trq-chip { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--chip); color: var(--muted); white-space: nowrap; }
+.trq-chip.bad { background: color-mix(in srgb, var(--bad) 16%, var(--card)); color: var(--bad); }
+.trq-qbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.trq-qbar > b { flex: 1; font-size: 14px; }
+.trq-inl { font-size: 13px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+.trq-inl select { width: auto; }
+.trq-photo { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.trq-photo img { height: 96px; max-width: 200px; object-fit: cover; border-radius: 12px; border: 1px solid var(--border); }
+.trq-opts { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.trq-opts legend { margin-bottom: 8px; }
+.trq-opt { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 12px; background: var(--card); border: 1px solid var(--border); }
+.trq-opt.right { background: color-mix(in srgb, var(--good) 14%, var(--card)); border-color: color-mix(in srgb, var(--good) 50%, var(--border)); }
+.trq-opt input[type=radio], .trq-opt input[type=checkbox] { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--good); }
+.trq-o1 { flex: 3 1 160px; min-width: 0; }
+.trq-o2 { flex: 2 1 100px; min-width: 0; }
+.trq-ok { font-size: 12px; font-weight: 600; color: var(--good); }
+.trq-addopt, .trq-add { font: inherit; border: 1px dashed var(--border); background: transparent; color: var(--accent-ink); cursor: pointer; }
+.trq-addopt { align-self: flex-start; font-size: 14px; padding: 8px 12px; border-radius: 10px; }
+.trq-add { font-size: 15px; font-weight: 600; padding: 14px; border-radius: 16px; }
+.trq-bank { display: flex; flex-direction: column; gap: 10px; }
+.trq-brow { display: flex; justify-content: space-between; font-size: 14px; }
+.trq-warn { margin: 0; font-size: 13px; color: var(--warn); }
+.trq-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; font-size: 14px; }
+.trq-chips span { padding: 10px; border-radius: 10px; background: var(--card-2); }
+@media (max-width: 640px) { .trq-opt { flex-wrap: wrap; } .trq-o2 { flex-basis: 100%; order: 5; } }
