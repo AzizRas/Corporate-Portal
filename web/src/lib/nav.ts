@@ -25,7 +25,6 @@ export const ITEMS: NavItemDef[] = [
   { id: 'team_schedule', hub: 'team', href: '/team/schedule', icon: 'schedule', label: () => wt('i2_team_schedule'), visible: vis('team_schedule') },
   { id: 'team_newbies', hub: 'team', href: '/team/newbies', icon: 'sprout', label: () => wt('i2_team_newbies'), visible: vis('team_newbies') },
   { id: 'team_learning', hub: 'team', href: '/team/learning', icon: 'training', label: () => wt('i2_team_learning'), visible: vis('team_learning') },
-  { id: 'team_courses', hub: 'team', href: '/team/courses', icon: 'pencil', label: () => wt('i2_team_courses'), visible: vis('team_courses') },
   { id: 'team_growth', hub: 'team', href: '/team/growth', icon: 'growth', label: () => wt('i2_team_growth'), visible: vis('team_growth') },
   { id: 'team_tasks', hub: 'team', href: '/team/tasks', icon: 'tasks', label: () => wt('i2_team_tasks'), visible: vis('team_tasks') },
   { id: 'team_hire', hub: 'team', href: '/team/hire', icon: 'user-plus', label: () => wt('i2_team_hire'), visible: vis('team_hire') },
@@ -36,6 +35,7 @@ export const ITEMS: NavItemDef[] = [
   // Обучение
   { id: 'start', hub: 'learn', href: '/training', icon: 'flag', label: () => wt('i2_start'), visible: vis('start') },
   { id: 'courses', hub: 'learn', href: '/training/courses', icon: 'training', label: () => wt('i2_courses'), visible: vis('courses') },
+  { id: 'dept_courses', hub: 'learn', href: '/training/dept', icon: 'pencil', label: () => wt('i2_dept_courses'), visible: vis('dept_courses') },
   { id: 'reference', hub: 'learn', href: '/training/reference', icon: 'search', label: () => wt('i2_reference'), visible: vis('reference') },
   { id: 'trainer', hub: 'learn', href: '/training/trainer', icon: 'chat-bubbles', label: () => wt('i2_trainer'), visible: vis('trainer') },
   { id: 'tests', hub: 'learn', href: '/tests', icon: 'tests', label: () => wt('i2_tests'), visible: vis('tests') },

@@ -182,3 +182,18 @@ test('напоминания о сроке: за 3 дня, в день срок�
   await A.dueReminders(addDays(today, 6));
   assert.equal(await cnt(dil), n0 + 3);
 });
+
+test('руководитель отдела по структуре (без роли head) создаёт курсы; супервайзер группы — нет', async () => {
+  const buh = await uid('buh');
+  const node = (await pool.query(`SELECT id FROM org_nodes WHERE kind='dept' AND NOT archived ORDER BY id DESC LIMIT 1`)).rows[0].id;
+  await pool.query('UPDATE org_nodes SET head_user_id=$2 WHERE id=$1', [node, buh]);
+  (await import('../src/org-core.js')).invalidateOrg();
+  const who = await login('buh');
+  assert.equal((await get(who, '/api/me')).json().user.dept_head, true);
+  assert.equal((await get(who, `${B}/options`)).statusCode, 200);
+  const c = (await send(who, 'POST', `${B}/courses`, { title_ru: 'Курс отдела' })).json().course;
+  assert.deepEqual(c.scope_nodes.includes(node), true, 'курс ограничен веткой отдела');
+  const rustam = await login('rustam');
+  assert.equal((await get(rustam, '/api/me')).json().user.dept_head, false);
+  assert.equal((await get(rustam, `${B}/options`)).statusCode, 403, 'супервайзер группы курсы не создаёт');
+});

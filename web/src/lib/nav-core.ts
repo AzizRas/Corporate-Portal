@@ -28,9 +28,9 @@ export interface HubDef { id: string; icon: string; items: string[] }
 export const HUBS: HubDef[] = [
   { id: 'home', icon: 'home', items: ['today', 'inbox'] },
   { id: 'chat', icon: 'chat', items: ['chat'] },
-  { id: 'team', icon: 'team', items: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_courses', 'team_growth', 'team_tasks', 'team_hire'] },
+  { id: 'team', icon: 'team', items: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire'] },
   { id: 'work', icon: 'briefcase', items: ['schedule', 'requests', 'pay'] },
-  { id: 'learn', icon: 'training', items: ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school'] },
+  { id: 'learn', icon: 'training', items: ['start', 'courses', 'dept_courses', 'reference', 'trainer', 'tests', 'library', 'lead_school'] },
   { id: 'grow', icon: 'growth', items: ['path', 'talks', 'reviews', 'self', 'advisor'] },
   { id: 'company', icon: 'building', items: ['news', 'people', 'kb', 'assist', 'surveys'] },
 ];
@@ -68,8 +68,8 @@ export const hubOfActive = (hubs: Hub[], itemId: string | null | undefined): Hub
 export const TAB_ITEMS: Record<string, string[]> = {
   home: ['today', 'inbox'], chat: ['chat'], schedule: ['schedule'], start: ['start'], inbox: ['inbox'], people: ['people'],
   news: ['news'], kb: ['kb'], help: ['help'],
-  learn: ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school'],
-  team: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_courses', 'team_growth', 'team_tasks', 'team_hire'],
+  learn: ['start', 'courses', 'dept_courses', 'reference', 'trainer', 'tests', 'library', 'lead_school'],
+  team: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire'],
   manage: ADMIN_HUBS.flatMap((h) => h.items),
 };
 /** Основные вкладки персоны в порядке показа (§3.6). */
@@ -134,13 +134,14 @@ export function personaOf(u: PersonaUser): Persona {
 export interface VisCtx {
   can: (section: string) => boolean; own: (...roles: string[]) => boolean; any: (...roles: string[]) => boolean;
   hasTeam: boolean; onboarding: boolean; external: string[] | null; intern: boolean; staff: boolean;
+  deptHead?: boolean;   // руководитель отдела (по структуре или роли head)
 }
-export interface CtxUser extends PersonaUser { employment?: string; is_system?: boolean }
+export interface CtxUser extends PersonaUser { employment?: string; is_system?: boolean; dept_head?: boolean }
 export function visCtxOf(u: CtxUser, can: (section: string) => boolean): VisCtx {
   const own = (...r: string[]) => r.some((x) => u.roles.includes(x));
   return {
     can, own, any: (...r) => u.roles.includes('admin') || own(...r),
-    hasTeam: (u.team_nodes ?? 0) > 0, onboarding: !!u.onboarding?.active, external: u.external,
+    hasTeam: (u.team_nodes ?? 0) > 0, onboarding: !!u.onboarding?.active, external: u.external, deptHead: !!u.dept_head,
     intern: u.employment === 'intern',
     // «Моя работа», «Обучение», «Рост» видит каждый, кто не служебная учётная запись (users.is_system). Роль employee для этого не нужна: владелец заходит администратором,
     // и стажёр с одной ролью newbie тоже в штате. Право на заявки и справки на сервере считается тем же признаком (server/src/auth.ts → isStaffUser).
@@ -186,7 +187,6 @@ const RULES: Record<string, (c: VisCtx) => boolean> = {
   team_schedule: (c) => inner(c) && c.hasTeam,
   team_newbies: (c) => inner(c) && (c.hasTeam || c.own('senior', 'mentor')),     // старший — рекомендует допуск по своему узлу, наставник — видит своих подопечных
   team_learning: (c) => inner(c) && c.hasTeam,
-  team_courses: (c) => inner(c) && c.hasTeam && c.own('head'),   // конструктор курсов руководителя отдела: курсы для своей ветки структуры
   team_growth: (c) => inner(c) && c.hasTeam,
   team_tasks: (c) => inner(c) && c.hasTeam,
   team_hire: (c) => inner(c) && c.own('hr', 'head', 'admin'),
@@ -196,6 +196,8 @@ const RULES: Record<string, (c: VisCtx) => boolean> = {
   start: (c) => c.onboarding && c.staff && c.can('plan') && ext(c, 'training'),
   courses: (c) => c.can('plan') && c.staff && ext(c, 'training'),
   reference: (c) => c.can('plan') && c.staff && ext(c, 'training'),
+  // «Курсы отдела»: конструктор курсов руководителя отдела (по структуре или роли head) — курсы для своей ветки
+  dept_courses: (c) => inner(c) && c.hasTeam && (c.own('head') || !!c.deptHead),
   trainer: (c) => c.can('trainer') && c.staff && inner(c),
   tests: (c) => c.can('tests') && c.staff && ext(c, 'tests'),
   library: (c) => c.can('library') && c.staff && ext(c, 'library'),
@@ -274,6 +276,7 @@ export function REDIRECTS(path: string, query: string, c: NavCtx): string | null
   if (a === 'hire') return !(hr || rec || adm) && c.hasTeam ? to('/team/hire') : null;           // /hire/people, /hire/v/5, /hire/a/5 …
   if (a === 'profile' && s.length === 2) return b === 'pay' ? to('/pay') : b === 'docs' ? to('/requests') : null;
   if (a === 'schedule' && b === 'team' && s.length === 2) return to(c.hasTeam ? '/team/schedule' : hr || adm ? '/admin/leaves?view=schedule' : '/schedule');
+  if (a === 'team' && b === 'courses' && s.length === 2) return to('/training/dept');   // «Курсы отдела» переехали в «Обучение»
   if (a === 'training' && b === 'team' && s.length === 2) return to(c.hasTeam || c.roles.includes('senior') || c.roles.includes('mentor') ? '/team/newbies' : hr || adm ? '/admin/onboarding' : '/training');
   if (a === 'tests' && s.length === 2) {
     if (b === 'history') return to('/tests?view=history');

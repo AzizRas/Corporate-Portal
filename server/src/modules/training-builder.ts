@@ -10,7 +10,7 @@ export const COURSE_ICONS = ['training', 'lock', 'chat', 'phone', 'idea', 'targe
 export const COURSE_COLORS = ['cyan', 'violet', 'red', 'green', 'amber', 'blue'];
 
 /** Автор курсов: администратор или руководитель отдела. */
-export const canAuthor = (u: AuthUser) => hasRole(u, 'head');
+export const canAuthor = (u: AuthUser) => hasRole(u, 'head') || !!u.dept_head;   // admin проходит hasRole; руководитель отдела — по структуре или роли
 const isAdmin = (u: AuthUser) => u.roles.includes('admin');
 /** Ветка руководителя: узлы, которыми он руководит (с вложенными); без них — свой узел. null — вся компания (админ). */
 export const scopeOf = (u: AuthUser): number[] | null => (isAdmin(u) ? null : u.branch_nodes.length ? u.branch_nodes : u.node_id ? [u.node_id] : []);

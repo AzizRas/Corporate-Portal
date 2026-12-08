@@ -51,7 +51,7 @@ export async function branchNodes(userIds: number[]): Promise<number[]> {
   return [...set];
 }
 
-export interface OrgCtx { node_id: number | null; employment: 'intern' | 'staff' | 'dismissed'; branch_nodes: number[]; acting_for: number[]; extra_roles: string[]; external: string[] | null }
+export interface OrgCtx { node_id: number | null; employment: 'intern' | 'staff' | 'dismissed'; branch_nodes: number[]; acting_for: number[]; extra_roles: string[]; external: string[] | null; dept_head: boolean }
 /** Права по дереву для сотрудника: его ветка, делегирование от руководителя на срок, внешнее подразделение. */
 export async function orgContext(u: { id: number; node_id: number | null; employment: OrgCtx['employment']; roles: string[] }): Promise<OrgCtx> {
   const acting = (await q(
@@ -64,7 +64,10 @@ export async function orgContext(u: { id: number; node_id: number | null; employ
   }
   const all = await orgNodes();
   const ext = u.roles.includes('admin') ? null : externalRootOf(all, u.node_id);
-  return { node_id: u.node_id, employment: u.employment, branch_nodes: await branchNodes([u.id, ...acting]), acting_for: acting, extra_roles: extra, external: ext ? ext.allowed : null };
+  // руководитель отдела по структуре: возглавляет отдел или подотдел (сам или по делегированию); роль head — запасной признак (см. auth.ts)
+  const heads = [u.id, ...acting];
+  const deptHead = all.some((n) => !n.archived && (n.kind === 'dept' || n.kind === 'subdept') && n.head_user_id != null && heads.includes(n.head_user_id));
+  return { node_id: u.node_id, employment: u.employment, branch_nodes: await branchNodes(heads), acting_for: acting, extra_roles: extra, external: ext ? ext.allowed : null, dept_head: deptHead };
 }
 
 /** Привязывает отдел пользователя (users.dept_id) к ближайшему отделу в дереве — на нём держатся каналы чата и база знаний. */

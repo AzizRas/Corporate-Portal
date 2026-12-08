@@ -39,6 +39,7 @@ export interface AuthUser {
   is_system: boolean;                // служебная учётная запись (users.is_system): техническая учётка администратора, а не человек в штате
   branch_nodes: number[];            // узлы, которыми руководит (и вложенные), с учётом делегирования
   acting_for: number[];              // кого замещает по делегированию
+  dept_head?: boolean;               // руководитель отдела: возглавляет отдел/подотдел в структуре или имеет роль head
   external: string[] | null;         // для внешнего подразделения — разрешённые разделы
   dept_code: string | null;          // код подразделения: call | service | warehouse | hr
   sections: string[];                // разделы, доступные по роли и подразделению (см. access.ts)
@@ -105,6 +106,7 @@ async function loadUserWhere(from: string, param: unknown): Promise<AuthUser | n
   if (!u) return null;
   const ctx = await orgContext(u);
   u.branch_nodes = ctx.branch_nodes; u.acting_for = ctx.acting_for; u.external = ctx.external;
+  u.dept_head = ctx.dept_head || u.roles.includes('head');
   for (const role of ctx.extra_roles) if (!u.roles.includes(role)) u.roles.push(role);   // замещающий получает права руководителя на срок
   u.sections = await sectionsFor(u.roles, u.dept_code);
   return u;
