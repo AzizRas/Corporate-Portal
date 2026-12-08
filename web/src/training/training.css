@@ -709,3 +709,50 @@ a.tr-course:hover { text-decoration: none; border-color: var(--accent); }
 .trt-plus { width: 44px; height: 44px; border-radius: 50%; background: var(--chip); color: var(--accent-ink); display: flex; align-items: center; justify-content: center; font-size: 24px; }
 .trt-note { display: flex; gap: 14px; align-items: center; margin-top: 16px; padding: 16px 20px; border-radius: 18px; background: var(--card); border: 1px solid var(--border); font-size: 14px; color: var(--muted); }
 .trt-note svg { flex: none; color: var(--accent-ink); }
+
+/* ---------- шаг «Сопровождение» (экран 13) ---------- */
+.trs-wrap { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+.trs-list { flex: 999 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.trs-side { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.trs-ev { border-radius: 16px; background: var(--card-2); border: 1px solid var(--border); }
+.trs-ev.k-meet { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+.trs-ev.k-pulse { border-color: color-mix(in srgb, var(--bad) 40%, var(--border)); }
+.trs-ev.on { border-color: var(--accent); }
+.trs-row { font: inherit; color: var(--text); background: none; border: 0; cursor: pointer; text-align: left; width: 100%; display: flex; gap: 14px; align-items: flex-start; padding: 14px 16px; }
+.trs-dt { width: 96px; flex: none; font-size: 13px; color: var(--muted); padding-top: 2px; }
+.trs-body { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.trs-body b { font-size: 15px; }
+.trs-sub { font-size: 14px; color: var(--muted); }
+.trs-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.trs-ch { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--chip); color: var(--muted); }
+.trs-ch.meet { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent-ink); }
+.trs-ch.pulse { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
+.trs-ch.ok { background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good); }
+.trs-ed { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border); padding-top: 14px; }
+.trs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.trs-grid.two { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.trs-save { gap: 12px; align-items: center; margin-top: 6px; }
+.trs-tg { background: #0e1621; color: #f4f4f5; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--border); }
+.trs-tg-h { display: flex; gap: 10px; align-items: center; }
+.trs-tg-h span:last-child { display: flex; flex-direction: column; }
+.trs-tg-h small { font-size: 12px; color: #9a9aa3; }
+.trs-tg-av { width: 36px; height: 36px; border-radius: 50%; background: var(--accent); color: #0e0e10; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; }
+.trs-bubble { align-self: flex-start; max-width: 92%; background: #182533; border-radius: 4px 16px 16px 16px; padding: 10px 12px; font-size: 14px; line-height: 1.5; white-space: pre-line; }
+.trs-time { display: block; text-align: right; font-size: 11px; color: #7f91a4; margin-top: 4px; }
+.trs-tg-btns { display: flex; gap: 6px; }
+.trs-tg-btns span { padding: 8px 12px; border-radius: 10px; background: #2b5278; font-size: 13px; }
+.trs-note { background: var(--card-2); border: 1px solid var(--border); border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 8px; }
+.trs-note p { margin: 0; }
+
+/* встречи и заметки наставника в карточке стажёра */
+.tr-meets { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.tr-meets li.held b { color: var(--muted); }
+.tr-noteform { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.tr-noteform textarea { width: 100%; }
+.tr-noteform .row { gap: 6px; align-items: center; }
+.tr-st-ok.on { background: color-mix(in srgb, var(--good) 20%, transparent); color: var(--good); }
+.tr-st-help.on { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
+.tr-st-risk.on { background: color-mix(in srgb, var(--bad) 20%, transparent); color: var(--bad); }
+.tr-note { padding: 10px 12px; border-radius: 12px; background: var(--card-2); margin-bottom: 8px; }
+.tr-note .row { gap: 8px; align-items: center; }
+.tr-note p { margin: 6px 0 0; white-space: pre-line; }

@@ -320,6 +320,7 @@ const REDIR: [string, string, any, string | null][] = [
   ['/training', '', opCtx, '/training/courses'], ['/training', '', leadCtx, '/training/courses'], ['/training', '', nwCtx, null],
   ['/training/courses', '', opCtx, null], ['/training/trainer', '', opCtx, null], ['/training/lesson/7', '', opCtx, null], ['/training/ready', '', nwCtx, null], ['/training/ready/12', '', leadCtx, null], ['/training/lead', '', leadCtx, null],
   ['/training/team', '', leadCtx, '/team/newbies'], ['/training/team', '', seniorCtx, '/team/newbies'], ['/training/team', '', mentorCtx, '/team/newbies'],
+  ['/training/team/7', '', leadCtx, '/team/newbies?u=7'], ['/training/team/7', '', mentorCtx, '/team/newbies?u=7'], ['/training/team/7', '', hrCtx, '/admin/onboarding'],
   ['/training/team', '', hrCtx, '/admin/onboarding'], ['/training/team', '', admCtx, '/admin/onboarding'], ['/training/team', '', opCtx, '/training'],
   ['/tests', '', opCtx, null], ['/tests/history', '', opCtx, '/tests?view=history'], ['/tests/take/paei', '', opCtx, null], ['/tests/result/3', '', opCtx, null],
   ['/tests/team', '', leadCtx, '/team/learning'], ['/tests/team', '', hrCtx, '/admin/tests'], ['/tests/team', '', edCtx, '/admin/tests'], ['/tests/team', '', admCtx, '/admin/tests'], ['/tests/team', '', opCtx, '/tests'],

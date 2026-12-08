@@ -82,6 +82,7 @@ const ru: Record<string, string> = {
   // команда
   tm_title: 'Прогресс команды', tm_sub: 'Новички и стажёры, которых вы видите по роли: отдел, подчинённые или все.', tm_empty: 'Пока никого нет на обучении.', tm_mentor: 'Наставник', tm_last: 'Активность', tm_never: 'ещё не начинал(а)', tm_trainer: 'Тренажёр', tm_ready: 'Интервью', tm_no_ready: 'не проходил(а)',
   tm_recommend: 'Рекомендовать допуск', tm_clear: 'Допустить на линию', tm_revoke: 'Отозвать допуск', tm_confirm_clear: 'Допустить {name} на линию? Сотруднику придёт уведомление.', tm_confirm_warn: 'Внимание: на интервью нет вердикта «готов».', tm_confirm_revoke: 'Отозвать допуск у {name}?', tm_done_ok: 'Готово',
+  mt_h: 'Встречи и заметки наставника', mt_min: '{n} мин', mt_ph: 'Итог встречи: что получается, где нужна помощь, о чём договорились', mt_note: 'Заметка после встречи', mt_ok: 'в порядке', mt_help: 'нужна помощь', mt_risk: 'риск ухода', mt_which: 'Встреча', mt_any: 'без привязки к встрече', mt_save: 'Сохранить заметку', mt_risk_hint: 'HR получит уведомление сразу.',
   tm_lessons: 'Уроки', tm_sessions: 'Интервью', tm_scen: 'Сценарии тренажёра', tm_attempts: 'попыток: {n}', tm_open_result: 'Открыть результат', tm_started: 'Начал(а)', tm_filter_all: 'Все', tm_filter_wait: 'Ждут допуска', tm_filter_cleared: 'Допущены',
   tm_rec_by: 'рекомендовал(а) {name}', tm_cleared_by: 'допустил(а) {name}',
 };
@@ -160,6 +161,7 @@ const uz: Record<string, string> = {
   rd_your: 'Sizning javobingiz', rd_correct: 'To‘g‘ri javob', rd_cleared: 'Siz liniyaga ruxsat oldingiz', rd_need_all: 'Barcha savollarga javob bering',
   tm_title: 'Jamoa jarayoni', tm_sub: 'Roli bo‘yicha ko‘rinadigan yangi va stajyor xodimlar: bo‘lim, bo‘ysunuvchilar yoki hammasi.', tm_empty: 'Hozircha o‘qiyotganlar yo‘q.', tm_mentor: 'Murabbiy', tm_last: 'Faollik', tm_never: 'hali boshlamagan', tm_trainer: 'Trenajyor', tm_ready: 'Intervyu', tm_no_ready: 'o‘tmagan',
   tm_recommend: 'Ruxsatni tavsiya qilish', tm_clear: 'Liniyaga ruxsat berish', tm_revoke: 'Ruxsatni bekor qilish', tm_confirm_clear: '{name} ga liniyaga ruxsat beraymi? Xodimga bildirishnoma boradi.', tm_confirm_warn: 'Diqqat: intervyuda «tayyor» hukmi yo‘q.', tm_confirm_revoke: '{name} ruxsatini bekor qilaymi?', tm_done_ok: 'Tayyor',
+  mt_h: 'Uchrashuvlar va murabbiy qaydlari', mt_min: '{n} daq.', mt_ph: 'Uchrashuv xulosasi: nima chiqyapti, qayerda yordam kerak, nimaga kelishildi', mt_note: 'Uchrashuvdan keyingi qayd', mt_ok: 'joyida', mt_help: 'yordam kerak', mt_risk: 'ketish xavfi', mt_which: 'Uchrashuv', mt_any: 'uchrashuvga bog‘lanmagan', mt_save: 'Qaydni saqlash', mt_risk_hint: 'HR darhol xabar oladi.',
   tm_lessons: 'Darslar', tm_sessions: 'Intervyular', tm_scen: 'Trenajyor ssenariylari', tm_attempts: 'urinishlar: {n}', tm_open_result: 'Natijani ochish', tm_started: 'Boshlagan', tm_filter_all: 'Hammasi', tm_filter_wait: 'Ruxsat kutayotganlar', tm_filter_cleared: 'Ruxsat berilganlar',
   tm_rec_by: '{name} tavsiya qildi', tm_cleared_by: '{name} ruxsat berdi',
 };
