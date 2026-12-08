@@ -81,6 +81,7 @@ test('типы вопросов: несколько ответов засчит�
   assert.deepEqual(t.quiz[2].o_ru, ['Да', 'Нет']); assert.deepEqual(t.quiz[2].o_uz, ['Ha', 'Yo‘q']); assert.equal(t.quiz[2].img, undefined, 'фото другого курса не подставить');
 
   await pool.query(`UPDATE courses SET status='published', audience='{"all":true}' WHERE id=$1`, [c.id]);
+  await pool.query(`INSERT INTO enrollments(user_id,course_id) SELECT id,$1 FROM users WHERE login='op1' ON CONFLICT DO NOTHING`, [c.id]);   // урок проходит записанный на курс
   const op1 = await login('op1');
   const open = async () => (await get(op1, `/api/training/lessons/${t.id}`)).json();
   let v = await open();
@@ -119,6 +120,7 @@ test('варианты вопроса: в повторной попытке — 
   ] })).json().lesson;
   assert.equal(t.quiz[0].alts.length, 1, 'неполный вариант отброшен');
   await pool.query(`UPDATE courses SET status='published', audience='{"all":true}' WHERE id=$1`, [c.id]);
+  await pool.query(`INSERT INTO enrollments(user_id,course_id) SELECT id,$1 FROM users WHERE login='op1' ON CONFLICT DO NOTHING`, [c.id]);   // урок проходит записанный на курс
   const op1 = await login('op1');
   let v = (await get(op1, `/api/training/lessons/${t.id}`)).json();
   assert.equal(v.lesson.quiz[0].q_ru, 'Основной: верно Б');

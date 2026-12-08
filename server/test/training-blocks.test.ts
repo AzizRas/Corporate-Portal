@@ -107,6 +107,7 @@ test('урок из блоков: фото и файл загружаются, �
   assert.equal((await get(op1, `/api/training/files/${img.id}`)).statusCode, 404);
   // публикация для всех операторов-стажёров не нужна: откроем курс всем и проверим, что видит сотрудник
   await pool.query(`UPDATE courses SET status='published', audience='{"all":true}' WHERE id=$1`, [c.id]);
+  await pool.query(`INSERT INTO enrollments(user_id,course_id) VALUES($1,$2) ON CONFLICT DO NOTHING`, [await uid('op1'), c.id]);   // урок открывает записанный на курс
   const f = await get(op1, `/api/training/files/${img.id}`);
   assert.equal(f.statusCode, 200);
   assert.equal(f.headers['content-type'], 'image/png');

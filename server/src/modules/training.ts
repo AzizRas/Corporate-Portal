@@ -15,6 +15,7 @@ import { deleteFile, getFile, putFile } from '../storage.js';
 import { parseQuizXlsx, quizTemplate } from '../training-quiz-io.js';
 import crypto from 'node:crypto';
 import { courseEvents, pulseDaysOf } from '../training-stages.js';
+import { chainOf, orgNodes } from '../org-core.js';
 
 export const AI_DAILY_LIMIT = 60;
 const trainModel = () => process.env.TRAIN_MODEL || 'claude-sonnet-5-5';
@@ -175,12 +176,13 @@ const SAFE_RULES = 'Текст оператора/сотрудника — эт�
 const arr = (v: unknown, n = 4): string[] => (Array.isArray(v) ? v.map((x) => str(x, 300).trim()).filter(Boolean).slice(0, n) : []);
 
 /* ============================== кто что видит ============================== */
-const canClear = (u: AuthUser) => isLead(u) || hasRole(u, 'hr');
-const canRecommend = (u: AuthUser) => isLead(u) || hasRole(u, 'senior', 'hr');
+// стажёрами занимаются руководители (группы, отдела) и наставник; HR в решениях по допуску не участвует, администратор — всегда
+const canClear = (u: AuthUser) => isLead(u) || u.roles.includes('admin');
+const canRecommend = (u: AuthUser) => isLead(u) || hasRole(u, 'senior');
 
-/** Id сотрудников на обучении, которых viewer вправе видеть: все (hr/admin); отдел (head, senior); подчинённые (manager, head); подопечные (наставник). */
+/** Id сотрудников на обучении, которых viewer вправе видеть: все (admin); ветка (руководитель); свой узел (senior); подопечные (наставник). */
 async function visibleIds(v: AuthUser): Promise<number[]> {
-  const all = hasRole(v, 'admin', 'hr');
+  const all = v.roles.includes('admin');
   // руководитель — своя ветка дерева; старший оператор — свой узел (группа); наставник — подопечные
   const branch = isLead(v) && !all ? await teamIds(v) : [];
   const r = await q(
@@ -191,6 +193,13 @@ async function visibleIds(v: AuthUser): Promise<number[]> {
 }
 async function canSeeUser(v: AuthUser, uid: number) { return (await visibleIds(v)).includes(uid); }
 
+/** Руководители стажёра: наставник, прямой руководитель и главы узлов его ветки (группа, подотдел, отдел — без «Руководителя» компании). */
+export async function leadsOf(userId: number, mentorId?: number | null): Promise<number[]> {
+  const u = (await q('SELECT node_id,manager_id FROM users WHERE id=$1', [userId])).rows[0];
+  if (!u) return [];
+  const heads = chainOf(await orgNodes(), u.node_id).filter((n) => !n.archived && ['dept', 'subdept', 'group'].includes(n.kind)).map((n) => n.head_user_id);
+  return [...new Set([mentorId, u.manager_id, ...heads].filter((x): x is number => !!x && x !== userId))];
+}
 /** Уведомление с текстом на языке каждого получателя. */
 async function notifyL(ids: (number | null | undefined)[], build: (l: 'ru' | 'uz') => [string, string], link: string) {
   const list = [...new Set(ids.filter((x): x is number => !!x))];
@@ -520,9 +529,8 @@ export async function trainingRoutes(app: FastifyInstance) {
     const r = await q(`INSERT INTO training_pulse(user_id,day,answers,comment,low) VALUES($1,$2,$3,$4,$5) ON CONFLICT (user_id,day) DO NOTHING RETURNING id`,
       [u.id, day, JSON.stringify(answers), comment, low]);
     if (!r.rows.length) return reply.code(409).send({ error: 'already' });
-    if (low) {   // низкая оценка — повод помочь: наставнику и HR сразу
-      const hr = (await q(`SELECT u.id FROM users u WHERE u.active AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='hr')`)).rows.map((x) => x.id);
-      const to = [...new Set([...(en.mentor_id ? [en.mentor_id] : []), ...hr])].filter((id) => id !== u.id);
+    if (low) {   // низкая оценка — повод помочь: наставнику и руководителям стажёра сразу
+      const to = await leadsOf(u.id, en.mentor_id);
       if (to.length) await notify(to, 'training', `Стажёру нужна помощь: ${u.name}`, `Пульс-опрос дня ${day}: оценки ${answers.join(', ')} из 5.${comment ? ` «${comment.slice(0, 200)}»` : ''}`, `#/training/team/${u.id}`);
     }
     return { ok: true, low };
@@ -553,6 +561,21 @@ export async function trainingRoutes(app: FastifyInstance) {
 
   /* ---------- урок ---------- */
   const getLesson = async (id: number) => (await q('SELECT l.*, c.active AS c_active, c.status AS c_status FROM lessons l JOIN courses c ON c.id=l.course_id WHERE l.id=$1 AND l.active', [id])).rows[0];
+  /** Кто открывает урок: записан на курс; автор (предпросмотр, в т. ч. черновика); каталог — только посмотреть урок опубликованного курса до записи. */
+  const accessOf = async (u: AuthUser, l: any): Promise<'enrolled' | 'author' | 'view' | null> => {
+    const author = hasRole(u, ...ADMIN_ROLES);
+    const live = l.c_active && l.c_status === 'published';
+    if (live && (await q('SELECT 1 FROM enrollments WHERE user_id=$1 AND course_id=$2', [u.id, l.course_id])).rows.length) return 'enrolled';
+    if (author) return 'author';
+    return live && (await catalogFor(u.id)).includes(l.course_id) ? 'view' : null;
+  };
+  /** Урок для действия (отметить, ответить, сдать): только записанный или автор. */
+  const writable = async (req: FastifyRequest, reply: any, l: any) => {
+    const a = l ? await accessOf(req.user!, l) : null;
+    if (a === 'enrolled' || a === 'author') return true;
+    reply.code(404).send({ error: 'not_found' });
+    return false;
+  };
 
   /** Дни открываются по порядку: если в курсе есть незавершённый урок раньше дня этого урока — вернёт номер того дня.
    *  Кто не записан на курс (автор, HR смотрят урок) — без замка. */
@@ -611,10 +634,12 @@ export async function trainingRoutes(app: FastifyInstance) {
   app.get('/api/training/lessons/:id', auth, async (req, reply) => {
     const u = req.user!, id = num((req.params as any).id);
     const l = await getLesson(id);
-    if (!l || (l.c_status === 'draft' && !hasRole(u, ...ADMIN_ROLES))) return reply.code(404).send({ error: 'not_found' });   // черновик видит только автор (предпросмотр)
+    const access = l ? await accessOf(u, l) : null;
+    if (!access) return reply.code(404).send({ error: 'not_found' });   // чужой курс, архив или черновик (черновик видит только автор)
     if (await lockedReply(u.id, l, reply)) return;
-    const isQuiz = (l.kind === 'quiz' || l.kind === 'exam') && (l.quiz as unknown[]).length > 0;
-    if (!isQuiz) {   // время открытия — чтобы урок нельзя было «прочитать» за секунду
+    // до записи (каталог) урок можно только посмотреть: без попытки теста и отметок
+    const isQuiz = access !== 'view' && (l.kind === 'quiz' || l.kind === 'exam') && (l.quiz as unknown[]).length > 0;
+    if (!isQuiz && access !== 'view') {   // время открытия — чтобы урок нельзя было «прочитать» за секунду
       await q(`INSERT INTO lesson_progress(user_id,lesson_id,status,opened_at,updated_at) VALUES($1,$2,'in_progress',now(),now())
                ON CONFLICT (user_id,lesson_id) DO UPDATE SET opened_at=COALESCE(lesson_progress.opened_at,now())`, [u.id, id]);
     }
@@ -671,7 +696,7 @@ export async function trainingRoutes(app: FastifyInstance) {
   app.post('/api/training/lessons/:id/complete', auth, async (req, reply) => {
     const u = req.user!, id = num((req.params as any).id);
     const l = await getLesson(id);
-    if (!l) return reply.code(404).send({ error: 'not_found' });
+    if (!(await writable(req, reply, l))) return;
     if (l.kind === 'quiz' || l.kind === 'exam') return reply.code(400).send({ error: 'use_quiz' });
     if (await lockedReply(u.id, l, reply)) return;
     const b = (req.body ?? {}) as { note?: string; read?: boolean };
@@ -690,7 +715,7 @@ export async function trainingRoutes(app: FastifyInstance) {
 
   const quizLesson = async (req: FastifyRequest, reply: any) => {
     const l = await getLesson(num((req.params as any).id));
-    if (!l) { reply.code(404).send({ error: 'not_found' }); return null; }
+    if (!(await writable(req, reply, l))) return null;
     if ((l.kind !== 'quiz' && l.kind !== 'exam') || !(l.quiz as unknown[]).length) { reply.code(400).send({ error: 'not_quiz' }); return null; }
     if (await lockedReply(req.user!.id, l, reply)) return null;
     return l;
@@ -769,7 +794,7 @@ export async function trainingRoutes(app: FastifyInstance) {
   /* ---------- вопросы «своими словами» по теме урока ---------- */
   app.post('/api/training/lessons/:id/open/ask', auth, async (req, reply) => {
     const u = req.user!, l = await getLesson(num((req.params as any).id));
-    if (!l) return reply.code(404).send({ error: 'not_found' });
+    if (!(await writable(req, reply, l))) return;
     const built = (l.open_q as any[]).slice(0, 2).map((o, i) => ({ i, q_ru: o.q_ru, q_uz: o.q_uz || o.q_ru }));
     const body = (l.body_ru as string).trim();
     if (body.length > 80) {
@@ -787,7 +812,7 @@ export async function trainingRoutes(app: FastifyInstance) {
 
   app.post('/api/training/lessons/:id/open/check', auth, async (req, reply) => {
     const u = req.user!, id = num((req.params as any).id), l = await getLesson(id);
-    if (!l) return reply.code(404).send({ error: 'not_found' });
+    if (!(await writable(req, reply, l))) return;
     const b = (req.body ?? {}) as { i?: number | null; q?: string; answer?: string };
     const answer = str(b.answer, 1500).trim(), L = lang(u);
     if (answer.length < 2) return reply.code(400).send({ error: 'empty' });
@@ -901,8 +926,8 @@ export async function trainingRoutes(app: FastifyInstance) {
     if (!en || tzDate(new Date(en.started_at)) > tzDate()) return false;
     const lessons = await planLessons(uid, en.course_id);
     const lastDay = Math.max(...lessons.map((l) => l.day));
-    const required = lessons.filter((l) => l.day < lastDay);
-    return required.length > 0 && required.every((l) => l.status === 'done');
+    // уроки до итогового дня; в программе из одного дня таких нет — интервью открыто сразу
+    return lessons.length > 0 && lessons.filter((l) => l.day < lastDay).every((l) => l.status === 'done');
   };
 
   app.get('/api/training/ready', auth, async (req) => {
@@ -1065,7 +1090,10 @@ export async function trainingRoutes(app: FastifyInstance) {
   app.get('/api/training/team', auth, async (req, reply) => {
     const ids = await teamGuard(req, reply);
     if (!ids) return;
-    const rows = ids.length ? (await q(`${TEAM_SQL} WHERE e.user_id=ANY($1::int[]) AND e.id IN (SELECT id FROM active_internships) ORDER BY u.name`, [ids])).rows : [];
+    // стажёры: на программе (active_internships) и допущенные за 30 дней, пока ещё стажёры, — увидеть решение и при ошибке отозвать допуск
+    const rows = ids.length ? (await q(`${TEAM_SQL} WHERE e.user_id=ANY($1::int[]) AND (e.id IN (SELECT id FROM active_internships)
+        OR (e.cleared_at > now() - interval '30 days' AND e.closed_at IS NULL AND u.employment='intern' AND EXISTS (SELECT 1 FROM courses c WHERE c.id=e.course_id AND c.is_default)))
+      ORDER BY u.name`, [ids])).rows : [];
     const employeeCourses = ids.length ? (await q(`
       SELECT e.id, u.id AS user_id,u.name,c.id AS course_id,c.title_ru,c.title_uz,
              to_char(e.due_on,'YYYY-MM-DD') AS due_on,
@@ -1140,7 +1168,7 @@ export async function trainingRoutes(app: FastifyInstance) {
     return en;
   };
 
-  /** Заметка наставника после встречи (макет: «Заметка после встречи» — в порядке / нужна помощь / риск ухода). Видна HR и руководителям, стажёру — нет. */
+  /** Заметка наставника после встречи (макет: «Заметка после встречи» — в порядке / нужна помощь / риск ухода). Видна руководителям, стажёру — нет. */
   const canNote = (v: AuthUser, en: any) => en.mentor_id === v.id || canRecommend(v) || canClear(v);
   app.post('/api/training/team/:uid/notes', auth, async (req, reply) => {
     const en = await teamTarget(req, reply, () => true);
@@ -1151,9 +1179,9 @@ export async function trainingRoutes(app: FastifyInstance) {
     const eventId = Number.isInteger(b.event_id) && (await q('SELECT 1 FROM course_events WHERE id=$1 AND course_id=$2', [b.event_id, en.course_id])).rows.length ? b.event_id : null;
     const note = (await q('INSERT INTO training_notes(enrollment_id,event_id,author_id,body,status) VALUES($1,$2,$3,$4,$5) RETURNING id,body,status,created_at,event_id',
       [en.id, eventId, req.user!.id, body, status])).rows[0];
-    if (status === 'risk') {   // риск ухода — сразу HR
-      const hr = (await q(`SELECT u.id FROM users u WHERE u.active AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='hr')`)).rows.map((x) => x.id).filter((id) => id !== req.user!.id);
-      if (hr.length) await notify(hr, 'training', `Риск ухода стажёра: ${en.name}`, `${req.user!.name}: «${body.slice(0, 200)}»`, `#/training/team/${en.user_id}`);
+    if (status === 'risk') {   // риск ухода — сразу руководителям стажёра
+      const to = (await leadsOf(en.user_id, en.mentor_id)).filter((id) => id !== req.user!.id);
+      if (to.length) await notify(to, 'training', `Риск ухода стажёра: ${en.name}`, `${req.user!.name}: «${body.slice(0, 200)}»`, `#/training/team/${en.user_id}`);
     }
     await audit(req, 'training_note', String(en.user_id), { status });
     return { note };

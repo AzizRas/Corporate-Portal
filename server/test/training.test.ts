@@ -250,10 +250,9 @@ test('права: оператор не видит команду, старши�
   assert.equal((await get(dil, `/api/training/team/${await uid('op1')}`)).statusCode, 200);
   const rustam = (await get(await login('rustam'), '/api/training/team')).json();
   assert.ok(rustam.rows.length >= 2 && !rustam.rows.some((r: any) => r.user.name === 'Складской Новичок'), 'супервайзер — только свои');
-  const hr = (await get(await login('hr'), '/api/training/team')).json();
-  assert.ok(hr.rows.some((r: any) => r.user.name === 'Складской Новичок'), 'HR видит всех');
+  assert.equal((await get(await login('hr'), '/api/training/team')).statusCode, 403, 'HR стажёрами не занимается — это руководители');
   const admin = (await get(await login('admin', 'admin-test-1'), '/api/training/team')).json();
-  assert.ok(admin.rows.length >= hr.rows.length);
+  assert.ok(admin.rows.some((r: any) => r.user.name === 'Складской Новичок'), 'администратор видит всех');
 });
 
 test('тренажёр без ключа: сценарии, варианты, свободный ответ по критериям', async () => {
@@ -400,8 +399,10 @@ test('допуск на линию: senior рекомендует, manager до�
   assert.equal(me.enrollment.cleared_by, 'Рустам А.');
   const clr = await lessonId('d10_clear');
   assert.equal((await pool.query(`SELECT status FROM lesson_progress WHERE user_id=$1 AND lesson_id=$2`, [op1id, clr])).rows[0].status, 'done');
-  // HR может отозвать
-  assert.equal((await send(await login('hr'), 'POST', `/api/training/team/${op1id}/revoke`)).statusCode, 200);
+  // допущенный остаётся в списке 30 дней — «Допущены»; отозвать может руководитель, HR — нет
+  assert.ok((await get(await login('rustam'), '/api/training/team')).json().rows.find((r: any) => r.user.id === op1id)?.cleared, 'допущенный — в «Допущены»');
+  assert.equal((await send(await login('hr'), 'POST', `/api/training/team/${op1id}/revoke`)).statusCode, 403);
+  assert.equal((await send(await login('rustam'), 'POST', `/api/training/team/${op1id}/revoke`)).statusCode, 200);
   assert.equal((await pool.query(`SELECT cleared_at FROM enrollments WHERE user_id=$1`, [op1id])).rows[0].cleared_at, null);
 });
 
@@ -550,7 +551,7 @@ test('ИИ (подмена fetch): оценка свободного ответ�
   }
 });
 
-test('пульс-опрос: не раньше дня 3, один раз, низкая оценка — сигнал HR; даёт значок «Обратная связь»', async () => {
+test('пульс-опрос: не раньше дня 3, один раз, низкая оценка — сигнал наставнику и руководителям (не HR); даёт значок «Обратная связь»', async () => {
   const op1 = await login('op1'), id = await uid('op1');
   assert.equal((await send(op1, 'POST', '/api/training/pulse', { day: 3, answers: [5, 5, 5] })).json().error, 'too_early');
   assert.equal((await get(op1, '/api/training/me')).json().pulse.due, null);
@@ -563,8 +564,10 @@ test('пульс-опрос: не раньше дня 3, один раз, низ
   const r = await send(op1, 'POST', '/api/training/pulse', { day: 3, answers: [2, 4, 5], comment: 'мало практики' });
   assert.equal(r.statusCode, 200); assert.equal(r.json().low, true);
   assert.equal((await send(op1, 'POST', '/api/training/pulse', { day: 3, answers: [5, 5, 5] })).json().error, 'already');
-  const hrSeen = (await pool.query(`SELECT count(*)::int n FROM notifications n JOIN user_roles r ON r.user_id=n.user_id AND r.role='hr' WHERE n.title LIKE 'Стажёру нужна помощь%'`)).rows[0].n;
-  assert.ok(hrSeen > 0, 'HR получил сигнал');
+  const seen = async (l: string) => (await pool.query(`SELECT count(*)::int n FROM notifications WHERE user_id=$1 AND title LIKE 'Стажёру нужна помощь%'`, [await uid(l)])).rows[0].n;
+  assert.ok(await seen('rustam') > 0, 'наставник и руководитель группы получили сигнал');
+  assert.ok(await seen('head') > 0, 'руководитель отдела — тоже');
+  assert.equal(await seen('hr'), 0, 'HR — нет');
   const after = (await get(op1, '/api/training/me')).json();
   assert.equal(after.pulse.due, null);
   assert.deepEqual(after.pulse.done, [3]);

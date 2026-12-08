@@ -116,9 +116,10 @@ test('сопровождение: события срабатывают по п�
   assert.equal((await send(rus, 'POST', `/api/training/team/${id}/notes`, { body: '  ' })).statusCode, 400);
   const n = (await send(rus, 'POST', `/api/training/team/${id}/notes`, { body: 'Скрипты знает, путается в гарантии.', status: 'risk', event_id: m1.id })).json().note;
   assert.equal(n.status, 'risk'); assert.equal(n.event_id, m1.id);
-  const hrId = await uid('hr');
-  assert.equal(await notes(hrId, 'Риск ухода стажёра%'), 1, 'риск ухода — сразу HR');
-  const seen = (await get(hr, `/api/training/team/${id}`)).json().notes;
+  assert.equal(await notes(await uid('head'), 'Риск ухода стажёра%'), 1, 'риск ухода — сразу руководителю отдела');
+  assert.equal(await notes(await uid('hr'), 'Риск ухода стажёра%'), 0, 'HR — нет');
+  assert.equal(await notes(await uid('rustam'), 'Риск ухода стажёра%'), 0, 'автору заметки — нет');
+  const seen = (await get(await login('head'), `/api/training/team/${id}`)).json().notes;
   assert.equal(seen[0].body, 'Скрипты знает, путается в гарантии.'); assert.equal(seen[0].event, 'Знакомство');
 });
 

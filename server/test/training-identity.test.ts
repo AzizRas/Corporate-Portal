@@ -86,7 +86,7 @@ test('override clearance requires a nonblank reason and only changes the trainee
   assert.equal((await send(admin,'POST',`/api/training/team/${id}/clear`,{reason:'Практику проверил лично'})).statusCode,200);
   const en = (await pool.query('SELECT * FROM enrollments WHERE user_id=$1 AND course_id=$2',[id,await program()])).rows[0];
   assert.ok(en.cleared_at); assert.equal(en.clearance_reason,'Практику проверил лично');
-  assert.ok(!(await get(admin,'/api/training/team')).json().rows.some((r:any)=>r.user.id===id));
+  assert.ok((await get(admin,'/api/training/team')).json().rows.find((r:any)=>r.user.id===id)?.cleared, 'допущенный — в «Допущены» 30 дней');
   assert.equal((await get(await login('op2'),'/api/training/home')).json().intern,undefined);
 });
 
