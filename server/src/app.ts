@@ -46,6 +46,7 @@ import { questionRoutes } from './modules/questions.js';
 import { scheduleRoutes } from './modules/schedule.js';
 import { trainingRoutes } from './modules/training.js';
 import { trainingBuilderRoutes } from './modules/training-builder.js';
+import { trainingOverviewRoutes } from './modules/training-overview.js';
 import { testsRoutes } from './modules/tests.js';
 import { libraryRoutes } from './modules/library.js';
 import { wellnessRoutes } from './modules/wellness.js';
@@ -128,6 +129,7 @@ export async function buildApp() {
   await app.register(scheduleRoutes);
   await app.register(trainingRoutes);
   await app.register(trainingBuilderRoutes);
+  await app.register(trainingOverviewRoutes);
   await app.register(testsRoutes);
   await app.register(libraryRoutes);
   await app.register(wellnessRoutes);
