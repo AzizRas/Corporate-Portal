@@ -57,7 +57,7 @@ test('A1 «Реестр»: 7 разделов в фиксированном по
   assert.deepEqual(nav.HUBS.map((h: any) => h.id), ['home', 'chat', 'team', 'work', 'learn', 'grow', 'company']);
   assert.deepEqual(nav.ADMIN_HUBS.map((h: any) => h.id), ['m_staff', 'm_hire', 'm_talent', 'm_learn', 'm_content', 'm_pay', 'm_system']);
   assert.deepEqual(nav.UTIL, ['profile', 'settings', 'help']);
-  assert.deepEqual(nav.HUBS.find((h: any) => h.id === 'learn').items, ['start', 'courses', 'dept_courses', 'reference', 'trainer', 'tests', 'library', 'lead_school']);
+  assert.deepEqual(nav.HUBS.find((h: any) => h.id === 'learn').items, ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school', 'dept_courses']);
   assert.deepEqual(nav.HUBS.find((h: any) => h.id === 'team').items, ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire']);
   const bad: string[] = [];
   for (const f of walk(dirOf(webUrl('src/'))).filter((x) => /\.(svelte|ts)$/.test(x))) {
@@ -925,7 +925,7 @@ test('G2 «Ещё»: сборка списка — чистая функция m
   assert.deepEqual(more(FIX.lead), { work: ['schedule', 'requests', 'pay'], learn: ['courses', 'reference', 'trainer', 'tests', 'library', 'lead_school'], grow: GROW, company: COMPANY });
   const hrCan = (s: string) => !['assist', 'trainer', 'ready'].includes(s);
   assert.deepEqual(more(FIX.hr, hrCan), { team:['team_hire'], work: ['schedule', 'requests', 'pay'], learn: ['courses', 'reference', 'tests', 'library', 'lead_school'], grow: GROW, company: ['news', 'kb', 'surveys'] }, 'у HR «Люди» уже в панели');
-  assert.deepEqual(more(FIX.admin), { team:['team_hire'], work: ['schedule', 'requests', 'pay'], learn: ['courses', 'dept_courses', 'reference', 'trainer', 'tests', 'library'], grow: GROW, company: COMPANY });
+  assert.deepEqual(more(FIX.admin), { team:['team_hire'], work: ['schedule', 'requests', 'pay'], learn: ['courses', 'reference', 'trainer', 'tests', 'library', 'dept_courses'], grow: GROW, company: COMPANY });
   assert.deepEqual(more(FIX.external), {}, 'у внешнего с чатом и обучением всё уже в панели: в «Ещё» остаются профиль, помощь и выход');
   const ext = user(['employee'], { external: ['chat', 'training', 'tests', 'news'] });
   assert.deepEqual(more(ext), { company: ['news'] }, 'вкладка «Обучение» покрывает и «Проверку знаний»; «Новости» в панель внешнего не входят — они в «Ещё»');
