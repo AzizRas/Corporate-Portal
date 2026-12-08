@@ -4,6 +4,7 @@
   import { api, ApiError } from '../../lib/api';
   import { confirmBox } from '../../lib/dialog.svelte';
   import Icon from '../../components/Icon.svelte';
+  import Modal from '../../components/Modal.svelte';
   import { AREAS } from './LessonEditor.svelte';
 
   let { lesson, lessons, courseId, onback, onsaved, onstep }: {
@@ -14,23 +15,30 @@
   const typeName = (t: string) => TYPES.find((x) => x[0] === t)?.[1] ?? 'Один ответ';
   const areaName = (a: string) => AREAS.find((x) => x[0] === a)?.[1] ?? a;
   type Opt = { ru: string; uz: string };
-  type Q = { t: string; area: string; q_ru: string; q_uz: string; opts: Opt[]; a: number; as: number[]; e_ru: string; e_uz: string; img: number; review: number | '' };
+  /** Содержимое вопроса или его варианта (другими словами); тип, тема, фото и урок для повтора — общие у вопроса. */
+  type V = { q_ru: string; q_uz: string; opts: Opt[]; a: number; as: number[]; e_ru: string; e_uz: string };
+  type Q = V & { t: string; area: string; img: number; review: number | ''; alts: V[] };
 
-  const toEd = (x: any): Q => ({
-    t: x.t ?? 'one', area: x.area ?? '', q_ru: x.q_ru ?? '', q_uz: x.q_uz ?? '',
-    opts: (x.o_ru ?? []).map((ru: string, i: number) => ({ ru, uz: x.o_uz?.[i] ?? '' })),
-    a: x.a ?? 0, as: x.as ?? (x.t === 'multi' ? [x.a ?? 0] : []), e_ru: x.e_ru ?? '', e_uz: x.e_uz ?? '', img: x.img ?? 0, review: x.review ?? '',
+  const toV = (x: any, t: string): V => ({
+    q_ru: x.q_ru ?? '', q_uz: x.q_uz ?? '', opts: (x.o_ru ?? []).map((ru: string, i: number) => ({ ru, uz: x.o_uz?.[i] ?? '' })),
+    a: x.a ?? 0, as: x.as ?? (t === 'multi' ? [x.a ?? 0] : []), e_ru: x.e_ru ?? '', e_uz: x.e_uz ?? '',
   });
-  const blankQ = (): Q => ({ t: 'one', area: qs[open]?.area ?? '', q_ru: '', q_uz: '', opts: [{ ru: '', uz: '' }, { ru: '', uz: '' }, { ru: '', uz: '' }], a: 0, as: [], e_ru: '', e_uz: '', img: 0, review: '' });
-  const fromEd = (q: Q) => {
-    const opts = q.t === 'yesno' ? [] : q.opts.filter((o) => o.ru.trim());
-    const idx = (k: number) => opts.indexOf(q.opts[k]);   // номер варианта после удаления пустых
+  const toEd = (x: any): Q => {
+    const t = x.t ?? 'one';
+    return { ...toV(x, t), t, area: x.area ?? '', img: x.img ?? 0, review: x.review ?? '', alts: (x.alts ?? []).map((y: any) => toV(y, t)) };
+  };
+  const blankV = (t: string): V => ({ q_ru: '', q_uz: '', opts: t === 'yesno' ? [] : [{ ru: '', uz: '' }, { ru: '', uz: '' }, { ru: '', uz: '' }], a: 0, as: [], e_ru: '', e_uz: '' });
+  const blankQ = (): Q => ({ ...blankV('one'), t: 'one', area: qs[open]?.area ?? '', img: 0, review: '', alts: [] });
+  const fromV = (v: V, t: string) => {
+    const opts = t === 'yesno' ? [] : v.opts.filter((o) => o.ru.trim());
+    const idx = (k: number) => opts.indexOf(v.opts[k]);   // номер варианта после удаления пустых
     return {
-      t: q.t, area: q.area || null, q_ru: q.q_ru.trim(), q_uz: q.q_uz.trim(), e_ru: q.e_ru.trim(), e_uz: q.e_uz.trim(), img: q.img || null, review: q.review || null,
+      q_ru: v.q_ru.trim(), q_uz: v.q_uz.trim(), e_ru: v.e_ru.trim(), e_uz: v.e_uz.trim(),
       o_ru: opts.map((o) => o.ru.trim()), o_uz: opts.every((o) => o.uz.trim()) ? opts.map((o) => o.uz.trim()) : [],
-      a: q.t === 'yesno' ? q.a : Math.max(0, idx(q.a)), as: q.t === 'multi' ? q.as.map(idx).filter((k) => k >= 0) : undefined,
+      a: t === 'yesno' ? v.a : Math.max(0, idx(v.a)), as: t === 'multi' ? v.as.map(idx).filter((k) => k >= 0) : undefined,
     };
   };
+  const fromEd = (q: Q) => ({ ...fromV(q, q.t), t: q.t, area: q.area || null, img: q.img || null, review: q.review || null, alts: q.alts.map((v) => fromV(v, q.t)) });
 
   // svelte-ignore state_referenced_locally
   let qs: Q[] = $state((lesson.quiz ?? []).map(toEd));
@@ -43,23 +51,28 @@
   function addQ() { qs.push(blankQ()); open = qs.length - 1; touch(); }
   function delQ(i: number) { qs.splice(i, 1); open = Math.min(open, qs.length - 1); touch(); }
   function moveQ(i: number, d: number) { const j = i + d; if (j < 0 || j >= qs.length) return; const [x] = qs.splice(i, 1); qs.splice(j, 0, x); open = j; touch(); }
-  function addOpt(q: Q) { if (q.opts.length < 8) q.opts.push({ ru: '', uz: '' }); touch(); }
-  function delOpt(q: Q, k: number) {
-    if (q.opts.length <= 2) return;
-    q.opts.splice(k, 1);
-    q.a = q.a === k ? 0 : q.a > k ? q.a - 1 : q.a;
-    q.as = q.as.filter((x) => x !== k).map((x) => (x > k ? x - 1 : x));
+  function addOpt(v: V) { if (v.opts.length < 8) v.opts.push({ ru: '', uz: '' }); touch(); }
+  function delOpt(v: V, k: number) {
+    if (v.opts.length <= 2) return;
+    v.opts.splice(k, 1);
+    v.a = v.a === k ? 0 : v.a > k ? v.a - 1 : v.a;
+    v.as = v.as.filter((x) => x !== k).map((x) => (x > k ? x - 1 : x));
     touch();
   }
+  // тип общий у вопроса и его вариантов: меняем у всех
   function setType(q: Q, t: string) {
-    if (t === 'multi' && q.t !== 'multi') q.as = [q.a];
-    if (t !== 'multi' && q.t === 'multi') q.a = q.as[0] ?? 0;
-    if (t === 'yesno') q.a = Math.min(q.a, 1);
-    if (t !== 'yesno' && q.opts.length < 2) q.opts = [{ ru: '', uz: '' }, { ru: '', uz: '' }];
+    for (const v of [q, ...q.alts]) {
+      if (t === 'multi' && q.t !== 'multi') v.as = [v.a];
+      if (t !== 'multi' && q.t === 'multi') v.a = v.as[0] ?? 0;
+      if (t === 'yesno') v.a = Math.min(v.a, 1);
+      if (t !== 'yesno' && v.opts.length < 2) v.opts = [{ ru: '', uz: '' }, { ru: '', uz: '' }];
+    }
     q.t = t; touch();
   }
-  const toggleAs = (q: Q, k: number) => { q.as = q.as.includes(k) ? q.as.filter((x) => x !== k) : [...q.as, k].sort((p, r) => p - r); touch(); };
-  const isRight = (q: Q, k: number) => (q.t === 'multi' ? q.as.includes(k) : q.a === k);
+  const toggleAs = (v: V, k: number) => { v.as = v.as.includes(k) ? v.as.filter((x) => x !== k) : [...v.as, k].sort((p, r) => p - r); touch(); };
+  const isRight = (v: V, t: string, k: number) => (t === 'multi' ? v.as.includes(k) : v.a === k);
+  function addAlt(q: Q) { if (q.alts.length < 4) { q.alts.push(blankV(q.t)); touch(); } }
+  const delAlt = (q: Q, j: number) => { q.alts.splice(j, 1); touch(); };
 
   async function upload(q: Q, ev: Event) {
     const input = ev.currentTarget as HTMLInputElement, f = input.files?.[0];
@@ -76,13 +89,19 @@
   }
 
   /** Что не так с вопросом — или пусто. */
-  function problem(q: Q): string {
-    if (!q.q_ru.trim()) return 'нет текста вопроса';
-    if (q.t === 'yesno') return '';
-    const filled = q.opts.filter((o) => o.ru.trim());
-    if (filled.length < 2) return 'нужно минимум 2 варианта';
-    if (q.t === 'multi' ? !q.as.some((k) => q.opts[k]?.ru.trim()) : !q.opts[q.a]?.ru.trim()) return 'не отмечен верный вариант';
+  function problemV(v: V, t: string): string {
+    if (!v.q_ru.trim()) return 'нет текста вопроса';
+    if (t === 'yesno') return '';
+    const filled = v.opts.filter((o) => o.ru.trim());
+    if (filled.length < 2) return 'нужно минимум 2 варианта ответа';
+    if (t === 'multi' ? !v.as.some((k) => v.opts[k]?.ru.trim()) : !v.opts[v.a]?.ru.trim()) return 'не отмечен верный вариант';
     return '';
+  }
+  function problem(q: Q): string {
+    const p = problemV(q, q.t);
+    if (p) return p;
+    const j = q.alts.findIndex((v) => problemV(v, q.t));
+    return j >= 0 ? `вариант вопроса ${j + 2}: ${problemV(q.alts[j], q.t)}` : '';
   }
   async function save() {
     const bad = qs.findIndex((q) => problem(q));
@@ -94,6 +113,47 @@
     } catch (e) { err = e instanceof ApiError && e.code === 'forbidden' ? 'Нет прав менять этот курс.' : 'Не удалось сохранить'; }
     finally { busy = false; }
   }
+  /* импорт из Excel и вопросы от ИИ: добавляются в конец списка, сохраняет автор */
+  let impBusy = $state(false), impErrs: { row: number; error: string }[] = $state([]);
+  function added(list: any[], what: string) {
+    if (!list.length) return;
+    const from = qs.length;
+    qs.push(...list.map(toEd)); open = from; touch();
+    msg = `${what}: добавлено вопросов — ${list.length}. Проверьте их и нажмите «Сохранить вопросы».`;
+  }
+  async function importXlsx(ev: Event) {
+    const input = ev.currentTarget as HTMLInputElement, f = input.files?.[0];
+    input.value = '';
+    if (!f) return;
+    impBusy = true; err = ''; impErrs = [];
+    try {
+      const fd = new FormData(); fd.append('file', f);
+      const r = await api.upload(`/api/admin/training/lessons/${lesson.id}/quiz-import`, fd);
+      impErrs = r.errors;
+      if (!r.questions.length) err = 'В файле не нашлось вопросов' + (r.errors.length ? ' — см. ошибки ниже' : '');
+      added(r.questions, 'Импорт из Excel');
+    } catch (e) {
+      const c = e instanceof ApiError ? e.code : '';
+      err = c === 'bad_type' || c === 'bad_file' ? 'Нужен файл Excel (.xlsx) — скачайте шаблон' : c === 'too_big' ? 'Файл слишком большой' : 'Не удалось прочитать файл';
+    } finally { impBusy = false; }
+  }
+  const textLessons = $derived(lessons.filter((l) => l.kind !== 'quiz' && l.kind !== 'exam' && (l.body_ru ?? '').trim().length >= 80));
+  let aiOpen = $state(false), aiSrc = $state<number | ''>(''), aiN = $state(5), aiBusy = $state(false), aiErr = $state('');
+  function openAi() { aiSrc = textLessons.find((l) => l.day <= lesson.day)?.id ?? textLessons[0]?.id ?? ''; aiErr = ''; aiOpen = true; }
+  async function runAi() {
+    if (!aiSrc) return;
+    aiBusy = true; aiErr = '';
+    try {
+      const r = await api.post(`/api/admin/training/lessons/${lesson.id}/quiz-ai`, { source: aiSrc, n: aiN });
+      if (!r.questions.length) { aiErr = 'ИИ не предложил подходящих вопросов. Попробуйте другой урок.'; return; }
+      aiOpen = false; added(r.questions, 'ИИ');
+    } catch (e) {
+      const c = e instanceof ApiError ? e.code : '';
+      aiErr = c === 'ai_off' ? 'ИИ сейчас недоступен (не подключён ключ или ошибка сервиса). Вопросы можно добавить вручную или из Excel.'
+        : c === 'limit' ? 'Дневной лимит запросов к ИИ исчерпан — попробуйте завтра.' : c === 'short' ? 'В уроке слишком мало текста для вопросов.' : 'Не удалось получить вопросы';
+    } finally { aiBusy = false; }
+  }
+
   async function back() {
     if (dirty && !(await confirmBox('Есть несохранённые изменения. Уйти без сохранения?', { ok: 'Уйти', danger: true }))) return;
     onback();
@@ -110,11 +170,60 @@
   const reviewable = $derived(lessons.filter((l) => l.id !== lesson.id && l.kind !== 'quiz' && l.kind !== 'exam'));
 </script>
 
+{#snippet optsEd(v: V, t: string, name: string)}
+  <fieldset class="trq-opts">
+    <legend class="muted small">{t === 'multi' ? 'Варианты — отметьте все верные' : 'Варианты — отметьте верный'}</legend>
+    {#if t === 'yesno'}
+      {#each ['Да', 'Нет'] as o, k}
+        <label class="trq-opt" class:right={v.a === k}><input type="radio" name={name} checked={v.a === k} onchange={() => { v.a = k; touch(); }} /><span class="trq-o1">{o}</span>{#if v.a === k}<span class="trq-ok">верный</span>{/if}</label>
+      {/each}
+    {:else}
+      {#each v.opts as o, k}
+        <div class="trq-opt" class:right={isRight(v, t, k)}>
+          {#if t === 'multi'}<input type="checkbox" checked={v.as.includes(k)} aria-label="Вариант {k + 1} верный" onchange={() => toggleAs(v, k)} />
+          {:else}<input type="radio" name={name} checked={v.a === k} aria-label="Вариант {k + 1} верный" onchange={() => { v.a = k; touch(); }} />{/if}
+          <input class="trq-o1" bind:value={o.ru} oninput={touch} placeholder="Вариант {k + 1} (RU)" aria-label="Вариант {k + 1} (RU)" />
+          <input class="trq-o2" bind:value={o.uz} oninput={touch} placeholder="UZ" aria-label="Вариант {k + 1} (UZ)" />
+          {#if isRight(v, t, k)}<span class="trq-ok">верный</span>{/if}
+          <button class="tra-icon" title="Убрать вариант" aria-label="Убрать вариант {k + 1}" disabled={v.opts.length <= 2} onclick={() => delOpt(v, k)}>✕</button>
+        </div>
+      {/each}
+      {#if v.opts.length < 8}<button class="trq-addopt" onclick={() => addOpt(v)}>+ Вариант</button>{/if}
+      <p class="muted xs">Сотруднику варианты показываются в перемешанном порядке. {#if t === 'multi'}Засчитывается, только если отмечены все верные и ни одного лишнего.{/if}</p>
+    {/if}
+  </fieldset>
+{/snippet}
+
 <header class="trq-head">
   <div class="trq-title"><button class="trb-link" onclick={back}>← Все тесты курса</button>
     <span class="muted small">Шаг 4 · Проверка · день {lesson.day}</span><h2>{lesson.title_ru}</h2></div>
-  <button class="btn grad" disabled={busy || !dirty} onclick={save}>{busy ? 'Сохранение…' : 'Сохранить вопросы'}</button>
+  <div class="trq-tools">
+    <label class="btn trb-pick">{impBusy ? 'Чтение файла…' : 'Импорт из Excel'}
+      <input type="file" class="trb-file-in" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={impBusy} onchange={importXlsx} /></label>
+    <button class="btn trq-ai" onclick={openAi}>✦ ИИ: вопросы по тексту урока</button>
+    <button class="btn grad" disabled={busy || !dirty} onclick={save}>{busy ? 'Сохранение…' : 'Сохранить вопросы'}</button>
+  </div>
 </header>
+<p class="muted xs trq-tpl">Excel: одна строка — один вопрос. <a href="/api/admin/training/quiz-template.xlsx" download>Скачать шаблон</a></p>
+{#if impErrs.length}
+  <div class="alert"><b>Строки, которые не вошли:</b><ul class="trq-errs">{#each impErrs as e}<li>Строка {e.row}: {e.error}</li>{/each}</ul></div>
+{/if}
+{#if aiOpen}
+  <Modal onclose={() => (aiOpen = false)}>
+    <h2>Вопросы по тексту урока</h2>
+    <p class="muted small">ИИ составит вопросы только по тексту выбранного урока. Они добавятся в конец списка — проверьте каждый перед сохранением.</p>
+    {#if !textLessons.length}<p class="trb-warn small">В курсе нет уроков с текстом. Сначала добавьте текст на шаге 3 «Программа».</p>
+    {:else}
+      <div class="tra-form">
+        <label class="f wide">Урок<select bind:value={aiSrc}>{#each textLessons as l}<option value={l.id}>День {l.day} · {l.title_ru}</option>{/each}</select></label>
+        <label class="f">Сколько вопросов<select bind:value={aiN}>{#each [3, 5, 8, 10] as n}<option value={n}>{n}</option>{/each}</select></label>
+      </div>
+    {/if}
+    {#if aiErr}<div class="alert">{aiErr}</div>{/if}
+    <div class="tra-modal-foot"><button class="btn" onclick={() => (aiOpen = false)}>Отмена</button>
+      <button class="btn grad" disabled={aiBusy || !aiSrc} onclick={runAi}>{aiBusy ? 'ИИ думает…' : 'Составить вопросы'}</button></div>
+  </Modal>
+{/if}
 {#if err}<div class="alert">{err}</div>{/if}
 {#if msg}<div class="alert ok" role="status">{msg}</div>{/if}
 
@@ -149,27 +258,7 @@
             {#if !q.img}<span class="muted xs">Например: «что не так на этом фото?» — JPG, PNG, WEBP, GIF до 5 МБ</span>{/if}
           </div>
 
-          <fieldset class="trq-opts">
-            <legend class="muted small">{q.t === 'multi' ? 'Варианты — отметьте все верные' : 'Варианты — отметьте верный'}</legend>
-            {#if q.t === 'yesno'}
-              {#each ['Да', 'Нет'] as o, k}
-                <label class="trq-opt" class:right={q.a === k}><input type="radio" name="q{i}" checked={q.a === k} onchange={() => { q.a = k; touch(); }} /><span class="trq-o1">{o}</span>{#if q.a === k}<span class="trq-ok">верный</span>{/if}</label>
-              {/each}
-            {:else}
-              {#each q.opts as o, k}
-                <div class="trq-opt" class:right={isRight(q, k)}>
-                  {#if q.t === 'multi'}<input type="checkbox" checked={q.as.includes(k)} aria-label="Вариант {k + 1} верный" onchange={() => toggleAs(q, k)} />
-                  {:else}<input type="radio" name="q{i}" checked={q.a === k} aria-label="Вариант {k + 1} верный" onchange={() => { q.a = k; touch(); }} />{/if}
-                  <input class="trq-o1" bind:value={o.ru} oninput={touch} placeholder="Вариант {k + 1} (RU)" aria-label="Вариант {k + 1} (RU)" />
-                  <input class="trq-o2" bind:value={o.uz} oninput={touch} placeholder="UZ" aria-label="Вариант {k + 1} (UZ)" />
-                  {#if isRight(q, k)}<span class="trq-ok">верный</span>{/if}
-                  <button class="tra-icon" title="Убрать вариант" aria-label="Убрать вариант {k + 1}" disabled={q.opts.length <= 2} onclick={() => delOpt(q, k)}>✕</button>
-                </div>
-              {/each}
-              {#if q.opts.length < 8}<button class="trq-addopt" onclick={() => addOpt(q)}>+ Вариант</button>{/if}
-              <p class="muted xs">Сотруднику варианты показываются в перемешанном порядке. {#if q.t === 'multi'}Засчитывается, только если отмечены все верные и ни одного лишнего.{/if}</p>
-            {/if}
-          </fieldset>
+          {@render optsEd(q, q.t, `q${i}`)}
 
           <div class="tra-form">
             <label class="f">Пояснение (RU) — видно после сдачи теста<textarea rows="2" bind:value={q.e_ru} oninput={touch}></textarea></label>
@@ -178,6 +267,25 @@
               <select bind:value={q.review} onchange={touch}><option value="">— не указывать —</option>
                 {#each reviewable as l}<option value={l.id}>День {l.day} · {l.title_ru}</option>{/each}</select></label>
           </div>
+          {#each q.alts as v, j (v)}
+            <section class="trq-alt" aria-label="Вариант вопроса {j + 2}">
+              <div class="trq-qbar"><b class="muted">Вариант вопроса {j + 2} · другими словами</b>
+                <button class="tra-icon" title="Убрать вариант вопроса" aria-label="Убрать вариант вопроса {j + 2}" onclick={() => delAlt(q, j)}>✕</button></div>
+              <div class="tra-form">
+                <label class="f">Текст вопроса (RU)<textarea rows="2" bind:value={v.q_ru} oninput={touch}></textarea></label>
+                <label class="f">Текст вопроса (UZ)<textarea rows="2" bind:value={v.q_uz} oninput={touch}></textarea></label>
+              </div>
+              {@render optsEd(v, q.t, `q${i}a${j}`)}
+              <div class="tra-form">
+                <label class="f">Пояснение (RU)<textarea rows="2" bind:value={v.e_ru} oninput={touch}></textarea></label>
+                <label class="f">Пояснение (UZ)<textarea rows="2" bind:value={v.e_uz} oninput={touch}></textarea></label>
+              </div>
+            </section>
+          {/each}
+          <div class="trq-altbar">
+            <span class="muted small">{q.alts.length ? `${q.alts.length + 1} варианта этого вопроса · при повторе попадётся другой` : 'Один вариант. Добавьте вариант другими словами — при повторе попадётся он.'}</span>
+            {#if q.alts.length < 4}<button class="btn sm" onclick={() => addAlt(q)}>+ Вариант вопроса</button>{/if}
+          </div>
           {#if problem(q)}<p class="trb-warn small">Не готов: {problem(q)}.</p>{/if}
         </article>
       {:else}
@@ -185,6 +293,7 @@
           <b class="muted">{i + 1}</b><span class="trq-qt">{q.q_ru || 'Без текста'}</span>
           {#if q.img}<Icon name="image" inline />{/if}
           {#if problem(q)}<span class="trq-chip bad">не готов</span>{/if}
+          {#if q.alts.length}<span class="trq-chip">{q.alts.length + 1} варианта</span>{/if}
           <span class="trq-chip">{typeName(q.t)}</span>
         </button>
       {/if}
