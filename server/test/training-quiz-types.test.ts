@@ -110,3 +110,64 @@ test('типы вопросов: несколько ответов засчит�
   const rev = (await open()).lesson.quiz.find((q: any) => q.t === 'multi').answered;
   assert.equal(rev.correct, true); assert.deepEqual(rev.as, [0, 2]); assert.deepEqual(rev.choice, [0, 2]);
 });
+
+test('варианты вопроса: в повторной попытке — другой вариант, проверка — по показанному', async () => {
+  const head = await login('head');
+  const c = (await send(head, 'POST', `${B}/courses`, { title_ru: 'Варианты' })).json().course;
+  const t = (await send(head, 'POST', `/api/admin/training/courses/${c.id}/lessons`, { title_ru: 'Тест', kind: 'quiz', pass_score: 100, quiz: [
+    { t: 'one', q_ru: 'Основной: верно Б', o_ru: ['А', 'Б'], a: 1, alts: [{ q_ru: 'Вариант: верно В', o_ru: ['В', 'Г', 'Д'], a: 0 }, { q_ru: 'Неполный', o_ru: ['x'] }] },
+  ] })).json().lesson;
+  assert.equal(t.quiz[0].alts.length, 1, 'неполный вариант отброшен');
+  await pool.query(`UPDATE courses SET status='published', audience='{"all":true}' WHERE id=$1`, [c.id]);
+  const op1 = await login('op1');
+  let v = (await get(op1, `/api/training/lessons/${t.id}`)).json();
+  assert.equal(v.lesson.quiz[0].q_ru, 'Основной: верно Б');
+  await send(op1, 'POST', `/api/training/lessons/${t.id}/answer`, { i: 0, choice: 0 });
+  assert.equal((await send(op1, 'POST', `/api/training/lessons/${t.id}/finish`)).json().passed, false);
+  await pool.query(`UPDATE quiz_attempts SET finished_at=now()-interval '2 hours' WHERE lesson_id=$1`, [t.id]);
+  await send(op1, 'POST', `/api/training/lessons/${t.id}/retry`);
+  v = (await get(op1, `/api/training/lessons/${t.id}`)).json();
+  assert.equal(v.lesson.quiz[0].q_ru, 'Вариант: верно В', 'вторая попытка — другой вариант');
+  assert.equal(v.lesson.quiz[0].opts.length, 3);
+  assert.equal((await send(op1, 'POST', `/api/training/lessons/${t.id}/answer`, { i: 0, choice: 2 })).statusCode, 200, 'номер варианта — по показанному вопросу');
+  await pool.query(`UPDATE quiz_attempts SET answers='{"0":0}' WHERE lesson_id=$1 AND finished_at IS NULL`, [t.id]);
+  const f = (await send(op1, 'POST', `/api/training/lessons/${t.id}/finish`)).json();
+  assert.equal(f.passed, true, 'верный ответ варианта засчитан');
+});
+
+test('импорт из Excel: шаблон, разбор, ошибки по строкам; ИИ без ключа — 503', async () => {
+  const head = await login('head'), op1 = await login('op1');
+  const c = (await send(head, 'POST', `${B}/courses`, { title_ru: 'Импорт' })).json().course;
+  const t = (await send(head, 'POST', `/api/admin/training/courses/${c.id}/lessons`, { title_ru: 'Тест', kind: 'quiz' })).json().lesson;
+  const tpl = await get(head, '/api/admin/training/quiz-template.xlsx');
+  assert.equal(tpl.statusCode, 200);
+  const imp = (buf: Buffer, name = 'q.xlsx', who: any = head) => app.inject({ method: 'POST', url: `/api/admin/training/lessons/${t.id}/quiz-import`, ...multipart(name, buf, 'application/octet-stream'), ...who });
+  // шаблон сам по себе импортируется: 3 примера
+  const r0 = (await imp(tpl.rawPayload)).json();
+  assert.equal(r0.questions.length, 3); assert.deepEqual(r0.errors, []);
+  assert.deepEqual(r0.questions.map((q: any) => q.t), ['one', 'multi', 'yesno']);
+  assert.deepEqual(r0.questions[0].o_uz, ['3 kundan keyin', '14 ish kunigacha', 'Ertaga']);
+  assert.equal(r0.questions[0].a, 1); assert.equal(r0.questions[0].area, 'product');
+  assert.deepEqual(r0.questions[1].as, [0, 2]); assert.deepEqual(r0.questions[1].o_uz, [], 'перевод не у всех вариантов — без UZ');
+  assert.equal(r0.questions[2].a, 1);
+  // свой файл: колонки в другом порядке, ошибки по строкам
+  const ExcelJS = (await import('exceljs')).default;
+  const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Лист1');
+  ws.addRow(['Тип', 'Вопрос (RU)', 'Верный', 'Вариант 1', 'Вариант 2', 'Тема']);
+  ws.addRow(['', 'Нормальный', '2', 'Да', 'Нет']);
+  ws.addRow(['странный', 'Тип не тот', '1', 'a', 'b']);
+  ws.addRow(['один', 'Номер мимо', '5', 'a', 'b']);
+  ws.addRow(['один', 'Два верных', '1,2', 'a', 'b']);
+  ws.addRow(['', 'Тема не та', '1', 'a', 'b', 'Космос']);
+  ws.addRow([]);
+  const r1 = (await imp(Buffer.from(await wb.xlsx.writeBuffer()))).json();
+  assert.equal(r1.questions.length, 1); assert.equal(r1.questions[0].q_ru, 'Нормальный');
+  assert.deepEqual(r1.errors.map((e: any) => e.row), [3, 4, 5, 6]);
+  assert.equal((await imp(Buffer.from('a,b'), 'q.csv')).statusCode, 400, 'только .xlsx');
+  assert.equal((await imp(tpl.rawPayload, 'q.xlsx', op1)).statusCode, 403);
+  // ИИ: без ключа — недоступен; источник — урок этого курса с текстом
+  const src = (await send(head, 'POST', `/api/admin/training/courses/${c.id}/lessons`, { title_ru: 'Текст', blocks: [{ t: 'text', ru: 'Гарантия — 12 месяцев с даты продажи. '.repeat(5), uz: '' }] })).json().lesson;
+  assert.equal((await send(head, 'POST', `/api/admin/training/lessons/${t.id}/quiz-ai`, { source: 999999 })).json().error, 'source');
+  const ai = await send(head, 'POST', `/api/admin/training/lessons/${t.id}/quiz-ai`, { source: src.id, n: 3 });
+  assert.equal(ai.statusCode, 503); assert.equal(ai.json().error, 'ai_off');
+});
