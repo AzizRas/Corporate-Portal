@@ -8,6 +8,7 @@
   import { tt, lf, tkind, KIND_SVG } from './tr18n';
   import { T, loadMe } from './store.svelte';
   import Video from './Video.svelte';
+  import Blocks from './Blocks.svelte';
 
   let { id }: { id: number } = $props();
   let data: any = $state(null), err = $state(''), busy = $state(false), lockedDay = $state<number | null>(null);
@@ -145,8 +146,11 @@
       <h2>{lf(L, 'title')}</h2>
     </header>
 
-    {#if lf(L, 'body')}<div class="card md tr-body">{@html md(lf(L, 'body'))}</div>{/if}
-    {#if L.video_url}<div class="card tr-vid"><Video url={L.video_url} /></div>{/if}
+    {#if L.blocks?.length}<Blocks blocks={L.blocks} />
+    {:else}
+      {#if lf(L, 'body')}<div class="card md tr-body">{@html md(lf(L, 'body'))}</div>{/if}
+      {#if L.video_url}<div class="card tr-vid"><Video url={L.video_url} /></div>{/if}
+    {/if}
     {#if L.link}
       <div class="row wrap">
         {#if isInternal}<a class="btn" href={L.link}>{L.link.startsWith('#/assist') ? tt('open_assist') : tt('open_link')} →</a>

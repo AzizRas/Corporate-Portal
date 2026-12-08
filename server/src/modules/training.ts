@@ -10,6 +10,9 @@ import { planDate, planDayOn, startInternship } from '../internship.js';
 import { AREAS, BANK, COURSE, LESSONS, SCENARIOS, type Area, type Crit } from '../training-seed.js';
 import { catalogFor, syncAssignments } from '../training-assign.js';
 import { canAuthor } from './training-builder.js';
+import { blocksOut, blocksText, checkUpload, cleanBlocks, courseFileSet, fileIdsOf, firstVideo, type Block } from '../training-blocks.js';
+import { deleteFile, getFile, putFile } from '../storage.js';
+import crypto from 'node:crypto';
 
 export const AI_DAILY_LIMIT = 60;
 const trainModel = () => process.env.TRAIN_MODEL || 'claude-sonnet-5-5';
@@ -537,7 +540,8 @@ export async function trainingRoutes(app: FastifyInstance) {
     return {
       ai: aiEnabled(),
       lesson: { id, course_id: l.course_id, day: l.day, kind: l.kind, area: l.area, title_ru: l.title_ru, title_uz: l.title_uz || l.title_ru, body_ru: l.body_ru, body_uz: l.body_uz || l.body_ru,
-        video_url: l.video_url, link: l.link, pass_score: l.pass_score, quiz, quiz_n: isQuiz ? askOf(l) : 0, has_open: (l.open_q as unknown[]).length > 0 },
+        video_url: l.video_url, link: l.link, pass_score: l.pass_score, quiz, quiz_n: isQuiz ? askOf(l) : 0, has_open: (l.open_q as unknown[]).length > 0,
+        blocks: await blocksOut((l.blocks ?? []) as Block[]) },
       progress: p ? { status: p.status, score: p.score, done_at: p.done_at, note: p.answer?.note ?? '', open: p.answer?.open ?? [] } : null,
       quiz_state: qstate, result,
       read_wait: needSec && p?.status !== 'done' ? Math.max(0, needSec - spent) : 0,
@@ -992,6 +996,18 @@ export async function trainingRoutes(app: FastifyInstance) {
     return { ok: true, extra_tries: r.rows[0].extra_tries };
   });
 
+  // фото и файлы уроков: черновик — только авторам (как и сам урок)
+  app.get('/api/training/files/:id', auth, async (req, reply) => {
+    const f = (await q(`SELECT f.*, c.status AS c_status FROM training_files f JOIN courses c ON c.id=f.course_id WHERE f.id=$1`, [num((req.params as any).id)])).rows[0];
+    if (!f || (f.c_status === 'draft' && !hasRole(req.user!, ...ADMIN_ROLES))) return reply.code(404).send({ error: 'not_found' });
+    const buf = await getFile(f.key);
+    if (!buf) return reply.code(404).send({ error: 'not_found' });
+    const inline = f.mime.startsWith('image/');
+    reply.header('content-type', f.mime).header('x-content-type-options', 'nosniff').header('cache-control', 'private, max-age=86400')
+      .header('content-disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+    return reply.send(buf);
+  });
+
   /* ============================== админка ============================== */
   const A = '/api/admin/training';
   const goodLink = (s: string) => !s || /^(#\/|https?:\/\/|\/)/i.test(s);
@@ -1005,6 +1021,33 @@ export async function trainingRoutes(app: FastifyInstance) {
   // новый курс создаётся в конструкторе (training-builder.ts): черновик, автор — администратор или руководитель отдела
   /** Руководитель без ролей HR/редактора меняет и удаляет только свои курсы (созданные в конструкторе). */
   const ownCourse = (u: AuthUser, c: any) => hasRole(u, 'hr', 'editor') || c.created_by === u.id;
+  /** Курс есть и его можно править: иначе 404/403 уже отправлен. Уроки, фото и файлы — по тем же правам, что и сам курс. */
+  const editableCourse = async (req: FastifyRequest, reply: any, courseId: number) => {
+    const c = (await q('SELECT id,created_by FROM courses WHERE id=$1', [courseId])).rows[0];
+    if (!c) { reply.code(404).send({ error: 'not_found' }); return null; }
+    if (!ownCourse(req.user!, c)) { reply.code(403).send({ error: 'forbidden' }); return null; }
+    return c;
+  };
+  // фото (kind=img, до 5 МБ) и файлы (kind=file, до 15 МБ) для блоков урока
+  app.post(`${A}/courses/:id/files`, adm, async (req, reply) => {
+    const cid = num((req.params as any).id);
+    if (!(await editableCourse(req, reply, cid))) return;
+    if (!req.isMultipart()) return reply.code(400).send({ error: 'no_file' });
+    const f = await req.file().catch(() => undefined);
+    if (!f) return reply.code(400).send({ error: 'no_file' });
+    const buf = await f.toBuffer().catch(() => null);
+    if (!buf || f.file.truncated) return reply.code(413).send({ error: 'too_big' });
+    const kind = (req.query as any)?.kind === 'img' ? 'img' : 'file';
+    const name = (f.filename || 'file').replace(/[\/\u0000-\u001f]/g, '_').slice(0, 200);
+    const ok = checkUpload(kind, name, buf);
+    if ('err' in ok) return reply.code(ok.err === 'too_big' ? 413 : 400).send({ error: ok.err });
+    const key = `training/${cid}/${crypto.randomUUID()}${name.match(/\.[a-z0-9]+$/i)?.[0].toLowerCase() ?? ''}`;
+    await putFile(key, buf, ok.mime);
+    const row = (await q(`INSERT INTO training_files(course_id,name,mime,size,key,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,name,mime,size`,
+      [cid, name, ok.mime, buf.length, key, req.user!.id])).rows[0];
+    await audit(req, 'training_file_add', String(row.id));
+    return { file: { ...row, src: `/api/training/files/${row.id}` } };
+  });
   app.patch(`${A}/courses/:id`, adm, async (req, reply) => {
     const id = num((req.params as any).id), b = (req.body ?? {}) as any;
     const c = (await q('SELECT * FROM courses WHERE id=$1', [id])).rows[0];
@@ -1027,7 +1070,9 @@ export async function trainingRoutes(app: FastifyInstance) {
     if (!c) return reply.code(404).send({ error: 'not_found' });
     if (!ownCourse(req.user!, c)) return reply.code(403).send({ error: 'forbidden' });
     if (c.is_default) return reply.code(409).send({ error: 'default' });
+    const keys = (await q('SELECT key FROM training_files WHERE course_id=$1', [id])).rows.map((r) => r.key as string);
     await q('DELETE FROM courses WHERE id=$1', [id]);
+    for (const k of keys) await deleteFile(k);
     await audit(req, 'training_course_del', String(id));
     return { ok: true };
   });
@@ -1042,20 +1087,28 @@ export async function trainingRoutes(app: FastifyInstance) {
   });
 
   /* уроки */
-  app.get(`${A}/courses/:id/lessons`, adm, async (req) =>
-    ({ lessons: (await q('SELECT * FROM lessons WHERE course_id=$1 ORDER BY day,sort,id', [num((req.params as any).id)])).rows }));
+  app.get(`${A}/courses/:id/lessons`, adm, async (req) => {
+    const rows = (await q('SELECT * FROM lessons WHERE course_id=$1 ORDER BY day,sort,id', [num((req.params as any).id)])).rows;
+    for (const r of rows) if ((r.blocks as unknown[]).length) r.blocks = await blocksOut(r.blocks);   // имя и адрес фото/файла — для редактора
+    return { lessons: rows };
+  });
 
-  const lessonFields = (b: any, base?: any) => {
+  const lessonFields = (b: any, base?: any, files: Set<number> = new Set()) => {
     const kind = b.kind !== undefined ? String(b.kind) : base?.kind ?? 'read';
     const link = b.link !== undefined ? str(b.link, 500).trim() : base?.link ?? '';
     const video = b.video_url !== undefined ? str(b.video_url, 500).trim() : base?.video_url ?? '';
     const day = b.day !== undefined ? num(b.day) : base?.day ?? 1;
     const area = b.area !== undefined ? (AREAS.includes(b.area) ? b.area : null) : base?.area ?? null;
-    const err = !KINDS.includes(kind) ? 'kind' : !goodLink(link) ? 'link' : !goodVideo(video) ? 'video' : !(day >= 1 && day <= 60) ? 'day' : null;
+    // блоки: если они есть, текст и видео урока выводятся из них
+    const bl = b.blocks !== undefined ? cleanBlocks(b.blocks, files) : { blocks: (base?.blocks ?? []) as Block[], err: null };
+    const blocks = bl.blocks, fromBlocks = b.blocks !== undefined;   // блоки прислали (даже пустые) — текст и видео берутся только из них
+    const vid = fromBlocks ? firstVideo(blocks) : video;
+    const err = bl.err ?? (!KINDS.includes(kind) ? 'kind' : !goodLink(link) ? 'link' : !goodVideo(vid) ? 'video' : !(day >= 1 && day <= 60) ? 'day' : null);
     return {
-      err, kind, link, video, day, area,
+      err, kind, link, video: vid, day, area, blocks,
       title_ru: b.title_ru !== undefined ? str(b.title_ru, 300).trim() : base?.title_ru ?? '', title_uz: b.title_uz !== undefined ? str(b.title_uz, 300).trim() : base?.title_uz ?? '',
-      body_ru: b.body_ru !== undefined ? str(b.body_ru) : base?.body_ru ?? '', body_uz: b.body_uz !== undefined ? str(b.body_uz) : base?.body_uz ?? '',
+      body_ru: fromBlocks ? blocksText(blocks, 'ru') : b.body_ru !== undefined ? str(b.body_ru) : base?.body_ru ?? '',
+      body_uz: fromBlocks ? blocksText(blocks, 'uz') : b.body_uz !== undefined ? str(b.body_uz) : base?.body_uz ?? '',
       quiz: b.quiz !== undefined ? cleanQuiz(b.quiz) : base?.quiz ?? [], open_q: b.open_q !== undefined ? cleanOpen(b.open_q) : base?.open_q ?? [],
       pass: b.pass_score !== undefined ? Math.min(100, Math.max(1, num(b.pass_score) || 70)) : base?.pass_score ?? 70,
       // вопросов в одной попытке: пусто — по правилу (все, в большом тесте 8)
@@ -1065,31 +1118,36 @@ export async function trainingRoutes(app: FastifyInstance) {
   };
   app.post(`${A}/courses/:id/lessons`, adm, async (req, reply) => {
     const cid = num((req.params as any).id);
-    if (!(await q('SELECT 1 FROM courses WHERE id=$1', [cid])).rows.length) return reply.code(404).send({ error: 'not_found' });
-    const f = lessonFields((req.body ?? {}) as any);
+    if (!(await editableCourse(req, reply, cid))) return;
+    const b = (req.body ?? {}) as any;
+    const f = lessonFields(b, undefined, await courseFileSet(cid, fileIdsOf(b.blocks)));
     if (f.err || !f.title_ru) return reply.code(400).send({ error: f.err ?? 'title' });
     const sort = (await q('SELECT COALESCE(max(sort),0)+1 AS s FROM lessons WHERE course_id=$1 AND day=$2', [cid, f.day])).rows[0].s;
     const l = (await q(
-      `INSERT INTO lessons(course_id,day,sort,kind,area,title_ru,title_uz,body_ru,body_uz,video_url,link,quiz,open_q,pass_score,active,ask) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
-      [cid, f.day, sort, f.kind, f.area, f.title_ru, f.title_uz, f.body_ru, f.body_uz, f.video, f.link, JSON.stringify(f.quiz), JSON.stringify(f.open_q), f.pass, f.active, f.ask])).rows[0];
+      `INSERT INTO lessons(course_id,day,sort,kind,area,title_ru,title_uz,body_ru,body_uz,video_url,link,quiz,open_q,pass_score,active,ask,blocks) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+      [cid, f.day, sort, f.kind, f.area, f.title_ru, f.title_uz, f.body_ru, f.body_uz, f.video, f.link, JSON.stringify(f.quiz), JSON.stringify(f.open_q), f.pass, f.active, f.ask, JSON.stringify(f.blocks)])).rows[0];
     await audit(req, 'training_lesson_add', String(l.id));
     return { lesson: l };
   });
   app.patch(`${A}/lessons/:id`, adm, async (req, reply) => {
     const id = num((req.params as any).id), base = (await q('SELECT * FROM lessons WHERE id=$1', [id])).rows[0];
     if (!base) return reply.code(404).send({ error: 'not_found' });
-    const b = (req.body ?? {}) as any, f = lessonFields(b, base);
+    if (!(await editableCourse(req, reply, base.course_id))) return;
+    const b = (req.body ?? {}) as any, f = lessonFields(b, base, await courseFileSet(base.course_id, fileIdsOf(b.blocks)));
     if (f.err || !f.title_ru) return reply.code(400).send({ error: f.err ?? 'title' });
     let sort = base.sort;
     if (f.day !== base.day && b.sort === undefined) sort = (await q('SELECT COALESCE(max(sort),0)+1 AS s FROM lessons WHERE course_id=$1 AND day=$2', [base.course_id, f.day])).rows[0].s;
     if (b.sort !== undefined && num(b.sort) >= 0) sort = num(b.sort);
-    await q(`UPDATE lessons SET day=$2,sort=$3,kind=$4,area=$5,title_ru=$6,title_uz=$7,body_ru=$8,body_uz=$9,video_url=$10,link=$11,quiz=$12,open_q=$13,pass_score=$14,active=$15,ask=$16 WHERE id=$1`,
-      [id, f.day, sort, f.kind, f.area, f.title_ru, f.title_uz, f.body_ru, f.body_uz, f.video, f.link, JSON.stringify(f.quiz), JSON.stringify(f.open_q), f.pass, f.active, f.ask]);
+    await q(`UPDATE lessons SET day=$2,sort=$3,kind=$4,area=$5,title_ru=$6,title_uz=$7,body_ru=$8,body_uz=$9,video_url=$10,link=$11,quiz=$12,open_q=$13,pass_score=$14,active=$15,ask=$16,blocks=$17 WHERE id=$1`,
+      [id, f.day, sort, f.kind, f.area, f.title_ru, f.title_uz, f.body_ru, f.body_uz, f.video, f.link, JSON.stringify(f.quiz), JSON.stringify(f.open_q), f.pass, f.active, f.ask, JSON.stringify(f.blocks)]);
     await audit(req, 'training_lesson_edit', String(id));
     return { ok: true };
   });
   app.delete(`${A}/lessons/:id`, adm, async (req, reply) => {
     const id = num((req.params as any).id);
+    const l = (await q('SELECT course_id FROM lessons WHERE id=$1', [id])).rows[0];
+    if (!l) return reply.code(404).send({ error: 'not_found' });
+    if (!(await editableCourse(req, reply, l.course_id))) return;
     const r = await q('DELETE FROM lessons WHERE id=$1', [id]);
     if (!r.rowCount) return reply.code(404).send({ error: 'not_found' });
     await audit(req, 'training_lesson_del', String(id));
@@ -1099,6 +1157,7 @@ export async function trainingRoutes(app: FastifyInstance) {
     const id = num((req.params as any).id), dir = (req.body as any)?.dir === 'up' ? -1 : 1;
     const l = (await q('SELECT course_id,day FROM lessons WHERE id=$1', [id])).rows[0];
     if (!l) return reply.code(404).send({ error: 'not_found' });
+    if (!(await editableCourse(req, reply, l.course_id))) return;
     const ids: number[] = (await q('SELECT id FROM lessons WHERE course_id=$1 AND day=$2 ORDER BY sort,id', [l.course_id, l.day])).rows.map((x) => x.id);
     const at = ids.indexOf(id), to = at + dir;
     if (to < 0 || to >= ids.length) return { ok: true, moved: false };

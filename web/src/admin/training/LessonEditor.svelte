@@ -14,15 +14,16 @@
   // Урок курса: текст, видео, ссылка, вопросы теста и вопросы «своими словами». Шаги 3 «Программа» и 4 «Проверка» конструктора.
   import { api, ApiError } from '../../lib/api';
   import Modal from '../../components/Modal.svelte';
+  import BlockEditor, { fromEdit, isYoutube, legacyBlocks, toEdit } from './BlockEditor.svelte';
 
   let { lesson, day = 1, courseId, onclose, onsaved }: { lesson: any | null; day?: number; courseId: number; onclose: () => void; onsaved: () => void } = $props();
   const lines = (t: string) => t.split('\n').map((s) => s.trim()).filter(Boolean);
 
   const init = (l: any | null) => l ? {
-    id: l.id, day: l.day, kind: l.kind, area: l.area ?? '', title_ru: l.title_ru, title_uz: l.title_uz, body_ru: l.body_ru, body_uz: l.body_uz, video_url: l.video_url, link: l.link, pass_score: l.pass_score, ask: l.ask ?? '', active: l.active,
+    id: l.id, day: l.day, blocks: toEdit(l.blocks?.length ? l.blocks : legacyBlocks(l)), kind: l.kind, area: l.area ?? '', title_ru: l.title_ru, title_uz: l.title_uz, body_ru: l.body_ru, body_uz: l.body_uz, video_url: l.video_url, link: l.link, pass_score: l.pass_score, ask: l.ask ?? '', active: l.active,
     quiz: (l.quiz ?? []).map((q: any) => ({ q_ru: q.q_ru, q_uz: q.q_uz ?? '', o_ru: (q.o_ru ?? []).join('\n'), o_uz: (q.o_uz ?? []).join('\n'), a: q.a, e_ru: q.e_ru ?? '', e_uz: q.e_uz ?? '' })),
     open_q: (l.open_q ?? []).map((o: any) => ({ q_ru: o.q_ru, q_uz: o.q_uz ?? '', crit: critToText(o.crit), model_ru: o.model_ru ?? '', model_uz: o.model_uz ?? '' })),
-  } : { id: 0, day, kind: 'read', area: '', title_ru: '', title_uz: '', body_ru: '', body_uz: '', video_url: '', link: '', pass_score: 70, ask: '', active: true, quiz: [], open_q: [] };
+  } : { id: 0, day, blocks: [{ t: 'text', ru: '', uz: '' }], kind: 'read', area: '', title_ru: '', title_uz: '', body_ru: '', body_uz: '', video_url: '', link: '', pass_score: 70, ask: '', active: true, quiz: [], open_q: [] };
   // svelte-ignore state_referenced_locally
   let ed: any = $state(init(lesson));
   let err = $state(''), busy = $state(false);
@@ -31,9 +32,11 @@
   async function save() {
     if (!ed.title_ru.trim()) { err = 'Укажите название (RU)'; return; }
     for (const q of ed.quiz) if (lines(q.o_ru).length < 2) { err = 'В каждом вопросе нужно минимум 2 варианта (по одному в строке)'; return; }
+    if (ed.blocks.some((b: any) => b.t === 'video' && b.url.trim() && !isYoutube(b.url))) { err = 'Видео — только ссылкой на YouTube'; return; }
+    if (ed.blocks.some((b: any) => b.t === 'check' && (b.q_ru.trim() || b.o_ru.trim()) && (!b.q_ru.trim() || lines(b.o_ru).length < 2))) { err = '«Проверь себя»: нужен вопрос и минимум 2 варианта'; return; }
     busy = true; err = '';
     const body = {
-      day: Number(ed.day), kind: ed.kind, area: ed.area, title_ru: ed.title_ru, title_uz: ed.title_uz, body_ru: ed.body_ru, body_uz: ed.body_uz, video_url: ed.video_url.trim(), link: ed.link.trim(),
+      day: Number(ed.day), kind: ed.kind, area: ed.area, title_ru: ed.title_ru, title_uz: ed.title_uz, blocks: fromEdit(ed.blocks), link: ed.link.trim(),
       pass_score: Number(ed.pass_score), ask: ed.ask === '' || ed.ask == null ? null : Number(ed.ask), active: ed.active,
       quiz: ed.quiz.map((q: any) => ({ q_ru: q.q_ru, q_uz: q.q_uz, o_ru: lines(q.o_ru), o_uz: lines(q.o_uz), a: Number(q.a), e_ru: q.e_ru, e_uz: q.e_uz })),
       open_q: ed.open_q.map((o: any) => ({ q_ru: o.q_ru, q_uz: o.q_uz, crit: textToCrit(o.crit), model_ru: o.model_ru, model_uz: o.model_uz })),
@@ -43,7 +46,7 @@
       onsaved();
     } catch (e) {
       const c = e instanceof ApiError ? e.code : '';
-      err = c === 'link' ? 'Ссылка должна начинаться с #/ (раздел портала) или http(s)://' : c === 'video' ? 'Ссылка на видео должна начинаться с http(s)://' : c === 'day' ? 'День — число от 1 до 60' : 'Не удалось сохранить';
+      err = c === 'link' ? 'Ссылка должна начинаться с #/ (раздел портала) или http(s)://' : c === 'video' ? 'Видео — только ссылкой на YouTube' : c === 'check' ? '«Проверь себя»: нужен вопрос и минимум 2 варианта' : c === 'file' ? 'Файл не найден — загрузите его заново' : c === 'too_many' ? 'Слишком много блоков (до 60)' : c === 'day' ? 'День — число от 1 до 60' : 'Не удалось сохранить';
     } finally { busy = false; }
   }
   const addQ = () => ed.quiz.push({ q_ru: '', q_uz: '', o_ru: '', o_uz: '', a: 0, e_ru: '', e_uz: '' });
@@ -59,15 +62,14 @@
     <label class="chk f u-53cf909"><input type="checkbox" bind:checked={ed.active} /> Показывать сотрудникам</label>
     <label class="f">Название (RU)<input bind:value={ed.title_ru} /></label>
     <label class="f">Название (UZ)<input bind:value={ed.title_uz} /></label>
-    <label class="f wide">Текст урока (RU) — простой markdown: ## заголовок, - список, **жирный**, &gt; цитата<textarea rows="9" bind:value={ed.body_ru}></textarea></label>
-    <label class="f wide">Текст урока (UZ, латиница)<textarea rows="9" bind:value={ed.body_uz}></textarea></label>
-    <label class="f">Видео (ссылка YouTube)<input bind:value={ed.video_url} placeholder="https://youtu.be/…" /></label>
     <label class="f">Ссылка на материал (#/assist/p/crm или https://…)<input bind:value={ed.link} placeholder="#/assist/p/crm" /></label>
     {#if isTest}
       <label class="f">Проходной балл, %<input type="number" min="1" max="100" bind:value={ed.pass_score} /></label>
       <label class="f">Вопросов в попытке (пусто — по правилу)<input type="number" min="1" max="60" bind:value={ed.ask} placeholder={String(ed.quiz.length || '')} /></label>
     {/if}
   </div>
+
+  <section class="trb-blocks-ed"><BlockEditor bind:blocks={ed.blocks} {courseId} /></section>
 
   <h3 class="u-f4e719a">Вопросы теста ({ed.quiz.length})</h3>
   <p class="muted xs">Варианты — по одному в строке; сотруднику они показываются в перемешанном порядке. Пояснение видно, когда тест сдан. Для «Теста» и «Экзамена» нужен минимум один вопрос; если вопросов больше, чем в попытке, при пересдаче вопрос с ошибкой заменяется другим.</p>
