@@ -84,7 +84,7 @@ test('план по умолчанию засеян, ensureTraining идемпо
   assert.ok(l1 >= 28, `уроков ${l1}`);
   assert.ok(s1 >= 12, `сценариев ${s1}`);
   const days = (await pool.query('SELECT count(DISTINCT day)::int n FROM lessons')).rows[0].n;
-  assert.equal(days, 10);
+  assert.equal(days, 7);
   const bad = (await pool.query(`SELECT count(*)::int n FROM lessons WHERE kind IN ('quiz','exam') AND (jsonb_array_length(quiz)<3)`)).rows[0].n;
   assert.equal(bad, 0, 'в тестовых уроках минимум 3 вопроса');
   assert.equal((await pool.query(`SELECT count(*)::int n FROM lessons WHERE video_url<>''`)).rows[0].n, 0, 'video_url пуст');
@@ -97,7 +97,7 @@ test('новичок автоматически записывается на к
   assert.equal(r.statusCode, 200);
   const j = r.json();
   assert.equal(j.enrolled, true);
-  assert.equal(j.days.length, 10);
+  assert.equal(j.days.length, 7);
   assert.equal(j.progress.pct, 0);
   assert.equal(j.progress.day, 1);
   assert.equal(j.ai, false);
@@ -422,16 +422,16 @@ test('админка: права и CRUD уроков, перестановка,
   assert.equal(crt.statusCode, 200);
   const l = crt.json().lesson;
   assert.equal(l.quiz.length, 1, 'некорректный вопрос отброшен');
-  assert.equal(l.sort, 4, 'в конец дня 3');
+  assert.equal(l.sort, 7, 'в конец дня 3');
   assert.equal((await send(hr, 'POST', `/api/admin/training/courses/${cid}/lessons`, { title_ru: 'x', link: 'javascript:alert(1)' })).statusCode, 400);
   assert.equal((await send(hr, 'POST', `/api/admin/training/courses/${cid}/lessons`, { title_ru: 'x', video_url: 'ftp://x' })).statusCode, 400);
   assert.equal((await send(hr, 'POST', `/api/admin/training/courses/${cid}/lessons`, { title_ru: 'x', kind: 'nope' })).statusCode, 400);
 
   assert.equal((await send(hr, 'PATCH', `/api/admin/training/lessons/${l.id}`, { title_ru: 'Мой тест 2', day: 4 })).statusCode, 200);
   const moved = (await pool.query('SELECT day,sort,title_ru FROM lessons WHERE id=$1', [l.id])).rows[0];
-  assert.equal(moved.day, 4); assert.equal(moved.title_ru, 'Мой тест 2'); assert.equal(moved.sort, 4);
+  assert.equal(moved.day, 4); assert.equal(moved.title_ru, 'Мой тест 2'); assert.equal(moved.sort, 5);
   assert.equal((await send(hr, 'POST', `/api/admin/training/lessons/${l.id}/move`, { dir: 'up' })).json().moved, true);
-  assert.equal((await pool.query('SELECT sort FROM lessons WHERE id=$1', [l.id])).rows[0].sort, 3);
+  assert.equal((await pool.query('SELECT sort FROM lessons WHERE id=$1', [l.id])).rows[0].sort, 4);
   const list = (await get(hr, `/api/admin/training/courses/${cid}/lessons`)).json().lessons;
   assert.ok(list.find((x: any) => x.id === l.id).quiz[0].a === 1, 'админ видит ответы');
   // новичку урок дня 4 откроется по порядку — после прошлых дней; автор/HR (не записан) видит его сразу
