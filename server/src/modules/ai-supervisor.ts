@@ -28,7 +28,7 @@ function builtIn(sc: SvScenario, answer: string, lang: 'ru' | 'uz') {
 }
 
 export async function aiSupervisorRoutes(app: FastifyInstance) {
-  const sv = { preHandler: requireLead('hr') };
+  const sv = { preHandler: requireLead('admin') };
   const sc = (id: string) => SV_SCENARIOS.find((s) => s.id === id);
 
   app.get('/api/sv/overview', sv, async (req) => {

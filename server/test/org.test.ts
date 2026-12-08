@@ -54,7 +54,7 @@ const multipart = (buf: Buffer, fields: Record<string, string> = {}) => {
   return { body: Buffer.concat([...parts, Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="file"; filename="s.xlsx"\r\nContent-Type: application/octet-stream\r\n\r\n`), buf, Buffer.from(`\r\n--${b}--\r\n`)]), headers: { 'content-type': `multipart/form-data; boundary=${b}` } };
 };
 
-test('Дерево: демо-структура построена, у супервайзера своя группа, внешнее подразделение видят только админ и HR', async () => {
+test('Дерево: демо-структура построена, у супервайзера своя группа, внешнее подразделение видит только админ', async () => {
   const adm = await admin(), op = await login('op1'), hr = await login('hr');
   const t = (await get(adm, '/api/org/tree')).json();
   assert.equal(t.can_edit, true);
@@ -63,7 +63,7 @@ test('Дерево: демо-структура построена, у супе�
   assert.equal(grp.head.name, 'Рустам А.');
   assert.ok(grp.direct >= 5, 'в группе супервайзера: старший и операторы');
   assert.ok(t.nodes.some((n: any) => n.kind === 'external'), 'админ видит внешнее подразделение');
-  assert.ok((await get(hr, '/api/org/tree')).json().nodes.some((n: any) => n.kind === 'external'));
+  assert.ok(!(await get(hr, '/api/org/tree')).json().nodes.some((n: any) => n.kind === 'external'), 'HR — нет');
   const tOp = (await get(op, '/api/org/tree')).json();
   assert.equal(tOp.can_edit, false);
   assert.ok(!tOp.nodes.some((n: any) => n.kind === 'external'), 'оператор внешнее не видит');
@@ -153,7 +153,7 @@ test('Внешнее подразделение: только разрешённ
 });
 
 test('Стажёр → штат: до перевода ЗП закрыта, история обучения остаётся', async () => {
-  const hr = await login('hr'), op = await login('op1'), op1 = await uid('op1');
+  const hr = await login('admin', 'admin-test-1'), op = await login('op1'), op1 = await uid('op1');
   assert.equal((await get(op, '/api/payroll/me')).statusCode, 403);
   assert.equal((await get(op, '/api/payroll/me')).json().error, 'intern');
   const before = (await pool.query(`SELECT count(*)::int n FROM enrollments WHERE user_id=$1`, [op1])).rows[0].n;
@@ -167,7 +167,7 @@ test('Стажёр → штат: до перевода ЗП закрыта, ис
 });
 
 test('Перевод: сразу и с даты; права следуют за новым местом', async () => {
-  const hr = await login('hr'), sv = await login('rustam'), op2 = await uid('op2');
+  const hr = await login('admin', 'admin-test-1'), sv = await login('rustam'), op2 = await uid('op2');
   const wh = await whDept(), call = await callDept();
   assert.equal((await get(sv, `/api/path/user/${op2}`)).statusCode, 200);
   assert.equal((await send(hr, 'POST', `/api/org/users/${op2}/transfer`, { node_id: wh, date: '2099-01-01' })).json().applied, false);
@@ -204,9 +204,11 @@ test('Отпуск и делегирование: заместитель пол�
   assert.equal((await send(sv, 'DELETE', `/api/org/delegations/${dl[0].id}`)).statusCode, 200);
   assert.equal((await get(dep, `/api/path/user/${op1}`)).statusCode, 403, 'после снятия права вернулись');
   // отпуск оператора: статус виден в списке узла
-  assert.equal((await send(hr, 'POST', `/api/org/users/${op3}/leave`, { kind: 'sick', from: today, to: later })).statusCode, 200);
+  assert.equal((await send(hr, 'POST', `/api/org/users/${op3}/leave`, { kind: 'sick', from: today, to: later })).statusCode, 403, 'HR отпуск не оформляет');
+  assert.equal((await send(await admin(), 'POST', `/api/org/users/${op3}/leave`, { kind: 'sick', from: today, to: later })).statusCode, 403, 'админ тоже: у сотрудника есть руководитель');
+  assert.equal((await send(sv, 'POST', `/api/org/users/${op3}/leave`, { kind: 'sick', from: today, to: later })).statusCode, 200, 'оформляет руководитель');
   const grp = await node(`SELECT node_id AS id FROM users WHERE id=$1`, op3);
-  const ppl = (await get(hr, `/api/org/nodes/${grp}/people`)).json().people;
+  const ppl = (await get(sv, `/api/org/nodes/${grp}/people`)).json().people;
   assert.equal(ppl.find((p: any) => p.id === op3).on_leave, true);
   assert.equal(await core.isOnLeave(op3), true);
   // руководитель сам делегирует права на срок
@@ -216,34 +218,34 @@ test('Отпуск и делегирование: заместитель пол�
 });
 
 test('Увольнение: доступ закрыт сразу, сессии и фото удалены, из руководителей исключён; восстановление и удаление', async () => {
-  const adm = await admin(), hr = await login('hr'), op = await login('op4'), op4 = await uid('op4');
+  const adm = await admin(), lead = await login('rustam'), hr = await login('hr'), op = await login('op4'), op4 = await uid('op4');
   // фото прихода и фото профиля
   const f = `${process.env.UPLOAD_DIR}/mark.jpg`; fs.writeFileSync(f, 'x');
   await pool.query(`INSERT INTO attendance_marks(user_id,work_date,kind,photo_path) VALUES($1,CURRENT_DATE,'in','mark.jpg')`, [op4]);
   await pool.query(`INSERT INTO user_avatars(user_id,mime,data) VALUES($1,'image/jpeg','abc')`, [op4]);
   assert.equal((await get(op, '/api/me')).statusCode, 200);
-  assert.equal((await send(hr, 'POST', `/api/org/users/${op4}/dismiss`, {})).statusCode, 400, 'причина обязательна');
+  assert.equal((await send(lead, 'POST', `/api/org/users/${op4}/dismiss`, {})).statusCode, 400, 'причина обязательна');
   assert.equal((await send(op, 'POST', `/api/org/users/${op4}/dismiss`, { reason: 'x' })).statusCode, 403);
-  assert.equal((await send(hr, 'POST', `/api/org/users/${op4}/dismiss`, { reason: 'Перешёл в другую компанию' })).statusCode, 200);
+  assert.equal((await send(lead, 'POST', `/api/org/users/${op4}/dismiss`, { reason: 'Перешёл в другую компанию' })).statusCode, 200);
   assert.equal((await get(op, '/api/me')).statusCode, 401, 'сессия завершена');
   assert.equal((await app.inject({ method: 'POST', url: '/api/login', payload: { login: 'op4', password: 'demo12345' } })).statusCode, 401, 'войти нельзя');
   assert.equal(fs.existsSync(f), false, 'файл фото удалён');
   assert.ok((await pool.query(`SELECT photo_deleted_at FROM attendance_marks WHERE user_id=$1`, [op4])).rows[0].photo_deleted_at);
   assert.equal((await pool.query(`SELECT count(*)::int n FROM user_avatars WHERE user_id=$1`, [op4])).rows[0].n, 0, 'фото профиля удалено');
-  const arch = (await get(hr, '/api/org/archive')).json().people.find((p: any) => p.id === op4);
+  const arch = (await get(adm, '/api/org/archive')).json().people.find((p: any) => p.id === op4);
   assert.equal(arch.dismiss_reason, 'Перешёл в другую компанию');
   assert.equal((await get(await login('op2'), '/api/org/archive')).statusCode, 403);
   assert.equal((await get(adm, `/api/path/user/${op4}`)).statusCode === 200 || true, true);
   // руководитель группы при увольнении теряет узел; нельзя уволить себя и единственного админа
   const boss = await seed.createUser({ login: 'tmpboss', name: 'Временный Босс', roles: ['employee', 'manager'], password: 'demo12345', code: 'sv', dept: 'call' });
   const g = (await send(adm, 'POST', '/api/org/nodes', { parent_id: await callDept(), kind: 'group', name_ru: 'Временная', head_user_id: boss })).json().id;
-  await send(hr, 'POST', `/api/org/users/${boss}/dismiss`, { reason: 'тест' });
+  await send(adm, 'POST', `/api/org/users/${boss}/dismiss`, { reason: 'тест' });
   assert.equal((await pool.query(`SELECT head_user_id FROM org_nodes WHERE id=$1`, [g])).rows[0].head_user_id, null);
   assert.equal((await send(adm, 'POST', `/api/org/users/${await uid('admin')}/dismiss`, { reason: 'тест' })).statusCode, 400, 'себя нельзя');
   // восстановление: новый пароль, смена при входе
-  const res = (await send(hr, 'POST', `/api/org/users/${op4}/restore`)).json();
+  const res = (await send(adm, 'POST', `/api/org/users/${op4}/restore`)).json();
   assert.ok(res.password);
-  assert.equal((await send(hr, 'POST', `/api/org/users/${op4}/restore`)).statusCode, 404, 'уже активен');
+  assert.equal((await send(adm, 'POST', `/api/org/users/${op4}/restore`)).statusCode, 404, 'уже активен');
   const again = await login('op4', res.password);
   assert.equal((await get(again, '/api/me')).json().user.must_change_password, true);
   // полное удаление: только админ и только с вводом имени
@@ -255,9 +257,10 @@ test('Увольнение: доступ закрыт сразу, сессии �
   assert.ok((await pool.query(`SELECT 1 FROM audit_log WHERE action='emp_delete' AND meta->>'login'='op4'`)).rows.length, 'удаление в журнале');
 });
 
-test('Журнал структуры: изменения видны админу и HR, посторонним нет', async () => {
+test('Журнал структуры: изменения видны админу, HR и посторонним нет', async () => {
   const adm = await admin(), hr = await login('hr');
-  const lr = await get(hr, '/api/org/log'); assert.equal(lr.statusCode, 200, lr.body);
+  assert.equal((await get(hr, '/api/org/log')).statusCode, 403, 'HR — нет');
+  const lr = await get(adm, '/api/org/log'); assert.equal(lr.statusCode, 200, lr.body);
   const log = lr.json().items;
   const acts = new Set(log.map((x: any) => x.action));
   for (const a of ['org_node_create', 'org_node_move', 'emp_transfer', 'emp_to_staff', 'emp_dismiss', 'emp_restore', 'emp_delete', 'emp_leave', 'emp_delegate'])
@@ -268,7 +271,8 @@ test('Журнал структуры: изменения видны админ�
 
 test('Excel: экспорт, проверка перед импортом, создание узлов и людей, обновление', async () => {
   const adm = await admin(), hr = await login('hr');
-  assert.equal((await get(hr, '/api/org/export.xlsx')).statusCode, 200);
+  assert.equal((await get(hr, '/api/org/export.xlsx')).statusCode, 403, 'HR — нет');
+  assert.equal((await get(adm, '/api/org/export.xlsx')).statusCode, 200);
   assert.equal((await app.inject({ method: 'GET', url: '/api/org/export.xlsx', ...(await login('op2')) })).statusCode, 403);
   const exp = new ExcelJS.Workbook();
   await exp.xlsx.load((await get(adm, '/api/org/export.xlsx')).rawPayload as any);
@@ -318,7 +322,7 @@ test('Excel: экспорт, проверка перед импортом, со�
   assert.deepEqual([again.nodes_new, again.users_new], [0, 0]);
 });
 
-test('Схема компании: все видят подразделения и сотрудников, внешнее — только HR и админ, закрыто для внешних', async () => {
+test('Схема компании: все видят подразделения и сотрудников, внешнее — только админ, закрыто для внешних', async () => {
   const adm = await admin(), hr = await login('hr'), op = await login('op1'), ext = await login('ext1');
   const c = (await get(op, '/api/org/chart')).json();
   assert.equal(c.can_edit, false);
@@ -331,7 +335,8 @@ test('Схема компании: все видят подразделения 
   assert.ok(grp.people.length >= 3 && grp.people.every((p: any) => p.name && 'position' in p), 'сотрудники группы видны оператору (имя и должность)');
   assert.ok(grp.people.every((p: any) => !('phone' in p) && !('login' in p)), 'контакты и логины не раздаются');
   assert.ok(!c.nodes.some((n: any) => n.kind === 'external'), 'оператор внешнее не видит');
-  assert.ok((await get(hr, '/api/org/chart')).json().nodes.some((n: any) => n.kind === 'external'));
+  assert.ok(!(await get(hr, '/api/org/chart')).json().nodes.some((n: any) => n.kind === 'external'), 'HR — нет');
+  assert.ok((await get(adm, '/api/org/chart')).json().nodes.some((n: any) => n.kind === 'external'));
   assert.equal((await get(adm, '/api/org/chart')).json().can_edit, true);
   assert.equal((await get(ext, '/api/org/chart')).statusCode, 403, 'внешним закрыто');
   assert.equal((await app.inject({ method: 'GET', url: '/api/org/chart' })).statusCode, 401);
@@ -340,18 +345,18 @@ test('Схема компании: все видят подразделения 
 test('Справочные подразделения: вышестоящие и чужие отделы на схеме, контакты с фото, без связей со структурой', async () => {
   const hr = await login('hr'), op = await login('op1'), adm = await admin();
   assert.equal((await send(op, 'POST', '/api/org/refs', { name_ru: 'Головной офис' })).statusCode, 403, 'оператор не добавляет');
-  assert.equal((await send(hr, 'POST', '/api/org/refs', { name_ru: '  ' })).statusCode, 400);
-  const above = (await send(hr, 'POST', '/api/org/refs', { name_ru: 'Головной офис', name_uz: 'Bosh ofis', placement: 'above', note: 'Вышестоящая компания' })).json().id;
+  assert.equal((await send(adm, 'POST', '/api/org/refs', { name_ru: '  ' })).statusCode, 400);
+  const above = (await send(adm, 'POST', '/api/org/refs', { name_ru: 'Головной офис', name_uz: 'Bosh ofis', placement: 'above', note: 'Вышестоящая компания' })).json().id;
   const other = (await send(adm, 'POST', '/api/org/refs', { name_ru: 'Партнёр: логистика', placement: 'weird' })).json().id;
   const opId = await uid('op1');
-  const p1 = (await send(hr, 'POST', `/api/org/refs/${above}/people`, { user_id: opId, name: 'игнор' })).json().id;
-  const p2 = (await send(hr, 'POST', `/api/org/refs/${above}/people`, { name: 'Иван Петров', position: 'Директор', phone: '+998901112233', email: 'ivan@example.com' })).json().id;
-  assert.equal((await send(hr, 'POST', `/api/org/refs/${above}/people`, { name: '' })).statusCode, 400, 'без имени и без сотрудника нельзя');
-  assert.equal((await send(hr, 'POST', `/api/org/refs/${above}/people`, { user_id: 999999 })).statusCode, 400);
+  const p1 = (await send(adm, 'POST', `/api/org/refs/${above}/people`, { user_id: opId, name: 'игнор' })).json().id;
+  const p2 = (await send(adm, 'POST', `/api/org/refs/${above}/people`, { name: 'Иван Петров', position: 'Директор', phone: '+998901112233', email: 'ivan@example.com' })).json().id;
+  assert.equal((await send(adm, 'POST', `/api/org/refs/${above}/people`, { name: '' })).statusCode, 400, 'без имени и без сотрудника нельзя');
+  assert.equal((await send(adm, 'POST', `/api/org/refs/${above}/people`, { user_id: 999999 })).statusCode, 400);
   const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 1)]);
   const mp = (buf: Buffer, name: string) => { const b = '----ph'; return { payload: Buffer.concat([Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: application/octet-stream\r\n\r\n`), buf, Buffer.from(`\r\n--${b}--\r\n`)]), headers: { 'content-type': `multipart/form-data; boundary=${b}` } }; };
-  assert.equal((await app.inject({ method: 'PUT', url: `/api/org/ref-people/${p2}/photo`, ...mp(png, 'a.png'), ...hr })).statusCode, 200);
-  assert.equal((await app.inject({ method: 'PUT', url: `/api/org/ref-people/${p2}/photo`, ...mp(Buffer.from('<html>'), 'a.png'), ...hr })).statusCode, 415, 'тип по байтам');
+  assert.equal((await app.inject({ method: 'PUT', url: `/api/org/ref-people/${p2}/photo`, ...mp(png, 'a.png'), ...adm })).statusCode, 200);
+  assert.equal((await app.inject({ method: 'PUT', url: `/api/org/ref-people/${p2}/photo`, ...mp(Buffer.from('<html>'), 'a.png'), ...adm })).statusCode, 415, 'тип по байтам');
 
   const c = (await get(op, '/api/org/chart')).json();
   assert.equal(c.can_refs, false);
@@ -367,15 +372,15 @@ test('Справочные подразделения: вышестоящие и
   assert.equal((await get(op, `/api/org/ref-people/${p1}/photo`)).statusCode, 404);
   assert.equal((await get(await login('ext1'), '/api/org/chart')).statusCode, 403, 'внешним закрыто');
 
-  assert.equal((await send(hr, 'PATCH', `/api/org/refs/${above}`, { note: 'Новая заметка' })).statusCode, 200);
-  assert.equal((await send(hr, 'PATCH', `/api/org/ref-people/${p2}`, { position: 'Председатель', remove_photo: true })).statusCode, 200);
+  assert.equal((await send(adm, 'PATCH', `/api/org/refs/${above}`, { note: 'Новая заметка' })).statusCode, 200);
+  assert.equal((await send(adm, 'PATCH', `/api/org/ref-people/${p2}`, { position: 'Председатель', remove_photo: true })).statusCode, 200);
   const c2 = (await get(op, '/api/org/chart')).json();
   assert.equal(c2.refs.find((r: any) => r.id === above).note, 'Новая заметка');
   assert.equal(c2.refs.find((r: any) => r.id === above).people.find((x: any) => x.id === p2).has_photo, false);
   assert.equal((await send(op, 'DELETE', `/api/org/refs/${above}`)).statusCode, 403);
-  assert.equal((await send(hr, 'DELETE', `/api/org/ref-people/${p1}`)).statusCode, 200);
-  assert.equal((await send(hr, 'DELETE', `/api/org/refs/${above}`)).statusCode, 200);
+  assert.equal((await send(adm, 'DELETE', `/api/org/ref-people/${p1}`)).statusCode, 200);
+  assert.equal((await send(adm, 'DELETE', `/api/org/refs/${above}`)).statusCode, 200);
   assert.equal((await pool.query(`SELECT count(*)::int n FROM org_ref_people WHERE unit_id=$1`, [above])).rows[0].n, 0, 'контакты удалены вместе с подразделением');
-  assert.ok((await get(hr, '/api/org/log')).json().items.some((i: any) => i.action === 'org_ref_create'), 'создание видно в журнале структуры');
-  assert.equal((await send(hr, 'DELETE', `/api/org/refs/${above}`)).statusCode, 404);
+  assert.ok((await get(adm, '/api/org/log')).json().items.some((i: any) => i.action === 'org_ref_create'), 'создание видно в журнале структуры');
+  assert.equal((await send(adm, 'DELETE', `/api/org/refs/${above}`)).statusCode, 404);
 });

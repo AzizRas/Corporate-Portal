@@ -1052,7 +1052,7 @@
   const mine = (m: any) => m.user_id === app.user!.id;
   // 2582, 12,4K, 1,2M — как счётчик просмотров в Telegram
   const shortN = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M` : n >= 1e4 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, '')}K` : String(n));
-  const canDel = (m: any) => mine(m) || cur?.kind === 'dm' || (cur?.kind === 'group' ? canMod : app.user!.roles.some((r) => r === 'admin' || r === 'hr') && cur?.kind !== 'dm');
+  const canDel = (m: any) => mine(m) || cur?.kind === 'dm' || (cur?.kind === 'group' ? canMod : app.user!.roles.includes('admin') && cur?.kind !== 'dm');
   // закрепить для себя может любой; «для всех» решается в вопросе
   const canPin = (m: any) => !m.system && m.id > 0;
   const dayKey = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date(iso));

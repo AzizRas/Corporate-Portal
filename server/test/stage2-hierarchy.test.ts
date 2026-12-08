@@ -110,6 +110,7 @@ test('B6: результат психологического теста вид�
   assert.equal((await get(await login('hr'), `/api/tests/results/${r1.id}`)).statusCode, 403, 'но не HR');
   const paei = (await pool.query(`SELECT config FROM tests WHERE slug='paei'`)).rows[0].config;
   const r2 = (await send(w, 'POST', '/api/tests/paei/submit', { answers: paei.questions.map(() => 0), share: 'lead_hr' })).json();
-  assert.equal((await get(await login('hr'), `/api/tests/results/${r2.id}`)).statusCode, 200, 'HR видит с согласием «и HR»');
+  assert.equal((await get(await login('hr'), `/api/tests/results/${r2.id}`)).statusCode, 403, 'HR результаты тестов не видит');
+  assert.equal((await get(await login('admin', 'admin-test-1'), `/api/tests/results/${r2.id}`)).statusCode, 200, 'с согласием «руководитель и администратор» — админ видит');
   assert.equal((await app.inject({ method: 'PATCH', url: `/api/tests/results/${r2.id}/share`, payload: { share: 'self' }, ...(await login('w2')) })).statusCode, 404, 'чужой результат не переключить');
 });

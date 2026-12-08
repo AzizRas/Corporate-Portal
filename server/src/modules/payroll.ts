@@ -134,7 +134,7 @@ export async function parsePayroll(buf: Buffer) {
 export async function payrollRoutes(app: FastifyInstance) {
   const acc = { preHandler: requireRole('accountant', 'admin') };
 
-  app.get('/api/payroll/template', { preHandler: requireRole('accountant', 'hr', 'admin') }, async (_req, reply) => {
+  app.get('/api/payroll/template', { preHandler: requireRole('accountant') }, async (_req, reply) => {
     const wb = new ExcelJS.Workbook();
     const a = wb.addWorksheet('Лист1');
     a.addRow(['СОТРУДНИКИ КОЛЛ-ЦЕНТРА']);

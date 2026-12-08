@@ -96,7 +96,7 @@ export const writeArticle = async (id: number | null, b: any, userId: number) =>
 });
 
 export async function kbRoutes(app: FastifyInstance) {
-  const edit = { preHandler: requireRole('editor', 'hr') };
+  const edit = { preHandler: requireRole('editor') };
 
   app.get('/api/kb/sections', { preHandler: requireAuth }, async (req) => {
     const r = await q(
@@ -129,7 +129,7 @@ export async function kbRoutes(app: FastifyInstance) {
               (SELECT helpful FROM kb_feedback WHERE article_id=a.id AND user_id=$2) AS my_vote
          FROM kb_articles a LEFT JOIN users u ON u.id=a.owner_id WHERE a.id=$1`, [id, req.user!.id])).rows[0];
     if (!a) return reply.code(404).send({ error: 'not_found' });
-    const canSee = a.status === 'published' || hasRole(req.user, 'editor', 'hr');
+    const canSee = a.status === 'published' || hasRole(req.user, 'editor');
     if (!canSee) return reply.code(404).send({ error: 'not_found' });
     return { article: a };
   });
@@ -174,7 +174,7 @@ export async function kbRoutes(app: FastifyInstance) {
     const id = Number((req.params as any).id);
     const own = (await q('SELECT owner_id FROM kb_articles WHERE id=$1', [id])).rows[0];
     if (!own) return reply.code(404).send({ error: 'not_found' });
-    if (!hasRole(req.user, 'hr') && own.owner_id !== req.user!.id) return reply.code(403).send({ error: 'forbidden' });
+    if (!hasRole(req.user, 'admin') && own.owner_id !== req.user!.id) return reply.code(403).send({ error: 'forbidden' });
     const row = await writeArticle(id, (req.body ?? {}) as any, req.user!.id);
     await audit(req, 'kb_update', String(id));
     return { id, version: row.version };
@@ -183,7 +183,7 @@ export async function kbRoutes(app: FastifyInstance) {
   app.post('/api/kb/articles/:id/status', edit, async (req, reply) => {
     const { status } = (req.body ?? {}) as { status?: string };
     if (!status || !['draft', 'review', 'published'].includes(status)) return reply.code(400).send({ error: 'invalid' });
-    if (status === 'published' && !hasRole(req.user, 'hr', 'editor')) return reply.code(403).send({ error: 'forbidden' });
+    if (status === 'published' && !hasRole(req.user, 'editor')) return reply.code(403).send({ error: 'forbidden' });
     await q(`UPDATE kb_articles SET status=$2, reviewed_at=CASE WHEN $2='published' THEN now() ELSE reviewed_at END WHERE id=$1`,
       [Number((req.params as any).id), status]);
     await audit(req, 'kb_status', String((req.params as any).id), { status });
@@ -206,18 +206,18 @@ export async function kbRoutes(app: FastifyInstance) {
     await audit(req, 'kb_restore', String(id), { version: (req.params as any).version });
     return { version: row.version };
   });
-  app.delete('/api/kb/articles/:id', { preHandler: requireRole('hr') }, async (req) => {
+  app.delete('/api/kb/articles/:id', { preHandler: requireRole('admin') }, async (req) => {
     await q('DELETE FROM kb_articles WHERE id=$1', [Number((req.params as any).id)]);
     await audit(req, 'kb_delete', String((req.params as any).id));
     return { ok: true };
   });
-  app.post('/api/kb/sections', { preHandler: requireRole('hr') }, async (req) => {
+  app.post('/api/kb/sections', { preHandler: requireRole('admin') }, async (req) => {
     const b = (req.body ?? {}) as any;
     const r = await q('INSERT INTO kb_sections(slug,title_ru,title_uz,sort) VALUES($1,$2,$3,$4) RETURNING id',
       [String(b.slug ?? b.title_ru).toLowerCase().replace(/[^a-z0-9]+/g, '-') || `s${Date.now()}`, b.title_ru, b.title_uz ?? b.title_ru, b.sort ?? 99]);
     return { id: r.rows[0].id };
   });
-  app.put('/api/kb/sections/:id', { preHandler: requireRole('hr') }, async (req) => {
+  app.put('/api/kb/sections/:id', { preHandler: requireRole('admin') }, async (req) => {
     const b = (req.body ?? {}) as any;
     await q('UPDATE kb_sections SET title_ru=COALESCE($2,title_ru),title_uz=COALESCE($3,title_uz),sort=COALESCE($4,sort) WHERE id=$1',
       [Number((req.params as any).id), b.title_ru ?? null, b.title_uz ?? null, b.sort ?? null]);

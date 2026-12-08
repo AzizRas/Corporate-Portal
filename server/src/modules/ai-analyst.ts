@@ -30,14 +30,14 @@ export function signalWith(s: WorkStats, idx: Indices | undefined): { level: 'no
 
 /** Кого видит панель: админ и HR — всех, супервайзер и руководитель отдела — свою ветку, старший оператор — свою группу. */
 export async function panelScope(u: AuthUser): Promise<number[] | null> {
-  if (hasRole(u, 'admin') || u.roles.includes('hr')) return (await q('SELECT id FROM users WHERE active AND id<>$1 ORDER BY name LIMIT 5000', [u.id])).rows.map((r) => r.id);   // раньше было 300 по алфавиту: остальных HR не видел вовсе; страницы режутся уже в /api/panel
+  if (hasRole(u, 'admin')) return (await q('SELECT id FROM users WHERE active AND id<>$1 ORDER BY name LIMIT 5000', [u.id])).rows.map((r) => r.id);   // раньше было 300 по алфавиту: остальных HR не видел вовсе; страницы режутся уже в /api/panel
   if (isLead(u)) return teamIds(u);
   if (u.roles.includes('senior') && u.node_id != null) return (await q('SELECT id FROM users WHERE active AND id<>$1 AND node_id=$2', [u.id, u.node_id])).rows.map((r) => r.id);
   return null;
 }
-/** Сигнал видит прямой руководитель (и замещающий по делегированию), HR и руководитель компании (админ). */
+/** Сигнал видит прямой руководитель (и замещающий по делегированию). */
 export const mayHearSignal = (u: AuthUser, t: { manager_id: number | null }) =>
-  u.roles.includes('hr') || (t.manager_id != null && (t.manager_id === u.id || u.acting_for.includes(t.manager_id)));
+  (t.manager_id != null && (t.manager_id === u.id || u.acting_for.includes(t.manager_id)));
 
 const monday = () => { const d = new Date(`${tzDate()}T00:00:00Z`); const dow = d.getUTCDay() || 7; d.setUTCDate(d.getUTCDate() - (dow - 1)); return d.toISOString().slice(0, 10); };
 const trend = (a: number | null, b: number | null) => (a == null || b == null ? null : a - b >= 0.7 ? 'up' : b - a >= 0.7 ? 'down' : 'flat');
@@ -108,10 +108,10 @@ async function panelData(u: AuthUser, scope: number[]): Promise<PanelCache> {
   await syncSignals(people.map((p) => { const sg = signalWith(stats.get(p.id)!, idxs.get(p.id)); return { user_id: p.id, active: sg.level === 'talk', reasons: sg.reasons }; })).catch(() => {});
   // сначала те, у кого сигнал, потом по числу признаков, остальные по алфавиту (раньше брались первые 300 по алфавиту, и важные случаи могли не попасть в список)
   items.sort((a, b) => (b.signal ? 1 : 0) - (a.signal ? 1 : 0) || b.flags.length - a.flags.length || a.name.localeCompare(b.name));
-  const queue = isLead(u) || hasRole(u, 'hr') ? queueScopeSql(u) : null;
+  const queue = isLead(u) || hasRole(u, 'admin') ? queueScopeSql(u) : null;
   const open = queue ? (await q(`SELECT count(*)::int n FROM open_questions o WHERE o.status IN ('new','in_progress') AND ${queue.sql}`, queue.params)).rows[0].n : null;
   const summary = { high_load: items.filter((i) => i.indices?.load?.level === 'high').length, people: items.length, inactive: items.filter((i) => i.flags.includes('inactive')).length, overdue: items.reduce((n, i) => n + i.stats.tasks.overdue, 0), on_leave: items.filter((i) => i.stats.leave.now).length, with_signal: items.filter((i) => i.signal).length, open_questions: open };
-  const units = hasRole(u, 'hr', 'admin') ? unitSummary(people, idxs, all) : [];
+  const units = hasRole(u, 'admin') ? unitSummary(people, idxs, all) : [];
   const fresh: PanelCache = { at: new Date().toISOString(), ts: Date.now(), items, summary, units };
   panelCacheSet(u.id, fresh);
   return fresh;
@@ -154,7 +154,7 @@ export async function aiAnalystRoutes(app: FastifyInstance) {
   // сводка для HR по подразделениям: доля сотрудников в зоне риска и динамика; имён нет
   app.get('/api/panel/units', auth, async (req, reply) => {
     const u = req.user!;
-    if (!hasRole(u, 'hr', 'admin')) { await audit(req, 'access_denied', req.url); return reply.code(403).send({ error: 'forbidden' }); }
+    if (!hasRole(u, 'admin')) { await audit(req, 'access_denied', req.url); return reply.code(403).send({ error: 'forbidden' }); }
     const scope = await panelScope(u);
     if (!scope) return reply.code(403).send({ error: 'forbidden' });
     const c = await panelData(u, scope);

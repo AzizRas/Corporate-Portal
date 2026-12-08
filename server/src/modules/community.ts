@@ -8,7 +8,7 @@ const KINDS = ['thought', 'kudos', 'win', 'announce'];
 
 export async function communityRoutes(app: FastifyInstance) {
   const auth = { preHandler: requireAuth };
-  const canAnnounce = (u: NonNullable<import('fastify').FastifyRequest['user']>) => isLead(u as any) || hasRole(u, 'hr', 'editor');
+  const canAnnounce = (u: NonNullable<import('fastify').FastifyRequest['user']>) => isLead(u as any) || hasRole(u, 'editor');
 
   const POSTS = () => `SELECT p.id,p.kind,p.body,p.pinned,p.created_at,p.user_id,u.name AS author,u.position AS author_position,u.avatar_v,u.status,${bdaySql('u')} AS bday,
       (SELECT count(*)::int FROM post_likes l WHERE l.post_id=p.id) AS likes,
@@ -39,7 +39,7 @@ export async function communityRoutes(app: FastifyInstance) {
   app.delete('/api/feed/:id', auth, async (req, reply) => {
     const p = (await q('SELECT user_id FROM posts WHERE id=$1', [Number((req.params as any).id)])).rows[0];
     if (!p) return reply.code(404).send({ error: 'not_found' });
-    if (p.user_id !== req.user!.id && !hasRole(req.user!, 'admin', 'hr')) return reply.code(403).send({ error: 'forbidden' });
+    if (p.user_id !== req.user!.id && !hasRole(req.user!, 'admin')) return reply.code(403).send({ error: 'forbidden' });
     await q('DELETE FROM posts WHERE id=$1', [Number((req.params as any).id)]);
     return { ok: true };
   });

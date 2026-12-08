@@ -133,9 +133,9 @@ export async function chatRoutes(app: FastifyInstance) {
     const all = await orgNodes(), ext = externalRootOf(all, u.node_id), sub = ext ? subtreeIds(all, ext.id) : [];
     return rows.filter((r) => sub.includes(r.node_id)).map((r) => r.id as number);
   };
-  const isStaff = (u: AuthUser) => hasRole(u, 'admin', 'hr');
+  const isStaff = (u: AuthUser) => hasRole(u, 'admin');
   /** Закреплять и удалять чужое: владелец/админ группы; в общих каналах — руководители, HR и админ. */
-  const canModerate = (u: AuthUser, c: Channel) => (isRoom(c) ? c.role === 'owner' || c.role === 'admin' : c.kind === 'saved' ? true : c.kind === 'dm' ? false : hasRole(u, 'manager', 'head', 'hr', 'editor'));
+  const canModerate = (u: AuthUser, c: Channel) => (isRoom(c) ? c.role === 'owner' || c.role === 'admin' : c.kind === 'saved' ? true : c.kind === 'dm' ? false : hasRole(u, 'manager', 'head', 'editor'));
   /** Писать в ленту: в канале — только владелец и администраторы (как в Telegram), подписчики пишут комментарии */
   const canPost = (u: AuthUser, c: Channel) => c.kind !== 'channel' || canModerate(u, c);
   /** Право участника группы: админам и владельцу — всё, остальным — по настройкам группы */

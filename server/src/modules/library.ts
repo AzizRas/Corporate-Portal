@@ -9,7 +9,7 @@ import { pathFor } from './path.js';
 export const KINDS = ['book', 'video', 'link', 'article', 'course'];
 const LEVELS = ['', 'basic', 'mid', 'adv'];
 const STATUSES = ['wish', 'reading', 'done'];
-const canEdit = (u: any) => isLead(u) || hasRole(u, 'hr', 'editor');
+const canEdit = (u: any) => isLead(u) || hasRole(u, 'editor');
 
 // примеры: реальные книги и одно известное видео; админ может заменить или скрыть
 const SEED: [string, string, string, string, string, string | null, string, string][] = [

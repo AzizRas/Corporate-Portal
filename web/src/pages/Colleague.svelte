@@ -57,7 +57,7 @@
     {#if person.id !== app.user?.id}
       <div class="actions">
         <button class="btn grad" disabled={busy} onclick={message}><Icon inline name="chat" /> {uz ? 'Xabar yozish' : 'Написать сообщение'}</button>
-        {#if lead() || has('hr', 'admin')}<a class="btn" href="#/team/{person.id}">{uz ? 'Ish kartasi' : 'Рабочая карточка'}</a>{/if}
+        {#if lead() || has('admin')}<a class="btn" href="#/team/{person.id}">{uz ? 'Ish kartasi' : 'Рабочая карточка'}</a>{/if}
       </div>
       {#if failed}<p class="alert" role="alert">{uz ? 'Shaxsiy chatni ochib bo‘lmadi.' : 'Не удалось открыть личный чат.'}</p>{/if}
     {/if}

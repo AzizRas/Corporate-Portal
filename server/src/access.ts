@@ -41,7 +41,7 @@ const GATES: Gate[] = [
   ...['mentor', 'survey', 'reserve', 'talks', 'recs', 'analysis', '360', 'goals', 'model', 'badges'].map((x) => G(`/api/growth/${x}`, ['growth'])),
   // циклы оценки 360° (анкеты, отчёты, калибровка) — часть раздела «Рост»
   G('/api/reviews', ['growth']),
-  G('/api/kb', ['kb'], ['hr', 'editor']),
+  G('/api/kb', ['kb'], ['editor']),
 ];
 /** Разделы, чьи данные закрыты на сервере (см. GATES): интерфейс админки отмечает их в матрице доступа. */
 export const serverClosedSections = (): Section[] => [...new Set(GATES.flatMap((g) => g.any))];

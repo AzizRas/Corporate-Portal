@@ -45,10 +45,10 @@ const validMonth = (s: unknown) => (/^\d{4}-(0[1-9]|1[0-2])$/.test(String(s)) ? 
 
 /** Кого пользователь видит в графике (команда) и кого может подтверждать. Старший оператор — операторов своего отдела. */
 export const isSenior = (u: Pick<AuthUser, 'roles'>) => u.roles.includes('senior');
-function canSeeTeam(v: AuthUser) { return hasRole(v, 'admin', 'hr') || isLead(v) || isSenior(v); }
+function canSeeTeam(v: AuthUser) { return hasRole(v, 'admin') || isLead(v) || isSenior(v); }
 function inScope(v: AuthUser, t: P) {
   if (t.id === v.id) return false;
-  if (hasRole(v, 'admin', 'hr')) return true;
+  if (hasRole(v, 'admin')) return true;
   const inBranch = t.node_id != null && v.branch_nodes.includes(t.node_id);
   if (isLead(v)) return inBranch;
   if (isSenior(v)) return v.node_id != null && t.node_id === v.node_id;   // старший оператор — операторы своей группы
@@ -57,10 +57,10 @@ function inScope(v: AuthUser, t: P) {
 /** Решать по выходному: старший оператор — только за обычных операторов; остальные руководители — за всех в своей зоне. */
 function canDecide(v: AuthUser, t: P) {
   if (!inScope(v, t)) return false;
-  if (hasRole(v, 'admin', 'hr') || isLead(v)) return true;
+  if (hasRole(v, 'admin') || isLead(v)) return true;
   return isSenior(v) && !t.roles.some((r) => ['senior', 'manager', 'head'].includes(r));
 }
-const canEditSchedule = (v: AuthUser, t: P) => (hasRole(v, 'admin', 'hr') || isLead(v)) && inScope(v, t);
+const canEditSchedule = (v: AuthUser, t: P) => (hasRole(v, 'admin') || isLead(v)) && inScope(v, t);
 
 export interface DayInfo { day: string; kind: 'work' | 'off'; source: 'pattern' | 'approved' | 'pending' | 'rejected' | 'leave'; shift_start: string | null; shift_end: string | null; note?: string }
 
@@ -159,7 +159,7 @@ export async function scheduleRoutes(app: FastifyInstance) {
          FROM schedule_days JOIN users u ON u.id=schedule_days.user_id
         WHERE schedule_days.status='pending' AND schedule_days.day>=$2 AND u.id = ANY($1::int[]) ORDER BY schedule_days.day, u.name`, [ids, tzDate()])).rows
       .map((r) => ({ ...r, can_decide: !!team.find((t) => t.id === r.uid && canDecide(u, t)) }));
-    return { month: ym, days, rows, pending, policy: await schedulePolicy(), today: tzDate(), can_policy: hasRole(u, 'admin', 'hr') };
+    return { month: ym, days, rows, pending, policy: await schedulePolicy(), today: tzDate(), can_policy: hasRole(u, 'admin') };
   });
 
   // решение по заявке
@@ -218,7 +218,7 @@ export async function scheduleRoutes(app: FastifyInstance) {
 
   app.get('/api/schedule/policy', auth, async () => schedulePolicy());
   app.put('/api/schedule/policy', auth, async (req, reply) => {
-    if (!hasRole(req.user!, 'admin', 'hr')) return reply.code(403).send({ error: 'forbidden' });
+    if (!hasRole(req.user!, 'admin')) return reply.code(403).send({ error: 'forbidden' });
     const b = (req.body ?? {}) as any, hm = /^([01]\d|2[0-3]):[0-5]\d$/;
     if (!hm.test(String(b.start)) || !hm.test(String(b.end)) || String(b.end) <= String(b.start)) return reply.code(400).send({ error: 'invalid' });
     await setSetting('schedule_policy', { start: b.start, end: b.end });
@@ -298,7 +298,7 @@ export async function scheduleRoutes(app: FastifyInstance) {
   // праздники: фиксированные + добавленные HR/админом (Рамазан и Курбан хайит, переносы выходных)
   app.get('/api/schedule/holidays', auth, async () => ({ fixed: FIXED_HOLIDAYS, custom: (await getSetting<string[]>('schedule_holidays', [])).filter(isDay).sort() }));
   app.put('/api/schedule/holidays', auth, async (req, reply) => {
-    if (!hasRole(req.user!, 'admin', 'hr')) return reply.code(403).send({ error: 'forbidden' });
+    if (!hasRole(req.user!, 'admin')) return reply.code(403).send({ error: 'forbidden' });
     const list = ((req.body ?? {}) as { custom?: unknown[] }).custom;
     if (!Array.isArray(list) || list.length > 100 || list.some((d) => !isDay(d))) return reply.code(400).send({ error: 'invalid' });
     const custom = [...new Set(list.map(String))].sort();

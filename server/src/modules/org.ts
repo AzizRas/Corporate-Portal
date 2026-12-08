@@ -10,7 +10,7 @@ import { notify } from '../notify.js';
 import { tzDate } from '../settings.js';
 import {
   CHILD_KINDS, DEFAULT_EXTERNAL, EXTERNAL_SECTIONS, applyDueTransfers, chainOf, dismissCleanup, invalidateOrg, logEmployment, membershipChanged,
-  orgNodes, pathName, placeUser, subtreeIds, syncManager, syncUserDept, type NodeKind, type OrgNode,
+  mayDecideFor, orgNodes, pathName, placeUser, subtreeIds, syncManager, syncUserDept, type NodeKind, type OrgNode,
 } from '../org-core.js';
 
 const KIND_RU: Record<NodeKind, string> = { root: 'Руководитель', dept: 'Отдел', subdept: 'Подотдел', group: 'Группа', external: 'Внешнее подразделение' };
@@ -21,17 +21,18 @@ const isoDate = (s: unknown) => (/^\d{4}-\d{2}-\d{2}$/.test(String(s ?? '')) ? S
 export async function orgRoutes(app: FastifyInstance) {
   const auth = { preHandler: requireAuth };
   const adm = { preHandler: requireRole('admin') };
-  const hrAdm = { preHandler: requireRole('admin', 'hr') };
-  const isHr = (u: AuthUser) => hasRole(u, 'admin', 'hr');
+  const isAdmin = (u: AuthUser) => hasRole(u, 'admin');
   const kindOk = (parent: OrgNode, kind: NodeKind) => CHILD_KINDS[parent.kind].includes(kind);
 
-  /** Может ли смотреть узел: админ и HR — любой; остальные — свою ветку и свой узел. */
-  const canOpenNode = (u: AuthUser, id: number) => isHr(u) || u.branch_nodes.includes(id) || u.node_id === id;
+  /** Может ли смотреть узел: админ — любой; остальные — свою ветку и свой узел. */
+  const canOpenNode = (u: AuthUser, id: number) => isAdmin(u) || u.branch_nodes.includes(id) || u.node_id === id;
   const uRow = async (id: number) => (await q('SELECT id,name,login,active,employment,node_id FROM users WHERE id=$1', [id])).rows[0];
-  /** Управлять человеком (отпуск, история): админ, HR или руководитель, у которого он в ветке. */
-  const canHandle = async (u: AuthUser, targetId: number) => isHr(u) || (await teamIds(u)).includes(targetId);
-  /** Свой отпуск или больничный оформляет и сам руководитель (с заместителем). */
-  const canLeave = async (u: AuthUser, targetId: number) => (u.id === targetId && isLead(u)) || canHandle(u, targetId);
+  /** Управлять человеком (история, отмена отпуска): админ или руководитель, у которого он в ветке. */
+  const canHandle = async (u: AuthUser, targetId: number) => isAdmin(u) || (await teamIds(u)).includes(targetId);
+  /** Отпуск или больничный оформляет руководитель сотрудника (у кого руководителей нет — админ, см. mayDecideFor); свой — и сам руководитель (с заместителем). */
+  const canLeave = async (u: AuthUser, targetId: number) => (u.id === targetId && isLead(u)) || mayDecideFor(u, targetId);
+  /** Уволить: руководитель сотрудника или администратор. HR в жизненном цикле не участвует — только найм. */
+  const canDismiss = async (u: AuthUser, targetId: number) => hasRole(u, 'admin') || mayDecideFor(u, targetId);   // себя — отдельно: self_lock
 
   /* ----- дерево ----- */
   app.get('/api/org/tree', auth, async (req) => {
@@ -40,10 +41,10 @@ export async function orgRoutes(app: FastifyInstance) {
     const direct = new Map<number, number>(counts.map((r) => [r.node_id, r.n]));
     const heads = new Map<number, { id: number; name: string }>(
       (await q(`SELECT id,name FROM users WHERE id = ANY($1::int[])`, [all.map((n) => n.head_user_id).filter((x) => x != null)])).rows.map((r) => [r.id, r]));
-    const visible = all.filter((n) => !n.archived && (n.kind !== 'external' || isHr(u)));
+    const visible = all.filter((n) => !n.archived && (n.kind !== 'external' || isAdmin(u)));
     const vis = new Set(visible.map((n) => n.id));
     return {
-      can_edit: hasRole(u, 'admin'), can_lifecycle: isHr(u), sections: EXTERNAL_SECTIONS, kinds: KIND_RU, child_kinds: CHILD_KINDS,
+      can_edit: hasRole(u, 'admin'), can_lifecycle: isAdmin(u), sections: EXTERNAL_SECTIONS, kinds: KIND_RU, child_kinds: CHILD_KINDS,
       nodes: visible.filter((n) => n.parent_id == null || vis.has(n.parent_id)).map((n) => ({
         id: n.id, parent_id: n.parent_id, kind: n.kind, name_ru: n.name_ru, name_uz: n.name_uz, sort: n.sort, allowed: n.allowed,
         head: n.head_user_id != null ? heads.get(n.head_user_id) ?? null : null,
@@ -56,7 +57,7 @@ export async function orgRoutes(app: FastifyInstance) {
   /** Схема компании: все узлы с сотрудниками. Имя, должность и фото видны всем (как в /api/people); отпуск — только тем, кто открывает узел. Внешним подразделениям закрыто на входе, как и дерево. */
   app.get('/api/org/chart', auth, async (req) => {
     const u = req.user!, all = await orgNodes();
-    const visible = all.filter((n) => !n.archived && (n.kind !== 'external' || isHr(u)));
+    const visible = all.filter((n) => !n.archived && (n.kind !== 'external' || isAdmin(u)));
     const vis = new Set(visible.map((n) => n.id));
     const nodes = visible.filter((n) => n.parent_id == null || vis.has(n.parent_id));
     const ids = nodes.map((n) => n.id);
@@ -77,7 +78,7 @@ export async function orgRoutes(app: FastifyInstance) {
               COALESCE(u.avatar_v,0) AS avatar_v, (p.photo IS NOT NULL) AS has_photo, COALESCE(octet_length(p.photo),0) AS photo_v
          FROM org_ref_people p LEFT JOIN users u ON u.id=p.user_id AND u.active ORDER BY p.sort,p.id`)).rows;
     return {
-      can_edit: hasRole(u, 'admin'), can_refs: isHr(u),
+      can_edit: hasRole(u, 'admin'), can_refs: isAdmin(u),
       refs: refUnits.map((r) => ({ ...r, people: refPeople.filter((x) => x.unit_id === r.id).map(({ unit_id, ...x }) => x) })),
       nodes: nodes.map((n) => {
         const people = byNode.get(n.id) ?? [];
@@ -94,7 +95,7 @@ export async function orgRoutes(app: FastifyInstance) {
   const T = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n);
   const refId = (req: any) => Number(req.params.id);
   const placementOk = (v: unknown) => (v === 'above' ? 'above' : 'other');
-  app.post('/api/org/refs', hrAdm, async (req, reply) => {
+  app.post('/api/org/refs', adm, async (req, reply) => {
     const b = (req.body ?? {}) as any, name = T(b.name_ru, 120);
     if (!name) return reply.code(400).send({ error: 'invalid' });
     const sort = ((await q('SELECT COALESCE(max(sort),0)+1 AS n FROM org_ref_units')).rows[0].n as number);
@@ -102,7 +103,7 @@ export async function orgRoutes(app: FastifyInstance) {
     await audit(req, 'org_ref_create', String(r.rows[0].id), { name });
     return { id: r.rows[0].id };
   });
-  app.patch('/api/org/refs/:id', hrAdm, async (req, reply) => {
+  app.patch('/api/org/refs/:id', adm, async (req, reply) => {
     const id = refId(req), cur = (await q('SELECT * FROM org_ref_units WHERE id=$1', [id])).rows[0];
     if (!cur) return reply.code(404).send({ error: 'not_found' });
     const b = (req.body ?? {}) as any, name = b.name_ru === undefined ? cur.name_ru : T(b.name_ru, 120);
@@ -112,13 +113,13 @@ export async function orgRoutes(app: FastifyInstance) {
     await audit(req, 'org_ref_update', String(id), { name });
     return { ok: true };
   });
-  app.delete('/api/org/refs/:id', hrAdm, async (req, reply) => {
+  app.delete('/api/org/refs/:id', adm, async (req, reply) => {
     const r = await q('DELETE FROM org_ref_units WHERE id=$1 RETURNING name_ru', [refId(req)]);
     if (!r.rows.length) return reply.code(404).send({ error: 'not_found' });
     await audit(req, 'org_ref_delete', String(refId(req)), { name: r.rows[0].name_ru });
     return { ok: true };
   });
-  app.post('/api/org/refs/:id/people', hrAdm, async (req, reply) => {
+  app.post('/api/org/refs/:id/people', adm, async (req, reply) => {
     const id = refId(req);
     if (!(await q('SELECT 1 FROM org_ref_units WHERE id=$1', [id])).rows.length) return reply.code(404).send({ error: 'not_found' });
     const b = (req.body ?? {}) as any, userId = b.user_id ? Number(b.user_id) : null, name = T(b.name, 120);
@@ -131,7 +132,7 @@ export async function orgRoutes(app: FastifyInstance) {
     await audit(req, 'org_ref_person_add', String(id), { person: r.rows[0].id });
     return { id: r.rows[0].id };
   });
-  app.patch('/api/org/ref-people/:id', hrAdm, async (req, reply) => {
+  app.patch('/api/org/ref-people/:id', adm, async (req, reply) => {
     const id = refId(req), cur = (await q('SELECT * FROM org_ref_people WHERE id=$1', [id])).rows[0];
     if (!cur) return reply.code(404).send({ error: 'not_found' });
     const b = (req.body ?? {}) as any, name = b.name === undefined ? cur.name : T(b.name, 120);
@@ -141,14 +142,14 @@ export async function orgRoutes(app: FastifyInstance) {
     await audit(req, 'org_ref_person_update', String(cur.unit_id), { person: id });
     return { ok: true };
   });
-  app.delete('/api/org/ref-people/:id', hrAdm, async (req, reply) => {
+  app.delete('/api/org/ref-people/:id', adm, async (req, reply) => {
     const r = await q('DELETE FROM org_ref_people WHERE id=$1 RETURNING unit_id', [refId(req)]);
     if (!r.rows.length) return reply.code(404).send({ error: 'not_found' });
     await audit(req, 'org_ref_person_delete', String(r.rows[0].unit_id), { person: refId(req) });
     return { ok: true };
   });
   // фото контакта вне портала: JPEG или PNG до 1,5 МБ, тип по первым байтам
-  app.put('/api/org/ref-people/:id/photo', hrAdm, async (req, reply) => {
+  app.put('/api/org/ref-people/:id/photo', adm, async (req, reply) => {
     const id = refId(req);
     if (!(await q('SELECT 1 FROM org_ref_people WHERE id=$1', [id])).rows.length) return reply.code(404).send({ error: 'not_found' });
     const file = await (req as any).file().catch(() => undefined);
@@ -176,7 +177,9 @@ export async function orgRoutes(app: FastifyInstance) {
               (SELECT row_to_json(t) FROM (SELECT to_node_id,effective_date FROM user_transfers WHERE user_id=u.id AND NOT applied ORDER BY effective_date LIMIT 1) t) AS pending_transfer,
               COALESCE((SELECT array_agg(role) FROM user_roles WHERE user_id=u.id),'{}') AS roles
          FROM users u WHERE u.active AND u.node_id=$1 ORDER BY u.name`, [id, tzDate()]);
-    return { people: r.rows };
+    const people = [];
+    for (const p of r.rows) people.push({ ...p, can_leave: await canLeave(u, p.id), can_dismiss: p.id !== u.id && (await canDismiss(u, p.id)) });
+    return { people };
   });
 
   /* ----- правка дерева (админ) ----- */
@@ -276,7 +279,7 @@ export async function orgRoutes(app: FastifyInstance) {
 
   /* ----- состояния сотрудника ----- */
   // приём на работу — это создание сотрудника в админке (стажёром по умолчанию для новичков); здесь — дальнейшие шаги
-  app.post('/api/org/users/:id/transfer', hrAdm, async (req, reply) => {
+  app.post('/api/org/users/:id/transfer', adm, async (req, reply) => {
     const id = Number((req.params as any).id), b = (req.body ?? {}) as any, all = await orgNodes();
     const u = await uRow(id), node = all.find((n) => n.id === Number(b.node_id) && !n.archived);
     if (!u?.active || !node || node.kind === 'root') return reply.code(400).send({ error: 'invalid' });
@@ -289,7 +292,7 @@ export async function orgRoutes(app: FastifyInstance) {
     return { ok: true, applied: applied > 0 };
   });
 
-  app.post('/api/org/users/:id/to-staff', hrAdm, async (req, reply) => {
+  app.post('/api/org/users/:id/to-staff', adm, async (req, reply) => {
     const id = Number((req.params as any).id), u = await uRow(id);
     if (!u?.active) return reply.code(400).send({ error: 'invalid' });
     if (u.employment !== 'intern') return reply.code(409).send({ error: 'not_intern' });
@@ -345,7 +348,7 @@ export async function orgRoutes(app: FastifyInstance) {
     items: (await q(
       `SELECT d.id,d.from_date,d.to_date,f.name AS from_name,t.name AS to_name, d.from_user_id, d.to_user_id
          FROM delegations d JOIN users f ON f.id=d.from_user_id JOIN users t ON t.id=d.to_user_id
-        WHERE d.to_date >= $2::date AND (d.from_user_id=$1 OR d.to_user_id=$1 OR $3) ORDER BY d.from_date`, [req.user!.id, tzDate(), isHr(req.user!)])).rows,
+        WHERE d.to_date >= $2::date AND (d.from_user_id=$1 OR d.to_user_id=$1 OR $3) ORDER BY d.from_date`, [req.user!.id, tzDate(), isAdmin(req.user!)])).rows,
   }));
   app.delete('/api/org/delegations/:id', auth, async (req, reply) => {
     const d = (await q('SELECT id,from_user_id FROM delegations WHERE id=$1', [Number((req.params as any).id)])).rows[0];
@@ -368,9 +371,10 @@ export async function orgRoutes(app: FastifyInstance) {
   });
 
   /* ----- увольнение, архив, восстановление, удаление ----- */
-  app.post('/api/org/users/:id/dismiss', hrAdm, async (req, reply) => {
+  app.post('/api/org/users/:id/dismiss', auth, async (req, reply) => {
     const id = Number((req.params as any).id), b = (req.body ?? {}) as any, u = await uRow(id);
     if (!u || !u.active) return reply.code(404).send({ error: 'not_found' });
+    if (!(await canDismiss(req.user!, id))) { await audit(req, 'access_denied', req.url); return reply.code(403).send({ error: 'forbidden' }); }
     if (id === req.user!.id) return reply.code(400).send({ error: 'self_lock' });
     const reason = String(b.reason ?? '').trim().slice(0, 300);
     if (!reason) return reply.code(400).send({ error: 'reason_required' });
@@ -379,17 +383,23 @@ export async function orgRoutes(app: FastifyInstance) {
     await q(`UPDATE users SET active=false, employment='dismissed', dismissed_at=$2, dismiss_reason=$3 WHERE id=$1`, [id, isoDate(b.date) ? `${isoDate(b.date)}T00:00:00+05:00` : new Date().toISOString(), reason]);
     await dismissCleanup(id);
     await logEmployment(id, 'dismiss', { reason }, req.user!.id);
+    // выходное интервью — по желанию, в том же окне (ответы видит админ в архиве)
+    const ex = b.exit && typeof b.exit === 'object' ? Object.fromEntries(['q1', 'q2', 'q3', 'q4'].map((k) => [k, String(b.exit[k] ?? '').trim().slice(0, 1000)]).filter(([, v]) => v)) : {};
+    if (Object.keys(ex).length) await q('INSERT INTO exit_interviews(user_id,reason,answers,recorded_by) VALUES($1,$2,$3,$4)', [id, reason, ex, req.user!.id]);
     await audit(req, 'emp_dismiss', String(id), { reason, name: u.name });
     return { ok: true };
   });
 
-  app.get('/api/org/archive', hrAdm, async () => {
+  app.get('/api/org/archive', adm, async () => {
     const all = await orgNodes();
-    const r = await q(`SELECT id,name,login,position,node_id,dismissed_at,dismiss_reason FROM users WHERE NOT active ORDER BY dismissed_at DESC NULLS LAST,name`);
+    const r = await q(`SELECT u.id,u.name,u.login,u.position,u.node_id,u.dismissed_at,u.dismiss_reason,
+                              (SELECT row_to_json(x) FROM (SELECT e.answers,e.reason,e.created_at,b.name AS by_name FROM exit_interviews e LEFT JOIN users b ON b.id=e.recorded_by
+                                WHERE e.user_id=u.id ORDER BY e.id DESC LIMIT 1) x) AS exit
+                         FROM users u WHERE NOT u.active ORDER BY u.dismissed_at DESC NULLS LAST,u.name`);
     return { people: r.rows.map((x) => ({ ...x, node_path: pathName(all, x.node_id) })) };
   });
 
-  app.post('/api/org/users/:id/restore', hrAdm, async (req, reply) => {
+  app.post('/api/org/users/:id/restore', adm, async (req, reply) => {
     const id = Number((req.params as any).id), u = await uRow(id);
     if (!u || u.active) return reply.code(404).send({ error: 'not_found' });
     const intern = (await q(`SELECT 1 FROM user_roles WHERE user_id=$1 AND role='newbie'`, [id])).rows.length > 0;
@@ -422,14 +432,14 @@ export async function orgRoutes(app: FastifyInstance) {
   });
 
   /* ----- журнал структуры ----- */
-  app.get('/api/org/log', hrAdm, async () => ({
+  app.get('/api/org/log', adm, async () => ({
     items: (await q(
       `SELECT a.id,a.action,a.target,a.meta,a.at AS created_at,u.name AS by_name FROM audit_log a LEFT JOIN users u ON u.id=a.user_id
         WHERE a.action LIKE 'org\\_%' OR a.action LIKE 'emp\\_%' ORDER BY a.id DESC LIMIT 200`)).rows,
   }));
 
   /* ----- Excel: экспорт и импорт ----- */
-  app.get('/api/org/export.xlsx', hrAdm, async (req, reply) => {
+  app.get('/api/org/export.xlsx', adm, async (req, reply) => {
     const all = await orgNodes();
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Структура');

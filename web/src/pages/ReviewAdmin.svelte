@@ -16,7 +16,7 @@
   let items: any[] | null = $state(null), ni = $state({ comp: '', text_ru: '', text_uz: '' }), showItems = $state(false);
   const load = async () => { data = await api.get('/api/reviews/cycles'); };
   load();
-  if (has('hr')) api.get('/api/org/tree').then((r) => (nodes = r.nodes.filter((n: any) => n.kind !== 'root'))).catch(() => {});
+  if (has('admin')) api.get('/api/org/tree').then((r) => (nodes = r.nodes.filter((n: any) => n.kind !== 'root'))).catch(() => {});
   async function create(e: Event) {
     e.preventDefault(); msg = '';
     try { await api.post('/api/reviews/cycles', { name: f.name, starts_on: f.starts_on, ends_on: f.ends_on, scope_nodes: f.scope }); f = { name: '', starts_on: '', ends_on: '', scope: [] }; await load(); }

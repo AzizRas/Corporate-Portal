@@ -43,6 +43,29 @@ export const pathName = (all: OrgNode[], id: number | null, lang: 'ru' | 'uz' = 
 export const externalRootOf = (all: OrgNode[], id: number | null) => chainOf(all, id).find((n) => n.kind === 'external') ?? null;
 export const deptIdOfNode = (all: OrgNode[], id: number | null) => [...chainOf(all, id)].reverse().find((n) => n.kind === 'dept' && n.dept_id != null)?.dept_id ?? null;
 
+/** Кто решает за сотрудника (отпуск, испытательный срок, увольнение): прямой руководитель и главы узлов его ветки (группа, подотдел, отдел и выше). */
+export async function approversOf(userId: number): Promise<number[]> {
+  const u = (await q('SELECT node_id,manager_id FROM users WHERE id=$1', [userId])).rows[0];
+  if (!u) return [];
+  const heads = chainOf(await orgNodes(), u.node_id).filter((n) => !n.archived && n.kind !== 'external').map((n) => n.head_user_id);
+  const ids = [...new Set([u.manager_id, ...heads].filter((x): x is number => !!x && x !== userId))];
+  return ids.length ? (await q('SELECT id FROM users WHERE id=ANY($1::int[]) AND active ORDER BY id=$2 DESC', [ids, u.manager_id ?? 0])).rows.map((r) => r.id as number) : [];
+}
+/** Решает ли человек за сотрудника: один из его руководителей или тот, кто их замещает по делегированию.
+ *  Администратор решает только за тех, у кого руководителей нет (верх структуры). HR здесь не участвует. */
+/** Кому идёт то, что решает «админ за людей без руководителя»: администраторы-люди; если таких нет — служебная запись админа (чтобы не терялось). */
+export async function adminIds(except = 0): Promise<number[]> {
+  const rows = (await q(`SELECT DISTINCT u.id, u.is_system FROM user_roles r JOIN users u ON u.id=r.user_id AND u.active WHERE r.role='admin' AND u.id<>$1`, [except])).rows;
+  const people = rows.filter((r) => !r.is_system).map((r) => r.id as number);
+  return people.length ? people : rows.map((r) => r.id as number);
+}
+export async function mayDecideFor(u: { id: number; roles: string[]; acting_for: number[] }, targetId: number): Promise<boolean> {
+  if (u.id === targetId) return false;
+  const ap = await approversOf(targetId);
+  if (ap.includes(u.id) || ap.some((a) => u.acting_for.includes(a))) return true;
+  return !ap.length && u.roles.includes('admin');
+}
+
 /** Узлы, которыми руководят перечисленные люди, вместе со всеми вложенными. */
 export async function branchNodes(userIds: number[]): Promise<number[]> {
   const all = await orgNodes();

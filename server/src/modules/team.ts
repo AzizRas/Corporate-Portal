@@ -10,7 +10,7 @@ const isoDow = (day: string) => { const d = new Date(`${day}T00:00:00Z`).getUTCD
 
 /** Кого видит человек на странице команды: null — нельзя; иначе id. HR и админ — всех активных сотрудников. */
 export async function teamScopeIds(u: AuthUser): Promise<number[] | null> {
-  if (hasRole(u, 'hr')) return (await q('SELECT id FROM users WHERE active AND NOT is_system AND id<>$1', [u.id])).rows.map((r) => r.id as number);
+  if (hasRole(u, 'admin')) return (await q('SELECT id FROM users WHERE active AND NOT is_system AND id<>$1', [u.id])).rows.map((r) => r.id as number);
   if (isLead(u)) return teamIds(u);
   return null;
 }
@@ -60,7 +60,7 @@ export async function teamRoutes(app: FastifyInstance) {
     const today = await todayStatus(rows.map((r) => r.id));
     const directCount = (await q('SELECT count(*)::int n FROM users WHERE active AND manager_id=$1 AND id = ANY($2::int[])', [u.id, scope])).rows[0].n;
     return {
-      nodes: myNodes, direct: directCount, total: scope.length, hr_view: hasRole(u, 'hr') && !isLead(u),
+      nodes: myNodes, direct: directCount, total: scope.length, hr_view: hasRole(u, 'admin') && !isLead(u),
       members: rows.map((r) => ({ ...r, node: r.node_id ? pathName(all, r.node_id) : '', today: today.get(r.id) ?? null })),
     };
   });

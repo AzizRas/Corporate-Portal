@@ -60,7 +60,7 @@ async function targetsOf(c: any): Promise<any[]> {
   return (await q(`SELECT id, name, position_code, manager_id, node_id FROM users WHERE active AND NOT is_system AND ($1::int[] IS NULL OR node_id = ANY($1) OR id = ANY($2::int[])) ORDER BY id`, [nodes, heads])).rows;
 }
 /** Кого руководитель/HR может видеть в цикле. null — всех. */
-async function scopeIds(u: AuthUser): Promise<number[] | null> { return hasRole(u, 'hr') ? null : isLead(u) ? teamIds(u) : []; }
+async function scopeIds(u: AuthUser): Promise<number[] | null> { return hasRole(u, 'admin') ? null : isLead(u) ? teamIds(u) : []; }
 
 /** Пересчёт результатов цикла по ответам. Итог калибровки (final_level) не трогается. */
 export async function computeCycle(cycleId: number) {
@@ -98,7 +98,7 @@ export async function computeCycle(cycleId: number) {
 
 export async function reviewRoutes(app: FastifyInstance) {
   const auth = { preHandler: requireAuth };
-  const hr = { preHandler: requireRole('hr') };
+  const hr = { preHandler: requireRole('admin') };
   const err = (reply: any, code: number, error: string) => reply.code(code).send({ error });
 
   /* ---------------- циклы (HR) ---------------- */
@@ -108,7 +108,7 @@ export async function reviewRoutes(app: FastifyInstance) {
                                   (SELECT count(*)::int FROM review_assignments a WHERE a.cycle_id=c.id AND a.approved) AS total,
                                   (SELECT count(*)::int FROM review_assignments a WHERE a.cycle_id=c.id AND a.approved AND a.status='done') AS done
                              FROM review_cycles c ORDER BY c.id DESC LIMIT 50`)).rows;
-    if (hasRole(u, 'hr') || isLead(u)) return { cycles: rows, manage: hasRole(u, 'hr') };
+    if (hasRole(u, 'admin') || isLead(u)) return { cycles: rows, manage: hasRole(u, 'admin') };
     const mine = new Set((await q('SELECT DISTINCT cycle_id FROM review_assignments WHERE rater_id=$1 OR target_id=$1', [u.id])).rows.map((r) => r.cycle_id));
     return { cycles: rows.filter((c) => mine.has(c.id)), manage: false };
   });
@@ -200,7 +200,7 @@ export async function reviewRoutes(app: FastifyInstance) {
     await tx(async (cx) => {
       await cx.query(`DELETE FROM review_assignments WHERE cycle_id=$1 AND target_id=$2 AND rater_type='peer' AND status='pending' AND NOT (rater_id = ANY($3::int[]))`, [c.id, tid, ids]);
       for (const r of ids) await cx.query(`INSERT INTO review_assignments(cycle_id,target_id,rater_id,rater_type,approved,proposed_by) VALUES($1,$2,$3,'peer',$4,$5)
-                                          ON CONFLICT (cycle_id,target_id,rater_id) DO UPDATE SET approved = review_assignments.approved OR $4`, [c.id, tid, r, byLead || hasRole(u, 'hr'), u.id]);
+                                          ON CONFLICT (cycle_id,target_id,rater_id) DO UPDATE SET approved = review_assignments.approved OR $4`, [c.id, tid, r, byLead || hasRole(u, 'admin'), u.id]);
     });
     if (!byLead) { const mgr = t?.manager_id; if (mgr) await notify([mgr], 'review', 'Подтвердите коллег для оценки 360°', u.name, '#/growth/reviews'); }
     return { ok: true, approved: byLead };

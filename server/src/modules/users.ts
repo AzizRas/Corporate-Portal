@@ -55,7 +55,7 @@ const rolesOf = (b: any): string[] =>
   Array.isArray(b.roles) ? [...new Set<string>(b.roles.filter((r: string) => (ALL_ROLES as string[]).includes(r)))] : ['employee'];
 
 export async function usersRoutes(app: FastifyInstance) {
-  const pre = { preHandler: requireRole('admin', 'hr') };
+  const pre = { preHandler: requireRole('admin') };
 
   app.get('/api/admin/users', pre, async () => {
     const r = await q(
@@ -225,13 +225,13 @@ export async function usersRoutes(app: FastifyInstance) {
     return { items: r.rows };
   });
 
-  app.get('/api/admin/requests', pre, async () => {
+  app.get('/api/admin/requests', { preHandler: requireRole('accountant') }, async () => {
     const r = await q(
       `SELECT r.*, u.name AS user_name FROM requests r JOIN users u ON u.id=r.user_id ORDER BY r.created_at DESC LIMIT 200`,
     );
     return { items: r.rows };
   });
-  app.patch('/api/admin/requests/:id', { preHandler: requireRole('admin', 'hr', 'accountant') }, async (req) => {
+  app.patch('/api/admin/requests/:id', { preHandler: requireRole('accountant') }, async (req) => {
     const b = (req.body ?? {}) as any;
     await q(`UPDATE requests SET status=COALESCE($2,status), answer=COALESCE($3,answer), updated_at=now() WHERE id=$1`,
       [Number((req.params as any).id), b.status ?? null, b.answer ?? null]);

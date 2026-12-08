@@ -6,7 +6,7 @@
   const OPTS: [Share, string, string][] = [
     ['self', 'Только я', 'Faqat men'],
     ['lead', 'Я и мой руководитель', 'Men va rahbarim'],
-    ['lead_hr', 'Я, руководитель и HR', 'Men, rahbarim va HR'],
+    ['lead_hr', 'Я, руководитель и администратор', 'Men, rahbarim va administrator'],
   ];
   function pick(v: Share) { value = v; onchange?.(v); }
 </script>

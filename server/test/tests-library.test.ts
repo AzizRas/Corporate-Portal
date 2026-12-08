@@ -191,13 +191,14 @@ test('видимость результатов: оператор и старш�
   assert.equal((await get(other, `/api/tests/results/${mine}`)).statusCode, 403);
   assert.equal((await get(sv, `/api/tests/results/${mine}`)).statusCode, 200);
   assert.equal((await get(head, `/api/tests/results/${mine}`)).statusCode, 200, 'руководитель отдела видит отдел');
-  assert.equal((await get(hr, `/api/tests/results/${mine}`)).statusCode, 200);
+  assert.equal((await get(hr, `/api/tests/results/${mine}`)).statusCode, 403, 'HR результаты тестов не видит');
   assert.equal((await get(admin, `/api/tests/results/${mine}`)).statusCode, 200);
-  // результат сотрудника другого отдела: ни супервайзер, ни head отдела «call» его не видят, hr видит
+  // результат сотрудника другого отдела: ни супервайзер, ни head отдела «call» его не видят, админ видит, HR — нет
   const o = (await send(other, 'POST', '/api/tests/stress/submit', { answers: t.config.questions.map(() => 5), share: 'lead_hr' })).json().id;
   assert.equal((await get(sv, `/api/tests/results/${o}`)).statusCode, 403);
   assert.equal((await get(head, `/api/tests/results/${o}`)).statusCode, 403);
-  assert.equal((await get(hr, `/api/tests/results/${o}`)).statusCode, 200);
+  assert.equal((await get(hr, `/api/tests/results/${o}`)).statusCode, 403);
+  assert.equal((await get(admin, `/api/tests/results/${o}`)).statusCode, 200);
   assert.equal((await get(op1, '/api/tests/results/999999')).statusCode, 404);
   // вкладка «Команда»
   for (const w of [op1, senior, other]) assert.equal((await get(w, '/api/tests/team')).statusCode, 403);
@@ -206,7 +207,8 @@ test('видимость результатов: оператор и старш�
   assert.ok(names.includes('Азиз Р.')); assert.ok(!names.includes('Чужой Оператор')); assert.ok(!names.includes('Рустам А.'));
   const az = team.members.find((m: any) => m.name === 'Азиз Р.');
   assert.equal(az.results.stress.tone, 'warn'); assert.ok(az.results.paei);
-  const all = (await get(hr, '/api/tests/team')).json();
+  assert.equal((await get(hr, '/api/tests/team')).statusCode, 403, 'HR вкладку «Команда» не видит');
+  const all = (await get(admin, '/api/tests/team')).json();
   assert.ok(all.members.some((m: any) => m.name === 'Чужой Оператор'));
   assert.ok(all.members.length > team.members.length - 1);
   const log = (await pool.query(`SELECT count(*)::int n FROM audit_log WHERE action='access_denied'`)).rows[0].n;
@@ -247,9 +249,9 @@ test('назначение теста: права, область, уведом�
   assert.equal((await get(op4, '/api/tests')).json().tests.find((x: any) => x.slug === 'burnout').assigned, null);
   const back = (await pool.query(`SELECT title,link FROM notifications WHERE user_id=$1 AND kind='test'`, [svId])).rows;
   assert.equal(back.length, 1); assert.equal(back[0].link, '#/tests/team');
-  // hr может назначить кому угодно
-  const hr = await login('hr');
-  assert.equal((await send(hr, 'POST', '/api/tests/assign', { test: 'conflict', user_ids: [o] })).json().assigned, 1);
+  // админ может назначить кому угодно, HR — нет
+  assert.equal((await send(await login('hr'), 'POST', '/api/tests/assign', { test: 'conflict', user_ids: [o] })).statusCode, 403);
+  assert.equal((await send(await login('admin', 'admin-test-1'), 'POST', '/api/tests/assign', { test: 'conflict', user_ids: [o] })).json().assigned, 1);
 });
 
 /* ---------- библиотека ---------- */
@@ -350,8 +352,9 @@ test('советы: не меньше 24, ru/uz, типы; журнал и ст�
   assert.equal((await get(await login('op2'), '/api/wellness/stats')).json().week.done, 0, 'статистика личная');
 });
 
-test('админка советов: только hr/admin; добавить, изменить, отключить, удалить', async () => {
-  const op1 = await login('op1'), hr = await login('hr');
+test('админка советов: только admin (HR — нет); добавить, изменить, отключить, удалить', async () => {
+  const op1 = await login('op1'), hr = await login('admin', 'admin-test-1');
+  assert.equal((await get(await login('hr'), '/api/admin/wellness/tips')).statusCode, 403);
   assert.equal((await get(op1, '/api/admin/wellness/tips')).statusCode, 403);
   const tip = { kind: 'drink', emoji: '🥛', text_ru: 'Выпей воды', text_uz: 'Suv iching', exercise_sec: null, active: true };
   assert.equal((await send(op1, 'PUT', '/api/admin/wellness/tips', tip)).statusCode, 403);

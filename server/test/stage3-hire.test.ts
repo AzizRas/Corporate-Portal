@@ -117,9 +117,15 @@ test('E4: оффер в PDF и по ссылке — кандидат прини
   assert.equal((await app.inject({ method: 'GET', url: '/offer/нет-такой-ссылки' })).statusCode, 404);
 });
 
-test('E3: испытательный срок — видят HR и руководитель; «прошёл» переводит в штат', async () => {
-  const hr = await login('hr');
-  assert.ok((await get(hr, '/api/hr/probations')).json().items.some((p: any) => p.user_id === newUser));
+test('E3: испытательный срок ведёт руководитель (HR — нет); «прошёл» переводит в штат', async () => {
+  const mgr = (await pool.query(`SELECT m.login FROM users u JOIN users m ON m.id=u.manager_id WHERE u.id=$1`, [newUser])).rows[0].login;
+  const hr = await login(mgr);
+  const item = (await get(hr, '/api/hr/probations')).json().items.find((p: any) => p.user_id === newUser);
+  assert.ok(item?.can_decide, 'руководитель видит и решает');
+  assert.equal((await get(await login('hr'), '/api/hr/probations')).statusCode, 403, 'HR испытательный срок не ведёт');
+  assert.equal((await send(await login('hr'), 'POST', `/api/hr/probations/${newUser}/decide`, { status: 'passed' })).statusCode, 403);
+  const adm = await login('admin', 'admin-test-1');
+  assert.equal((await get(adm, '/api/hr/probations')).json().items.find((p: any) => p.user_id === newUser).can_decide, false, 'админ видит, но решает руководитель');
   assert.equal((await get(await login('op2'), '/api/hr/probations')).statusCode, 403);
   assert.equal((await send(hr, 'POST', `/api/hr/probations/${newUser}/decide`, { status: 'extended' })).statusCode, 400, 'продление — с датой');
   assert.equal((await send(hr, 'POST', `/api/hr/probations/${newUser}/decide`, { status: 'passed' })).statusCode, 200);
@@ -139,12 +145,23 @@ test('E3: напоминание за неделю до конца испыта�
   assert.equal(await probationReminders(), 0, 'повторно не напоминает');
 });
 
-test('E5: HR-аналитика и выходное интервью; E2: заявка руководителя привязана к его узлу', async () => {
+test('E5: HR-аналитика (найм) и выходное интервью при увольнении; E2: заявка руководителя привязана к его узлу', async () => {
   const hr = await login('hr');
   const an = (await get(hr, '/api/hr/analytics')).json();
   assert.ok(an.headcount > 0 && Array.isArray(an.flow) && an.flow.some((f: any) => f.hired >= 1));
   assert.equal((await get(await login('op1'), '/api/hr/analytics')).statusCode, 403);
-  assert.equal((await send(hr, 'POST', `/api/hr/exit-interview/${await uid('op4')}`, { reason: 'переезд', answers: { q1: 'команда' } })).statusCode, 200);
+  // выходное интервью — в окне увольнения (руководитель или админ); отдельно, задним числом — админ. HR — нет
+  const seed = await import('../src/seed.js');
+  const gone = await seed.createUser({ login: 'leaver1', name: 'Уходящий Оператор', roles: ['employee'], dept: 'call', password: 'demo12345' });
+  const adm = await login('admin', 'admin-test-1');
+  assert.equal((await send(adm, 'POST', `/api/org/users/${gone}/dismiss`, { reason: 'переезд', exit: { q1: 'команда', q2: 'переезд в другой город' } })).statusCode, 200);
+  const ex = (await pool.query(`SELECT reason,answers FROM exit_interviews WHERE user_id=$1`, [gone])).rows[0];
+  assert.equal(ex.reason, 'переезд'); assert.equal(ex.answers.q2, 'переезд в другой город');
+  const arch = (await get(adm, '/api/org/archive')).json().people.find((p: any) => p.id === gone);
+  assert.equal(arch.exit.answers.q1, 'команда', 'ответы видны в архиве');
+  assert.equal((await send(hr, 'POST', `/api/hr/exit-interview/${gone}`, { reason: 'переезд', answers: { q1: 'команда' } })).statusCode, 403);
+  assert.equal((await send(adm, 'POST', `/api/hr/exit-interview/${gone}`, { reason: 'переезд', answers: { q3: 'график' } })).statusCode, 200);
+  assert.equal((await send(adm, 'POST', `/api/hr/exit-interview/${await uid('op4')}`, { reason: 'x' })).statusCode, 404, 'только по уволенным');
   const head = await login('head');
   const fields = (await pool.query(`SELECT key FROM hire_form_fields WHERE form='request' AND required`)).rows.map((r) => r.key);
   const data: Record<string, unknown> = {}; for (const k of fields) data[k] = k === 'quota' ? 2 : 'Оператор';

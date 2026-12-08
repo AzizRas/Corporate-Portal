@@ -158,7 +158,7 @@ test('Правило 8 и I4: заявки и справки доступны ч
 });
 
 test('Правило 8: календарь отпусков показывает администратора-человека (его заявка видна согласующему), а служебную запись — нет', async () => {
-  const cal = (await get(await login('hr'), `/api/leaves/calendar?from=${ymd(0)}&to=${ymd(120)}`)).json();
+  const cal = (await get(await login('admin', 'admin-test-1'), `/api/leaves/calendar?from=${ymd(0)}&to=${ymd(120)}`)).json();
   const people = cal.people as { id: number; name: string }[];
   const owner = people.find((p) => p.name === 'Владелец');
   assert.ok(owner, 'администратор-человек в календаре');

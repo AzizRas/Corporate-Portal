@@ -29,7 +29,7 @@
     nextAt = c?.next_at ?? '';
   }
   $effect(() => { id; load(); });
-  $effect(() => { if ((lead() || has('hr'))) api.get('/api/growth/reserve').then((r) => (people = r.rows)).catch(() => {}); });
+  $effect(() => { if ((lead() || has('admin'))) api.get('/api/growth/reserve').then((r) => (people = r.rows)).catch(() => {}); });
 
   const cur = $derived(talks.find((x) => x.id === sel));
   const qs = $derived(cur ? tpl[cur.template] ?? [] : []);

@@ -27,7 +27,7 @@ export const mutedUntil = (prefs: { muted?: string[] | null; mute_until?: Record
 
 export async function channelsFor(u: ChatUser): Promise<Channel[]> {
   const out: Channel[] = [];
-  const staff = u.roles.includes('admin') || u.roles.includes('hr');
+  const staff = u.roles.includes('admin');
   const prefs = (await q('SELECT muted,mute_until FROM notify_prefs WHERE user_id=$1', [u.id])).rows[0];
   const push = (c: Omit<Channel, 'muted'>) => out.push({ ...c, muted: isMuted(prefs, c.id), muted_until: mutedUntil(prefs, c.id) });
   // «Избранное» (Saved Messages): личная заметка-чат, есть у каждого

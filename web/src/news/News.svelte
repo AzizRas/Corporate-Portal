@@ -49,7 +49,7 @@
   }
 
   const kinds = $derived(['thought', 'kudos', 'win', ...(canAnnounce ? ['announce'] : [])]);
-  const mine = (p: any) => p.user_id === app.user!.id || has('admin', 'hr');
+  const mine = (p: any) => p.user_id === app.user!.id || has('admin');
   const shown = $derived(filter === 'all' ? posts : posts.filter((p) => p.kind === filter));
   const todays = $derived(bd.filter((b) => b.today));
   const soon = $derived(bd.filter((b) => !b.today));

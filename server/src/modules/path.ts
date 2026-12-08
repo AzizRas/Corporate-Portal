@@ -96,9 +96,9 @@ export async function syncBadges(userId: number, history?: { period: string; pct
 export async function pathRoutes(app: FastifyInstance) {
   app.get('/api/path/me', { preHandler: requireAuth }, async (req) => pathFor(req.user!.id, true));
 
-  app.get('/api/path/user/:id', { preHandler: requireLead('hr') }, async (req, reply) => {
+  app.get('/api/path/user/:id', { preHandler: requireLead('admin') }, async (req, reply) => {
     const id = Number((req.params as any).id);
-    if (!hasRole(req.user, 'hr') && !(await teamIds(req.user!)).includes(id)) return reply.code(403).send({ error: 'forbidden' });
+    if (!hasRole(req.user, 'admin') && !(await teamIds(req.user!)).includes(id)) return reply.code(403).send({ error: 'forbidden' });
     await audit(req, 'path_view', String(id));
     const p = await pathFor(id, false);
     // зоны роста видят супервайзер, руководитель отдела и админ; HR — нет
@@ -114,7 +114,7 @@ export async function pathRoutes(app: FastifyInstance) {
     const target = (await q('SELECT manager_id FROM users WHERE id=$1 AND active', [tid])).rows[0];
     if (!target || !b.ratings) return reply.code(400).send({ error: 'invalid' });
     // раньше любой мог оценить любого как «коллега» (вес 40%): теперь — только себя или человека из своей команды; коллеги — через опрос 360°
-    const type = tid === me.id ? 'self' : (hasRole(me, 'hr') || (await teamIds(me)).includes(tid)) ? 'manager' : null;
+    const type = tid === me.id ? 'self' : (hasRole(me, 'admin') || (await teamIds(me)).includes(tid)) ? 'manager' : null;
     if (!type) { await audit(req, 'access_denied', req.url); return reply.code(403).send({ error: 'forbidden' }); }
     const comps = new Set((await q('SELECT id FROM competencies')).rows.map((c) => c.id));
     const period = tzMonth();
@@ -136,17 +136,17 @@ export async function pathRoutes(app: FastifyInstance) {
   app.post('/api/path/badges/award', { preHandler: requireAuth }, async (req, reply) => {
     const { user_id, badge } = (req.body ?? {}) as { user_id: number; badge: string };
     // значок — только своей команде (HR и админ — любому) и только существующий
-    if (!hasRole(req.user, 'hr') && !(await teamIds(req.user!)).includes(Number(user_id))) { await audit(req, 'access_denied', req.url); return reply.code(403).send({ error: 'forbidden' }); }
+    if (!hasRole(req.user, 'admin') && !(await teamIds(req.user!)).includes(Number(user_id))) { await audit(req, 'access_denied', req.url); return reply.code(403).send({ error: 'forbidden' }); }
     if (!(await q('SELECT 1 FROM badges WHERE id=$1', [String(badge)])).rows.length) return reply.code(400).send({ error: 'bad_badge' });
     await q('INSERT INTO user_badges(user_id,badge) VALUES($1,$2) ON CONFLICT DO NOTHING', [user_id, badge]);
     await audit(req, 'badge_award', String(user_id), { badge });
     return { ok: true };
   });
 
-  app.get('/api/path/team', { preHandler: requireLead('hr') }, async (req) => {
+  app.get('/api/path/team', { preHandler: requireLead('admin') }, async (req) => {
     // постранично: для HR раньше считалась готовность всей компании за один запрос (N тяжёлых расчётов)
     const qs = req.query as any, limit = Math.min(100, Math.max(1, Number(qs.limit) || 50)), offset = Math.max(0, Number(qs.offset) || 0);
-    const all = hasRole(req.user, 'hr') ? (await q('SELECT id FROM users WHERE active AND NOT is_system ORDER BY name')).rows.map((x) => x.id) : await teamIds(req.user!);
+    const all = hasRole(req.user, 'admin') ? (await q('SELECT id FROM users WHERE active AND NOT is_system ORDER BY name')).rows.map((x) => x.id) : await teamIds(req.user!);
     const ids = all.slice(offset, offset + limit);
     const out = [];
     for (const id of ids) { const p = await pathFor(id, false, { badges: false }); if (p) out.push({ id, name: p.user.name, readiness: p.readiness, target: p.target.ru, delta: p.delta_month }); }

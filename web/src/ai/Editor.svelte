@@ -61,7 +61,7 @@
     if (peopleLoaded) return;
     peopleLoaded = true;
     try {
-      if (has('hr')) people = (await api.get('/api/people')).people.map((p: any) => ({ id: p.id, name: p.name }));
+      if (has('admin')) people = (await api.get('/api/people')).people.map((p: any) => ({ id: p.id, name: p.name }));
       else people = (await api.get('/api/panel')).items.map((p: any) => ({ id: p.id, name: p.name }));
     } catch { people = []; }
   }

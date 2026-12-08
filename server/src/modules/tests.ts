@@ -182,12 +182,13 @@ export const SENSITIVE = new Set(['stress', 'burnout', 'who5', 'cbi', 'uwes', 'p
 export type Share = 'self' | 'lead' | 'lead_hr';
 export const defaultShare = (t: { slug: string; kind: string }): Share => (t.kind === 'prof' ? 'lead_hr' : SENSITIVE.has(t.slug) ? 'self' : 'lead');
 const okShare = (v: unknown): v is Share => v === 'self' || v === 'lead' || v === 'lead_hr';
-/** Виден ли чужой результат: профессиональные — руководителю и HR; психологические — по выбору сотрудника. Руководитель — по структуре. */
+/** Виден ли чужой результат: профессиональные — руководителю и администратору; психологические — по выбору сотрудника. Руководитель — по структуре.
+ *  Значение 'lead_hr' осталось от времени, когда видел и HR: теперь это «руководитель и администратор» (HR занимается только наймом). */
 async function canViewResult(v: AuthUser, r: { user_id: number; share: Share; kind: string }, lead?: Set<number>, hrScope?: Set<number>) {
   if (r.user_id === v.id) return true;
   const inLead = (lead ?? new Set(isLead(v) ? await teamIds(v) : [])).has(r.user_id);
-  const inHr = hasRole(v, 'hr') && (hrScope ? hrScope.has(r.user_id) : true);
-  if (r.kind === 'prof' || r.share === 'lead_hr') return inLead || inHr;
+  const inAdmin = hasRole(v, 'admin') && (hrScope ? hrScope.has(r.user_id) : true);
+  if (r.kind === 'prof' || r.share === 'lead_hr') return inLead || inAdmin;
   if (r.share === 'lead') return inLead;
   return false;
 }
@@ -198,12 +199,12 @@ const head = (r: any) => ({
 });
 
 /* ---------- видимость ---------- */
-const canTeam = (u: AuthUser) => isLead(u) || hasRole(u, 'hr');
+const canTeam = (u: AuthUser) => isLead(u) || hasRole(u, 'admin');
 
 /** Id сотрудников, чьи результаты вправе видеть руководитель (без него самого). */
 export async function teamScope(u: AuthUser): Promise<number[]> {
   if (!canTeam(u)) return [];
-  if (hasRole(u, 'hr')) return (await q('SELECT id FROM users WHERE active AND id<>$1 ORDER BY name', [u.id])).rows.map((r) => r.id);
+  if (hasRole(u, 'admin')) return (await q('SELECT id FROM users WHERE active AND id<>$1 ORDER BY name', [u.id])).rows.map((r) => r.id);
   return teamIds(u);
 }
 
@@ -258,7 +259,7 @@ export async function testsRoutes(app: FastifyInstance) {
   });
 
   /** Команда: таблица «сотрудник × последний результат» и сводка PAEI. Только руководители, hr, admin. */
-  app.get('/api/tests/team', { preHandler: requireLead('hr') }, async (req) => {
+  app.get('/api/tests/team', { preHandler: requireLead('admin') }, async (req) => {
     const ids = await teamScope(req.user!);
     const tests = (await q(`SELECT id,slug,kind,title_ru,title_uz FROM tests WHERE active ORDER BY sort,id`)).rows;
     const testsOut = tests.map((t) => ({ slug: t.slug, kind: t.kind, title: { ru: t.title_ru, uz: t.title_uz } }));
@@ -301,7 +302,7 @@ export async function testsRoutes(app: FastifyInstance) {
   });
 
   /** Назначить тест сотрудникам: manager, head, hr, admin. */
-  app.post('/api/tests/assign', { preHandler: requireLead('hr') }, async (req, reply) => {
+  app.post('/api/tests/assign', { preHandler: requireLead('admin') }, async (req, reply) => {
     const u = req.user!;
     const b = (req.body ?? {}) as { test?: string | number; user_ids?: number[]; note?: string };
     const test = (await q(`SELECT id,title_ru,title_uz FROM tests WHERE active AND (slug=$1 OR id::text=$1)`, [String(b.test ?? '')])).rows[0];
@@ -362,7 +363,7 @@ export async function testsRoutes(app: FastifyInstance) {
   });
 
   /* ---------- конструктор тестов (HR и редактор) ---------- */
-  const ed = { preHandler: requireRole('hr', 'editor') };
+  const ed = { preHandler: requireRole('editor') };
   app.get('/api/admin/tests', ed, async () => ({
     tests: (await q(`SELECT id,slug,kind,title_ru,title_uz,descr_ru,descr_uz,minutes,scoring,config,active,custom,ver,(SELECT count(*)::int FROM test_results r WHERE r.test_id=t.id) AS results FROM tests t ORDER BY custom, sort, id`)).rows,
   }));

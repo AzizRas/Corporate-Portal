@@ -151,13 +151,13 @@ export function visCtxOf(u: CtxUser, can: (section: string) => boolean): VisCtx 
 
 /** Роли, которым открыт пункт режима «Управление» (§3.5). Админ проходит любую проверку, поэтому у пунктов «только админ» список пуст. */
 export const ADMIN_ROLES: Record<string, string[]> = {
-  a_users: ['hr'], a_org: ['hr'], a_onboarding: ['hr'], a_leaves: ['hr'], a_attendance: [], a_offboarding: ['hr'], a_analytics: ['hr'],
+  a_users: [], a_org: [], a_onboarding: [], a_leaves: [], a_attendance: [], a_offboarding: [], a_analytics: [],
   h_vac: ['recruiter'], h_people: ['recruiter'], h_req: ['recruiter'], h_cal: ['recruiter'], h_rep: ['recruiter'], h_cfg: [],
-  a_reviews: ['hr'], a_reserve: ['hr'], a_growth: ['hr'],
-  a_training: ['hr', 'editor'], a_tests: ['hr', 'editor'],
-  a_kb: ['hr', 'editor'], a_wiki: ['hr', 'editor'], a_assist: ['editor'], a_questions: ['hr', 'editor'], a_editor: ['hr', 'editor'], a_stickers: ['hr'],
-  a_payroll: ['accountant'], a_requests: ['accountant', 'hr'],
-  a_access: [], a_security: ['hr'], a_ai: [], a_decide: [], a_wellness: ['hr'], a_usage: [], a_audit: [],
+  a_reviews: [], a_reserve: [], a_growth: [],
+  a_training: ['editor'], a_tests: ['editor'],
+  a_kb: ['editor'], a_wiki: ['editor'], a_assist: ['editor'], a_questions: ['editor'], a_editor: ['editor'], a_stickers: [],
+  a_payroll: ['accountant'], a_requests: ['accountant'],
+  a_access: [], a_security: [], a_ai: [], a_decide: [], a_wellness: [], a_usage: [], a_audit: [],
 };
 /** Роли, с которых начинается режим «Управление»: кнопка входа видна только им (по собственным ролям, не через has()). */
 // HR and department heads run recruitment from the regular employee portal.
@@ -201,7 +201,7 @@ const RULES: Record<string, (c: VisCtx) => boolean> = {
   trainer: (c) => c.can('trainer') && c.staff && inner(c),
   tests: (c) => c.can('tests') && c.staff && ext(c, 'tests'),
   library: (c) => c.can('library') && c.staff && ext(c, 'library'),
-  lead_school: (c) => (c.hasTeam || c.own('hr')) && c.staff && inner(c),
+  lead_school: (c) => c.hasTeam && c.staff && inner(c),
   path: (c) => (c.can('path') || c.can('growth')) && grower(c),
   talks: (c) => c.can('growth') && grower(c),
   reviews: (c) => c.can('growth') && grower(c),
@@ -259,13 +259,13 @@ export function REDIRECTS(path: string, query: string, c: NavCtx): string | null
   if (s.length === 1) {
     switch (a) {
       case 'tasks': return to('/inbox?type=task');
-      case 'queue': return to(hr || ed || adm ? '/admin/questions' : c.hasTeam ? '/inbox?type=question' : '/requests');
+      case 'queue': return to(ed || adm ? '/admin/questions' : c.hasTeam ? '/inbox?type=question' : '/requests');
       case 'structure': return to('/people?view=chart');
-      case 'hr': return to(hr || adm ? '/admin/onboarding' : c.hasTeam ? '/team/newbies' : '/home');
-      case 'reports': return to(adm ? '/admin/audit' : hr ? '/admin/analytics' : c.hasTeam ? '/team' : '/home');
-      case 'editor': return to(hr || ed || adm ? '/admin/editor' : c.hasTeam ? '/team/learning' : '/home');
+      case 'hr': return to(adm ? '/admin/onboarding' : c.hasTeam ? '/team/newbies' : '/home');
+      case 'reports': return to(adm ? '/admin/audit' : c.hasTeam ? '/team' : '/home');
+      case 'editor': return to(ed || adm ? '/admin/editor' : c.hasTeam ? '/team/learning' : '/home');
       case 'assistant': return to('/training/lead');
-      case 'leaves': return to(hr || adm ? '/admin/leaves' : c.hasTeam ? '/team/schedule?view=leaves' : '/requests');
+      case 'leaves': return to(adm ? '/admin/leaves' : c.hasTeam ? '/team/schedule?view=leaves' : '/requests');
       case 'growth': return to('/path');
       case 'training': return c.onboarding ? null : to('/training/courses');
       case 'admin': { const first = firstAdminHref(c.roles); return first ? to(first) : null; }
@@ -275,21 +275,21 @@ export function REDIRECTS(path: string, query: string, c: NavCtx): string | null
   }
   if (a === 'hire') return !(hr || rec || adm) && c.hasTeam ? to('/team/hire') : null;           // /hire/people, /hire/v/5, /hire/a/5 …
   if (a === 'profile' && s.length === 2) return b === 'pay' ? to('/pay') : b === 'docs' ? to('/requests') : null;
-  if (a === 'schedule' && b === 'team' && s.length === 2) return to(c.hasTeam ? '/team/schedule' : hr || adm ? '/admin/leaves?view=schedule' : '/schedule');
+  if (a === 'schedule' && b === 'team' && s.length === 2) return to(c.hasTeam ? '/team/schedule' : adm ? '/admin/leaves?view=schedule' : '/schedule');
   if (a === 'team' && b === 'courses' && s.length === 2) return to('/training/dept');   // «Курсы отдела» переехали в «Обучение»
   // карточка стажёра из уведомлений (пульс-опрос, встречи, «отстаёт»): прогресс команды с открытой карточкой
-  if (a === 'training' && b === 'team' && s.length === 3 && num(d)) return c.hasTeam || c.roles.includes('senior') || c.roles.includes('mentor') ? `/team/newbies?u=${d}` : hr || adm ? '/admin/onboarding' : '/training';
-  if (a === 'training' && b === 'team' && s.length === 2) return to(c.hasTeam || c.roles.includes('senior') || c.roles.includes('mentor') ? '/team/newbies' : hr || adm ? '/admin/onboarding' : '/training');
+  if (a === 'training' && b === 'team' && s.length === 3 && num(d)) return c.hasTeam || c.roles.includes('senior') || c.roles.includes('mentor') ? `/team/newbies?u=${d}` : adm ? '/admin/onboarding' : '/training';
+  if (a === 'training' && b === 'team' && s.length === 2) return to(c.hasTeam || c.roles.includes('senior') || c.roles.includes('mentor') ? '/team/newbies' : adm ? '/admin/onboarding' : '/training');
   if (a === 'tests' && s.length === 2) {
     if (b === 'history') return to('/tests?view=history');
-    if (b === 'team') return to(c.hasTeam ? '/team/learning' : hr || ed || adm ? '/admin/tests' : '/tests');
+    if (b === 'team') return to(c.hasTeam ? '/team/learning' : ed || adm ? '/admin/tests' : '/tests');
     return null;
   }
   if (a === 'team' && s.length === 2 && num(b) !== null) return to(`/people/${num(b)}`);
   if (a === 'admin' && s.length === 2) return b === 'platform' ? to('/admin/security') : b === 'tour' ? to('/admin/usage') : null;
   if (a === 'growth') {
     if (b === 'survey' && s.length === 2) return to('/growth/reviews');
-    if (b === 'reserve' && s.length === 2) return to(hr || adm ? '/admin/reserve' : c.hasTeam ? '/team/growth?view=ready' : '/path');
+    if (b === 'reserve' && s.length === 2) return to(adm ? '/admin/reserve' : c.hasTeam ? '/team/growth?view=ready' : '/path');
     if (b === 'talk' && s.length === 3) { const id = num(d); return id === null || id === c.me ? to('/growth/talk') : to(`/team/growth?user=${id}`); }
     if (b === 'person' && s.length === 3) { const id = num(d); return id === null ? null : id === c.me ? to('/path') : to(`/people/${id}?tab=growth`); }
   }

@@ -8,6 +8,7 @@ import { q } from '../db.js';
 import { audit, hasRole, requireAuth, teamIds, type AuthUser, isLead, isStaffUser } from '../auth.js';
 import { getSetting, tzDate } from '../settings.js';
 import { notify } from '../notify.js';
+import { adminIds, approversOf, mayDecideFor } from '../org-core.js';
 
 const require = createRequire(import.meta.url);
 const fontDir = () => require.resolve('dejavu-fonts-ttf/package.json').replace(/package\.json$/, 'ttf/');
@@ -75,7 +76,7 @@ export async function hrRequestRoutes(app: FastifyInstance) {
   // справки и отпуск — человеку в штате: так же, как пункт «Заявки» в меню (не внешний, не служебная учётная запись). Роль employee не нужна:
   // стажёр с одной ролью newbie (так оформляет найм) и администратор-человек тоже подают заявки (ТЗ №4, I4)
   const isStaff = (u: AuthUser) => isStaffUser(u);
-  const isHr = (u: AuthUser) => hasRole(u, 'hr', 'admin');
+  const isAdmin = (u: AuthUser) => hasRole(u, 'admin');
 
   /* ----- справки ----- */
   app.post('/api/hr/certificates', auth, async (req, reply) => {
@@ -99,12 +100,12 @@ export async function hrRequestRoutes(app: FastifyInstance) {
     ({ items: (await q(`SELECT id,code,lang,with_salary,purpose,revoked,issued_at FROM hr_certs WHERE user_id=$1 ORDER BY issued_at DESC LIMIT 50`, [req.user!.id])).rows }));
   app.get('/api/hr/certificates/:id/pdf', auth, async (req, reply) => {
     const c = (await q(`SELECT * FROM hr_certs WHERE id=$1`, [Number((req.params as any).id)])).rows[0];
-    if (!c || (c.user_id !== req.user!.id && !isHr(req.user!))) return err(reply, 404, 'not_found');
+    if (!c || (c.user_id !== req.user!.id && !isAdmin(req.user!))) return err(reply, 404, 'not_found');
     const pdf = await renderCertificate({ code: c.code, lang: c.lang, purpose: c.purpose, issued_at: new Date(c.issued_at).toISOString(), snapshot: c.snapshot }, `${baseUrl(req)}/verify-cert/${c.code}`);
     return reply.header('content-type', 'application/pdf').header('content-disposition', `attachment; filename="certificate-${c.code.slice(0, 8)}.pdf"`).header('cache-control', 'private, no-store').send(pdf);
   });
   app.post('/api/hr/certificates/:id/revoke', auth, async (req, reply) => {
-    if (!isHr(req.user!)) return err(reply, 403, 'forbidden');
+    if (!isAdmin(req.user!)) return err(reply, 403, 'forbidden');
     const r = await q('UPDATE hr_certs SET revoked=true WHERE id=$1', [Number((req.params as any).id)]);
     if (!r.rowCount) return err(reply, 404, 'not_found');
     await audit(req, 'hr_cert_revoke', String((req.params as any).id));
@@ -135,8 +136,10 @@ ${ok ? `<h1 style="margin:0 0 8px;color:#15803d;font-size:22px">✔ Справк
                             UNION ALL SELECT 1 FROM user_leaves WHERE user_id=$1 AND from_date <= $3::date AND to_date >= $2::date LIMIT 1`, [u.id, from, to])).rows.length;
     if (clash) return err(reply, 409, 'overlap');
     const r = (await q(`INSERT INTO leave_requests(user_id,kind,from_date,to_date,note) VALUES($1,$2,$3,$4,$5) RETURNING id`, [u.id, kind, from, to, String(b.note ?? '').slice(0, 300)])).rows[0];
-    const mgr = (await q('SELECT manager_id FROM users WHERE id=$1', [u.id])).rows[0]?.manager_id;
-    if (mgr) await notify([mgr], 'org', 'Заявка на отпуск', `${u.name}: ${ddmmyyyy(from)} — ${ddmmyyyy(to)}`, '#/team');
+    // заявка приходит прямому руководителю; у кого руководителей нет (верх структуры) — администратору. HR отпуска не согласует
+    const ap = await approversOf(u.id);
+    const to_ = ap.length ? [ap[0]] : await adminIds(u.id);
+    await notify(to_, 'org', 'Заявка на отпуск', `${u.name}: ${ddmmyyyy(from)} — ${ddmmyyyy(to)}`, '#/team/schedule?view=leaves');
     return { id: r.id };
   });
   app.get('/api/leaves/mine', auth, async (req) => ({
@@ -146,9 +149,9 @@ ${ok ? `<h1 style="margin:0 0 8px;color:#15803d;font-size:22px">✔ Справк
     const r = await q(`UPDATE leave_requests SET status='cancelled' WHERE id=$1 AND user_id=$2 AND status='pending'`, [Number((req.params as any).id), req.user!.id]);
     return r.rowCount ? { ok: true } : err(reply, 404, 'not_found');
   });
-  /** Кого видит человек в календаре: HR и админ — всех, руководитель — свою команду. */
+  /** Кого видит человек в календаре: админ — всех, руководитель — свою команду. Согласует — только руководитель (см. mayDecideFor). */
   async function scope(u: AuthUser): Promise<number[] | null | 'none'> {
-    if (isHr(u)) return null;
+    if (isAdmin(u)) return null;
     if (isLead(u)) return teamIds(u);
     return 'none';
   }
@@ -164,7 +167,9 @@ ${ok ? `<h1 style="margin:0 0 8px;color:#15803d;font-size:22px">✔ Справк
     const uids = people.map((p) => p.id);
     const leaves = (await q(`SELECT id,user_id,kind,to_char(from_date,'YYYY-MM-DD') AS from_date,to_char(to_date,'YYYY-MM-DD') AS to_date,'approved' AS status,NULL::int AS request_id FROM user_leaves WHERE user_id = ANY($1::int[]) AND from_date <= $3::date AND to_date >= $2::date`, [uids, from, to])).rows;
     const pend = (await q(`SELECT id,user_id,kind,to_char(from_date,'YYYY-MM-DD') AS from_date,to_char(to_date,'YYYY-MM-DD') AS to_date,'pending' AS status,id AS request_id,note FROM leave_requests WHERE status='pending' AND user_id = ANY($1::int[]) AND from_date <= $3::date AND to_date >= $2::date`, [uids, from, to])).rows;
-    const items = [...leaves, ...pend].map((x) => ({ ...x, id: x.request_id ? `r${x.request_id}` : `l${x.id}` }));
+    const can = new Map<number, boolean>();
+    for (const p of pend) if (!can.has(p.user_id)) can.set(p.user_id, await mayDecideFor(u, p.user_id));
+    const items = [...leaves, ...pend].map((x) => ({ ...x, id: x.request_id ? `r${x.request_id}` : `l${x.id}`, ...(x.request_id ? { can_decide: !!can.get(x.user_id) } : {}) }));
     // пересечения отпусков у людей одной должности: руководителю нужно знать, что смена останется без людей
     const byPos = new Map<string, number[]>();
     for (const p of people) if (p.position_code) byPos.set(p.position_code, [...(byPos.get(p.position_code) ?? []), p.id]);
@@ -183,8 +188,7 @@ ${ok ? `<h1 style="margin:0 0 8px;color:#15803d;font-size:22px">✔ Справк
     const u = req.user!, b = (req.body ?? {}) as { approve?: boolean; note?: string };
     const r = (await q(`SELECT *, to_char(from_date,'YYYY-MM-DD') AS f, to_char(to_date,'YYYY-MM-DD') AS t FROM leave_requests WHERE id=$1`, [Number((req.params as any).id)])).rows[0];
     if (!r) return err(reply, 404, 'not_found');
-    const sc = await scope(u);
-    if (sc === 'none' || (sc !== null && !sc.includes(r.user_id)) || r.user_id === u.id) { await audit(req, 'access_denied', req.url); return err(reply, 403, 'forbidden'); }
+    if (!(await mayDecideFor(u, r.user_id))) { await audit(req, 'access_denied', req.url); return err(reply, 403, 'forbidden'); }
     if (r.status !== 'pending') return err(reply, 409, 'decided');
     let leaveId: number | null = null;
     if (b.approve) leaveId = (await q('INSERT INTO user_leaves(user_id,kind,from_date,to_date,note,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', [r.user_id, r.kind, r.f, r.t, r.note, u.id])).rows[0].id;

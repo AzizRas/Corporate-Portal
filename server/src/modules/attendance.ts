@@ -46,7 +46,7 @@ export async function cleanupPhotos() {
 }
 
 export async function attendanceRoutes(app: FastifyInstance) {
-  const mgr = { preHandler: requireLead('hr') };
+  const mgr = { preHandler: requireLead('admin') };
   const adm = { preHandler: requireRole('admin') };
 
   // что нужно показать на кнопке «Пришёл»
@@ -136,7 +136,7 @@ export async function attendanceRoutes(app: FastifyInstance) {
   // табель команды + подтверждение ручных отметок
   app.get('/api/attendance/team', mgr, async (req) => {
     const { from = tzDate(), to = tzDate() } = req.query as any;
-    const ids = hasRole(req.user, 'hr', 'admin') ? null : await teamIds(req.user!);
+    const ids = hasRole(req.user, 'admin') ? null : await teamIds(req.user!);
     const r = await q(
       `SELECT m.id,m.work_date,m.kind,m.at,m.late_min,m.status,m.reason,m.methods,
               (m.photo_path IS NOT NULL AND m.photo_deleted_at IS NULL) AS has_photo, u.name, u.id AS user_id
@@ -150,7 +150,7 @@ export async function attendanceRoutes(app: FastifyInstance) {
     const id = Number((req.params as any).id);
     const m = (await q('SELECT user_id FROM attendance_marks WHERE id=$1', [id])).rows[0];
     if (!m) return reply.code(404).send({ error: 'not_found' });
-    if (!hasRole(req.user, 'hr') && !(await teamIds(req.user!)).includes(m.user_id)) return reply.code(403).send({ error: 'forbidden' });
+    if (!hasRole(req.user, 'admin') && !(await teamIds(req.user!)).includes(m.user_id)) return reply.code(403).send({ error: 'forbidden' });
     await q(`UPDATE attendance_marks SET status=$2, decided_by=$3 WHERE id=$1`, [id, approve ? 'approved' : 'rejected', req.user!.id]);
     await audit(req, 'attendance_decide', String(id), { approve });
     return { ok: true };
@@ -159,7 +159,7 @@ export async function attendanceRoutes(app: FastifyInstance) {
   app.get('/api/attendance/:id/photo', mgr, async (req, reply) => {
     const m = (await q('SELECT user_id,photo_path FROM attendance_marks WHERE id=$1 AND photo_deleted_at IS NULL', [Number((req.params as any).id)])).rows[0];
     if (!m?.photo_path) return reply.code(404).send({ error: 'not_found' });
-    if (!hasRole(req.user, 'hr') && !(await teamIds(req.user!)).includes(m.user_id)) return reply.code(403).send({ error: 'forbidden' });
+    if (!hasRole(req.user, 'admin') && !(await teamIds(req.user!)).includes(m.user_id)) return reply.code(403).send({ error: 'forbidden' });
     await audit(req, 'photo_view', String(m.user_id));
     reply.header('content-type', 'image/jpeg').header('cache-control', 'private, no-store');
     const photo = await getFile(m.photo_path).catch(() => null);
@@ -167,7 +167,7 @@ export async function attendanceRoutes(app: FastifyInstance) {
     return reply.send(photo);
   });
 
-  app.get('/api/attendance/export', { preHandler: requireRole('accountant', 'hr', 'admin') }, async (req, reply) => {
+  app.get('/api/attendance/export', { preHandler: requireRole('accountant') }, async (req, reply) => {
     const { from = tzDate(), to = tzDate() } = req.query as any;
     const r = await q(
       `SELECT u.tab_number,u.name,m.work_date,

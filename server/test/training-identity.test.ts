@@ -111,7 +111,7 @@ test('to-staff closes internship, preserves progress and never invents clearance
 });
 
 test('passed probation also closes enrollment', async () => {
-  const admin = await login('admin','admin-test-1'), id = await uid('op4');
+  const admin = await login('rustam'), id = await uid('op4');   // испытательный срок решает руководитель стажёра
   await pool.query(`INSERT INTO probations(user_id,starts_on,ends_on) VALUES($1,current_date-90,current_date) ON CONFLICT (user_id) DO NOTHING`,[id]);
   const r = await send(admin,'POST',`/api/hr/probations/${id}/decide`,{status:'passed'});
   assert.equal(r.statusCode,200,r.body);

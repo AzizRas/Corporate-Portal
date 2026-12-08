@@ -118,6 +118,6 @@ test('B10: ограничение частоты — окно 60 с; J1: гот�
   for (let i = 0; i < 5; i++) assert.equal(rateHit('k', 5, t0 + i), true);
   assert.equal(rateHit('k', 5, t0 + 10), false);
   assert.equal(rateHit('k', 5, t0 + 61_000), true, 'окно сдвинулось');
-  const p = (await get(await login('hr'), '/api/path/team?limit=3')).json();
+  const p = (await get(await login('admin', 'admin-test-1'), '/api/path/team?limit=3')).json();
   assert.ok(p.items.length <= 3 && p.total > 3);
 });
