@@ -22,7 +22,7 @@
 
 <div class="lg">
   <div class="lg-dots" aria-hidden="true"></div>
-  <i class="lg-ring" aria-hidden="true"></i><i class="lg-ring r2" aria-hidden="true"></i><i class="lg-ring r3" aria-hidden="true"></i>
+  <svg class="lg-chart" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path class="lg-line" pathLength="1" d="M0 640 C150 630 220 600 320 560 S500 500 600 440 S800 330 920 260 S1100 130 1200 90" /></svg>
   <div class="lg-card">
   <aside class="lg-side">
     <div class="lg-logo"><i></i>Qadam</div>
@@ -62,10 +62,10 @@
 
 <style>
   .lg { position: relative; overflow: hidden; min-height: 100vh; display: grid; place-items: center; padding: 20px; box-sizing: border-box; background: var(--bg); color: var(--text); }
-  .lg-dots { position: absolute; inset: 0; background-image: radial-gradient(circle, color-mix(in srgb, var(--text) 18%, transparent) 1.4px, transparent 1.7px); background-size: 26px 26px; }
-  .lg-ring { position: absolute; left: 50%; top: 50%; width: 760px; height: 760px; max-width: 150vmin; max-height: 150vmin; border-radius: 50%; border: 1.5px solid var(--accent); opacity: 0; transform: translate(-50%, -50%) scale(.2); animation: lg-wave 7s ease-out infinite; }
-  .lg-ring.r2 { animation-delay: 2.3s; } .lg-ring.r3 { animation-delay: 4.6s; }
-  @keyframes lg-wave { 0% { transform: translate(-50%, -50%) scale(.2); opacity: .7; } 100% { transform: translate(-50%, -50%) scale(1.6); opacity: 0; } }
+  .lg-dots { position: absolute; inset: 0; background-image: linear-gradient(color-mix(in srgb, var(--text) 7%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--text) 7%, transparent) 1px, transparent 1px); background-size: 60px 60px; }
+  .lg-chart { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .lg-line { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: lg-draw 7s ease-in-out infinite; }
+  @keyframes lg-draw { 0% { stroke-dashoffset: 1; opacity: 1; } 60% { stroke-dashoffset: 0; opacity: 1; } 90% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
   .lg-card { position: relative; width: min(860px, 100%); min-height: 540px; display: flex; border-radius: 22px; overflow: hidden; background: var(--card); border: 1px solid var(--border); }
   .lg-side { flex: 0 0 340px; box-sizing: border-box; padding: 32px; display: flex; flex-direction: column; justify-content: space-between;
     background: color-mix(in srgb, var(--accent) 13%, var(--card)); border-right: 1px solid var(--border); }
