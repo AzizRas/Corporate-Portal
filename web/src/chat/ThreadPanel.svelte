@@ -7,6 +7,7 @@
   import Avatar from '../components/Avatar.svelte';
   import Icon from '../components/Icon.svelte';
   import { parseRich, plainText, type RichNode } from './rich';
+  import ReplyBar from './ReplyBar.svelte';
   import EmojiPanel from './EmojiPanel.svelte';
   import { fitMenu } from '../lib/fit';
   import VoicePlayer from './VoicePlayer.svelte';
@@ -23,9 +24,15 @@
       // пришли из «Ответов» или уведомления — показать нужный комментарий и подсветить его
       if (focus && focused !== focus && comments.some((x) => x.id === focus)) {
         focused = focus;
-        setTimeout(() => { box?.querySelector(`[data-id="${focus}"]`)?.scrollIntoView({ block: 'center' }); hit = focus; setTimeout(() => (hit = 0), 1600); }, 0);
+        setTimeout(() => { box?.querySelector(`[data-id="${focus}"]`)?.scrollIntoView({ block: 'center' }); hit = focus; setTimeout(() => (hit = 0), 2300); }, 0);
       }
     } catch { err = wt('ch_err'); }
+  }
+  function goto(id: number) {
+    const el = box?.querySelector(`[data-id="${id}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    hit = 0; setTimeout(() => { hit = id; setTimeout(() => (hit = 0), 2300); }, 0);
   }
   $effect(() => { postId; focus; void load(true); });
   $effect(() => { if (bump) void load(box ? box.scrollHeight - box.scrollTop - box.clientHeight < 80 : false); });
@@ -138,11 +145,11 @@
     {#each comments as m, i (m.id)}
       {@const first = !same(comments[i - 1], m)}
       {@const last = !same(m, comments[i + 1])}
-      <div class="tp-c" class:me={mine(m)} class:first class:last class:hit={hit === m.id} data-id={m.id} role="article" oncontextmenu={(e) => openMenu(e, m)}>
+      <div class="tp-c" class:me={mine(m)} class:first class:last class:hit={hit === m.id} data-id={m.id} role="article" oncontextmenu={(e) => openMenu(e, m)} ondblclick={(e) => { if (!(e.target as HTMLElement).closest('a,button,input,textarea')) reply(m); }}>
         {#if !mine(m)}{#if last}<button type="button" class="tp-av" aria-label={m.author} onclick={() => onuser?.(m.user_id)}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v }} size={34} /></button>{:else}<span class="tp-sp"></span>{/if}{/if}
         <div class="tp-bub">
           {#if first && !mine(m)}<div class="tp-who"><button type="button" class="tp-name" onclick={() => onuser?.(m.user_id)}>{m.author}</button></div>{/if}
-          {#if m.reply_to && m.reply_author}<div class="tp-quote"><b>{m.reply_author}</b><span>{plainText(m.reply_body ?? '')}</span></div>{/if}
+          {#if m.reply_to && m.reply_author}<button type="button" class="tp-quote" onclick={() => goto(m.reply_to)}><b>{m.reply_author}</b><span>{plainText(m.reply_body ?? '')}</span></button>{/if}
           {@render media(m)}
           <div class="tp-body">{@render txt(parseRich(String(m.body ?? '')))}<span class="tp-t"><time>{fmtTime(m.created_at)}</time>{#if mine(m)}<span class="tp-tick" class:seen={m.seen} aria-label={m.seen ? wt('ch_read') : wt('ch_sent')}>{m.seen ? '✓✓' : '✓'}</span>{/if}</span></div>
           <button type="button" class="tp-rbtn" title={wt('ch_reply_short')} aria-label={wt('ch_reply_short')} onclick={() => reply(m)}>↩</button>
@@ -151,7 +158,7 @@
     {/each}
   </div>
   {#if err}<div class="tp-err" role="alert">{err}</div>{/if}
-  {#if replyTo}<div class="tp-rep"><span class="tp-rep-ic">↩</span><span class="tp-rep-t"><b>{wt('ch_reply_to', { n: firstWord(replyTo.author) })}</b><small>{plainText(replyTo.body ?? '')}</small></span><button type="button" class="ch-ib" aria-label={wt('ch_close')} onclick={() => (replyTo = null)}><Icon name="close" /></button></div>{/if}
+  {#if replyTo}<ReplyBar msg={replyTo} onjump={() => void goto(replyTo.id)} onclose={() => (replyTo = null)} />{/if}
   {#if uploadPct >= 0}<div class="tp-prog"><i style:width="{uploadPct}%"></i></div>{/if}
   <div class="tp-in">
     {#if rec}
@@ -216,7 +223,7 @@
   .tp-video { display: block; max-width: 100%; max-height: 320px; border-radius: 10px; margin: 4px 0; }
   .tp-doc { display: flex; align-items: center; gap: 10px; margin: 4px 0; color: inherit; text-decoration: none; font-size: 13.5px; }
   .tp-doc-ic { width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 18px; flex: none; }
-  .tp-quote { display: flex; flex-direction: column; font-size: 12.5px; border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 4px; padding: 2px 8px; margin: 2px 0 4px; max-width: 320px; }
+  .tp-quote { text-align: left; border-top: 0; border-right: 0; border-bottom: 0; font-family: inherit; color: inherit; cursor: pointer; display: flex; flex-direction: column; font-size: 12.5px; border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 4px; padding: 2px 8px; margin: 2px 0 4px; max-width: 320px; }
   .tp-quote b { color: var(--accent-ink, var(--accent)); }
   .tp-quote span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* «Ответить» — кружок в верхнем углу пузыря при наведении, как в Telegram */

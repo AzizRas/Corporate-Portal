@@ -498,3 +498,12 @@ button.ch-fwd.link:hover { text-decoration: underline; }
 /* упоминание — ссылка на профиль */
 .ch-body a.mn { text-decoration: none; cursor: pointer; transition: background-color var(--dur-2) var(--ease-out); }
 .ch-body a.mn:hover { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+
+/* панель ответа и подсветка сообщения при переходе (как в Telegram) */
+.ch-replybar { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; font-size: 13px; animation: ch-up var(--dur-2) var(--ease-out); }
+.ch-replybar-ic { color: var(--accent); display: grid; flex: none; }
+.ch-replybar-t { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; text-align: left; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; border-left: 2px solid var(--accent); padding: 0 0 0 10px; }
+.ch-replybar-t b { color: var(--accent-ink, var(--accent)); font-size: 12.5px; }
+.ch-replybar-t span { color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes ch-hit { 0%, 55% { background: color-mix(in srgb, var(--accent) 28%, transparent); } 100% { background: transparent; } }
+.ch-m.hit, .tp-c.hit { animation: ch-hit 2.2s ease-out; border-radius: 12px; }
