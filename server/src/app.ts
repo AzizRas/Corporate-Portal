@@ -24,6 +24,7 @@ import { authRoutes } from './modules/auth.js';
 import { usersRoutes } from './modules/users.js';
 import { payrollRoutes } from './modules/payroll.js';
 import { attendanceRoutes } from './modules/attendance.js';
+import { attendanceCorrectionRoutes } from './attendance-corrections.js';
 import { kbRoutes } from './modules/kb.js';
 import { assistRoutes } from './modules/assist.js';
 import { pathRoutes } from './modules/path.js';
@@ -110,6 +111,7 @@ export async function buildApp() {
   await app.register(usersRoutes);
   await app.register(payrollRoutes);
   await app.register(attendanceRoutes);
+  await app.register(attendanceCorrectionRoutes);
   await app.register(kbRoutes);
   await app.register(assistRoutes);
   await app.register(pathRoutes);

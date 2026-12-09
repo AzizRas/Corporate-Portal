@@ -19,6 +19,12 @@
     return api.get(`/api/attendance/board?from=${from}&to=${add(from, 6)}`).then((r) => (data = r)).catch((e) => (err = e)).finally(() => (busy = false));
   };
   $effect(() => { from; load(); });
+  // исправления отметок, которые ждут решения этого руководителя
+  let fixes: any[] = $state([]);
+  const loadFixes = () => api.get('/api/attendance/corrections/team').then((r) => (fixes = r.items)).catch(() => (fixes = []));
+  loadFixes();
+  async function decideFix(id: number, approve: boolean) { await api.post(`/api/attendance/corrections/${id}/decide`, { approve }); await Promise.all([loadFixes(), load()]); }
+  const fixDay = (d: string) => `${d.slice(8)}.${d.slice(5, 7)}`;
   const move = (n: number) => (from = add(from, n * 7));
 
   const c = (k: string) => data?.counts?.[k] ?? 0;
@@ -51,6 +57,17 @@
       <div><span class="muted xs">{at('away')}</span><b>{c('vacation') + c('sick')}</b></div>
       <div><span class="muted xs">{at('pending')}</span><b class="ab-warn">{c('pending')}</b></div>
     </div>
+    {#if fixes.length}
+      <div class="ab-fix">
+        <b>{at('fixQueue')} · {fixes.length}</b>
+        {#each fixes as f (f.id)}
+          <div class="ab-fix-row">
+            <span><b>{f.name}</b> · {fixDay(f.work_date)} · {f.kind === 'in' ? at('fixIn') : at('fixOut')} {fmtTime(f.at)}<br /><span class="muted xs">«{f.reason}»</span></span>
+            <span class="row"><button class="btn sm grad" onclick={() => decideFix(f.id, true)}>{at('approve')}</button><button class="btn sm" onclick={() => decideFix(f.id, false)}>{at('reject')}</button></span>
+          </div>
+        {/each}
+      </div>
+    {/if}
     <div class="ab-scroll" class:ab-busy={busy}>
       <div class="ab-grid ab-head"><span>{at('person')}</span>{#each cols as d}<span class="ab-day" class:att-today={d === data.today}>{dayHead(d)}</span>{/each}</div>
       {#each data.people as p (p.id)}
@@ -72,6 +89,8 @@
   .ab-kpi b { font-size: 26px; line-height: 1.1; }
   .ab-kpi small { font-size: 13px; font-weight: 500; color: var(--muted); }
   .ab-ok { color: var(--good); } .ab-bad { color: var(--bad); } .ab-warn { color: var(--warn); }
+  .ab-fix { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border)); border-radius: 14px; background: color-mix(in srgb, var(--warn) 8%, transparent); }
+  .ab-fix-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; }
   .ab-scroll { overflow-x: auto; display: flex; flex-direction: column; gap: 6px; }
   .ab-busy { opacity: .55; }
   .ab-grid { display: grid; grid-template-columns: 180px repeat(7, minmax(78px, 1fr)); gap: 6px; align-items: stretch; min-width: 760px; }
