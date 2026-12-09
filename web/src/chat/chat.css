@@ -70,7 +70,8 @@
 }
 .ch-m.me .ch-meta { color: color-mix(in srgb, var(--text) 60%, transparent); }
 .ch-edited { font-size: 10px; font-style: italic; opacity: .8; }
-.tick { font-weight: 400; }
+.tick { display: inline-grid; vertical-align: -3px; margin-left: 4px; font-size: 14px; }
+.tick.seen, .ch-m.me .tick.seen { color: #3b9ce8; }
 .ch-read-wrap { position: relative; display: inline-flex; }
 .ch-read-trigger { border: 0; padding: 0 2px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .ch-read-trigger:hover { opacity: .8; }
