@@ -144,7 +144,8 @@ export async function chatRoutes(app: FastifyInstance) {
   /* ----- список чатов ----- */
   app.get('/api/chat/channels', auth, async (req) => {
     const list = await channelsFor(req.user!);
-    const last = (await q(`SELECT DISTINCT ON (m.channel) m.channel,m.created_at AS at,m.user_id,m.body,m.sticker,m.system IS NOT NULL AS sys,m.system AS sysdata,EXISTS (SELECT 1 FROM chat_polls cp WHERE cp.message_id=m.id) AS poll,f.mime AS file_mime,f.name AS file_name,f.voice,
+    const last = (await q(`SELECT DISTINCT ON (m.channel) m.channel,m.id AS mid,m.created_at AS at,m.user_id,m.body,m.sticker,m.system IS NOT NULL AS sys,m.system AS sysdata,EXISTS (SELECT 1 FROM chat_polls cp WHERE cp.message_id=m.id) AS poll,f.mime AS file_mime,f.name AS file_name,f.voice,
+                                  (m.user_id=$2 AND EXISTS (SELECT 1 FROM chat_reads cr WHERE cr.channel=m.channel AND cr.user_id<>$2 AND cr.last_id>=m.id)) AS seen,
                                   (SELECT count(*) FROM chat_files cf WHERE cf.message_id=m.id)::int AS file_n
                              FROM chat_messages m LEFT JOIN LATERAL (SELECT * FROM chat_files cf WHERE cf.message_id=m.id ORDER BY cf.id LIMIT 1) f ON true
                             WHERE m.channel = ANY($1::text[]) AND m.thread_id IS NULL AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$2) ORDER BY m.channel,m.id DESC`, [list.map((c) => c.id), req.user!.id])).rows;
@@ -167,7 +168,7 @@ export async function chatRoutes(app: FastifyInstance) {
       const r = at.get(c.id), a = archivedAt.get(c.id);
       // личный архив: новое сообщение после архивации возвращает незаглушённый чат в основной список
       const in_archive = a != null && (c.muted || !r || new Date(r.at).getTime() <= a || r.user_id === req.user!.id);
-      return { ...c, ...(c.peer ? { peer: { ...c.peer, online: online.has(c.peer.id), ...(seen.get(c.peer.id) ?? {}) } } : {}), ...(counts.has(c.id) ? { members_n: counts.get(c.id) } : {}), in_archive, last_at: r?.at ?? null, last_body: r?.sticker ? '🖼 Стикер' : r?.body ?? null, last_user_id: r?.user_id ?? null, last_kind: kind(r), last_system: r?.sys ? r.sysdata : null, last_file: r?.file_name ?? null, last_files: r?.file_n ?? 0, pinned_pos: pinnedChats.get(c.id) ?? null };
+      return { ...c, ...(c.peer ? { peer: { ...c.peer, online: online.has(c.peer.id), ...(seen.get(c.peer.id) ?? {}) } } : {}), ...(counts.has(c.id) ? { members_n: counts.get(c.id) } : {}), in_archive, last_at: r?.at ?? null, last_body: r?.sticker ? '🖼 Стикер' : r?.body ?? null, last_user_id: r?.user_id ?? null, last_id: r ? Number(r.mid) : null, last_seen: !!r?.seen, last_kind: kind(r), last_system: r?.sys ? r.sysdata : null, last_file: r?.file_name ?? null, last_files: r?.file_n ?? 0, pinned_pos: pinnedChats.get(c.id) ?? null };
     }) };
   });
 
@@ -219,7 +220,7 @@ export async function chatRoutes(app: FastifyInstance) {
     if (!message || message.system) return err(reply, 404, 'not_found');
     const channel = await chatAccess(u, message.channel);
     if (!channel) return err(reply, 404, 'not_found');
-    if (channel.kind !== 'group' || message.user_id !== u.id) return err(reply, 403, 'forbidden');
+    if ((channel.kind !== 'group' && channel.kind !== 'dm') || message.user_id !== u.id) return err(reply, 403, 'forbidden');
     const readers = (await q(`SELECT u.id AS user_id,u.name,u.avatar_v,r.read_at
       FROM chat_message_reads r JOIN users u ON u.id=r.user_id
       WHERE r.message_id=$1 ORDER BY r.read_at,u.name`, [id])).rows;
