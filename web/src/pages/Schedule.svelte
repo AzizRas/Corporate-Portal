@@ -8,7 +8,8 @@
   import { st } from '../lib/s18n';
   import { wt } from '../lib/w18n';
   import { sc } from './sch18n';
-  import { monthLong } from '../lib/format';
+  import { monthLong, fmtTime } from '../lib/format';
+  import { at, hm } from '../team/att18n';
   import Modal from '../components/Modal.svelte';
   import Avatar from '../components/Avatar.svelte';
   import Skeleton from '../components/Skeleton.svelte';
@@ -36,6 +37,21 @@
 
   const shift = (d: number) => { const [y, m] = ym.split('-').map(Number); const x = new Date(Date.UTC(y, m - 1 + d, 1)); ym = `${x.getUTCFullYear()}-${String(x.getUTCMonth() + 1).padStart(2, '0')}`; sel.clear(); };
   const loadMy = () => { loadErr = null; return api.get(`/api/schedule/me?month=${ym}`).then((r) => (my = r)).catch((e) => (loadErr = e)); };
+  // фактическая посещаемость поверх графика: во что вылился каждый день по отметкам
+  let attDays: Record<string, any> = $state({}), attTot: any = $state(null);
+  $effect(() => { ym; if (tab === 'my') api.get(`/api/attendance/month?month=${ym}`).then((r) => { attDays = Object.fromEntries(r.days.map((x: any) => [x.day, x])); attTot = r.totals; }).catch(() => {}); });
+  // табель команды: итог каждого дня по людям (руководитель видит свою ветку; без доступа — просто без точек)
+  let attTeam: Record<number, Record<string, string>> = $state({});
+  $effect(() => {
+    const d = team?.days as string[] | undefined;
+    if (tab !== 'team' || !d?.length) return;
+    api.get(`/api/attendance/board?from=${d[0]}&to=${d[d.length - 1]}`).then((r) => {
+      attTeam = Object.fromEntries(r.people.map((p: any) => [p.id, Object.fromEntries(p.days.map((x: any) => [x.day, x.kind]))]));
+    }).catch(() => { attTeam = {}; });
+  });
+  const attDot = (r: any, i: number) => { const k = attTeam[r.id]?.[days[i]]; return k && attShown.includes(k) ? k : ''; };
+  const attShown = ['present', 'working', 'incomplete', 'pending', 'absent', 'not_yet'];
+  const attLabel = (a: any) => a.kind === 'present' && a.first && a.last ? `${fmtTime(a.first)}–${fmtTime(a.last)}` : a.kind === 'working' ? `${fmtTime(a.first)} →` : at(a.kind === 'pending' ? 'pendingCell' : a.kind);
   // раньше при сбое здесь молча показывался пустой график команды; теперь — понятная ошибка и «Повторить»
   const loadTeam = () => { loadErr = null; return api.get(`/api/schedule/team?month=${ym}`).then((r) => (team = r)).catch((e) => (loadErr = e)); };
   $effect(() => { ym; tab; if (tab === 'my') loadMy(); else loadTeam(); });
@@ -197,7 +213,7 @@
   let pol: any = $state(null);
   async function savePol() { try { await api.put('/api/schedule/policy', { start: pol.start, end: pol.end }); pol = null; await loadTeam(); } catch { flash(sc('errGeneric')); } }
   const dayNames = [1, 2, 3, 4, 5, 6, 7];
-  const tip = (r: any, i: number) => { const c = r.days[i]; return `${r.name} · ${shortDate(days[i])} ${dayWord(days[i])} · ${c.k === 'o' ? (c.s === 'leave' ? sc('legendLeave') : st('s_off')) : `${r.pattern.shift_start}–${r.pattern.shift_end}`}${c.s === 'pending' ? ` · ${sc('statusPending')}` : ''}`; };
+  const tip = (r: any, i: number) => { const c = r.days[i]; return `${r.name} · ${shortDate(days[i])} ${dayWord(days[i])} · ${c.k === 'o' ? (c.s === 'leave' ? sc('legendLeave') : st('s_off')) : `${r.pattern.shift_start}–${r.pattern.shift_end}`}${c.s === 'pending' ? ` · ${sc('statusPending')}` : ''}${attDot(r, i) ? ` · ${at(attDot(r, i) === 'pending' ? 'pendingCell' : attDot(r, i))}` : ''}`; };
 </script>
 
 <header class="page-head">
@@ -222,10 +238,12 @@
           {#if wi === 0}{#each Array(lead) as _}<div class="empty"></div>{/each}{/if}
           {#each w.days as d}
             {@const past = d.day < my.today}
-            <button class="cell {d.kind}" class:today={d.day === my.today} class:pending={d.source === 'pending'} class:rejected={d.source === 'rejected'} class:leave={d.source === 'leave'} class:past
+            {@const a = attShown.includes(attDays[d.day]?.kind) ? attDays[d.day] : null}
+            <button class="cell {d.kind}" class:today={d.day === my.today} class:pending={d.source === 'pending'} class:rejected={d.source === 'rejected'} class:leave={d.source === 'leave'} class:past class:hasatt={!!a}
               disabled={past || d.kind === 'off'} onclick={() => { reqDay = d; err = ''; note = ''; }}>
               <b>{num(d.day)}</b>
               {#if d.kind === 'work'}<small>{d.shift_start}–{d.shift_end}</small>{:else}<small>{d.source === 'leave' ? '' : st('s_off')}</small>{/if}
+              {#if a}<small class="att att-{a.kind}">{attLabel(a)}</small>{/if}
               {#if d.source === 'pending'}<i title={st('s_pending')}><Icon inline name="hourglass" /></i>{:else if d.source === 'rejected'}<i title={st('s_rejected')}>✖</i>{/if}
             </button>
           {/each}
@@ -234,6 +252,7 @@
       </div>
       <p class="muted small u-d6f2af6">{floatingMe ? sc('pickDay') : st('s_req_hint')}</p>
       <div class="row wrap small u-9b334c5"><span><i class="dot w"></i>{sc('legendWork')}</span><span><i class="dot o"></i>{sc('legendOff')}</span><span><i class="dot p"></i>{sc('legendPending')}</span></div>
+      {#if attTot && (attTot.minutes || attTot.present)}<p class="small">{at('worked')}: <b>{hm(attTot.minutes)}</b> <span class="muted">· {at('norm')} {hm(attTot.planned)}</span></p>{/if}
     </section>
     <aside class="stack">
       <section class="card std">
@@ -296,7 +315,7 @@
       <input type="search" bind:value={q} placeholder={sc('search')} aria-label={sc('search')} />
       <label class="chk"><input type="checkbox" bind:checked={onlyNoOff} /> {sc('onlyNoOff')}</label>
       <span class="sp"></span>
-      <span class="legend"><i class="dot w"></i>{sc('legendWork')}</span><span class="legend"><i class="dot o"></i>{sc('legendOff')}</span><span class="legend"><i class="dot l"></i>{sc('legendLeave')}</span><span class="legend"><i class="dot p"></i>{sc('legendPending')}</span><span class="legend"><i class="dot m"></i>{sc('legendNoOff')}</span>
+      <span class="legend"><i class="dot w"></i>{sc('legendWork')}</span><span class="legend"><i class="dot o"></i>{sc('legendOff')}</span><span class="legend"><i class="dot l"></i>{sc('legendLeave')}</span><span class="legend"><i class="dot p"></i>{sc('legendPending')}</span><span class="legend"><i class="dot m"></i>{sc('legendNoOff')}</span><span class="legend"><i class="ad ad-present"></i>{at('present')}</span><span class="legend"><i class="ad ad-incomplete"></i>{at('incomplete')}</span><span class="legend"><i class="ad ad-absent"></i>{at('absent')}</span>
     </div>
     {#if !rows.length}<p class="muted">{st('s_no_team')}</p>{:else}
       <p class="muted xs u-df67184">{sc('selHint')}</p>
@@ -329,6 +348,7 @@
                     <button type="button" class="cb {c.k}" class:leave={c.s === 'leave'} class:pending={c.s === 'pending'} class:rejected={c.s === 'rejected'} class:picked={sel.has(k)} class:ro={!r.can_edit}
                       aria-pressed={sel.has(k)} aria-label={tip(r, i)} title={tip(r, i)} onclick={(e) => toggleCell(r, i, e)}>
                       {#if sel.has(k)}✓{:else if c.s === 'leave'}<Icon inline name="palm" />{:else if c.k === 'o'}<small>{st('s_off').slice(0, 3)}</small>{/if}
+                      {#if attDot(r, i)}<i class="ad ad-{attDot(r, i)}"></i>{/if}
                     </button>
                   </td>
                 {/each}
@@ -467,6 +487,11 @@
   .cell.work:not(.past):hover { border-color: var(--accent); }
   .cell.today { box-shadow: 0 0 0 2px var(--accent); }
   .cell.past { opacity: .5; cursor: default; }
+  .cell.past.hasatt { opacity: 1; }
+  .cell small.att { font-weight: 600; }
+  .cell small.att-present, .cell small.att-working { color: var(--good); }
+  .cell small.att-incomplete, .cell small.att-pending { color: var(--warn); }
+  .cell small.att-absent, .cell small.att-not_yet { color: var(--bad); }
   .cell.pending { border-style: dashed; border-color: var(--warn); }
   .cell.rejected { border-color: var(--bad); }
   .cell i { position: absolute; top: 6px; right: 8px; font-style: normal; font-size: 13px; }
@@ -518,6 +543,12 @@
   .cb.leave { background: color-mix(in srgb, #6865d4 38%, transparent); }
   .cb.pending { border: 1.5px dashed var(--warn); }
   .cb.rejected { border: 1.5px solid var(--bad); }
+  .cb { position: relative; }
+  .ad { position: absolute; right: 3px; bottom: 3px; width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--card); pointer-events: none; }
+  .legend .ad { position: static; display: inline-block; margin-right: 6px; vertical-align: middle; }
+  .ad-present, .ad-working { background: var(--good); }
+  .ad-incomplete, .ad-pending { background: var(--warn); }
+  .ad-absent, .ad-not_yet { background: var(--bad); }
   .cb.picked { outline: 2px solid var(--text); outline-offset: -2px; font-weight: 800; }
   .cb.ro { cursor: default; } .cb.ro:hover { filter: none; border-color: transparent; }
   .who { display: flex; align-items: center; gap: 8px; }
