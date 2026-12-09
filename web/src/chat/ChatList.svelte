@@ -355,6 +355,7 @@
         {#if c.kind === 'group'}<Icon name="users" inline />{:else if c.kind === 'channel'}<Icon name="megaphone" inline />{/if}
         <span class="cl-nm">{label(c)}</span>
         {#if c.muted}<span class="cl-mute" title={wt('ch_unmute')}><Icon name="mute" inline /></span>{/if}
+        {#if c.last_user_id === me && c.last_kind && c.last_kind !== 'system' && c.kind !== 'channel' && c.kind !== 'saved' && c.kind !== 'replies'}<span class="cl-tick" class:seen={c.last_seen} title={c.last_seen ? wt('ch_seen') : wt('ch_sent')}><Icon name={c.last_seen ? 'checks' : 'check'} inline /></span>{/if}
         <time>{when(c.last_at)}</time>
       </span>
       <span class="cl-r2">
@@ -645,6 +646,9 @@
   .cl-r1, .cl-r2 { display: flex; align-items: center; gap: 5px; min-width: 0; }
   .cl-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14.5px; }
   .cl-mute { color: var(--muted); display: inline-grid; }
+  .cl-tick { display: inline-grid; flex: none; margin-left: 4px; font-size: 14px; color: var(--muted); }
+  .cl-tick.seen { color: #3b9ce8; }
+  .cl-row.on .cl-tick, .cl-row.on .cl-tick.seen { color: inherit; }
   time { flex: none; font-size: 12px; color: var(--muted); }
   .cl-pv { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; color: var(--muted); }
   .cl-who { color: var(--text); }

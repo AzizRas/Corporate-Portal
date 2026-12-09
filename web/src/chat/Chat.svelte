@@ -343,6 +343,11 @@
       return;
     }
     if (ev.type === 'new_msg' && ev.channel && !ev.thread_id) patchList(ev.channel, ev.message);
+    // собеседник прочитал мою последнюю реплику — в списке ✓ становится ✓✓
+    if (ev.type === 'read' && ev.channel && !ev.thread_id && ev.userId !== app.user?.id) {
+      const i = channels.findIndex((c) => c.id === ev.channel), c = channels[i];
+      if (c && c.last_user_id === app.user?.id && !c.last_seen && c.last_id != null && ev.lastId >= c.last_id) channels[i] = { ...c, last_seen: true };
+    }
     if (ev.channel === channel) applyEvent(ev);
   }
   useLive('chat', onLiveChat);
@@ -354,7 +359,7 @@
     const kind = m.sticker ? 'sticker' : m.system ? 'system' : m.poll ? 'poll' : f?.voice ? 'voice' : n > 1 ? 'album'
       : f ? (/^image\//.test(mime) ? 'photo' : /^video\//.test(mime) ? 'video' : /^audio\//.test(mime) ? 'audio' : 'file') : 'text';
     const c = channels[i];
-    channels[i] = { ...c, last_at: m.created_at, last_body: m.sticker ? '🖼 Стикер' : m.body ?? null, last_user_id: m.user_id, last_kind: kind,
+    channels[i] = { ...c, last_at: m.created_at, last_body: m.sticker ? '🖼 Стикер' : m.body ?? null, last_user_id: m.user_id, last_id: m.id ?? null, last_seen: false, last_kind: kind,
       last_system: m.system ?? null, last_file: f?.name ?? null, last_files: n,
       // личный архив: новое сообщение от другого возвращает незаглушённый чат в список (как на сервере)
       in_archive: c.in_archive && (c.muted || m.user_id === app.user?.id) };
@@ -1071,7 +1076,15 @@
   const sysText = (s: any) => sysTextOf(s, cur?.kind);
   const sizeL = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
   const readN = (m: any) => readers.filter((r) => r.last_id >= m.id).length;
-  const readBy = (m: any) => members.filter((member) => member.id !== app.user?.id && readers.some((r) => r.user_id === member.id && r.last_id >= m.id));
+  // окно «Просмотрели» открывается по наведению (и по нажатию на touch); список с временем подгружается с сервера
+  let popReaders: any[] = $state([]), popLoading = $state(false), popTimer: ReturnType<typeof setTimeout> | null = null;
+  function openReaders(m: any) {
+    if (popTimer) { clearTimeout(popTimer); popTimer = null; }
+    if (readInfoId === m.id) return;
+    readInfoId = m.id; popReaders = []; popLoading = true;
+    void api.get(`/api/chat/message/${m.id}/readers`).then((r) => { if (readInfoId === m.id) popReaders = r.readers ?? []; }).catch(() => {}).finally(() => { if (readInfoId === m.id) popLoading = false; });
+  }
+  const closeReadersSoon = () => { if (popTimer) clearTimeout(popTimer); popTimer = setTimeout(() => { readInfoId = null; popTimer = null; }, 250); };
   function replyToMessage(m: any) { if (archived || peerGone) return; replyTo = m; readInfoId = null; ta?.focus(); }
   function onMessageDoubleClick(e: MouseEvent, m: any) {
     if (!['dm', 'group'].includes(cur?.kind)) return;
@@ -1086,7 +1099,7 @@
     contextMessageId = m.id;
     contextX = Math.max(8, Math.min(e.clientX, window.innerWidth - 290));
     contextY = Math.max(8, Math.min(e.clientY, window.innerHeight - 330));
-    messageReaders = []; readersLoading = cur?.kind === 'group' && mine(m);
+    messageReaders = []; readersLoading = (cur?.kind === 'group' || cur?.kind === 'dm') && mine(m);
     if (readersLoading) void api.get(`/api/chat/message/${m.id}/readers`).then((r) => { if (contextMessageId === m.id) messageReaders = r.readers ?? []; }).catch(() => {}).finally(() => { readersLoading = false; });
   }
   async function copyMessageText(m: any) {
@@ -1299,14 +1312,14 @@
                 {:else if mine(m) && (cur?.kind === 'group' || readers.length)}
                   {#if cur?.kind === 'dm'}<span class="tick" class:seen={readN(m) > 0} use:bump={{ k: `t${m.client_id ?? m.id}`, v: readN(m) > 0 ? 2 : 1 }}>{readN(m) ? '✓✓' : '✓'}</span>
                   {:else if cur?.kind === 'group'}
-                    <span class="ch-read-wrap">
-                      <button type="button" class="tick ch-read-trigger" class:seen={readN(m) > 0} use:bump={{ k: `t${m.client_id ?? m.id}`, v: readN(m) > 0 ? 2 : 1 }} aria-label={app.lang === 'uz' ? `Xabarni ${readN(m)} kishi ko‘rgan` : `Просмотрели: ${readN(m)}`} aria-expanded={readInfoId === m.id} onclick={(e) => { e.stopPropagation(); readInfoId = readInfoId === m.id ? null : m.id; }}>{readN(m) ? '✓✓' : '✓'}</button>
+                    <span class="ch-read-wrap" role="group" onmouseenter={() => openReaders(m)} onmouseleave={closeReadersSoon}>
+                      <button type="button" class="tick ch-read-trigger" class:seen={readN(m) > 0} use:bump={{ k: `t${m.client_id ?? m.id}`, v: readN(m) > 0 ? 2 : 1 }} aria-label={app.lang === 'uz' ? `Xabarni ${readN(m)} kishi ko‘rgan` : `Просмотрели: ${readN(m)}`} aria-expanded={readInfoId === m.id} onclick={(e) => { e.stopPropagation(); if (readInfoId === m.id) readInfoId = null; else openReaders(m); }}>{readN(m) ? '✓✓' : '✓'}</button>
                       {#if readInfoId === m.id}
-                        {@const seen = readBy(m)}
                         <div class="ch-read-pop" use:fitMenu role="dialog" aria-label={app.lang === 'uz' ? 'Xabarni ko‘rganlar' : 'Кто прочитал сообщение'}>
-                          <div class="ch-read-title">{app.lang === 'uz' ? `Ko‘rganlar · ${seen.length}` : `Просмотрели · ${seen.length}`}<button type="button" aria-label={app.lang === 'uz' ? 'Yopish' : 'Закрыть'} onclick={(e) => { e.stopPropagation(); readInfoId = null; }}>×</button></div>
-                          {#if seen.length}
-                            {#each seen as member (member.id)}<div class="ch-read-person"><Avatar u={{ id: member.id, name: member.name, avatar_v: member.avatar_v }} size={28} /><span>{member.name}</span><small>{app.lang === 'uz' ? 'ko‘rdi' : 'прочитал(а)'}</small></div>{/each}
+                          <div class="ch-read-title">{app.lang === 'uz' ? `Ko‘rganlar · ${popLoading ? readN(m) : popReaders.length}` : `Просмотрели · ${popLoading ? readN(m) : popReaders.length}`}<button type="button" aria-label={app.lang === 'uz' ? 'Yopish' : 'Закрыть'} onclick={(e) => { e.stopPropagation(); readInfoId = null; }}>×</button></div>
+                          {#if popLoading}<p>{app.lang === 'uz' ? 'Yuklanmoqda…' : 'Загрузка…'}</p>
+                          {:else if popReaders.length}
+                            {#each popReaders as r (r.user_id)}<div class="ch-read-person"><Avatar u={{ id: r.user_id, name: r.name, avatar_v: r.avatar_v }} size={28} /><span>{r.name}</span><small>{readDateTime(r.read_at)}</small></div>{/each}
                           {:else}<p>{app.lang === 'uz' ? 'Hozircha hech kim ko‘rmadi' : 'Пока никто не просмотрел'}</p>{/if}
                         </div>
                       {/if}
@@ -1355,7 +1368,9 @@
         {#if moreReacts}
           <div class="ch-react-grid">{#each REACTIONS as em}<button type="button" title={em} onclick={() => { react(contextMessage, em); contextMessageId = null; moreReacts = false; }}>{em}</button>{/each}</div>
         {:else}
-        {#if cur?.kind === 'group' && mine(contextMessage)}
+        {#if cur?.kind === 'dm' && mine(contextMessage) && messageReaders.length}
+          <div class="ch-context-readers first"><div><span>{app.lang === 'uz' ? 'Ko‘rildi' : 'Просмотрено'}</span><time>{readDateTime(messageReaders[0].read_at)}</time></div></div>
+        {:else if cur?.kind === 'group' && mine(contextMessage)}
           <div class="ch-context-readers first">
             <b>{app.lang === 'uz' ? 'Kim ko‘rdi' : 'Кто просмотрел'}</b>
             {#if readersLoading}<small>{app.lang === 'uz' ? 'Yuklanmoqda…' : 'Загрузка…'}</small>
