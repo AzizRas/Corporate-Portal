@@ -203,7 +203,7 @@
           <input class="trq-o2" bind:value={o.uz} oninput={touch} placeholder="UZ" aria-label="Вариант {k + 1} (UZ)" />
           {#if imgs}
             {#if o.img}<img class="trq-oimg" src="/api/training/files/{o.img}" alt="" /><button class="tra-icon" title="Убрать фото варианта" aria-label="Убрать фото варианта {k + 1}" onclick={() => { o.img = 0; touch(); }}>✕</button>{/if}
-            <label class="btn sm trb-pick" title="Фото к варианту">{o.img ? 'Заменить' : '🖼'}<input type="file" class="trb-file-in" accept="image/jpeg,image/png,image/webp,image/gif" disabled={upBusy} onchange={(e) => uploadOpt(o, e)} /></label>
+            <label class="btn sm trb-pick" title="Фото к варианту">{#if o.img}Заменить{:else}<Icon name="image" inline />{/if}<input type="file" class="trb-file-in" accept="image/jpeg,image/png,image/webp,image/gif" disabled={upBusy} onchange={(e) => uploadOpt(o, e)} /></label>
           {/if}
           {#if isRight(v, t, k)}<span class="trq-ok">верный</span>{/if}
           <button class="tra-icon" title="Убрать вариант" aria-label="Убрать вариант {k + 1}" disabled={v.opts.length <= 2} onclick={() => delOpt(v, k)}>✕</button>
