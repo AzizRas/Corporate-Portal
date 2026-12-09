@@ -7,6 +7,7 @@
   import Skeleton from '../components/Skeleton.svelte';
   import ErrorState from '../components/ErrorState.svelte';
   import Retraining from './Retraining.svelte';
+  import AttMonth from '../components/AttMonth.svelte';
   import './team.css';
 
   let { id }: { id: number } = $props();
@@ -55,9 +56,8 @@
       {/if}
       <h4 class="tm-sub">{L.schedule}</h4>
       {#each data.schedule as d}<div class="tm-row"><span>{fmtDate(d.day)}</span><span>{d.kind === 'off' ? L.off : L.work}{#if d.status !== 'approved'} · {L.pending}{/if}</span></div>{:else}<p class="muted small">{L.noChanges}</p>{/each}
-      <h4 class="tm-sub">{L.att}</h4>
-      {#each data.attendance as a}<div class="tm-row"><span>{fmtDate(a.day)}</span><span>{a.came ? `${L.came} ${fmtTime(a.came)}` : '—'}{#if a.left} · {L.left} {fmtTime(a.left)}{/if}</span></div>{:else}<p class="muted small">{L.none}</p>{/each}
     </section>
+    <AttMonth user={id} />
     <section class="card stack">
       <h3 class="card-title">{L.tasks}</h3>
       {#each data.tasks as t}<div class="tm-row"><span class:muted={!!t.done_at}>{t.title}</span><span class="xs muted">{t.done_at ? L.done : t.due ? `${L.due} ${fmtDate(t.due)}` : ''}</span></div>{:else}<p class="muted small">{L.none}</p>{/each}

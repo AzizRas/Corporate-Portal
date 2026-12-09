@@ -12,6 +12,7 @@
   import Panel from '../team/Panel.svelte';
   import Members from '../team/Members.svelte';
   import Member from '../team/Member.svelte';
+  import AttBoard from '../team/AttBoard.svelte';
 
   let { id = null }: { id?: number | null } = $props();
   import Skeleton from '../components/Skeleton.svelte';
@@ -31,6 +32,7 @@
 <header class="page-head"><div><h1>{pageTitle(app.route, t('nav_team'))}<PageHelp topic="panel_team" /></h1></div><div class="head-actions"><a class="btn" href="#/schedule/team">{st('n_schedule')}</a><a class="btn" href="#/leaves">{wt('i_leaves')}</a></div></header>
 <Members />
 <Panel />
+<AttBoard />
 <div class="grid u-e3865e7">
   <section class="card">
     <div class="card-head"><h3>{t('path_ready')}</h3><a class="small" href="#/growth/reserve">{gt('tab_reserve')} →</a></div>
