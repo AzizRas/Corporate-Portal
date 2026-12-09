@@ -8,7 +8,8 @@
   import { st } from '../lib/s18n';
   import { wt } from '../lib/w18n';
   import { sc } from './sch18n';
-  import { monthLong } from '../lib/format';
+  import { monthLong, fmtTime } from '../lib/format';
+  import { at, hm } from '../team/att18n';
   import Modal from '../components/Modal.svelte';
   import Avatar from '../components/Avatar.svelte';
   import Skeleton from '../components/Skeleton.svelte';
@@ -36,6 +37,11 @@
 
   const shift = (d: number) => { const [y, m] = ym.split('-').map(Number); const x = new Date(Date.UTC(y, m - 1 + d, 1)); ym = `${x.getUTCFullYear()}-${String(x.getUTCMonth() + 1).padStart(2, '0')}`; sel.clear(); };
   const loadMy = () => { loadErr = null; return api.get(`/api/schedule/me?month=${ym}`).then((r) => (my = r)).catch((e) => (loadErr = e)); };
+  // фактическая посещаемость поверх графика: во что вылился каждый день по отметкам
+  let attDays: Record<string, any> = $state({}), attTot: any = $state(null);
+  $effect(() => { ym; if (tab === 'my') api.get(`/api/attendance/month?month=${ym}`).then((r) => { attDays = Object.fromEntries(r.days.map((x: any) => [x.day, x])); attTot = r.totals; }).catch(() => {}); });
+  const attShown = ['present', 'working', 'incomplete', 'pending', 'absent', 'not_yet'];
+  const attLabel = (a: any) => a.kind === 'present' && a.first && a.last ? `${fmtTime(a.first)}–${fmtTime(a.last)}` : a.kind === 'working' ? `${fmtTime(a.first)} →` : at(a.kind === 'pending' ? 'pendingCell' : a.kind);
   // раньше при сбое здесь молча показывался пустой график команды; теперь — понятная ошибка и «Повторить»
   const loadTeam = () => { loadErr = null; return api.get(`/api/schedule/team?month=${ym}`).then((r) => (team = r)).catch((e) => (loadErr = e)); };
   $effect(() => { ym; tab; if (tab === 'my') loadMy(); else loadTeam(); });
@@ -222,10 +228,12 @@
           {#if wi === 0}{#each Array(lead) as _}<div class="empty"></div>{/each}{/if}
           {#each w.days as d}
             {@const past = d.day < my.today}
-            <button class="cell {d.kind}" class:today={d.day === my.today} class:pending={d.source === 'pending'} class:rejected={d.source === 'rejected'} class:leave={d.source === 'leave'} class:past
+            {@const a = attShown.includes(attDays[d.day]?.kind) ? attDays[d.day] : null}
+            <button class="cell {d.kind}" class:today={d.day === my.today} class:pending={d.source === 'pending'} class:rejected={d.source === 'rejected'} class:leave={d.source === 'leave'} class:past class:hasatt={!!a}
               disabled={past || d.kind === 'off'} onclick={() => { reqDay = d; err = ''; note = ''; }}>
               <b>{num(d.day)}</b>
               {#if d.kind === 'work'}<small>{d.shift_start}–{d.shift_end}</small>{:else}<small>{d.source === 'leave' ? '' : st('s_off')}</small>{/if}
+              {#if a}<small class="att att-{a.kind}">{attLabel(a)}</small>{/if}
               {#if d.source === 'pending'}<i title={st('s_pending')}><Icon inline name="hourglass" /></i>{:else if d.source === 'rejected'}<i title={st('s_rejected')}>✖</i>{/if}
             </button>
           {/each}
@@ -234,6 +242,7 @@
       </div>
       <p class="muted small u-d6f2af6">{floatingMe ? sc('pickDay') : st('s_req_hint')}</p>
       <div class="row wrap small u-9b334c5"><span><i class="dot w"></i>{sc('legendWork')}</span><span><i class="dot o"></i>{sc('legendOff')}</span><span><i class="dot p"></i>{sc('legendPending')}</span></div>
+      {#if attTot && (attTot.minutes || attTot.present)}<p class="small">{at('worked')}: <b>{hm(attTot.minutes)}</b> <span class="muted">· {at('norm')} {hm(attTot.planned)}</span></p>{/if}
     </section>
     <aside class="stack">
       <section class="card std">
@@ -467,6 +476,11 @@
   .cell.work:not(.past):hover { border-color: var(--accent); }
   .cell.today { box-shadow: 0 0 0 2px var(--accent); }
   .cell.past { opacity: .5; cursor: default; }
+  .cell.past.hasatt { opacity: 1; }
+  .cell small.att { font-weight: 600; }
+  .cell small.att-present, .cell small.att-working { color: var(--good); }
+  .cell small.att-incomplete, .cell small.att-pending { color: var(--warn); }
+  .cell small.att-absent, .cell small.att-not_yet { color: var(--bad); }
   .cell.pending { border-style: dashed; border-color: var(--warn); }
   .cell.rejected { border-color: var(--bad); }
   .cell i { position: absolute; top: 6px; right: 8px; font-style: normal; font-size: 13px; }
