@@ -1385,7 +1385,7 @@
         {#if mine(contextMessage) && !contextMessage.file && !contextMessage.sticker && !contextMessage.poll && !archived}<button type="button" role="menuitem" onclick={() => { startEdit(contextMessage); contextMessageId = null; }}>✎ <span>{wt('ch_edit')}</span></button>{/if}
         {#if canPin(contextMessage)}<button type="button" role="menuitem" onclick={() => pin(contextMessage)}>⚲ <span>{contextMessage.pinned ? wt('ch_unpin') : wt('ch_pin')}</span></button>{/if}
         <button type="button" role="menuitem" onclick={() => copyMessageText(contextMessage)}>▢ <span>{wt('ch_copy_text')}</span></button>
-        <button type="button" role="menuitem" onclick={() => copyMessageLink(contextMessage)}>↗ <span>{wt('ch_copy_link')}</span></button>
+        {#if cur?.kind !== 'dm' && cur?.kind !== 'saved'}<button type="button" role="menuitem" onclick={() => copyMessageLink(contextMessage)}>↗ <span>{wt('ch_copy_link')}</span></button>{/if}
         {#if forwardable(contextMessage)}<button type="button" role="menuitem" onclick={() => { fwdIds = [contextMessage.id]; contextMessageId = null; }}>➦ <span>{wt('ch_forward')}</span></button>{/if}
         <button type="button" role="menuitem" onclick={() => { sel = [contextMessage.id]; contextMessageId = null; }}>☑ <span>{wt('ch_select')}</span></button>
         <button type="button" role="menuitem" class="danger" onclick={() => del(contextMessage)}>▤ <span>{wt('ch_delete')}</span></button>
