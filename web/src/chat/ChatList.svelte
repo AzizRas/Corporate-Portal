@@ -20,7 +20,7 @@
   import { replay, tabInk } from '../lib/motion-ui';
   import Skeleton from '../components/Skeleton.svelte';
   import { presenceText } from '../lib/presence';
-  import { fmtDate } from '../lib/format';
+  import { fmtDate, fmtWeekday, fmtDay } from '../lib/format';
 
   let { channels, channel, people, drafts, typing = {}, folders, leftChats = [], compact = false, loading = false, replies = null, onnew, onchanged, oneditfolders, onremove, onreturn }: {
     channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; typing?: Record<string, string[]>; folders: any[]; leftChats?: any[]; compact?: boolean; loading?: boolean; replies?: { last: any; unread: number; muted?: boolean } | null;
@@ -216,8 +216,8 @@
     const opts = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(loc, { timeZone: 'Asia/Tashkent', ...o }).format(d);
     if (dayKey(d) === dayKey(now)) return opts({ hour: '2-digit', minute: '2-digit' });
     const days = (now.getTime() - d.getTime()) / 86_400_000;
-    if (days < 6) return opts({ weekday: 'short' });
-    if (d.getFullYear() === now.getFullYear()) return opts({ day: 'numeric', month: 'short' });
+    if (days < 6) return fmtWeekday(iso);
+    if (d.getFullYear() === now.getFullYear()) return fmtDay(iso);
     return opts({ day: '2-digit', month: '2-digit', year: '2-digit' });
   }
   function who(c: any) {

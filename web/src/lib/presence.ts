@@ -18,6 +18,10 @@ export function presenceText(at: string | null | undefined, hidden: boolean, lan
   if (days === 1) return lang === 'uz' ? `Kecha soat ${time} da` : `Был(а) вчера в ${time}`;
   // раньше вчерашнего дня — дата и время, как в Telegram: «был(а) 2 дек. в 17:41»
   const olderThanYear = now - date.getTime() >= 365 * 86_400_000;
-  const shortDate = new Intl.DateTimeFormat(locale, { timeZone: 'Asia/Tashkent', day: 'numeric', month: 'short', ...(olderThanYear ? { year: 'numeric' as const } : {}) }).format(date);
+  const [yy, mm, dd] = dateKey(date).split('-').map(Number);
+  const MONTHS_UZ = ['yan', 'fev', 'mar', 'apr', 'may', 'iyn', 'iyl', 'avg', 'sen', 'okt', 'noy', 'dek'];
+  const ruDate = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Asia/Tashkent', day: 'numeric', month: 'short', ...(olderThanYear ? { year: 'numeric' as const } : {}) }).format(date);
+  // в браузерах нет узбекских названий месяцев («M12 6»), поэтому для uz собираем строку сами
+  const shortDate = lang === 'uz' ? `${dd} ${MONTHS_UZ[mm - 1]}${olderThanYear ? ` ${yy}` : ''}` : ruDate;
   return lang === 'uz' ? `${shortDate}, soat ${time} da` : `Был(а) ${shortDate} в ${time}`;
 }

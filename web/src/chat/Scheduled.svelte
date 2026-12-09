@@ -1,6 +1,7 @@
 <script lang="ts">
   // Отложенные сообщения: выбор времени и список запланированного в этом чате (отправить сейчас, перенести, удалить).
   import { app } from '../lib/state.svelte';
+  import { fmtDayTime } from '../lib/format';
   import { wt } from '../lib/w18n';
   import Icon from '../components/Icon.svelte';
   import { plainText } from './rich';
@@ -20,7 +21,7 @@
     else { d.setDate(d.getDate() + 1); d.setHours(9, 0); }
     when = local(d);
   }
-  const fmt = (iso: string) => new Intl.DateTimeFormat(app.lang === 'uz' ? 'uz' : 'ru', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+  const fmt = (iso: string) => fmtDayTime(iso);
 </script>
 
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape') onclose(); }} />

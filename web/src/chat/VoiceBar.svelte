@@ -2,6 +2,7 @@
   // Полоса сверху чата, пока играет голосовое (как в Telegram Desktop): назад, пауза, вперёд, автор и когда, время, звук, скорость, закрыть.
   import { app } from '../lib/state.svelte';
   import { wt } from '../lib/w18n';
+  import { fmtDay } from '../lib/format';
   import { vp, toggle, next, prev, cycleRate, toggleMute, close, seek } from './voice.svelte';
   let { onopen }: { onopen: (msgId: number, channel: string) => void } = $props();
   const fmt = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -11,7 +12,7 @@
     const key = (x: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(x);
     const t = new Intl.DateTimeFormat(loc, { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' }).format(d);
     if (key(d) === key(new Date())) return wt('ch_today_at', { t });
-    return `${new Intl.DateTimeFormat(loc, { timeZone: 'Asia/Tashkent', day: 'numeric', month: 'short' }).format(d)}, ${t}`;
+    return `${fmtDay(iso)}, ${t}`;
   }
   const pct = $derived(vp.item && vp.dur ? Math.min(100, (vp.pos / vp.dur) * 100) : 0);
 </script>
