@@ -22,6 +22,14 @@ export const fmtDay = (iso: string) => {
   if (app.lang !== 'uz') return new Intl.DateTimeFormat('ru', { timeZone: 'Asia/Tashkent', day: 'numeric', month: 'short' }).format(new Date(iso));
   const [, m, d] = tkYmd(iso); return `${d} ${MONTHS_UZ[m - 1]}`;
 };
+/** Короткий день недели по Ташкенту: «пн» / «Du» (в браузерах нет узбекских названий — выходит «Mon»). */
+const WD_UZ: Record<string, string> = { Sun: 'Yak', Mon: 'Du', Tue: 'Se', Wed: 'Chor', Thu: 'Pay', Fri: 'Ju', Sat: 'Sha' };
+export const fmtWeekday = (iso: string) => {
+  if (app.lang !== 'uz') return new Intl.DateTimeFormat('ru', { timeZone: 'Asia/Tashkent', weekday: 'short' }).format(new Date(iso));
+  return WD_UZ[new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Tashkent', weekday: 'short' }).format(new Date(iso))];
+};
+/** «7 дек., 10:28» / «7 dek, 10:28». */
+export const fmtDayTime = (iso: string) => `${fmtDay(iso)}, ${fmtTime(iso)}`;
 export const fmtDateTime = (iso: string) => `${fmtDate(iso)} ${fmtTime(iso)}`;
 export const initials = (n: string) => n.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 export const nowMonth = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date()).slice(0, 7);

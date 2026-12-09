@@ -4,6 +4,7 @@
   import { untrack } from 'svelte';
   import { api, ApiError } from '../lib/api';
   import { app, go } from '../lib/state.svelte';
+  import { fmtWeekday } from '../lib/format';
   import { wt } from '../lib/w18n';
   import { confirmBox } from '../lib/dialog.svelte';
   import { presenceText } from '../lib/presence';
@@ -39,7 +40,7 @@
     const d = new Date(iso), now = new Date(), loc = app.lang === 'uz' ? 'uz' : 'ru';
     const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(loc, { timeZone: 'Asia/Tashkent', ...o }).format(d);
     if (d.toDateString() === now.toDateString()) return f({ hour: '2-digit', minute: '2-digit' });
-    if ((now.getTime() - d.getTime()) / 86_400_000 < 6) return f({ weekday: 'short' });
+    if ((now.getTime() - d.getTime()) / 86_400_000 < 6) return fmtWeekday(iso);
     return f({ day: '2-digit', month: '2-digit', year: 'numeric' });
   };
   async function load() {

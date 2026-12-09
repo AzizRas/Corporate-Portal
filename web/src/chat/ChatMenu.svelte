@@ -3,6 +3,7 @@
   // выбор сообщений, очистка истории у себя, выход из группы.
   import { wt } from '../lib/w18n';
   import { app } from '../lib/state.svelte';
+  import { fmtDayTime } from '../lib/format';
   import Icon from '../components/Icon.svelte';
   import { fitMenu } from '../lib/fit';
 
@@ -10,7 +11,7 @@
   let { cur, hasPins, onact }: { cur: any; hasPins: boolean; onact: (a: Act, sec?: number) => void } = $props();
   let open = $state(false), sub = $state(false), root: HTMLElement | undefined = $state();
   const MUTES: [string, number][] = [['ch_mute_1h', 3600], ['ch_mute_8h', 8 * 3600], ['ch_mute_1d', 86400], ['ch_mute_7d', 7 * 86400]];
-  const untilText = $derived(cur?.muted_until ? new Intl.DateTimeFormat(app.lang === 'uz' ? 'uz' : 'ru', { timeZone: 'Asia/Tashkent', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(cur.muted_until)) : '');
+  const untilText = $derived(cur?.muted_until ? fmtDayTime(cur.muted_until) : '');
   function act(a: Act, sec?: number) { open = false; sub = false; onact(a, sec); }
 </script>
 
