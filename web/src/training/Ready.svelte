@@ -4,6 +4,7 @@
   import { fmtDateTime } from '../lib/format';
   import { tt, lf, verdictLabel } from './tr18n';
   import { loadMe } from './store.svelte';
+  import Video from './Video.svelte';
 
   type View = 'intro' | 'run' | 'followup' | 'result';
   let view: View = $state('intro');
@@ -92,10 +93,12 @@
     <div class="tr-qhead"><span class="muted small">{tt('rd_q', { n: idx + 1, m: sess.questions.length })} · <span class="tag">{tt(`area_${q.area}`)}</span></span>
       <div class="tr-bar sm"><i style:width={`${(Object.keys(ans).length / sess.questions.length) * 100}%`}></i></div></div>
     <h3 class="tr-q">{app.lang === 'uz' ? q.q_uz : q.q_ru}</h3>
+    {#if q.img}<img class="tr-qimg" src={q.img} alt="" />{/if}
+    {#if q.yt}<div class="tr-qvid"><Video url={q.yt} /></div>{/if}
     <div class="tr-opts">
       {#each q.opts as o}
         <button class="tr-opt" class:chosen={ans[idx] === o.k} onclick={() => pick(o.k)}>
-          <span class="tr-mark" aria-hidden="true">{ans[idx] === o.k ? '●' : '○'}</span><span>{app.lang === 'uz' ? o.uz : o.ru}</span>
+          <span class="tr-mark" aria-hidden="true">{ans[idx] === o.k ? '●' : '○'}</span><span class="tr-opt-b"><span>{app.lang === 'uz' ? o.uz : o.ru}</span>{#if o.img}<img class="tr-oimg" src={o.img} alt="" loading="lazy" />{/if}</span>
         </button>
       {/each}
     </div>

@@ -6,6 +6,7 @@
   import Icon from '../../components/Icon.svelte';
   import Modal from '../../components/Modal.svelte';
   import { AREAS } from './LessonEditor.svelte';
+  import { isYoutube } from './BlockEditor.svelte';
 
   let { lesson, lessons, courseId, onback, onsaved, onstep }: {
     lesson: any; lessons: any[]; courseId: number; onback: () => void; onsaved: () => Promise<void> | void; onstep: (n: number) => void;
@@ -14,31 +15,32 @@
   const TYPES: [string, string][] = [['one', 'Один ответ'], ['multi', 'Несколько ответов'], ['yesno', 'Да / нет']];
   const typeName = (t: string) => TYPES.find((x) => x[0] === t)?.[1] ?? 'Один ответ';
   const areaName = (a: string) => AREAS.find((x) => x[0] === a)?.[1] ?? a;
-  type Opt = { ru: string; uz: string };
+  type Opt = { ru: string; uz: string; img?: number };
   /** Содержимое вопроса или его варианта (другими словами); тип, тема, фото и урок для повтора — общие у вопроса. */
   type V = { q_ru: string; q_uz: string; opts: Opt[]; a: number; as: number[]; e_ru: string; e_uz: string };
-  type Q = V & { t: string; area: string; img: number; review: number | ''; alts: V[] };
+  type Q = V & { t: string; area: string; img: number; yt: string; review: number | ''; alts: V[] };
 
   const toV = (x: any, t: string): V => ({
-    q_ru: x.q_ru ?? '', q_uz: x.q_uz ?? '', opts: (x.o_ru ?? []).map((ru: string, i: number) => ({ ru, uz: x.o_uz?.[i] ?? '' })),
+    q_ru: x.q_ru ?? '', q_uz: x.q_uz ?? '', opts: (x.o_ru ?? []).map((ru: string, i: number) => ({ ru, uz: x.o_uz?.[i] ?? '', img: x.oi?.[i] || 0 })),
     a: x.a ?? 0, as: x.as ?? (t === 'multi' ? [x.a ?? 0] : []), e_ru: x.e_ru ?? '', e_uz: x.e_uz ?? '',
   });
   const toEd = (x: any): Q => {
     const t = x.t ?? 'one';
-    return { ...toV(x, t), t, area: x.area ?? '', img: x.img ?? 0, review: x.review ?? '', alts: (x.alts ?? []).map((y: any) => toV(y, t)) };
+    return { ...toV(x, t), t, area: x.area ?? '', img: x.img ?? 0, yt: x.yt ?? '', review: x.review ?? '', alts: (x.alts ?? []).map((y: any) => toV(y, t)) };
   };
   const blankV = (t: string): V => ({ q_ru: '', q_uz: '', opts: t === 'yesno' ? [] : [{ ru: '', uz: '' }, { ru: '', uz: '' }, { ru: '', uz: '' }], a: 0, as: [], e_ru: '', e_uz: '' });
-  const blankQ = (): Q => ({ ...blankV('one'), t: 'one', area: qs[open]?.area ?? '', img: 0, review: '', alts: [] });
+  const blankQ = (): Q => ({ ...blankV('one'), t: 'one', area: qs[open]?.area ?? '', img: 0, yt: '', review: '', alts: [] });
   const fromV = (v: V, t: string) => {
     const opts = t === 'yesno' ? [] : v.opts.filter((o) => o.ru.trim());
+    const oi = opts.map((o) => o.img || 0);
     const idx = (k: number) => opts.indexOf(v.opts[k]);   // номер варианта после удаления пустых
     return {
       q_ru: v.q_ru.trim(), q_uz: v.q_uz.trim(), e_ru: v.e_ru.trim(), e_uz: v.e_uz.trim(),
       o_ru: opts.map((o) => o.ru.trim()), o_uz: opts.every((o) => o.uz.trim()) ? opts.map((o) => o.uz.trim()) : [],
-      a: t === 'yesno' ? v.a : Math.max(0, idx(v.a)), as: t === 'multi' ? v.as.map(idx).filter((k) => k >= 0) : undefined,
+      oi: oi.some(Boolean) ? oi : undefined, a: t === 'yesno' ? v.a : Math.max(0, idx(v.a)), as: t === 'multi' ? v.as.map(idx).filter((k) => k >= 0) : undefined,
     };
   };
-  const fromEd = (q: Q) => ({ ...fromV(q, q.t), t: q.t, area: q.area || null, img: q.img || null, review: q.review || null, alts: q.alts.map((v) => fromV(v, q.t)) });
+  const fromEd = (q: Q) => ({ ...fromV(q, q.t), t: q.t, area: q.area || null, img: q.img || null, yt: q.yt.trim() || null, review: q.review || null, alts: q.alts.map((v) => fromV(v, q.t)) });
 
   // svelte-ignore state_referenced_locally
   let qs: Q[] = $state((lesson.quiz ?? []).map(toEd));
@@ -88,6 +90,20 @@
     } finally { upBusy = false; }
   }
 
+  async function uploadOpt(o: Opt, ev: Event) {
+    const input = ev.currentTarget as HTMLInputElement, f = input.files?.[0];
+    input.value = '';
+    if (!f) return;
+    upBusy = true; err = '';
+    try {
+      const fd = new FormData(); fd.append('file', f);
+      o.img = (await api.upload(`/api/admin/training/courses/${courseId}/files?kind=img`, fd)).file.id; touch();
+    } catch (e) {
+      const c = e instanceof ApiError ? e.code : '';
+      err = c === 'too_big' ? 'Фото больше 5 МБ' : c === 'bad_type' ? 'Нужна картинка JPG, PNG, WEBP или GIF' : 'Не удалось загрузить фото';
+    } finally { upBusy = false; }
+  }
+
   /** Что не так с вопросом — или пусто. */
   function problemV(v: V, t: string): string {
     if (!v.q_ru.trim()) return 'нет текста вопроса';
@@ -98,6 +114,7 @@
     return '';
   }
   function problem(q: Q): string {
+    if (q.yt.trim() && !isYoutube(q.yt)) return 'ссылка на видео — только YouTube';
     const p = problemV(q, q.t);
     if (p) return p;
     const j = q.alts.findIndex((v) => problemV(v, q.t));
@@ -170,7 +187,7 @@
   const reviewable = $derived(lessons.filter((l) => l.id !== lesson.id && l.kind !== 'quiz' && l.kind !== 'exam'));
 </script>
 
-{#snippet optsEd(v: V, t: string, name: string)}
+{#snippet optsEd(v: V, t: string, name: string, imgs = false)}
   <fieldset class="trq-opts">
     <legend class="muted small">{t === 'multi' ? 'Варианты — отметьте все верные' : 'Варианты — отметьте верный'}</legend>
     {#if t === 'yesno'}
@@ -184,6 +201,10 @@
           {:else}<input type="radio" name={name} checked={v.a === k} aria-label="Вариант {k + 1} верный" onchange={() => { v.a = k; touch(); }} />{/if}
           <input class="trq-o1" bind:value={o.ru} oninput={touch} placeholder="Вариант {k + 1} (RU)" aria-label="Вариант {k + 1} (RU)" />
           <input class="trq-o2" bind:value={o.uz} oninput={touch} placeholder="UZ" aria-label="Вариант {k + 1} (UZ)" />
+          {#if imgs}
+            {#if o.img}<img class="trq-oimg" src="/api/training/files/{o.img}" alt="" /><button class="tra-icon" title="Убрать фото варианта" aria-label="Убрать фото варианта {k + 1}" onclick={() => { o.img = 0; touch(); }}>✕</button>{/if}
+            <label class="btn sm trb-pick" title="Фото к варианту">{#if o.img}Заменить{:else}<Icon name="image" inline />{/if}<input type="file" class="trb-file-in" accept="image/jpeg,image/png,image/webp,image/gif" disabled={upBusy} onchange={(e) => uploadOpt(o, e)} /></label>
+          {/if}
           {#if isRight(v, t, k)}<span class="trq-ok">верный</span>{/if}
           <button class="tra-icon" title="Убрать вариант" aria-label="Убрать вариант {k + 1}" disabled={v.opts.length <= 2} onclick={() => delOpt(v, k)}>✕</button>
         </div>
@@ -258,7 +279,12 @@
             {#if !q.img}<span class="muted xs">Например: «что не так на этом фото?» — JPG, PNG, WEBP, GIF до 5 МБ</span>{/if}
           </div>
 
-          {@render optsEd(q, q.t, `q${i}`)}
+          <div class="trq-yt">
+            <input bind:value={q.yt} oninput={touch} placeholder="YouTube к вопросу: https://youtu.be/…?t=90 (можно с временем начала)" aria-label="Ссылка YouTube к вопросу" aria-invalid={!!q.yt.trim() && !isYoutube(q.yt)} />
+            {#if q.yt.trim() && !isYoutube(q.yt)}<span class="trb-bad">Только ссылка на YouTube</span>{/if}
+          </div>
+
+          {@render optsEd(q, q.t, `q${i}`, true)}
 
           <div class="tra-form">
             <label class="f">Пояснение (RU) — видно после сдачи теста<textarea rows="2" bind:value={q.e_ru} oninput={touch}></textarea></label>

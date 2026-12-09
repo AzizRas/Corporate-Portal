@@ -33,6 +33,16 @@
         <Video url={b.url} />
         <figcaption>{pick(b.cap_ru, b.cap_uz) || tt('blk_yt')}</figcaption>
       </figure>
+    {:else if b.t === 'table'}
+      <figure class="tr-btbl">
+        <div class="tr-btbl-w" role="region" tabindex="0" aria-label={pick(b.cap_ru, b.cap_uz) || tt('blk_table')}>
+          <table>
+            <thead><tr>{#each b.ru[0] as c, j}<th scope="col">{L === 'uz' && b.uz?.[0]?.[j] ? b.uz[0][j] : c}</th>{/each}</tr></thead>
+            <tbody>{#each b.ru.slice(1) as row, i}<tr>{#each row as c, j}<td>{L === 'uz' && b.uz?.[i + 1]?.[j] ? b.uz[i + 1][j] : c}</td>{/each}</tr>{/each}</tbody>
+          </table>
+        </div>
+        {#if pick(b.cap_ru, b.cap_uz)}<figcaption>{pick(b.cap_ru, b.cap_uz)}</figcaption>{/if}
+      </figure>
     {:else if b.t === 'file'}
       {#if b.missing}<div class="tr-bmiss">{tt('blk_missing')}</div>
       {:else}

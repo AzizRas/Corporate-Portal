@@ -12,7 +12,7 @@ import { planDate, planDayOn, startInternship } from '../internship.js';
 import { AREAS, BANK, COURSE, LESSON_BANKS, LESSONS, SCENARIOS, seedQuestions, type Area, type Crit } from '../training-seed.js';
 import { catalogFor, syncAssignments } from '../training-assign.js';
 import { canAuthor } from './training-builder.js';
-import { blocksOut, blocksText, checkUpload, cleanBlocks, courseFileSet, fileIdsOf, firstVideo, type Block } from '../training-blocks.js';
+import { blocksOut, blocksText, checkUpload, cleanBlocks, courseFileSet, fileIdsOf, firstVideo, isYoutube, type Block } from '../training-blocks.js';
 import { deleteFile, getFile, putFile } from '../storage.js';
 import { parseQuizXlsx, quizTemplate } from '../training-quiz-io.js';
 import crypto from 'node:crypto';
@@ -292,15 +292,15 @@ export function badgesOf(rows: any[], x: { behind: number; cleared: boolean; rea
 
 /* ============================== вопросы ============================== */
 /** Вопрос теста. t: one — один ответ (a), multi — несколько ответов (as, верно только при точном совпадении), yesno — «Да / нет».
- *  area — тема для банка вопросов; img — фото к вопросу (файл курса); review — урок курса, который повторить при ошибке. */
-interface QuizQ { t?: 'one' | 'multi' | 'yesno'; q_ru: string; q_uz: string; o_ru: string[]; o_uz: string[]; a: number; as?: number[]; e_ru: string; e_uz: string; area?: string | null; img?: number | null; review?: number | null; alts?: QuizAlt[] }
+ *  area — тема для банка вопросов; img — фото к вопросу (файл курса); yt — YouTube к вопросу (можно с временем начала t=…); oi — фото вариантов ответа (id файлов, по номеру варианта, 0 — без фото); review — урок курса, который повторить при ошибке. */
+interface QuizQ { t?: 'one' | 'multi' | 'yesno'; q_ru: string; q_uz: string; o_ru: string[]; o_uz: string[]; a: number; as?: number[]; e_ru: string; e_uz: string; area?: string | null; img?: number | null; yt?: string; oi?: number[]; review?: number | null; alts?: QuizAlt[] }
 /** Вариант того же вопроса другими словами (тот же тип и тема): при повторе попадается другой вариант. */
 type QuizAlt = Pick<QuizQ, 'q_ru' | 'q_uz' | 'o_ru' | 'o_uz' | 'a' | 'as' | 'e_ru' | 'e_uz'>;
 /** Какой вариант вопроса показать в попытке n: 1-я — основной, 2-я — первый вариант и т. д. по кругу. */
 export const variantOf = (x: QuizQ | undefined, n: number): QuizQ | undefined => {
   if (!x?.alts?.length) return x;
   const k = (Math.max(1, n) - 1) % (x.alts.length + 1);
-  return k === 0 ? x : { ...x, ...x.alts[k - 1], alts: undefined };
+  return k === 0 ? x : { ...x, ...x.alts[k - 1], oi: undefined, alts: undefined };
 };
 /** Снимок вопросов попытки: показанный вариант целиком (без запасных вариантов); вопроса нет — null. */
 export const snapOf = (pool: QuizQ[], qs: number[], n: number): (QuizQ | null)[] =>
@@ -345,6 +345,12 @@ const cleanQuiz = (v: unknown, ctx: { files?: Set<number>; lessons?: Set<number>
     if (as) q.as = as;
     if (AREAS.includes(x?.area)) q.area = x.area;
     if (img > 0 && ctx.files?.has(img)) q.img = img;
+    const yt = str(x?.yt, 500).trim();
+    if (yt && isYoutube(yt)) q.yt = yt;
+    if (t !== 'yesno' && Array.isArray(x?.oi)) {
+      const oi = o_ru.map((_, k) => { const f = num(x.oi[k]); return f > 0 && ctx.files?.has(f) ? f : 0; });
+      if (oi.some(Boolean)) q.oi = oi;
+    }
     if (review > 0 && ctx.lessons?.has(review)) q.review = review;
     out.push(q);
   }
@@ -361,8 +367,8 @@ const cleanOpen = (v: unknown) => (Array.isArray(v) ? v : []).slice(0, 6).map((o
 /** Вопрос для клиента: варианты в стабильном «перемешанном» порядке, k — исходный номер варианта. */
 function quizView(x: QuizQ, seed: number) {
   const perm = shuffled(x.o_ru.length, seed);
-  const opts = (x.t === 'yesno' ? [0, 1] : perm).map((k) => ({ k, ru: x.o_ru[k], uz: x.o_uz[k] || x.o_ru[k] }));   // «Да / нет» — без перемешивания
-  return { t: x.t ?? 'one', q_ru: x.q_ru, q_uz: x.q_uz || x.q_ru, opts, ...(x.img ? { img: `/api/training/files/${x.img}` } : {}) };
+  const opts = (x.t === 'yesno' ? [0, 1] : perm).map((k) => ({ k, ru: x.o_ru[k], uz: x.o_uz[k] || x.o_ru[k], ...(x.oi?.[k] ? { img: `/api/training/files/${x.oi[k]}` } : {}) }));   // «Да / нет» — без перемешивания
+  return { t: x.t ?? 'one', q_ru: x.q_ru, q_uz: x.q_uz || x.q_ru, opts, ...(x.img ? { img: `/api/training/files/${x.img}` } : {}), ...(x.yt ? { yt: x.yt } : {}) };
 }
 
 /* ============================== правила тестов ============================== */
@@ -1414,7 +1420,7 @@ export async function trainingRoutes(app: FastifyInstance) {
       active: b.active !== undefined ? !!b.active : base?.active ?? true,
     };
   };
-  const quizImgs = (v: unknown) => (Array.isArray(v) ? v : []).map((x: any) => num(x?.img)).filter((n) => n > 0);
+  const quizImgs = (v: unknown) => (Array.isArray(v) ? v : []).flatMap((x: any) => [num(x?.img), ...(Array.isArray(x?.oi) ? x.oi.map(num) : [])]).filter((n) => n > 0);
   const courseLessonSet = async (cid: number) => new Set((await q('SELECT id FROM lessons WHERE course_id=$1', [cid])).rows.map((r) => r.id as number));
   app.post(`${A}/courses/:id/lessons`, adm, async (req, reply) => {
     const cid = num((req.params as any).id);

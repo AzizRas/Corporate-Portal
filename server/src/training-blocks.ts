@@ -1,4 +1,4 @@
-// Урок из блоков (шаг 3 «Программа» конструктора): заголовок, текст, фото, YouTube, файл, «Важно», «Проверь себя».
+// Урок из блоков (шаг 3 «Программа» конструктора): заголовок, текст, фото, YouTube, файл, «Важно», «Таблица», «Проверь себя».
 // Блоки хранятся в lessons.blocks; body_ru/body_uz и video_url выводятся из них — на этих полях держатся
 // поиск по «Справочнику», время чтения и ИИ-проверка «своими словами».
 import { q } from './db.js';
@@ -10,6 +10,7 @@ export type Block =
   | { t: 'img'; file: number; cap_ru: string; cap_uz: string }
   | { t: 'video'; url: string; cap_ru: string; cap_uz: string }
   | { t: 'file'; file: number }
+  | { t: 'table'; ru: string[][]; uz: string[][]; cap_ru: string; cap_uz: string }
   | { t: 'check'; q_ru: string; q_uz: string; o_ru: string[]; o_uz: string[]; a: number; e_ru: string; e_uz: string };
 
 export const MAX_BLOCKS = 60;
@@ -18,6 +19,15 @@ export const isYoutube = (s: string) => /^https?:\/\/(www\.|m\.)?(youtube\.com\/
 
 const s = (v: unknown, max: number) => String(v ?? '').replace(/\u0000/g, '').slice(0, max);
 const arr = (v: unknown, n: number, max: number) => (Array.isArray(v) ? v : []).slice(0, n).map((x) => s(x, max).trim());
+
+export const TABLE_ROWS = 40, TABLE_COLS = 8;
+/** Таблица из ячеек: не больше 40 строк и 8 столбцов, все строки одной длины; like — форма, под которую подгоняем (перевод). */
+function grid(v: unknown, like: string[][] | null): string[][] {
+  const rows = (Array.isArray(v) ? v : []).slice(0, like?.length ?? TABLE_ROWS).map((r) => (Array.isArray(r) ? r : []));
+  const cols = like ? (like[0]?.length ?? 0) : Math.min(TABLE_COLS, Math.max(0, ...rows.map((r) => r.length)));
+  const out = Array.from({ length: like?.length ?? rows.length }, (_, i) => Array.from({ length: cols }, (_, j) => s(rows[i]?.[j], 300).trim()));
+  return out;
+}
 
 /** Чистит блоки; ошибка — код для ответа 400: video (не YouTube), file (чужой или нет файла), check (мало вариантов), too_many. */
 export function cleanBlocks(v: unknown, courseFiles: Set<number>): { blocks: Block[]; err: string | null } {
@@ -39,6 +49,11 @@ export function cleanBlocks(v: unknown, courseFiles: Set<number>): { blocks: Blo
       if (!url) continue;
       if (!isYoutube(url)) return { blocks: [], err: 'video' };
       out.push({ t, url, cap_ru: s(b.cap_ru, 300).trim(), cap_uz: s(b.cap_uz, 300).trim() });
+    } else if (t === 'table') {
+      // первая строка — шапка; узбекский вариант той же формы, пустая ячейка показывается по-русски
+      const ru = grid(b.ru, null);
+      if (!ru.some((r) => r.some(Boolean))) continue;
+      out.push({ t, ru, uz: grid(b.uz, ru), cap_ru: s(b.cap_ru, 300).trim(), cap_uz: s(b.cap_uz, 300).trim() });
     } else if (t === 'check') {
       const q_ru = s(b.q_ru, 500).trim(), o_ru = arr(b.o_ru, 6, 300).filter(Boolean);
       if (!q_ru && !o_ru.length) continue;
@@ -60,6 +75,7 @@ export function blocksText(blocks: Block[], lang: 'ru' | 'uz'): string {
     if (b.t === 'h') parts.push(`## ${pick(b.ru, b.uz)}`);
     else if (b.t === 'text') parts.push(pick(b.ru, b.uz));
     else if (b.t === 'note') parts.push(`> ${pick(b.ru, b.uz).replace(/\n/g, ' ')}`);
+    else if (b.t === 'table') parts.push(b.ru.map((r, i) => r.map((c, j) => (lang === 'uz' && b.uz[i]?.[j]) || c).join(' | ')).join('\n'));
     else if (b.t === 'img' || b.t === 'video') { const c = pick(b.cap_ru, b.cap_uz); if (c) parts.push(c); }
   }
   return parts.join('\n\n');

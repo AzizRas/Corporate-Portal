@@ -2,7 +2,7 @@
   // Редактируемый вид блоков: варианты «Проверь себя» — текстом по строке; на сохранение — обратно в массивы.
   export const BLOCK_TYPES: [string, string, string][] = [
     ['h', 'Заголовок', 'news'], ['text', 'Текст', 'pencil'], ['img', 'Фото', 'image'], ['video', 'YouTube', 'video'],
-    ['file', 'Файл', 'file'], ['note', 'Важно', 'info'], ['check', 'Проверь себя', 'tests'],
+    ['file', 'Файл', 'file'], ['table', 'Таблица', 'table'], ['note', 'Важно', 'info'], ['check', 'Проверь себя', 'tests'],
   ];
   export const blockName = (t: string) => BLOCK_TYPES.find((x) => x[0] === t)?.[1] ?? t;
   const lines = (t: string) => (t ?? '').split('\n').map((s) => s.trim()).filter(Boolean);
@@ -11,6 +11,7 @@
     if (b.t === 'check') return { t: 'check', q_ru: b.q_ru, q_uz: b.q_uz, o_ru: lines(b.o_ru), o_uz: lines(b.o_uz), a: Number(b.a) || 0, e_ru: b.e_ru, e_uz: b.e_uz };
     if (b.t === 'img') return { t: 'img', file: b.file, cap_ru: b.cap_ru ?? '', cap_uz: b.cap_uz ?? '' };
     if (b.t === 'file') return { t: 'file', file: b.file };
+    if (b.t === 'table') return { t: 'table', ru: b.ru, uz: b.uz, cap_ru: b.cap_ru ?? '', cap_uz: b.cap_uz ?? '' };
     if (b.t === 'video') return { t: 'video', url: (b.url ?? '').trim(), cap_ru: b.cap_ru ?? '', cap_uz: b.cap_uz ?? '' };
     return { t: b.t, ru: b.ru ?? '', uz: b.uz ?? '' };
   });
@@ -38,6 +39,7 @@
   const blank = (t: string): any => ({
     h: { t, ru: '', uz: '' }, text: { t, ru: '', uz: '' }, note: { t, ru: '', uz: '' },
     img: { t, file: 0, cap_ru: '', cap_uz: '' }, video: { t, url: '', cap_ru: '', cap_uz: '' }, file: { t, file: 0 },
+    table: { t, ru: [['', ''], ['', '']], uz: [['', ''], ['', '']], cap_ru: '', cap_uz: '' },
     check: { t, q_ru: '', q_uz: '', o_ru: '', o_uz: '', a: 0, e_ru: '', e_uz: '' },
   })[t];
   let focusAt = $state(-1);
@@ -68,6 +70,12 @@
   }
   const sizeL = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} МБ` : `${Math.max(1, Math.round((n ?? 0) / 1024))} КБ`);
   const optLines = (t: string) => lines(t);
+  // таблица: первая строка — шапка; русская и узбекская сетки одной формы
+  let tlang = $state<'ru' | 'uz'>('ru');
+  function tAddRow(b: any) { if (b.ru.length < 40) { b.ru.push(b.ru[0].map(() => '')); b.uz.push(b.ru[0].map(() => '')); } }
+  function tAddCol(b: any) { if (b.ru[0].length < 8) for (const g of [b.ru, b.uz]) for (const r of g) r.push(''); }
+  function tDelRow(b: any, i: number) { if (b.ru.length > 2) { b.ru.splice(i, 1); b.uz.splice(i, 1); } }
+  function tDelCol(b: any, j: number) { if (b.ru[0].length > 1) for (const g of [b.ru, b.uz]) for (const r of g) r.splice(j, 1); }
 </script>
 
 <div class="trb-blk-head">
@@ -117,6 +125,35 @@
             <span class="muted xs">{b.t === 'img' ? 'JPG, PNG, WEBP, GIF — до 5 МБ' : 'PDF, Word, Excel, PowerPoint, TXT, CSV — до 15 МБ'}</span>
           </div>
           {#if b.t === 'img'}<div class="tra-form"><label class="f">Подпись (RU)<input bind:value={b.cap_ru} maxlength="300" /></label><label class="f">Подпись (UZ)<input bind:value={b.cap_uz} maxlength="300" /></label></div>{/if}
+        {:else if b.t === 'table'}
+          <div class="trb-tbl-bar">
+            <div class="trb-seg" role="group" aria-label="Язык таблицы">
+              <button type="button" class:on={tlang === 'ru'} aria-pressed={tlang === 'ru'} onclick={() => (tlang = 'ru')}>RU</button>
+              <button type="button" class:on={tlang === 'uz'} aria-pressed={tlang === 'uz'} onclick={() => (tlang = 'uz')}>UZ</button>
+            </div>
+            <button type="button" class="btn sm" onclick={() => tAddRow(b)} disabled={b.ru.length >= 40}>+ Строка</button>
+            <button type="button" class="btn sm" onclick={() => tAddCol(b)} disabled={b.ru[0].length >= 8}>+ Столбец</button>
+            <span class="muted xs">Первая строка — шапка. {tlang === 'uz' ? 'Пустая ячейка UZ показывается по-русски.' : ''}</span>
+          </div>
+          <div class="trb-tbl-wrap">
+            <table class="trb-tbl">
+              <tbody>
+                {#each b[tlang] as row, ri}
+                  <tr class:head={ri === 0}>
+                    {#each row as _, ci}
+                      <td><input bind:value={b[tlang][ri][ci]} maxlength="300" aria-label="Строка {ri + 1}, столбец {ci + 1}" placeholder={tlang === 'uz' ? b.ru[ri][ci] : ''} /></td>
+                    {/each}
+                    <td class="trb-tbl-x"><button type="button" class="tra-icon" title="Убрать строку" aria-label="Убрать строку {ri + 1}" disabled={b.ru.length <= 2} onclick={() => tDelRow(b, ri)}>✕</button></td>
+                  </tr>
+                {/each}
+                <tr class="trb-tbl-cx">
+                  {#each b.ru[0] as _, ci}<td><button type="button" class="tra-icon" title="Убрать столбец" aria-label="Убрать столбец {ci + 1}" disabled={b.ru[0].length <= 1} onclick={() => tDelCol(b, ci)}>✕</button></td>{/each}
+                  <td></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="tra-form"><label class="f">Подпись (RU)<input bind:value={b.cap_ru} maxlength="300" /></label><label class="f">Подпись (UZ)<input bind:value={b.cap_uz} maxlength="300" /></label></div>
         {:else if b.t === 'video'}
           <div class="tra-form">
             <label class="f wide">Ссылка YouTube<input bind:value={b.url} placeholder="https://youtu.be/…" aria-invalid={!!b.url && !isYoutube(b.url)} /></label>

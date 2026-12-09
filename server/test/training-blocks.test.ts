@@ -177,3 +177,33 @@ test('шаблоны: курс отмечается шаблоном, новый
   assert.ok(fromDef.copied.lessons > 0); assert.equal(fromDef.course.is_default, false);
   assert.equal((await send(head, 'POST', `${B}/courses`, { title_ru: 'x', template_id: 999999 })).statusCode, 404);
 });
+
+test('таблица в уроке и медиа в вопросах: YouTube с временем и фото вариантов', async () => {
+  const head = await login('head');
+  const c = (await send(head, 'POST', `${B}/courses`, { title_ru: 'Медиа' })).json().course;
+  const L = '/api/admin/training/courses/' + c.id + '/lessons';
+  // таблица: первая строка — шапка, лишние столбцы и пустая таблица отбрасываются, UZ подгоняется под форму RU
+  const wide = Array.from({ length: 12 }, (_, i) => `c${i}`);
+  const t = (await send(head, 'POST', L, { title_ru: 'Сроки', blocks: [
+    { t: 'table', ru: [['Услуга', 'Срок'], ['Экран', '3 дня'], ['Плата', '7 дней']], uz: [['Xizmat'], ['Ekran', '3 kun']], cap_ru: 'Сроки ремонта' },
+    { t: 'table', ru: [['', ''], ['', '']], uz: [] },
+    { t: 'table', ru: [wide, wide], uz: [] },
+  ] })).json().lesson;
+  assert.equal(t.blocks.length, 2, 'пустая таблица отброшена');
+  assert.deepEqual(t.blocks[0].uz, [['Xizmat', ''], ['Ekran', '3 kun'], ['', '']]);
+  assert.equal(t.blocks[1].ru[0].length, 8, 'не больше 8 столбцов');
+  assert.match(t.body_ru, /Услуга \| Срок/);
+  assert.match(t.body_uz, /Xizmat \| Срок/, 'пустая ячейка UZ — из RU');
+
+  // вопросы: фото вариантов и YouTube
+  const img = (await upload(head, c.id, 'img', 'a.png', PNG, 'image/png')).json().file;
+  const quiz = [
+    { q_ru: 'Какой экран целый?', o_ru: ['Левый', 'Правый'], a: 1, yt: 'https://youtu.be/dQw4w9WgXcQ?t=90', oi: [img.id, 0] },
+    { q_ru: 'Плохая ссылка', o_ru: ['а', 'б'], a: 0, yt: 'https://vimeo.com/1', oi: [999999, 0] },
+  ];
+  const q = (await send(head, 'POST', L, { title_ru: 'Тест', kind: 'quiz', quiz })).json().lesson;
+  assert.equal(q.quiz[0].yt, 'https://youtu.be/dQw4w9WgXcQ?t=90');
+  assert.deepEqual(q.quiz[0].oi, [img.id, 0]);
+  assert.equal(q.quiz[1].yt, undefined, 'не YouTube — отброшено');
+  assert.equal(q.quiz[1].oi, undefined, 'чужой файл — отброшен');
+});
