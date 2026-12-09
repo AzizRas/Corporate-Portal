@@ -809,3 +809,28 @@ a.tro-line:hover .tro-name { color: var(--accent-ink); }
 .trv-task { display: flex; gap: 12px; align-items: center; font-size: 14px; cursor: pointer; }
 .trv-task input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
 .trv-task.done span { text-decoration: line-through; color: var(--muted); }
+
+/* таблица в уроке */
+.tr-btbl { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.tr-btbl-w { overflow-x: auto; border: 1px solid var(--border); border-radius: 16px; background: var(--card); }
+.tr-btbl table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.tr-btbl th, .tr-btbl td { padding: 10px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+.tr-btbl th { background: color-mix(in srgb, var(--accent) 12%, var(--card)); font-weight: 600; white-space: nowrap; }
+.tr-btbl tbody tr:last-child td { border-bottom: 0; }
+.tr-btbl tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--text) 3%, transparent); }
+.tr-btbl figcaption { font-size: 14px; color: var(--muted); }
+/* таблица в редакторе */
+.trb-tbl-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.trb-tbl-wrap { overflow-x: auto; }
+.trb-tbl { border-collapse: separate; border-spacing: 4px; }
+.trb-tbl td { padding: 0; }
+.trb-tbl input { min-width: 120px; width: 100%; }
+.trb-tbl tr.head input { font-weight: 600; }
+.trb-tbl-x, .trb-tbl-cx td { text-align: center; }
+/* вопросы: YouTube и фото вариантов */
+.trq-yt { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.trq-yt input { flex: 1 1 280px; min-width: 0; }
+.trq-oimg { height: 40px; width: 56px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
+.tr-qvid { margin-bottom: 14px; }
+.tr-oimg { display: block; max-height: 160px; max-width: 100%; object-fit: contain; border-radius: 10px; margin-top: 8px; }
+.tr-opt-b { display: flex; flex-direction: column; align-items: flex-start; }

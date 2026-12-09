@@ -35,6 +35,7 @@ export async function copyCourseContent(src: number, dst: number, userId: number
     const quiz = (l.quiz as any[]).map((x) => {
       const y = { ...x };
       if (x.img) { const f = fid(x.img); if (f) y.img = f; else delete y.img; }
+      if (Array.isArray(x.oi)) { const oi = x.oi.map((v: unknown) => fid(v) ?? 0); if (oi.some(Boolean)) y.oi = oi; else delete y.oi; }
       if (x.review) { const r2 = lessonMap.get(x.review); if (r2) y.review = r2; else delete y.review; }
       return y;
     });

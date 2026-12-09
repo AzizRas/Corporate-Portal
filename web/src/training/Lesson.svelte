@@ -175,13 +175,14 @@
             <div class="tr-segs" aria-hidden="true">{#each L.quiz as _, i}<i class:ans={picked[i] !== undefined} class:cur={i === cur}></i>{/each}</div></div>
           <h3 class="tr-q">{lf(q, 'q')}</h3>
           {#if q.img}<img class="tr-qimg" src={q.img} alt="" />{/if}
+          {#if q.yt}<div class="tr-qvid"><Video url={q.yt} /></div>{/if}
           {#if q.t === 'multi'}
             <p class="muted small">{tt('q_multi')}</p>
             <div class="tr-opts" role="group">
               {#each q.opts as o}
                 {@const on = picked[cur] !== undefined ? isChosen(cur, o.k) : (multi[cur] ?? []).includes(o.k)}
                 <button class="tr-opt sq" role="checkbox" aria-checked={on} disabled={picked[cur] !== undefined || busy} class:chosen={on} onclick={() => toggle(cur, o.k)}>
-                  <span class="tr-mark" aria-hidden="true">{#if on}<Icon name="check" />{/if}</span><span>{app.lang === 'uz' ? o.uz : o.ru}</span>
+                  <span class="tr-mark" aria-hidden="true">{#if on}<Icon name="check" />{/if}</span><span class="tr-opt-b"><span>{app.lang === 'uz' ? o.uz : o.ru}</span>{#if o.img}<img class="tr-oimg" src={o.img} alt="" loading="lazy" />{/if}</span>
                 </button>
               {/each}
             </div>
@@ -191,7 +192,7 @@
               {#each q.opts as o}
                 <button class="tr-opt" role="radio" aria-checked={isChosen(cur, o.k)} disabled={picked[cur] !== undefined || busy} class:chosen={isChosen(cur, o.k)}
                   onclick={() => pick(cur, o.k)}>
-                  <span class="tr-mark" aria-hidden="true">{#if isChosen(cur, o.k)}<Icon name="check" />{/if}</span><span>{app.lang === 'uz' ? o.uz : o.ru}</span>
+                  <span class="tr-mark" aria-hidden="true">{#if isChosen(cur, o.k)}<Icon name="check" />{/if}</span><span class="tr-opt-b"><span>{app.lang === 'uz' ? o.uz : o.ru}</span>{#if o.img}<img class="tr-oimg" src={o.img} alt="" loading="lazy" />{/if}</span>
                 </button>
               {/each}
             </div>
