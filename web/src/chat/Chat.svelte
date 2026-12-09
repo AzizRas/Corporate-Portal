@@ -1310,10 +1310,10 @@
                 <span>{fmtTime(m.created_at)}</span>
                 {#if m.sending}<span class="ch-clock" title={wt('ch_sending')} use:bump={{ k: `t${m.client_id ?? m.id}`, v: 0 }}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" /></svg></span>
                 {:else if mine(m) && (cur?.kind === 'group' || readers.length)}
-                  {#if cur?.kind === 'dm'}<span class="tick" class:seen={readN(m) > 0} use:bump={{ k: `t${m.client_id ?? m.id}`, v: readN(m) > 0 ? 2 : 1 }}>{readN(m) ? '✓✓' : '✓'}</span>
+                  {#if cur?.kind === 'dm'}<span class="tick" class:seen={readN(m) > 0} use:bump={{ k: `t${m.client_id ?? m.id}`, v: readN(m) > 0 ? 2 : 1 }}><Icon name={readN(m) ? 'checks' : 'check'} inline /></span>
                   {:else if cur?.kind === 'group'}
                     <span class="ch-read-wrap" role="group" onmouseenter={() => openReaders(m)} onmouseleave={closeReadersSoon}>
-                      <button type="button" class="tick ch-read-trigger" class:seen={readN(m) > 0} use:bump={{ k: `t${m.client_id ?? m.id}`, v: readN(m) > 0 ? 2 : 1 }} aria-label={app.lang === 'uz' ? `Xabarni ${readN(m)} kishi ko‘rgan` : `Просмотрели: ${readN(m)}`} aria-expanded={readInfoId === m.id} onclick={(e) => { e.stopPropagation(); if (readInfoId === m.id) readInfoId = null; else openReaders(m); }}>{readN(m) ? '✓✓' : '✓'}</button>
+                      <button type="button" class="tick ch-read-trigger" class:seen={readN(m) > 0} use:bump={{ k: `t${m.client_id ?? m.id}`, v: readN(m) > 0 ? 2 : 1 }} aria-label={app.lang === 'uz' ? `Xabarni ${readN(m)} kishi ko‘rgan` : `Просмотрели: ${readN(m)}`} aria-expanded={readInfoId === m.id} onclick={(e) => { e.stopPropagation(); if (readInfoId === m.id) readInfoId = null; else openReaders(m); }}><Icon name={readN(m) ? 'checks' : 'check'} inline /></button>
                       {#if readInfoId === m.id}
                         <div class="ch-read-pop" use:fitMenu role="dialog" aria-label={app.lang === 'uz' ? 'Xabarni ko‘rganlar' : 'Кто прочитал сообщение'}>
                           <div class="ch-read-title">{app.lang === 'uz' ? `Ko‘rganlar · ${popLoading ? readN(m) : popReaders.length}` : `Просмотрели · ${popLoading ? readN(m) : popReaders.length}`}<button type="button" aria-label={app.lang === 'uz' ? 'Yopish' : 'Закрыть'} onclick={(e) => { e.stopPropagation(); readInfoId = null; }}>×</button></div>
