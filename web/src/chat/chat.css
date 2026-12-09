@@ -70,11 +70,10 @@
 }
 .ch-m.me .ch-meta { color: color-mix(in srgb, var(--text) 60%, transparent); }
 .ch-edited { font-size: 10px; font-style: italic; opacity: .8; }
-.tick { letter-spacing: -2px; font-weight: 700; }
-.tick.seen { color: var(--accent); }
+.tick { font-weight: 400; }
 .ch-read-wrap { position: relative; display: inline-flex; }
 .ch-read-trigger { border: 0; padding: 0 2px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-.ch-read-trigger:hover { color: var(--accent); }
+.ch-read-trigger:hover { opacity: .8; }
 .ch-read-pop { position: absolute; z-index: 8; right: 0; bottom: calc(100% + 9px); width: min(280px, 75vw); max-height: 300px; overflow: auto; padding: 10px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); color: var(--text); box-shadow: 0 10px 30px rgba(0,0,0,.28); text-align: left; }
 .ch-read-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 2px 8px; margin-bottom: 4px; border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 700; }
 .ch-read-title button { border: 0; padding: 0 4px; background: transparent; color: var(--muted); font-size: 20px; cursor: pointer; }
