@@ -7,6 +7,7 @@ import { pool } from './db.js';
 import { ensureBase } from './seed.js';
 import { seedHireTemplates } from './hire-templates.js';
 import { cleanupPhotos } from './modules/attendance.js';
+import { attendanceReminders } from './attendance-days.js';
 import { applyDueTransfers, syncAllManagers } from './org-core.js';
 import { hireDigest } from './modules/hire.js';
 import { probationReminders } from './modules/hire-onboard.js';
@@ -51,6 +52,7 @@ async function main() {
   every('hire', 3600_000, () => hireDigest().then(log('найм: просрочено карточек')).then(() => probationReminders()).then(log('напоминаний об испытательном сроке')).then(() => retrainingReminders()).then(log('напоминаний о повторном обучении')), 20_000);
   // обучение: автоназначение курсов новым подходящим (приём, перевод, новая должность) и напоминания о сроке курса
   // сопровождение стажёра по этапам: сообщения, встречи 1:1, пульс-опросы (экран 13)
+  every('attendance_reminders', 900_000, () => attendanceReminders().then(log('напоминаний об уходе')), 55_000);
   every('training_stages', 1800_000, () => stageEvents().then(log('событий сопровождения')), 50_000);
   every('training_assign', 3600_000, () => syncAssignments().then(log('назначено курсов')).then(() => dueReminders()).then(log('напоминаний о сроке курса')), 45_000);
   // использование разделов: раз в неделю снимок и короткий вывод ИИ

@@ -1,0 +1,8 @@
+/* Табель посещаемости: общие цвета итога дня (доска руководителя и календарь месяца) */
+.att-cell { display: flex; align-items: center; justify-content: center; text-align: center; min-height: 38px; padding: 2px 6px; border-radius: 10px; font-size: 12px; font-weight: 500; border: 1px solid transparent; box-sizing: border-box; }
+.att-present, .att-working { background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good); }
+.att-absent, .att-not_yet { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+.att-incomplete, .att-pending { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.att-vacation, .att-sick { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); }
+.att-off, .att-none { background: transparent; color: var(--muted); }
+.att-today { box-shadow: 0 0 0 2px var(--accent); }

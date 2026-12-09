@@ -4,6 +4,7 @@
   import { t } from '../lib/i18n';
   import { fmtTime } from '../lib/format';
   import Modal from '../components/Modal.svelte';
+  import AttMonth from '../components/AttMonth.svelte';
 
   let st: any = $state(null), busy = $state(false), msg = $state(''), msgKind = $state<'ok' | 'bad'>('ok');
   let needReason = $state(false), reason = $state(''), qr = $state('');
@@ -104,6 +105,7 @@
       </div>
     </section>
   </div>
+  <AttMonth />
 {/if}
 
 {#if consentFor}
