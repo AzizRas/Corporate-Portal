@@ -1,0 +1,107 @@
+// Табель по дням: итог каждого дня считается из отметок (attendance_marks), графика (users + schedule_days) и отпусков (user_leaves).
+// Ничего не хранится: если график или отпуск поменяют задним числом, итог пересчитается сам. Обеда нет — только «пришёл / ушёл».
+import { q } from './db.js';
+import { getSetting, setSetting, tzDate, tzMinutes } from './settings.js';
+import { notify } from './notify.js';
+
+export type DayKind =
+  | 'present'      // пришёл и ушёл
+  | 'working'      // сегодня пришёл, ещё на работе
+  | 'incomplete'   // пришёл, а уход не отметил (прошлый день)
+  | 'pending'      // есть отметка, которую должен подтвердить руководитель
+  | 'absent'       // рабочий день, отметок нет
+  | 'not_yet'      // сегодня, отметок ещё нет
+  | 'off' | 'vacation' | 'sick'
+  | 'none';        // раньше приёма на работу или в будущем
+
+export interface Day { day: string; kind: DayKind; first: string | null; last: string | null; minutes: number; planned: number }
+const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const isoDow = (day: string) => { const d = new Date(`${day}T00:00:00Z`).getUTCDay(); return d === 0 ? 7 : d; };
+const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+
+export function datesBetween(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let d = from; d <= to && out.length < 62; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+/** Дни людей за период [from, to] (YYYY-MM-DD, не больше 62 дней). */
+export async function dayTable(ids: number[], from: string, to: string): Promise<Map<number, Day[]>> {
+  const out = new Map<number, Day[]>();
+  if (!ids.length) return out;
+  const dates = datesBetween(from, to), today = tzDate();
+  const [us, sd, lv, mk] = await Promise.all([
+    q(`SELECT id, days_off, to_char(shift_start,'HH24:MI') AS s, to_char(shift_end,'HH24:MI') AS e,
+              to_char(COALESCE(hired_at, created_at::date),'YYYY-MM-DD') AS since
+         FROM users WHERE id = ANY($1::int[])`, [ids]),
+    q(`SELECT user_id, to_char(day,'YYYY-MM-DD') AS day, kind, to_char(shift_start,'HH24:MI') AS s, to_char(shift_end,'HH24:MI') AS e
+         FROM schedule_days WHERE status='approved' AND day BETWEEN $2::date AND $3::date AND user_id = ANY($1::int[])`, [ids, from, to]),
+    q(`SELECT user_id, kind, to_char(from_date,'YYYY-MM-DD') AS f, to_char(to_date,'YYYY-MM-DD') AS t
+         FROM user_leaves WHERE from_date <= $3::date AND to_date >= $2::date AND user_id = ANY($1::int[])`, [ids, from, to]),
+    q(`SELECT user_id, to_char(work_date,'YYYY-MM-DD') AS day, kind, at, status FROM attendance_marks
+        WHERE work_date BETWEEN $2::date AND $3::date AND status <> 'rejected' AND user_id = ANY($1::int[]) ORDER BY at`, [ids, from, to]),
+  ]);
+  const sdBy = new Map(sd.rows.map((r) => [`${r.user_id}|${r.day}`, r]));
+  const lvBy = new Map<number, any[]>();
+  for (const r of lv.rows) lvBy.set(r.user_id, [...(lvBy.get(r.user_id) ?? []), r]);
+  const mkBy = new Map<string, any[]>();
+  for (const r of mk.rows) { const k = `${r.user_id}|${r.day}`; mkBy.set(k, [...(mkBy.get(k) ?? []), r]); }
+
+  for (const u of us.rows) {
+    const days: Day[] = [];
+    for (const day of dates) {
+      // план дня: постоянный график, поверх него — одобренная особая смена или выходной, поверх всего — отпуск
+      let plan: 'work' | 'off' | 'vacation' | 'sick' = (u.days_off ?? []).includes(isoDow(day)) ? 'off' : 'work';
+      let s = u.s, e = u.e;
+      const o = sdBy.get(`${u.id}|${day}`);
+      if (o) { plan = o.kind; if (o.kind === 'work') { s = o.s ?? s; e = o.e ?? e; } }
+      const leave = (lvBy.get(u.id) ?? []).find((l) => day >= l.f && day <= l.t);
+      if (leave) plan = leave.kind;
+      const planned = plan === 'work' ? Math.max(0, toMin(e) - toMin(s)) : 0;
+
+      const marks = mkBy.get(`${u.id}|${day}`) ?? [];
+      let kind: DayKind = 'none', first: string | null = null, last: string | null = null, minutes = 0;
+      if (marks.length) {
+        // пары «пришёл → ушёл»; незакрытый приход минут не даёт
+        let openAt: Date | null = null;
+        for (const m of marks) {
+          if (m.kind === 'in') { openAt ??= new Date(m.at); first ??= new Date(m.at).toISOString(); }
+          else if (openAt) { minutes += Math.max(0, Math.round((new Date(m.at).getTime() - openAt.getTime()) / 60000)); openAt = null; last = new Date(m.at).toISOString(); }
+        }
+        if (marks.some((m) => m.status === 'pending')) kind = 'pending';
+        else if (openAt) kind = day === today ? 'working' : 'incomplete';
+        else kind = 'present';
+      } else if (day >= u.since && day <= today) {
+        if (plan === 'off' || plan === 'vacation' || plan === 'sick') kind = plan;
+        else kind = day < today ? 'absent' : 'not_yet';
+      }
+      days.push({ day, kind, first, last, minutes, planned: day < today ? planned : 0 });
+    }
+    out.set(u.id, days);
+  }
+  return out;
+}
+
+export function summarize(days: Day[]) {
+  const c = { present: 0, absent: 0, incomplete: 0, pending: 0, vacation: 0, sick: 0, minutes: 0, planned: 0 };
+  for (const d of days) {
+    if (d.kind === 'present' || d.kind === 'working') c.present++;
+    else if (d.kind in c) (c as any)[d.kind]++;
+    c.minutes += d.minutes; c.planned += d.planned;
+  }
+  return c;
+}
+
+/** Напоминание тем, кто вчера не отметил уход (раз в сутки, после 10:00 по Ташкенту). */
+export async function attendanceReminders(): Promise<number> {
+  const today = tzDate();
+  if (tzMinutes() < 600) return 0;
+  if ((await getSetting<string>('attendance_remind_last', '')) === today) return 0;
+  await setSetting('attendance_remind_last', today);
+  const yest = addDays(today, -1);
+  const ids = (await q(`SELECT id FROM users WHERE active AND NOT is_system`)).rows.map((r) => r.id as number);
+  const t = await dayTable(ids, yest, yest);
+  const who = ids.filter((id) => t.get(id)?.[0]?.kind === 'incomplete');
+  if (who.length) await notify(who, 'attendance', 'Вы не отметили уход', 'Вчера не было отметки ухода. Сообщите руководителю — он подтвердит время.', '#/att');
+  return who.length;
+}

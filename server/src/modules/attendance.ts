@@ -6,6 +6,7 @@ import { q } from '../db.js';
 import { config } from '../config.js';
 import { audit, hasRole, requireAuth, requireRole, teamIds, requireLead } from '../auth.js';
 import { getSetting, tzDate, tzMinutes } from '../settings.js';
+import { dayTable, summarize } from '../attendance-days.js';
 
 const QR_PERIOD_S = 60;
 const qrToken = (secret: string, t = Date.now()) =>
@@ -124,6 +125,33 @@ export async function attendanceRoutes(app: FastifyInstance) {
        needManual ? String(b.reason).slice(0, 500) : null, needManual ? 'pending' : 'ok'],
     );
     return { mark: r.rows[0], problems };
+  });
+
+  // Табель по дням. Руководитель видит свою ветку (админ — всех), сотрудник — только себя.
+  const range = (qs: any) => {
+    const ok = (x: any) => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x);
+    const to = ok(qs.to) ? qs.to : tzDate(), from = ok(qs.from) ? qs.from : tzDate(new Date(Date.parse(`${to}T00:00:00Z`) - 6 * 864e5));
+    return { from, to };
+  };
+  app.get('/api/attendance/board', mgr, async (req, reply) => {
+    const { from, to } = range(req.query);
+    if (from > to || Date.parse(to) - Date.parse(from) > 61 * 864e5) return reply.code(400).send({ error: 'bad_range' });
+    const ids = await teamIds(req.user!);
+    const t = await dayTable(ids, from, to);
+    const people = (await q(`SELECT id,name,position FROM users WHERE id = ANY($1::int[]) AND NOT is_system ORDER BY name`, [ids])).rows
+      .map((p) => ({ ...p, days: t.get(p.id) ?? [] }));
+    const today = tzDate(), counts: Record<string, number> = {};
+    for (const p of people) { const d = p.days.find((x: { day: string }) => x.day === today); if (d) counts[d.kind] = (counts[d.kind] ?? 0) + 1; }
+    return { from, to, today, total: people.length, counts, people };
+  });
+  app.get('/api/attendance/month', { preHandler: requireAuth }, async (req, reply) => {
+    const b = req.query as any;
+    const id = b.user ? Number(b.user) : req.user!.id;
+    if (id !== req.user!.id && !hasRole(req.user, 'admin') && !(await teamIds(req.user!)).includes(id)) return reply.code(403).send({ error: 'forbidden' });
+    const month = /^\d{4}-\d{2}$/.test(String(b.month ?? '')) ? String(b.month) : tzDate().slice(0, 7);
+    const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+    const days = (await dayTable([id], `${month}-01`, `${month}-${String(last).padStart(2, '0')}`)).get(id) ?? [];
+    return { month, days, totals: summarize(days) };
   });
 
   // QR для экрана на входе (руководитель/админ открывает на планшете)
