@@ -29,6 +29,7 @@
   import VoiceBar from './VoiceBar.svelte';
   import ChatMenu from './ChatMenu.svelte';
   import PinsPanel from './PinsPanel.svelte';
+  import ReplyBar from './ReplyBar.svelte';
   import EmojiPanel from './EmojiPanel.svelte';
   import FolderEditor from './FolderEditor.svelte';
   import PollView from './PollView.svelte';
@@ -1052,7 +1053,7 @@
     }
     await tick();
     const el = box?.querySelector(`[data-id="${id}"]`) as HTMLElement | null;
-    if (el) { panel = 'none'; await tick(); (box?.querySelector(`[data-id="${id}"]`) as HTMLElement)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); hit = id; setTimeout(() => (hit = 0), 1600); }
+    if (el) { panel = 'none'; await tick(); (box?.querySelector(`[data-id="${id}"]`) as HTMLElement)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); hit = 0; await tick(); hit = id; setTimeout(() => (hit = 0), 2300); }
   }
   const mine = (m: any) => m.user_id === app.user!.id;
   // 2582, 12,4K, 1,2M — как счётчик просмотров в Telegram
@@ -1087,7 +1088,7 @@
   const closeReadersSoon = () => { if (popTimer) clearTimeout(popTimer); popTimer = setTimeout(() => { readInfoId = null; popTimer = null; }, 250); };
   function replyToMessage(m: any) { if (archived || peerGone) return; replyTo = m; readInfoId = null; ta?.focus(); }
   function onMessageDoubleClick(e: MouseEvent, m: any) {
-    if (!['dm', 'group'].includes(cur?.kind)) return;
+    if (!['dm', 'group', 'channel'].includes(cur?.kind) || !canPostHere || m.system) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('a,button,input,textarea,select,[contenteditable="true"]')) return;
     replyToMessage(m);
@@ -1406,10 +1407,7 @@
           </div>
         {/if}
         {#if replyTo}
-          <div class="rep">
-            <span>↩ {st('c_replying')} <b>{replyTo.author}</b>: {replyTo.body || `📎 ${replyTo.file?.name ?? ''}`}</span>
-            <button class="g-act" onclick={() => (replyTo = null)}>✕</button>
-          </div>
+          <ReplyBar msg={replyTo} onjump={() => jump(replyTo.id)} onclose={() => (replyTo = null)} />
         {/if}
         {#if fwdHere}
           <div class="rep ch-fwdbar">
