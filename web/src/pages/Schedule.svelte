@@ -10,6 +10,7 @@
   import { sc } from './sch18n';
   import { monthLong, fmtTime } from '../lib/format';
   import { at, hm } from '../team/att18n';
+  import AttFix from '../components/AttFix.svelte';
   import Modal from '../components/Modal.svelte';
   import Avatar from '../components/Avatar.svelte';
   import Skeleton from '../components/Skeleton.svelte';
@@ -253,6 +254,7 @@
       <p class="muted small u-d6f2af6">{floatingMe ? sc('pickDay') : st('s_req_hint')}</p>
       <div class="row wrap small u-9b334c5"><span><i class="dot w"></i>{sc('legendWork')}</span><span><i class="dot o"></i>{sc('legendOff')}</span><span><i class="dot p"></i>{sc('legendPending')}</span></div>
       {#if attTot && (attTot.minutes || attTot.present)}<p class="small">{at('worked')}: <b>{hm(attTot.minutes)}</b> <span class="muted">· {at('norm')} {hm(attTot.planned)}</span></p>{/if}
+      <AttFix />
     </section>
     <aside class="stack">
       <section class="card std">
