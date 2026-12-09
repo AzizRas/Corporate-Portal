@@ -688,6 +688,7 @@
       if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pickMention(candidates[mIdx]); return; }
       if (e.key === 'Escape') { mentionQ = null; return; }
     }
+    if (e.key === 'Escape' && replyTo && !editingMsg && !e.isComposing) { e.preventDefault(); e.stopPropagation(); replyTo = null; return; }
     // Быстрое редактирование по стрелке вверх при пустом инпуте
     if (e.key === 'ArrowUp' && !text && !editingMsg) {
       const myLast = [...msgs].reverse().find((m) => m.user_id === app.user!.id && !m.system && !m.file);
