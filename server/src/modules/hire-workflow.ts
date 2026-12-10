@@ -223,7 +223,8 @@ export async function hireWorkflowRoutes(app: FastifyInstance) {
           WHERE p.id=$1 FOR UPDATE OF p`,[id])).rows[0];
         if(!p?.guided) return 'not_found';
         if(p.do_not_contact) return 'closed';
-        if(p.user_id || p.state!=='open' || ['hired','rejected'].includes(p.flow_step)) return 'closed';
+        // a closed vacancy takes no more moves, except for a person already approved and not yet onboarded
+        if(p.user_id || (p.state!=='open' && p.flow_step!=='ready') || ['hired','rejected'].includes(p.flow_step)) return 'closed';
         const to=await transition(c,id,String(b.action??''),me.id,{note,input:{start_date:b.start_date,reason_id:b.reason_id},today:tzDate(),via:'action'});
         if(iv && to==='interview'){
           const kind=iv.kind==='online' ? 'online' : 'office', dur=Math.max(5,Math.min(600,Number(iv.duration_min)||60));

@@ -111,6 +111,12 @@ test('department head makes decision and sends approved candidate to admin for o
  assert.equal((await state(pid)).waiting_on,'admin');
  assert.equal((await pool.query('SELECT start_date::text FROM hire_pipeline WHERE id=$1',[pid])).rows[0].start_date,'2031-05-20');
  assert.equal((await call(hr,'POST',`/api/hire/pipeline/${pid}/onboard`,{})).statusCode,403);
+ // another start date: the step stays, the log keeps both dates, onboarding is not late before the new day
+ assert.equal((await call(head,'POST',`/api/hire/workflow/${pid}/action`,{action:'postpone',start_date:'2031-05-27'})).statusCode,403);
+ assert.equal((await call(hr,'POST',`/api/hire/workflow/${pid}/action`,{action:'postpone',start_date:'2020-01-01'})).json().error,'invalid');
+ const moved=await call(hr,'POST',`/api/hire/workflow/${pid}/action`,{action:'postpone',start_date:'2031-05-27'});assert.equal(moved.statusCode,200,moved.body);
+ const later=await state(pid);assert.equal(later.flow_step,'ready');assert.equal(later.due_at.toISOString(),'2031-05-27T13:00:00.000Z');
+ assert.match((await pool.query('SELECT note FROM hire_flow_log WHERE pipeline_id=$1 ORDER BY id DESC LIMIT 1',[pid])).rows[0].note,/2031-05-20 → 2031-05-27/);
  const meta=(await call(admin,'GET',`/api/hire/pipeline/${pid}/onboard`)).json();
  const node=meta.nodes[0].id;
  const onboard=await call(admin,'POST',`/api/hire/pipeline/${pid}/onboard`,{...meta.prefill,node_id:node,course_id:null});assert.equal(onboard.statusCode,200,onboard.body);
@@ -118,6 +124,20 @@ test('department head makes decision and sends approved candidate to admin for o
  assert.equal((await pool.query('SELECT flow_step FROM hire_pipeline WHERE id=$1',[pid])).rows[0].flow_step,'hired');
  const done=await state(pid);assert.equal(done.waiting_on,null);assert.equal(done.due_at,null);
  assert.equal((await call(admin,'POST',`/api/hire/pipeline/${pid}/onboard`,{...meta.prefill,node_id:node})).statusCode,409);
+});
+
+test('an approved person who did not come leaves the onboarding list, even when the vacancy is on hold',async()=>{
+ const a=await call(hr,'POST','/api/hire/applicants',{first_name:'No',last_name:'Show',phone:'+998901110777'});assert.equal(a.statusCode,200,a.body);
+ const p=await call(hr,'POST',`/api/hire/vacancies/${vid}/applicants`,{applicant_id:a.json().applicant.id});assert.equal(p.statusCode,200,p.body);
+ const id=p.json().pipeline.id;
+ await pool.query("UPDATE hire_pipeline SET flow_step='ready',start_date='2031-05-20' WHERE id=$1",[id]);
+ const was=(await pool.query('SELECT state FROM hire_vacancies WHERE id=$1',[vid])).rows[0].state;
+ await pool.query("UPDATE hire_vacancies SET state='hold' WHERE id=$1",[vid]);
+ assert.equal((await call(hr,'POST',`/api/hire/workflow/${id}/action`,{action:'no_show'})).json().error,'reason_required');
+ const r=await call(admin,'POST',`/api/hire/workflow/${id}/action`,{action:'no_show',note:'Did not come'});assert.equal(r.statusCode,200,r.body);
+ const st=await state(id);assert.equal(st.flow_step,'rejected');assert.equal(st.waiting_on,null);assert.equal(st.due_at,null);
+ assert.equal((await pool.query("SELECT count(*)::int AS n FROM notifications WHERE user_id=$1 AND title LIKE '%не вышел%'",[headid])).rows[0].n,1);
+ await pool.query('UPDATE hire_vacancies SET state=$2 WHERE id=$1',[vid,was]);
 });
 
 test('short-notice scheduling skips elapsed reminder thresholds',async()=>{
