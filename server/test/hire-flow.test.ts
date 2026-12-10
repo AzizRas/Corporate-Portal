@@ -11,7 +11,7 @@ test('HR actions from each step match the guided process', () => {
     interview: ['reject'],
     decision: [],
     approved: ['start'],
-    ready: [],
+    ready: ['postpone', 'no_show'],
     hired: [],
     rejected: [],
   };
@@ -24,6 +24,7 @@ test('table of moves', () => {
     ['phone', 'phone', 'interview'], ['phone', 'phone_done', 'interview'], ['interview', 'phone_done', 'interview'],
     ['interview', 'submit', 'decision'], ['resume', 'review', 'review'], ['review', 'review_ok', 'phone'], ['review', 'review_no', 'rejected'], ['review', 'reject', null], ['phone', 'review', null], ['decision', 'approve', 'ready'], ['decision', 'decline', 'rejected'],
     ['approved', 'start', 'ready'], ['ready', 'onboard', 'hired'],
+    ['ready', 'postpone', 'ready'], ['ready', 'no_show', 'rejected'], ['approved', 'postpone', null], ['hired', 'no_show', null],
     ['resume', 'reject', 'rejected'], ['phone', 'reject', 'rejected'], ['interview', 'reject', 'rejected'],
     // no skipping and no leaving final steps
     ['resume', 'submit', null], ['resume', 'onboard', null], ['phone', 'screen', null], ['interview', 'approve', null],
@@ -56,7 +57,7 @@ test('every step mirrors a board stage', () => {
 });
 
 test('moves that end with a person\'s judgement require a note', () => {
-  for (const action of ['phone', 'call_result', 'reject'] as const) assert.equal(FLOW[action].needNote, true, action);
+  for (const action of ['phone', 'call_result', 'reject', 'no_show'] as const) assert.equal(FLOW[action].needNote, true, action);
 });
 
 test('start date: real calendar day, not in the past', () => {

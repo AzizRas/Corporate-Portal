@@ -10,6 +10,7 @@ import { pool } from './db.js';
  *     └──────────call_result──────────→ ┘   ↑ phone_done        └─decline→ rejected
  *   approved ─start→ ready                (approved: pipelines approved before the start date moved into the decision)
  *   resume | phone | interview ─reject→ rejected
+ *   ready ─postpone→ ready (another start date)   ready ─no_show→ rejected (did not come or refused)
  */
 
 export const STEPS = ['resume', 'review', 'phone', 'interview', 'decision', 'approved', 'ready', 'hired', 'rejected'] as const;
@@ -69,12 +70,15 @@ export async function slaCalendar(c: Pick<PoolClient, 'query'>): Promise<WorkCal
 export async function refreshDue(c: Pick<PoolClient, 'query'>, ids: number[], cal?: WorkCal) {
   if (!ids.length) return;
   cal ??= await slaCalendar(c);
-  const rows = (await c.query(`SELECT p.id,p.flow_step,p.step_entered_at,p.user_id,v.guided FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id
+  const rows = (await c.query(`SELECT p.id,p.flow_step,p.step_entered_at,p.user_id,p.start_date::text AS start_date,v.guided FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id
     WHERE p.id=ANY($1::int[])`, [ids])).rows;
   const out = rows.map((r) => {
     const waiting = r.guided && !r.user_id ? STEP_WAITING[r.flow_step as Step] ?? null : null;
     const days = waiting ? cal!.sla[r.flow_step as Step] : null;
-    return { id: r.id as number, waiting, due: days == null ? null : addWorkdays(new Date(r.step_entered_at), days, cal!).toISOString() };
+    let due = days == null ? null : addWorkdays(new Date(r.step_entered_at), days, cal!);
+    // onboarding is not late before the person's first day (13:00Z — the end of that working day in Tashkent)
+    if (due && r.flow_step === 'ready' && r.start_date) due = new Date(Math.max(due.getTime(), Date.parse(`${r.start_date}T13:00:00Z`)));
+    return { id: r.id as number, waiting, due: due?.toISOString() ?? null };
   });
   await c.query(`UPDATE hire_pipeline p SET waiting_on=x.waiting, due_at=x.due
     FROM unnest($1::int[], $2::text[], $3::timestamptz[]) AS x(id, waiting, due)
@@ -149,6 +153,27 @@ const notifyAdminsStart: Effect = ({ c, id, input }) => c.query(`INSERT INTO not
   SELECT u.id,'hire','Ishga chiqish / Выход сотрудника',$1,'#/team/hire?tab=ready' FROM users u
   WHERE u.active AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='admin')`, [`#${id} · ${String(input.start_date)}`]);
 
+// another start date: the flow log keeps «old → new», the admins who onboard are told
+const postponeStart: Effect = async (x) => {
+  const p = (await x.c.query(`SELECT p.start_date::text AS old,concat_ws(' ',a.last_name,a.first_name) AS name FROM hire_pipeline p
+    JOIN hire_applicants a ON a.id=p.applicant_id WHERE p.id=$1`, [x.id])).rows[0];
+  const next = String(x.input.start_date);
+  x.note = [`Дата выхода: ${p.old ?? '—'} → ${next}`, x.note].filter(Boolean).join('. ');
+  await saveStartDate(x);
+  await tellOnboarding(x, 'Chiqish sanasi o‘zgardi / Дата выхода перенесена', `${p.name} · ${next}`);
+};
+// did not come: the admins stop waiting for them and the head who approved learns why
+const notifyNoShow: Effect = async (x) => {
+  const p = (await x.c.query(`SELECT concat_ws(' ',a.last_name,a.first_name) AS name FROM hire_pipeline p
+    JOIN hire_applicants a ON a.id=p.applicant_id WHERE p.id=$1`, [x.id])).rows[0];
+  await tellOnboarding(x, 'Nomzod ishga chiqmadi / Кандидат не вышел на работу', `${p.name} · ${x.note}`.slice(0, 500));
+};
+/** Admins and the vacancy's head, except the person who made the move. */
+const tellOnboarding = ({ c, id, by }: FlowCtx, title: string, body: string) => c.query(`INSERT INTO notifications(user_id,kind,title,body,link)
+  SELECT u.id,'hire',$3,$4,'#/team/hire?tab=ready' FROM users u
+  WHERE u.active AND u.id<>$2 AND (EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='admin')
+    OR u.id=(SELECT v.hiring_manager_id FROM hire_pipeline p JOIN hire_vacancies v ON v.id=p.vacancy_id WHERE p.id=$1))`, [id, by, title, body]);
+
 export const FLOW = {
   screen:      { from: ['resume'], to: 'phone', via: 'action', guards: [aiReviewFresh] },
   call:        { from: ['resume'], to: 'phone', via: 'action' },
@@ -165,6 +190,8 @@ export const FLOW = {
   decline:     { from: ['decision'], to: 'rejected', via: 'internal' },
   start:       { from: ['approved'], to: 'ready', via: 'action', guards: [startDate], effects: [saveStartDate, notifyAdminsStart] },
   onboard:     { from: ['ready'], to: 'hired', via: 'internal' },
+  postpone:    { from: ['ready'], to: 'ready', via: 'action', guards: [startDate], effects: [postponeStart] },
+  no_show:     { from: ['ready'], to: 'rejected', via: 'action', needNote: true, effects: [saveRejectReason, notifyNoShow] },
 } as const satisfies Record<string, Rule>;
 export type FlowAction = keyof typeof FLOW;
 

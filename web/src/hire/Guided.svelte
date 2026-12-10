@@ -14,6 +14,7 @@
   import Queue from './Queue.svelte';
   import Decisions from './Decisions.svelte';
   import Interviews from './Interviews.svelte';
+  import StartList from './StartList.svelte';
   import HubTabs from '../components/HubTabs.svelte';
   // значки вкладок — те же, что у раздела «Найм» в меню
   const TAB_ICON:Record<string,string>={queue:'inbox',decisions:'check',requests:'request',myrequests:'request',vacancies:'briefcase',candidates:'users',interviews:'calendar-check',ready:'sprout'};
@@ -81,7 +82,7 @@
   async function action(p:any,action:string,advance=false){if(busy)return;busy=true;error='';try{await api.post(`/api/hire/workflow/${p.id}/action`,{action,note,start_date:date});await completed(advance);}catch(e){error=message(e);}finally{busy=false;}}
   async function submit(e:SubmitEvent){e.preventDefault();if(busy)return;const {kind,p}=modal;
     const advance=(e.submitter as HTMLButtonElement | null)?.value==='next';
-    if(['phone','call_result','reject','start','screen'].includes(kind))return action(p,kind,advance);
+    if(['phone','call_result','reject','start','screen','postpone','no_show'].includes(kind))return action(p,kind,advance);
     busy=true;error='';try{
       if(kind==='schedule')await api.post(`/api/hire/pipeline/${p.id}/interviews`,form);
       if(kind==='reschedule')await api.patch(`/api/hire/interviews/${p.id}`,{starts_local:form.starts_local,status:'planned'});
@@ -119,10 +120,11 @@
   const tabs=$derived(hr
     ? [...(standalone?[['queue',tr('Navbat','Очередь')]]:[]),...decisionsTab,['requests',tr('Vakansiya arizalari','Заявки на вакансию')],['vacancies',tr('Vakansiyalar','Вакансии')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]
     : [...decisionsTab,...myRequestsTab,['vacancies',tr('Vakansiyalar','Вакансии')],['candidates',tr('Nomzodlar','Кандидаты')],['interviews',tr('Suhbatlar','Собеседования')],['ready',tr('Ishga chiqadiganlar','Выход на работу')]]);
+  const startWaiting=$derived((data?.pipelines??[]).filter((p:any)=>['approved','ready'].includes(p.flow_step)).length);
   // вкладки для HubTabs: адрес с ?tab=…, значок и счётчик (собеседования, решения, заявки) — значком-бейджем
   const hubItems=$derived(tabs.map((t)=>({id:t[0],label:t[1],href:`/team/hire?tab=${t[0]}`,icon:TAB_ICON[t[0]]??'briefcase',
-    badge:t[0]==='interviews'&&data?openInterviews.length:t[0]==='decisions'?decisionsCount:t[0]==='requests'&&hr?reqCount:t[0]==='myrequests'?myReqNotes.length:0})));
-  const modalTitle=()=>(({schedule:tr('Suhbat belgilash','Назначить собеседование'),reschedule:tr('Vaqtini o‘zgartirish','Перенести встречу'),done:tr('Suhbat xulosasi','Итоги собеседования'),absent:tr('Nomzod kelmadi','Кандидат не пришёл'),cancel:tr('Suhbatni bekor qilish','Отменить встречу'),approval:tr('Rahbarga qaror uchun yuborish','Отправить руководителю на решение'),approve:tr('Nomzodni tasdiqlash','Одобрить кандидата'),decline:tr('Nomzodni rad etish','Отклонить кандидата'),reject:tr('Nomzodni rad etish','Отклонить кандидата'),phone:tr('Telefon suhbati natijasi','Итог телефонного разговора'),call_result:tr('Telefon suhbati natijasi','Итог телефонного разговора'),move:tr('Bosqich va natija','Этап и результат'),note:tr('Izoh yozish','Добавить заметку'),start:tr('Ishga chiqish sanasi','Дата выхода'),do_not_contact:tr('Rezervdan chiqarish','Удалить из резерва')} as Record<string,string>)[modal?.kind as string]??tr('Keyingi qadam','Следующий шаг'));
+    badge:t[0]==='ready'?startWaiting:t[0]==='interviews'&&data?openInterviews.length:t[0]==='decisions'?decisionsCount:t[0]==='requests'&&hr?reqCount:t[0]==='myrequests'?myReqNotes.length:0})));
+  const modalTitle=()=>(({schedule:tr('Suhbat belgilash','Назначить собеседование'),reschedule:tr('Vaqtini o‘zgartirish','Перенести встречу'),done:tr('Suhbat xulosasi','Итоги собеседования'),absent:tr('Nomzod kelmadi','Кандидат не пришёл'),cancel:tr('Suhbatni bekor qilish','Отменить встречу'),approval:tr('Rahbarga qaror uchun yuborish','Отправить руководителю на решение'),approve:tr('Nomzodni tasdiqlash','Одобрить кандидата'),decline:tr('Nomzodni rad etish','Отклонить кандидата'),reject:tr('Nomzodni rad etish','Отклонить кандидата'),phone:tr('Telefon suhbati natijasi','Итог телефонного разговора'),call_result:tr('Telefon suhbati natijasi','Итог телефонного разговора'),move:tr('Bosqich va natija','Этап и результат'),note:tr('Izoh yozish','Добавить заметку'),start:tr('Ishga chiqish sanasi','Дата выхода'),postpone:tr('Chiqish sanasini ko‘chirish','Перенести дату выхода'),no_show:tr('Ishga chiqmadi yoki rad etdi','Не вышел или отказался'),do_not_contact:tr('Rezervdan chiqarish','Удалить из резерва')} as Record<string,string>)[modal?.kind as string]??tr('Keyingi qadam','Следующий шаг'));
 </script>
 
 {#if !standalone}<section class="card guide-intro">
@@ -139,7 +141,7 @@
   <HubTabs items={hubItems} active={tab} title={tr('Ishga qabul qilish','Найм')} sub="" />
 {:else}
 <nav class="guide-tabs" aria-label={tr('Ishga qabul qilish bo‘limlari','Разделы найма')}>
-  {#each tabs as t}<button class="btn" class:grad={tab===t[0]} aria-current={tab===t[0]?'page':undefined} onclick={()=>goTab(t[0])}>{t[1]}{t[0]==='interviews'&&data?` (${openInterviews.length})`:''}{t[0]==='decisions'&&decisionsCount?` (${decisionsCount})`:''}{#if t[0]==='myrequests'&&myReqNotes.length}<span class="req-badge" title={tr('HR javob berdi','Есть ответ HR')}>{myReqNotes.length}</span>{/if}{#if t[0]==='requests'&&hr&&reqCount}<span class="req-badge" title={tr('HR tasdig‘ini kutayotgan arizalar','Заявки, ожидающие HR')}>{reqCount}</span>{/if}</button>{/each}
+  {#each tabs as t}<button class="btn" class:grad={tab===t[0]} aria-current={tab===t[0]?'page':undefined} onclick={()=>goTab(t[0])}>{t[1]}{t[0]==='interviews'&&data?` (${openInterviews.length})`:''}{t[0]==='ready'&&startWaiting?` (${startWaiting})`:''}{t[0]==='decisions'&&decisionsCount?` (${decisionsCount})`:''}{#if t[0]==='myrequests'&&myReqNotes.length}<span class="req-badge" title={tr('HR javob berdi','Есть ответ HR')}>{myReqNotes.length}</span>{/if}{#if t[0]==='requests'&&hr&&reqCount}<span class="req-badge" title={tr('HR tasdig‘ini kutayotgan arizalar','Заявки, ожидающие HR')}>{reqCount}</span>{/if}</button>{/each}
 </nav>
 {/if}
 {#if error&&!modal}<div class="alert" role="alert">{error} <button class="btn" onclick={load}>{tr('Qayta urinish','Повторить')}</button></div>{/if}
@@ -157,44 +159,7 @@
   <Applicant id={applicantId}/>
 {:else if tab==='candidates'}<Lazy load={baseLoader} {hr} vacancies={data.vacancies} />
 {:else}
-  <div class="stack">
-  {#each data.pipelines.filter((p:any)=>['approved','ready','hired'].includes(p.flow_step)) as p (p.id)}
-    <article class="card stack">
-      <div><h2>{name(p)}</h2><p class="muted">{p.title}</p></div>
-      {#if p.phone}<p><b>{tr('Telefon','Телефон')}:</b> <a href={`tel:${p.phone}`}>{p.phone}</a></p>{/if}
-      <p class="next">{label(p.flow_step)}{p.start_date?` · ${p.start_date}`:''}</p>
-      {#if p.flow_step==='resume'}<p>{tr('Rezyumeni yuklang, AI tahlilini ko‘ring, so‘ng telefon suhbatiga o‘ting.','Загрузите резюме, ознакомьтесь с анализом ИИ и переходите к звонку.')}</p>{/if}
-      {#if p.phone_summary}<p><b>{tr('Telefon suhbati: ','Телефонный разговор: ')}</b>{p.phone_summary}</p>{/if}
-      {#if p.approval_summary}<p><b>{tr('HR xulosasi: ','Заключение HR: ')}</b>{p.approval_summary}</p>{/if}
-      {#if p.decision_reason || (p.flow_step==='rejected'&&p.comment)}<p>{p.decision_reason||p.comment}</p>{/if}
-      <div class="guide-actions">
-        {#if hr}<a class="btn" href={`#/team/hire?tab=candidates&applicant=${p.applicant_id}`}>{tr('Rezyume va AI tahlili','Резюме и анализ ИИ')}</a>{/if}
-        {#if hr && p.vacancy_state==='open'}
-          {#if p.flow_step==='resume'}<button class="btn grad" disabled={busy} onclick={()=>action(p,'call')}>{tr('Telefon suhbatini boshlash','Начать телефонный разговор')}</button>{#if p.has_resume}<button class="btn" disabled={busy||!p.has_ai} onclick={()=>action(p,'screen')}>{tr('AI tahlilidan keyin davom etish','Продолжить после анализа ИИ')}</button>{/if}{/if}
-          {#if p.flow_step==='phone'&&!pending(p)}<button class="btn grad" onclick={()=>show('schedule',p)}>{tr('Telefon suhbatini belgilash','Назначить звонок')}</button>{/if}
-          {#if p.flow_step==='interview'&&!done(p)&&!pending(p)}<button class="btn grad" onclick={()=>show('schedule',p)}>{tr('Uchrashuv belgilash','Назначить встречу')}</button>{/if}
-          {#if p.flow_step==='phone'&&!pending(p)}<button class="btn" onclick={()=>show('phone',p)}>{tr('Telefon suhbati o‘tkazildi','Звонок уже состоялся')}</button>{/if}
-          {#if p.flow_step==='interview'&&done(p)&&!pending(p)}
-            <section class="next-step" aria-label={tr('Suhbatdan keyingi qadam','Следующий шаг после собеседования')}>
-              <h3>{finalDone(p)?tr('Yakuniy suhbat tugadi. Qaror uchun yuboring:','Заключительная встреча завершена. Передайте кандидата на решение:'):tr('Uchrashuv yakunlandi. Keyingi qadamni tanlang:','Встреча завершена. Выберите следующий шаг:')}</h3>
-              {#if !finalDone(p)}<p>{tr('Yakuniy suhbat o‘tkazish yoki nomzodni suhbat natijasi bilan vakansiyani yaratgan bo‘lim boshlig‘iga yuborish mumkin.','Можно провести заключительную встречу или отправить кандидата с итогом собеседования руководителю отдела, создавшему вакансию.')}</p><button class="btn" onclick={()=>show('schedule',p,'final')}>{tr('Yakuniy suhbat belgilash','Назначить заключительную встречу')}</button>{/if}
-              {#if choices(p).length}<p class="muted">{tr('Qaror beruvchi bo‘lim boshlig‘i','Руководитель, принимающий решение')}: <b>{choices(p)[0].name}</b></p><button class="btn grad" onclick={()=>show('approval',p)}>{tr('Bo‘lim boshlig‘iga yuborish','Отправить руководителю отдела')}</button>
-              {:else}<p class="muted">{tr('Vakansiyani yaratgan bo‘lim boshlig‘i topilmadi. HR vakansiya so‘rovini tekshirishi kerak.','Не найден руководитель, создавший вакансию. HR нужно проверить заявку на вакансию.')}</p>{/if}
-              <button class="btn" onclick={()=>show('reject',p)}>{tr('Nomzodni rad etish','Отклонить кандидата')}</button>
-            </section>
-          {/if}
-          {#if p.flow_step==='approved'}<button class="btn grad" onclick={()=>show('start',p)}>{tr('Ishga chiqish sanasini belgilash','Назначить дату выхода')}</button>{/if}
-          {#if ['resume','phone'].includes(p.flow_step)||p.flow_step==='interview'&&!done(p)}<button class="btn" onclick={()=>show('reject',p)}>{tr('Rad etish','Отклонить')}</button>{/if}
-        {/if}
-        {#if p.flow_step==='decision'&&p.reviewer_id===app.user?.id}<button class="btn grad" onclick={()=>show('approve',p)}>{tr('Tasdiqlash','Одобрить')}</button><button class="btn" onclick={()=>show('decline',p)}>{tr('Rad etish','Отклонить')}</button>{/if}
-        {#if admin&&p.flow_step==='ready'}<button class="btn grad" onclick={()=>onboard=p.id}>{tr('Xodimni rasmiylashtirish','Оформить сотрудника')}</button>{/if}
-      </div>
-      {#if pending(p)}<p>{tr('Suhbat belgilangan. Vaqti va amallar “Suhbatlar” bo‘limida.','Встреча назначена. Время и действия — в разделе «Собеседования».')}</p>{/if}
-      {#if p.snapshot}<details><summary>{tr('Qaror uchun rezyume va AI xulosasi','Резюме и анализ ИИ для решения')}</summary><p>{p.snapshot.profile?.raw_text}</p>{#if p.snapshot.review?.result}{@const result=p.snapshot.review.result}<p><b>{tr('AI xulosasi','Заключение ИИ')}</b> · {result.score ?? '—'}/100</p><p>{result.summary}</p>{#if result.reason}<p>{result.reason}</p>{/if}{#each [['strengths',tr('Kuchli tomonlari','Сильные стороны')],['gaps',tr('Yetishmayotgan tajriba','Недостающий опыт')],['risks',tr('E’tibor beriladigan jihatlar','На что обратить внимание')]] as section}{#if result[section[0]]?.length}<h3>{section[1]}</h3><ul>{#each result[section[0]] as item}<li>{item}</li>{/each}</ul>{/if}{/each}<p class="muted">{tr('AI tavsiya beradi. Yakuniy qarorni rahbar qabul qiladi.','ИИ даёт рекомендацию. Решение принимает руководитель.')}</p>{/if}</details>{/if}
-      <details><summary>{tr('Jarayon tarixi','История подбора')}</summary>{#each data.history.filter((h:any)=>h.pipeline_id===p.id) as h}<p><b>{h.author}</b> · {fmtDT(h.created_at)} · {label(h.step)}<br />{h.note}</p>{/each}{#each data.interviews.filter((i:any)=>i.pipeline_id===p.id&&i.outcome) as i}<p>{fmtDT(i.starts_at)} · {i.outcome}</p>{/each}</details>
-    </article>
-  {:else}<section class="card"><p>{tr('Hozircha ishga chiqadiganlar yo‘q.','Пока никто не выходит на работу.')}</p></section>{/each}
-  </div>
+  <StartList {data} {hr} {admin} {busy} {label} onshow={show} ononboard={(id)=>onboard=id} />
 {/if}
 
 {#if newRequest}<Requests guided modalOnly initialOpen direct prefill={reqPrefill} editId={reqEditId} onclose={()=>{newRequest=false;reqPrefill=null;reqEditId=0;void inbox?.load();void queue?.refresh();}} />{/if}
@@ -211,7 +176,7 @@
         {#each choices(modal.p) as h}<label><input type="checkbox" bind:group={form.people} value={h.id}/> {h.name} · {tr('Bo‘lim boshlig‘i','Руководитель отдела')}</label>{/each}
       {/if}
       <p class="muted">{tr('Eslatmalar avtomatik: 1 kun va 30 daqiqa oldin. O‘tib ketgan eslatmalar yuborilmaydi.','Напоминания автоматически: за день и за 30 минут. Прошедшие напоминания не отправляются.')}</p>
-    {:else if modal.kind==='start'}<label class="f">{tr('Ishga chiqish sanasi','Дата выхода')}<input type="date" min={data?.today} required bind:value={date}/></label><p>{tr('Administratorga rasmiylashtirish uchun xabar yuboriladi.','Администратор получит уведомление для оформления.')}</p>
+    {:else if modal.kind==='start'||modal.kind==='postpone'}<label class="f">{tr('Ishga chiqish sanasi','Дата выхода')}<input type="date" min={data?.today} required bind:value={date}/></label>{#if modal.kind==='postpone'}<label class="f">{tr('Sababi (ixtiyoriy)','Причина (необязательно)')}<textarea bind:value={note} maxlength="1000" rows="3"></textarea></label>{/if}<p>{modal.kind==='postpone'?tr('Administrator va bo‘lim boshlig‘iga yangi sana haqida xabar yuboriladi.','Администратор и руководитель отдела получат уведомление о новой дате.'):tr('Administratorga rasmiylashtirish uchun xabar yuboriladi.','Администратор получит уведомление для оформления.')}</p>
     {:else if modal.kind==='move'}
       <label class="f">{tr('Keyingi bosqich','Следующий этап')}<select bind:value={toStage} required><option value={0} disabled>{tr('Bosqichni tanlang','Выберите этап')}</option>{#each stages.filter(s=>s.id!==modal.p.status_id) as s}<option value={s.id}>{(uz&&s.name_uz)||s.name}</option>{/each}</select></label>
       {#if rejectionStage}<label class="f">{tr('Rad etish sababi','Причина отказа')}<select bind:value={reasonId} required><option value={0} disabled>—</option>{#each hs.meta?.reasons.filter(r=>r.active) ?? [] as r}<option value={r.id}>{(uz&&r.name_uz)||r.name}</option>{/each}</select></label>{/if}
@@ -234,10 +199,8 @@
 <style>
   .interview-vacancy { display:block; max-width:22rem; margin-bottom:1rem; }
   .guide-intro { margin-bottom: 1rem; } .guide-intro p { margin: .6rem 0; }
-  .next-step { display:grid; gap:.65rem; padding:1rem; border:1px solid var(--border); border-radius:.8rem; background:var(--card-2); } .next-step h3,.next-step p { margin:0; }
   .guide-tabs,.guide-actions { display:flex;flex-wrap:wrap;gap:.65rem; } .guide-tabs { margin:1rem 0 1.5rem; }
     .req-badge { margin-left:.4rem; min-width:1.4em; padding:0 .4em; border-radius:999px; background:var(--bad); color:#fff; font-size:.8em; line-height:1.4em; display:inline-block; text-align:center; }
-  .next { font-weight:650;background:var(--card-2);padding:.8rem 1rem;border-radius:.65rem;border-left:3px solid var(--accent); }
   summary { cursor:pointer;font-weight:600; } details { border-top:1px solid var(--border);padding-top:.8rem; }
   details p { white-space:pre-wrap; } p { overflow-wrap:anywhere; } h2 { font-size:1.2rem; }
   @media(max-width:600px){.guide-actions .btn{flex:1 1 100%;}.guide-tabs .btn{flex:1 1 40%;}}
