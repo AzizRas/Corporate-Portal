@@ -33,6 +33,15 @@
         <Video url={b.url} />
         <figcaption>{pick(b.cap_ru, b.cap_uz) || tt('blk_yt')}</figcaption>
       </figure>
+    {:else if b.t === 'vfile'}
+      <figure class="tr-bvid">
+        {#if b.missing}<div class="tr-bmiss">{tt('blk_missing')}</div>
+        {:else}
+          <!-- svelte-ignore a11y_media_has_caption -->
+          <video class="tr-video-file" controls preload="metadata" playsinline src={b.src}></video>
+        {/if}
+        {#if pick(b.cap_ru, b.cap_uz)}<figcaption>{pick(b.cap_ru, b.cap_uz)}</figcaption>{/if}
+      </figure>
     {:else if b.t === 'table'}
       <figure class="tr-btbl">
         <div class="tr-btbl-w" role="region" tabindex="0" aria-label={pick(b.cap_ru, b.cap_uz) || tt('blk_table')}>

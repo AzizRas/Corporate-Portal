@@ -10,6 +10,7 @@ export type Block =
   | { t: 'img'; file: number; cap_ru: string; cap_uz: string }
   | { t: 'video'; url: string; cap_ru: string; cap_uz: string }
   | { t: 'file'; file: number }
+  | { t: 'vfile'; file: number; cap_ru: string; cap_uz: string }
   | { t: 'table'; ru: string[][]; uz: string[][]; cap_ru: string; cap_uz: string }
   | { t: 'check'; q_ru: string; q_uz: string; o_ru: string[]; o_uz: string[]; a: number; e_ru: string; e_uz: string };
 
@@ -40,10 +41,10 @@ export function cleanBlocks(v: unknown, courseFiles: Set<number>): { blocks: Blo
       const max = t === 'h' ? 200 : t === 'note' ? 2000 : 20000;
       const ru = s(b.ru, max).trim(), uz = s(b.uz, max).trim();
       if (ru || uz) out.push({ t, ru, uz });
-    } else if (t === 'img' || t === 'file') {
+    } else if (t === 'img' || t === 'file' || t === 'vfile') {
       const file = Number(b.file);
       if (!courseFiles.has(file)) return { blocks: [], err: 'file' };
-      out.push(t === 'img' ? { t, file, cap_ru: s(b.cap_ru, 300).trim(), cap_uz: s(b.cap_uz, 300).trim() } : { t, file });
+      out.push(t === 'img' || t === 'vfile' ? { t, file, cap_ru: s(b.cap_ru, 300).trim(), cap_uz: s(b.cap_uz, 300).trim() } : { t, file });
     } else if (t === 'video') {
       const url = s(b.url, 500).trim();
       if (!url) continue;
@@ -76,14 +77,14 @@ export function blocksText(blocks: Block[], lang: 'ru' | 'uz'): string {
     else if (b.t === 'text') parts.push(pick(b.ru, b.uz));
     else if (b.t === 'note') parts.push(`> ${pick(b.ru, b.uz).replace(/\n/g, ' ')}`);
     else if (b.t === 'table') parts.push(b.ru.map((r, i) => r.map((c, j) => (lang === 'uz' && b.uz[i]?.[j]) || c).join(' | ')).join('\n'));
-    else if (b.t === 'img' || b.t === 'video') { const c = pick(b.cap_ru, b.cap_uz); if (c) parts.push(c); }
+    else if (b.t === 'img' || b.t === 'video' || b.t === 'vfile') { const c = pick(b.cap_ru, b.cap_uz); if (c) parts.push(c); }
   }
   return parts.join('\n\n');
 }
 
 export const firstVideo = (blocks: Block[]) => (blocks.find((b) => b.t === 'video') as { url: string } | undefined)?.url ?? '';
 export const fileIdsOf = (v: unknown): number[] =>
-  (Array.isArray(v) ? v : []).filter((b: any) => b && (b.t === 'img' || b.t === 'file')).map((b: any) => Number(b.file)).filter((n) => n > 0);
+  (Array.isArray(v) ? v : []).filter((b: any) => b && (b.t === 'img' || b.t === 'file' || b.t === 'vfile')).map((b: any) => Number(b.file)).filter((n) => n > 0);
 
 /** Файлы курса из этого набора id — для проверки блоков. */
 export async function courseFileSet(courseId: number, ids: number[]): Promise<Set<number>> {
@@ -96,14 +97,16 @@ export async function blocksOut(blocks: Block[]): Promise<any[]> {
   const ids = fileIdsOf(blocks);
   const files = ids.length ? new Map((await q('SELECT id,name,mime,size FROM training_files WHERE id = ANY($1::int[])', [ids])).rows.map((r) => [r.id, r])) : new Map();
   return blocks.map((b) => {
-    if (b.t !== 'img' && b.t !== 'file') return b;
+    if (b.t !== 'img' && b.t !== 'file' && b.t !== 'vfile') return b;
     const f = files.get(b.file);
     return f ? { ...b, name: f.name, mime: f.mime, size: f.size, src: `/api/training/files/${b.file}` } : { ...b, missing: true };
   });
 }
 
 /* ---------- загрузка ---------- */
-export const IMG_MAX = 5 * 1024 * 1024, FILE_MAX = 15 * 1024 * 1024;
+export const IMG_MAX = 5 * 1024 * 1024, FILE_MAX = 15 * 1024 * 1024, VID_MAX = 200 * 1024 * 1024;
+/** Видео с компьютера: только то, что играет браузер (MP4/M4V/WebM/MOV). */
+export const VIDEO_EXT: Record<string, string> = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' };
 /** Тип по расширению — клиентскому mimetype не верим. SVG не принимаем: в нём может быть скрипт. */
 export const IMAGE_EXT: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif' };
 export const DOC_EXT: Record<string, string> = {
@@ -119,12 +122,14 @@ const MAGIC: Record<string, (b: Buffer) => boolean> = {
   'image/webp': (b) => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP',
   'application/pdf': (b) => b.subarray(0, 5).toString('latin1') === '%PDF-',
 };
-/** Подходит ли файл: kind img — только картинки до 5 МБ, file — документы и картинки до 15 МБ. */
-export function checkUpload(kind: 'img' | 'file', filename: string, buf: Buffer): { mime: string } | { err: string } {
+/** Подходит ли файл: kind img — только картинки до 5 МБ, file — документы и картинки до 15 МБ, vid — видео до 200 МБ. */
+export function checkUpload(kind: 'img' | 'file' | 'vid', filename: string, buf: Buffer): { mime: string } | { err: string } {
   const ext = (filename.match(/\.([a-z0-9]+)$/i)?.[1] ?? '').toLowerCase();
-  const mime = (kind === 'img' ? IMAGE_EXT : DOC_EXT)[ext];
+  const mime = (kind === 'img' ? IMAGE_EXT : kind === 'vid' ? VIDEO_EXT : DOC_EXT)[ext];
   if (!mime) return { err: 'bad_type' };
-  if (buf.length > (kind === 'img' ? IMG_MAX : FILE_MAX)) return { err: 'too_big' };
+  if (buf.length > (kind === 'img' ? IMG_MAX : kind === 'vid' ? VID_MAX : FILE_MAX)) return { err: 'too_big' };
   if (!buf.length || (MAGIC[mime] && !MAGIC[mime](buf))) return { err: 'bad_type' };
+  // контейнеры видео: MP4/MOV начинаются с блока размера и «ftyp» на смещении 4, WebM — с EBML-заголовка
+  if (kind === 'vid' && !(mime === 'video/webm' ? buf.readUInt32BE(0) === 0x1a45dfa3 : buf.subarray(4, 8).toString('latin1') === 'ftyp')) return { err: 'bad_type' };
   return { mime };
 }

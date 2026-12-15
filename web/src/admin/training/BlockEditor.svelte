@@ -1,7 +1,7 @@
 <script lang="ts" module>
   // Редактируемый вид блоков: варианты «Проверь себя» — текстом по строке; на сохранение — обратно в массивы.
   export const BLOCK_TYPES: [string, string, string][] = [
-    ['h', 'Заголовок', 'news'], ['text', 'Текст', 'pencil'], ['img', 'Фото', 'image'], ['video', 'YouTube', 'video'],
+    ['h', 'Заголовок', 'news'], ['text', 'Текст', 'pencil'], ['img', 'Фото', 'image'], ['video', 'YouTube', 'video'], ['vfile', 'Видео с компьютера', 'video'],
     ['file', 'Файл', 'file'], ['table', 'Таблица', 'table'], ['note', 'Важно', 'info'], ['check', 'Проверь себя', 'tests'],
   ];
   export const blockName = (t: string) => BLOCK_TYPES.find((x) => x[0] === t)?.[1] ?? t;
@@ -9,6 +9,7 @@
   export const toEdit = (bs: any[]) => (bs ?? []).map((b) => (b.t === 'check' ? { ...b, o_ru: (b.o_ru ?? []).join('\n'), o_uz: (b.o_uz ?? []).join('\n') } : { ...b }));
   export const fromEdit = (bs: any[]) => bs.map((b) => {
     if (b.t === 'check') return { t: 'check', q_ru: b.q_ru, q_uz: b.q_uz, o_ru: lines(b.o_ru), o_uz: lines(b.o_uz), a: Number(b.a) || 0, e_ru: b.e_ru, e_uz: b.e_uz };
+    if (b.t === 'vfile') return { t: 'vfile', file: b.file, cap_ru: b.cap_ru ?? '', cap_uz: b.cap_uz ?? '' };
     if (b.t === 'img') return { t: 'img', file: b.file, cap_ru: b.cap_ru ?? '', cap_uz: b.cap_uz ?? '' };
     if (b.t === 'file') return { t: 'file', file: b.file };
     if (b.t === 'table') return { t: 'table', ru: b.ru, uz: b.uz, cap_ru: b.cap_ru ?? '', cap_uz: b.cap_uz ?? '' };
@@ -17,7 +18,7 @@
   });
   /** Для просмотра: блоки в виде, который отдаёт сервер сотруднику. */
   export const forView = (bs: any[]) => fromEdit(bs).map((b: any, i) => (bs[i].src ? { ...b, src: bs[i].src, name: bs[i].name, size: bs[i].size } : b))
-    .filter((b: any) => !((b.t === 'img' || b.t === 'file') && !b.src));
+    .filter((b: any) => !((b.t === 'img' || b.t === 'file' || b.t === 'vfile') && !b.src));
   /** Старый урок (текст + видео) — в блоки: открыть в редакторе и сохранить, ничего не потеряв. */
   export const legacyBlocks = (l: any) => [
     ...(l?.body_ru || l?.body_uz ? [{ t: 'text', ru: l.body_ru ?? '', uz: l.body_uz ?? '' }] : []),
@@ -38,7 +39,7 @@
 
   const blank = (t: string): any => ({
     h: { t, ru: '', uz: '' }, text: { t, ru: '', uz: '' }, note: { t, ru: '', uz: '' },
-    img: { t, file: 0, cap_ru: '', cap_uz: '' }, video: { t, url: '', cap_ru: '', cap_uz: '' }, file: { t, file: 0 },
+    img: { t, file: 0, cap_ru: '', cap_uz: '' }, video: { t, url: '', cap_ru: '', cap_uz: '' }, vfile: { t, file: 0, cap_ru: '', cap_uz: '' }, file: { t, file: 0 },
     table: { t, ru: [['', ''], ['', '']], uz: [['', ''], ['', '']], cap_ru: '', cap_uz: '' },
     check: { t, q_ru: '', q_uz: '', o_ru: '', o_uz: '', a: 0, e_ru: '', e_uz: '' },
   })[t];
@@ -57,7 +58,7 @@
     const input = ev.currentTarget as HTMLInputElement, f = input.files?.[0];
     input.value = '';
     if (!f) return;
-    const kind = blocks[i].t === 'img' ? 'img' : 'file';
+    const kind = blocks[i].t === 'img' ? 'img' : blocks[i].t === 'vfile' ? 'vid' : 'file';
     upErr = ''; upBusy = i;
     try {
       const fd = new FormData(); fd.append('file', f);
@@ -65,7 +66,7 @@
       Object.assign(blocks[i], { file: r.file.id, src: r.file.src, name: r.file.name, size: r.file.size, mime: r.file.mime });
     } catch (e) {
       const c = e instanceof ApiError ? e.code : '';
-      upErr = c === 'too_big' ? (kind === 'img' ? 'Фото больше 5 МБ' : 'Файл больше 15 МБ') : c === 'bad_type' ? (kind === 'img' ? 'Нужна картинка JPG, PNG, WEBP или GIF' : 'Подходят PDF, Word, Excel, PowerPoint, TXT, CSV и картинки') : 'Не удалось загрузить файл';
+      upErr = c === 'too_big' ? (kind === 'img' ? 'Фото больше 5 МБ' : kind === 'vid' ? 'Видео больше 200 МБ' : 'Файл больше 15 МБ') : c === 'bad_type' ? (kind === 'img' ? 'Нужна картинка JPG, PNG, WEBP или GIF' : kind === 'vid' ? 'Нужно видео MP4, WebM или MOV' : 'Подходят PDF, Word, Excel, PowerPoint, TXT, CSV и картинки') : 'Не удалось загрузить файл';
     } finally { upBusy = -1; }
   }
   const sizeL = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} МБ` : `${Math.max(1, Math.round((n ?? 0) / 1024))} КБ`);
@@ -113,18 +114,18 @@
             <label class="f">{b.t === 'note' ? 'Важно (UZ)' : 'Текст (UZ, латиница)'}<textarea rows={b.t === 'note' ? 3 : 6} bind:value={b.uz}></textarea></label>
           </div>
           {#if b.t === 'text'}<p class="muted xs">Простой markdown: - список, 1. нумерация, **жирный**, &gt; цитата, ссылки.</p>{/if}
-        {:else if b.t === 'img' || b.t === 'file'}
+        {:else if b.t === 'img' || b.t === 'file' || b.t === 'vfile'}
           <div class="trb-up-row">
             {#if b.src}
               {#if b.t === 'img'}<img class="trb-thumb" src={b.src} alt="" />{:else}<span class="trb-fchip"><Icon name="file" inline /> {b.name} · {sizeL(b.size)}</span>{/if}
             {:else if b.file}<span class="trb-fchip">Файл №{b.file}</span>{/if}
             <label class="btn sm trb-pick" class:grad={!b.file}>
-              {upBusy === i ? 'Загрузка…' : b.file ? 'Заменить' : b.t === 'img' ? 'Загрузить фото' : 'Загрузить файл'}
-              <input type="file" class="trb-file-in" accept={b.t === 'img' ? 'image/jpeg,image/png,image/webp,image/gif' : '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,image/*'} disabled={upBusy >= 0} onchange={(e) => upload(i, e)} />
+              {upBusy === i ? 'Загрузка…' : b.file ? 'Заменить' : b.t === 'img' ? 'Загрузить фото' : b.t === 'vfile' ? 'Загрузить видео' : 'Загрузить файл'}
+              <input type="file" class="trb-file-in" accept={b.t === 'img' ? 'image/jpeg,image/png,image/webp,image/gif' : b.t === 'vfile' ? 'video/mp4,video/webm,video/quicktime,.mp4,.m4v,.webm,.mov' : '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,image/*'} disabled={upBusy >= 0} onchange={(e) => upload(i, e)} />
             </label>
-            <span class="muted xs">{b.t === 'img' ? 'JPG, PNG, WEBP, GIF — до 5 МБ' : 'PDF, Word, Excel, PowerPoint, TXT, CSV — до 15 МБ'}</span>
+            <span class="muted xs">{b.t === 'img' ? 'JPG, PNG, WEBP, GIF — до 5 МБ' : b.t === 'vfile' ? 'MP4, WebM, MOV — до 200 МБ' : 'PDF, Word, Excel, PowerPoint, TXT, CSV — до 15 МБ'}</span>
           </div>
-          {#if b.t === 'img'}<div class="tra-form"><label class="f">Подпись (RU)<input bind:value={b.cap_ru} maxlength="300" /></label><label class="f">Подпись (UZ)<input bind:value={b.cap_uz} maxlength="300" /></label></div>{/if}
+          {#if b.t === 'img' || b.t === 'vfile'}<div class="tra-form"><label class="f">Подпись (RU)<input bind:value={b.cap_ru} maxlength="300" /></label><label class="f">Подпись (UZ)<input bind:value={b.cap_uz} maxlength="300" /></label></div>{/if}
         {:else if b.t === 'table'}
           <div class="trb-tbl-bar">
             <div class="trb-seg" role="group" aria-label="Язык таблицы">

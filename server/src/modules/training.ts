@@ -12,7 +12,7 @@ import { planDate, planDayOn, startInternship } from '../internship.js';
 import { AREAS, BANK, COURSE, LESSON_BANKS, LESSONS, SCENARIOS, seedQuestions, type Area, type Crit } from '../training-seed.js';
 import { catalogFor, syncAssignments } from '../training-assign.js';
 import { canAuthor } from './training-builder.js';
-import { blocksOut, blocksText, checkUpload, cleanBlocks, courseFileSet, fileIdsOf, firstVideo, isYoutube, type Block } from '../training-blocks.js';
+import { blocksOut, blocksText, checkUpload, cleanBlocks, courseFileSet, fileIdsOf, firstVideo, isYoutube, VID_MAX, type Block } from '../training-blocks.js';
 import { deleteFile, getFile, putFile } from '../storage.js';
 import { parseQuizXlsx, quizTemplate } from '../training-quiz-io.js';
 import crypto from 'node:crypto';
@@ -1264,9 +1264,19 @@ export async function trainingRoutes(app: FastifyInstance) {
     if (!f || (f.c_status === 'draft' && !hasRole(req.user!, ...ADMIN_ROLES))) return reply.code(404).send({ error: 'not_found' });
     const buf = await getFile(f.key);
     if (!buf) return reply.code(404).send({ error: 'not_found' });
-    const inline = f.mime.startsWith('image/');
+    const media = f.mime.startsWith('image/') || f.mime.startsWith('video/');
     reply.header('content-type', f.mime).header('x-content-type-options', 'nosniff').header('cache-control', 'private, max-age=86400')
-      .header('content-disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+      .header('content-disposition', `${media ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+    if (f.mime.startsWith('video/')) {
+      // видео проигрывается кусками: без Range перемотка в браузере не работает
+      reply.header('accept-ranges', 'bytes');
+      const m = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
+      if (m && (m[1] || m[2])) {
+        const start = m[1] ? Number(m[1]) : Math.max(0, buf.length - Number(m[2])), end = m[1] && m[2] ? Math.min(Number(m[2]), buf.length - 1) : buf.length - 1;
+        if (start > end || start >= buf.length) return reply.code(416).header('content-range', `bytes */${buf.length}`).send();
+        return reply.code(206).header('content-range', `bytes ${start}-${end}/${buf.length}`).send(buf.subarray(start, end + 1));
+      }
+    }
     return reply.send(buf);
   });
 
@@ -1332,16 +1342,16 @@ export async function trainingRoutes(app: FastifyInstance) {
     return { questions };
   });
 
-  // фото (kind=img, до 5 МБ) и файлы (kind=file, до 15 МБ) для блоков урока
+  // фото (kind=img, до 5 МБ), файлы (kind=file, до 15 МБ) и видео (kind=vid, до 200 МБ) для блоков урока
   app.post(`${A}/courses/:id/files`, adm, async (req, reply) => {
     const cid = num((req.params as any).id);
     if (!(await editableCourse(req, reply, cid))) return;
     if (!req.isMultipart()) return reply.code(400).send({ error: 'no_file' });
-    const f = await req.file().catch(() => undefined);
+    const k = (req.query as any)?.kind, kind = k === 'img' ? 'img' : k === 'vid' ? 'vid' : 'file';
+    const f = await req.file({ limits: { fileSize: kind === 'vid' ? VID_MAX : 15 * 1024 * 1024 } }).catch(() => undefined);
     if (!f) return reply.code(400).send({ error: 'no_file' });
     const buf = await f.toBuffer().catch(() => null);
     if (!buf || f.file.truncated) return reply.code(413).send({ error: 'too_big' });
-    const kind = (req.query as any)?.kind === 'img' ? 'img' : 'file';
     const name = (f.filename || 'file').replace(/[\/\u0000-\u001f]/g, '_').slice(0, 200);
     const ok = checkUpload(kind, name, buf);
     if ('err' in ok) return reply.code(ok.err === 'too_big' ? 413 : 400).send({ error: ok.err });

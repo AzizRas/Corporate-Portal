@@ -31,7 +31,7 @@ export async function copyCourseContent(src: number, dst: number, userId: number
   }
   const fid = (v: unknown) => fileMap.get(Number(v)) ?? null;
   for (const l of lessons) {
-    const blocks = (l.blocks as any[]).map((b) => (b.t === 'img' || b.t === 'file' ? { ...b, file: fid(b.file) } : b)).filter((b) => !('file' in b) || b.file);
+    const blocks = (l.blocks as any[]).map((b) => (b.t === 'img' || b.t === 'file' || b.t === 'vfile' ? { ...b, file: fid(b.file) } : b)).filter((b) => !('file' in b) || b.file);
     const quiz = (l.quiz as any[]).map((x) => {
       const y = { ...x };
       if (x.img) { const f = fid(x.img); if (f) y.img = f; else delete y.img; }
