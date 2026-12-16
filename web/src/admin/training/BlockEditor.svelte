@@ -66,7 +66,7 @@
       Object.assign(blocks[i], { file: r.file.id, src: r.file.src, name: r.file.name, size: r.file.size, mime: r.file.mime });
     } catch (e) {
       const c = e instanceof ApiError ? e.code : '';
-      upErr = c === 'too_big' ? (kind === 'img' ? 'Фото больше 5 МБ' : kind === 'vid' ? 'Видео больше 200 МБ' : 'Файл больше 15 МБ') : c === 'bad_type' ? (kind === 'img' ? 'Нужна картинка JPG, PNG, WEBP или GIF' : kind === 'vid' ? 'Нужно видео MP4, WebM или MOV' : 'Подходят PDF, Word, Excel, PowerPoint, TXT, CSV и картинки') : 'Не удалось загрузить файл';
+      upErr = c === 'too_big' ? (kind === 'img' ? 'Фото больше 5 МБ' : kind === 'vid' ? 'Видео больше 200 МБ' : 'Файл больше 15 МБ') : c === 'bad_type' ? (kind === 'img' ? 'Нужна картинка JPG, PNG, WEBP или GIF' : kind === 'vid' ? 'Нужно видео MP4, WebM или MOV' : 'Подходят PDF, Word, Excel, PowerPoint, TXT, CSV и картинки') : c === 'video_hevc' ? 'Видео в HEVC (H.265) не у всех показывается: идёт только звук. Сохраните в MP4 с кодеком H.264 и загрузите снова.' : 'Не удалось загрузить файл';
     } finally { upBusy = -1; }
   }
   const sizeL = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} МБ` : `${Math.max(1, Math.round((n ?? 0) / 1024))} КБ`);

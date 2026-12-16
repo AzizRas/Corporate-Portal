@@ -70,6 +70,11 @@ test('урок из блоков: фото и файл загружаются, �
   const pdf = (await upload(head, c.id, 'file', 'Сроки ремонта.pdf', Buffer.from('%PDF-1.4 test'))).json().file;
   assert.equal(pdf.mime, 'application/pdf');
 
+  const box = (type: string, body: string) => { const b = Buffer.alloc(8 + body.length); b.writeUInt32BE(b.length, 0); b.write(type, 4, 'latin1'); b.write(body, 8, 'latin1'); return b; };
+  const mp4 = (codec: string) => Buffer.concat([box('ftyp', 'isom'), box('mdat', 'hvc1'), box('moov', codec)]);
+  assert.equal((await upload(head, c.id, 'vid', 'h264.mp4', mp4('avc1'))).statusCode, 200, 'H.264 принимаем, даже если «hvc1» встретилось в кадрах');
+  for (const codec of ['hvc1', 'hev1']) assert.equal((await upload(head, c.id, 'vid', 'h265.m4v', mp4(codec))).json().error, 'video_hevc');
+
   const blocks = [
     { t: 'text', ru: 'Клиент спрашивает две вещи.', uz: 'Mijoz ikki narsani so‘raydi.' },
     { t: 'h', ru: 'Когда ремонт гарантийный', uz: '' },

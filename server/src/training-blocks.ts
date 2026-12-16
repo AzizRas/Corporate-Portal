@@ -122,6 +122,21 @@ const MAGIC: Record<string, (b: Buffer) => boolean> = {
   'image/webp': (b) => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP',
   'application/pdf': (b) => b.subarray(0, 5).toString('latin1') === '%PDF-',
 };
+/** H.265 (HEVC) часть браузеров не показывает: идёт один звук без картинки. Кодек ищем в блоке moov, не в самих кадрах. */
+function isHevc(buf: Buffer): boolean {
+  for (let at = 0; at + 8 <= buf.length;) {
+    let size = buf.readUInt32BE(at);
+    if (size === 1 && at + 16 <= buf.length) size = Number(buf.readBigUInt64BE(at + 8));
+    else if (size === 0) size = buf.length - at;
+    if (size < 8) break;
+    if (buf.toString('latin1', at + 4, at + 8) === 'moov') {
+      const moov = buf.subarray(at, at + size);
+      return moov.includes('hvc1') || moov.includes('hev1');
+    }
+    at += size;
+  }
+  return false;
+}
 /** Подходит ли файл: kind img — только картинки до 5 МБ, file — документы и картинки до 15 МБ, vid — видео до 200 МБ. */
 export function checkUpload(kind: 'img' | 'file' | 'vid', filename: string, buf: Buffer): { mime: string } | { err: string } {
   const ext = (filename.match(/\.([a-z0-9]+)$/i)?.[1] ?? '').toLowerCase();
@@ -131,5 +146,6 @@ export function checkUpload(kind: 'img' | 'file' | 'vid', filename: string, buf:
   if (!buf.length || (MAGIC[mime] && !MAGIC[mime](buf))) return { err: 'bad_type' };
   // контейнеры видео: MP4/MOV начинаются с блока размера и «ftyp» на смещении 4, WebM — с EBML-заголовка
   if (kind === 'vid' && !(mime === 'video/webm' ? buf.readUInt32BE(0) === 0x1a45dfa3 : buf.subarray(4, 8).toString('latin1') === 'ftyp')) return { err: 'bad_type' };
+  if (kind === 'vid' && mime !== 'video/webm' && isHevc(buf)) return { err: 'video_hevc' };
   return { mime };
 }
