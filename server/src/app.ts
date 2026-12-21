@@ -52,6 +52,7 @@ import { trainingHomeRoutes } from './modules/training-home.js';
 import { retrainingRoutes } from './modules/retraining.js';
 import { testsRoutes } from './modules/tests.js';
 import { libraryRoutes } from './modules/library.js';
+import { libraryQuizRoutes } from './modules/library-quiz.js';
 import { wellnessRoutes } from './modules/wellness.js';
 import { hireRoutes } from './modules/hire.js';
 import { accessAdminRoutes } from './modules/access-admin.js';
@@ -138,6 +139,7 @@ export async function buildApp() {
   await app.register(retrainingRoutes);
   await app.register(testsRoutes);
   await app.register(libraryRoutes);
+  await app.register(libraryQuizRoutes);
   await app.register(wellnessRoutes);
   await app.register(hireRoutes);
   await app.register(hireWorkflowRoutes);
