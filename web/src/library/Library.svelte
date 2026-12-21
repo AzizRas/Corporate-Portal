@@ -4,18 +4,21 @@
   // Страница #/library: поиск и фильтры, «Рекомендовано мне» по зонам роста, статусы «хочу / читаю / изучено».
   import { api } from '../lib/api';
   import Modal from '../components/Modal.svelte';
+  import { app } from '../lib/state.svelte';
   import { lt, ln } from './l18n';
   import { parseEmbed } from './embed';
   import LibCard from './LibCard.svelte';
   import Icon from '../components/Icon.svelte';
   import { catColor, fmt, ytThumb } from './cat';
   import LibForm from './LibForm.svelte';
+  import LibQuiz from './LibQuiz.svelte';
+  import LibQuizEdit from './LibQuizEdit.svelte';
   import LibPlayer from './LibPlayer.svelte';
   import './library.css';
 
   let data: any = $state(null), err = $state(false);
   let text = $state(''), kind = $state(''), category = $state(''), status = $state(''), all = $state(false);
-  let form: any = $state(null), playing: any = $state(null);
+  let form: any = $state(null), playing: any = $state(null), earned: any[] = $state([]), quiz: any = $state(null), quizEdit: any = $state(null);
   let timer: ReturnType<typeof setTimeout> | undefined, seq = 0;
 
   async function load() {
@@ -46,7 +49,8 @@
     const before = data.items.find((x: any) => x.id === id)?.my ?? data.recommended.find((x: any) => x.id === id)?.my ?? null;
     patchLocal(id, s ? { status: s, note: before?.note ?? '' } : null);
     try {
-      await api.put(`/api/library/${id}/progress`, { status: s });
+      const pr = await api.put(`/api/library/${id}/progress`, { status: s });
+      if (pr?.new_badges?.length) earned = pr.new_badges;
       const r = await api.get('/api/library?' + new URLSearchParams(all ? { all: '1' } : {}));
       data.done = r.done; data.stats = r.stats; data.recommended = r.recommended;
     } catch { patchLocal(id, before); }
@@ -60,6 +64,8 @@
     } catch { err = true; }
   }
   const saved = () => { form = null; load(); };
+  // тест пройден: «Изучено» поставлено сервером — перечитать список и показать новые значки
+  async function quizDone(r: any) { if (r.new_badges?.length) earned = r.new_badges; await load(); }
 </script>
 
 <header class="page-head">
@@ -104,7 +110,7 @@
         <h2 class="l-sec">{lt('going')}</h2>
         {#if !going.length}<p class="muted small">{lt('going_none')}</p>{/if}
         {#each going.slice(0, 5) as it (it.id)}
-          <button class="l-mini" style:--cc={catColor(it.category)} onclick={() => (it.url && parseEmbed(it.url).type !== 'link' ? (playing = it) : setStatus(it.id, 'done'))}>
+          <button class="l-mini" style:--cc={catColor(it.category)} onclick={() => (it.url && parseEmbed(it.url).type !== 'link' ? (playing = it) : it.has_quiz ? (quiz = it) : setStatus(it.id, 'done'))}>
             <span class="l-chip"></span>
             <span class="l-mt"><b>{it.title}</b><span class="muted xs">{it.author}{it.author && it.category ? ' · ' : ''}{it.category}</span></span>
           </button>
@@ -120,7 +126,7 @@
       <div class="l-gaps"><span class="muted xs">{lt('rec_gaps')}:</span>{#each data.gaps as g}<span class="l-tag comp">{ln(g.name)}</span>{/each}</div>
       <div class="l-grid">
         {#each data.recommended as it (it.id)}
-          <LibCard {it} pts={pts(it.kind)} onstatus={setStatus} onplay={(x) => (playing = x)} onedit={(x) => (form = x)} onhide={toggle} canEdit={data.can_edit} />
+          <LibCard {it} pts={pts(it.kind)} onstatus={setStatus} onplay={(x) => (playing = x)} onedit={(x) => (form = x)} onhide={toggle} onquiz={(x) => (quiz = x)} onquizedit={(x) => (quizEdit = x)} canEdit={data.can_edit} />
         {/each}
       </div>
     </section>
@@ -146,11 +152,20 @@
   {#if !total}<div class="card"><p class="muted">{lt('empty')}</p></div>{/if}
   <div class="l-grid">
     {#each data.items as it (it.id)}
-      <LibCard {it} pts={pts(it.kind)} onstatus={setStatus} onplay={(x) => (playing = x)} onedit={(x) => (form = x)} onhide={toggle} canEdit={data.can_edit} />
+      <LibCard {it} pts={pts(it.kind)} onstatus={setStatus} onplay={(x) => (playing = x)} onedit={(x) => (form = x)} onhide={toggle} onquiz={(x) => (quiz = x)} onquizedit={(x) => (quizEdit = x)} canEdit={data.can_edit} />
     {/each}
   </div>
 {/if}
 
+{#if earned.length}
+  <Modal onclose={() => (earned = [])}>
+    <h2 class="l-sec">{lt('new_badge')}</h2>
+    {#each earned as b}<p class="l-earned"><span class="l-ei" aria-hidden="true">{b.icon}</span><b>{app.lang === 'uz' ? b.name_uz : b.name_ru}</b></p>{/each}
+    <div class="row"><a class="btn primary" href="#/path">{lt('see_badges')}</a><button class="btn" onclick={() => (earned = [])}>{lt('close')}</button></div>
+  </Modal>
+{/if}
+{#if quiz}<LibQuiz item={quiz} onclose={() => (quiz = null)} ondone={quizDone} />{/if}
+{#if quizEdit}<LibQuizEdit item={quizEdit} onclose={() => (quizEdit = null)} onsaved={() => { quizEdit = null; load(); }} />{/if}
 {#if form}<LibForm item={form.id ? form : null} categories={data.categories} comps={data.comps} onclose={() => (form = null)} onsaved={saved} />{/if}
 {#if playing}
   <Modal wide onclose={() => (playing = null)}>
