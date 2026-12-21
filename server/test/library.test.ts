@@ -68,3 +68,32 @@ test('Три балла «Изучено» выдают значок «Чита�
   const have = (await get(who, '/api/path/me')).json().badges.find((b: any) => b.id === 'lib1');
   assert.equal(have.have, true);
 });
+
+test('Мини-тест: «Изучено» вручную закрыто, после прохождения — ставится; ответы не раскрываются; 3 попытки в сутки', async () => {
+  const who = await login('op1'), ed = await login('editor');
+  const id = (await pool.query(`INSERT INTO library_items(kind,title) VALUES('book','Книга с тестом') RETURNING id`)).rows[0].id as number;
+  const qs = [0, 1, 0, 1, 0].map((a, i) => ({ q_ru: `Вопрос ${i}?`, o_ru: ['Да', 'Нет'], a }));
+  assert.equal((await send(who, 'PUT', `/api/library/${id}/quiz`, { questions: qs })).statusCode, 403, 'сотрудник тест не правит');
+  assert.equal((await send(ed, 'PUT', `/api/library/${id}/quiz`, { questions: qs.slice(0, 2) })).statusCode, 400, 'меньше 3 вопросов');
+  assert.equal((await send(ed, 'PUT', `/api/library/${id}/quiz`, { questions: qs })).statusCode, 200);
+  assert.equal((await send(who, 'PUT', `/api/library/${id}/progress`, { status: 'done' })).statusCode, 409, 'вручную нельзя');
+  assert.equal((await send(who, 'PUT', `/api/library/${id}/progress`, { status: 'reading' })).statusCode, 200);
+  const view = (await get(who, `/api/library/${id}/quiz`)).json();
+  assert.equal(view.questions.length, 5); assert.ok(!('a' in view.questions[0]), 'верные ответы не отдаются'); assert.equal(view.pass, 4);
+  assert.equal((await get(who, `/api/library/${id}/quiz/edit`)).statusCode, 403);
+  const bad = (await send(who, 'POST', `/api/library/${id}/quiz/submit`, { answers: [1, 1, 1, 1, 1] })).json();
+  assert.equal(bad.passed, false); assert.equal(bad.tries_left, 2);
+  assert.equal((await send(who, 'POST', `/api/library/${id}/quiz/submit`, { answers: [0, 1] })).statusCode, 400);
+  const ok = (await send(who, 'POST', `/api/library/${id}/quiz/submit`, { answers: [0, 1, 0, 1, 1] })).json();
+  assert.equal(ok.passed, true); assert.equal(ok.score, 4);
+  const mine = (await get(who, '/api/library')).json().items.find((x: any) => x.id === id);
+  assert.equal(mine.my.status, 'done'); assert.equal(mine.has_quiz, true);
+  // лимит попыток
+  const id2 = (await pool.query(`INSERT INTO library_items(kind,title) VALUES('book','Книга 2 с тестом') RETURNING id`)).rows[0].id as number;
+  await send(ed, 'PUT', `/api/library/${id2}/quiz`, { questions: qs });
+  for (let i = 0; i < 3; i++) assert.equal((await send(who, 'POST', `/api/library/${id2}/quiz/submit`, { answers: [1, 1, 1, 1, 1] })).statusCode, 200);
+  assert.equal((await send(who, 'POST', `/api/library/${id2}/quiz/submit`, { answers: [0, 1, 0, 1, 0] })).statusCode, 429);
+  // снять тест — снова можно отметить вручную
+  assert.equal((await send(ed, 'PUT', `/api/library/${id2}/quiz`, { questions: [] })).statusCode, 200);
+  assert.equal((await send(who, 'PUT', `/api/library/${id2}/progress`, { status: 'done' })).statusCode, 200);
+});
