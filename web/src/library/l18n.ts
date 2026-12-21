@@ -13,6 +13,9 @@ const ru: Record<string, string> = {
   // форма
   f_new: 'Новый материал', f_edit: 'Материал', f_kind: 'Тип', f_title: 'Название', f_author: 'Автор', f_url: 'Ссылка (необязательно)', f_descr: 'Описание', f_cat: 'Категория', f_comp: 'Компетенция (для рекомендаций)', f_comp_none: 'Не привязан', f_tags: 'Теги через запятую', f_level: 'Уровень', f_level_none: 'Не указан', f_active: 'Показывать сотрудникам',
   f_preview: 'Предпросмотр ссылки', f_prev_video: 'Видео будет встроено в страницу', f_prev_mp4: 'Видеофайл будет воспроизводиться на странице', f_prev_link: 'Откроется по ссылке', f_prev_bad: 'Ссылка должна начинаться с https://', f_prev_none: 'Ссылки нет: карточка будет без кнопки «Открыть»',
+  st_points: 'Баллы', st_books: 'Книги', st_video: 'Видео и статьи', st_level: 'Мой уровень', lv_0: 'Новичок', lv_1: 'Читатель', lv_2: 'Знаток', lv_3: 'Эксперт', lv_4: 'Наставник',
+  ladder: 'Уровни', ladder_sub: 'Книга — 1 балл, курс — 3, видео и статья — по ¼. Награды за уровни добавим позже.', need: 'баллов', lv_now: 'Сейчас', lv_open: 'Открыт', lv_lock: 'Закрыт', lv_left: 'До следующего уровня: {n}', lv_top: 'Вы на высшем уровне',
+  going: 'Сейчас в процессе', going_none: 'Отметьте «Читаю» на материале — он появится здесь.', catalog: 'Каталог', pts: 'балл',
   f_save: 'Сохранить', f_cancel: 'Отмена', f_err: 'Проверьте название и ссылку', note_ph: 'Заметка для себя (необязательно)',
 };
 const uz: Record<string, string> = {
@@ -27,6 +30,9 @@ const uz: Record<string, string> = {
   develops: 'Rivojlantiradi', watch: 'Ko‘rish', open: 'Ochish', read: 'Havolani ochish', no_link: 'havolasiz', empty: 'Hech narsa topilmadi.', err: 'Yuklab bo‘lmadi. Qayta urinib ko‘ring.',
   f_new: 'Yangi material', f_edit: 'Material', f_kind: 'Turi', f_title: 'Nomi', f_author: 'Muallif', f_url: 'Havola (ixtiyoriy)', f_descr: 'Tavsif', f_cat: 'Toifa', f_comp: 'Kompetensiya (tavsiyalar uchun)', f_comp_none: 'Bog‘lanmagan', f_tags: 'Teglar (vergul bilan)', f_level: 'Daraja', f_level_none: 'Ko‘rsatilmagan', f_active: 'Xodimlarga ko‘rsatish',
   f_preview: 'Havola ko‘rinishi', f_prev_video: 'Video sahifaga joylanadi', f_prev_mp4: 'Video fayl sahifada ijro etiladi', f_prev_link: 'Havola bo‘yicha ochiladi', f_prev_bad: 'Havola https:// bilan boshlanishi kerak', f_prev_none: 'Havola yo‘q: kartochkada «Ochish» tugmasi bo‘lmaydi',
+  st_points: 'Ballar', st_books: 'Kitoblar', st_video: 'Video va maqolalar', st_level: 'Mening darajam', lv_0: 'Yangi', lv_1: 'O‘quvchi', lv_2: 'Bilimdon', lv_3: 'Mutaxassis', lv_4: 'Ustoz',
+  ladder: 'Darajalar', ladder_sub: 'Kitob — 1 ball, kurs — 3, video va maqola — ¼ dan. Daraja mukofotlarini keyinroq qo‘shamiz.', need: 'ball', lv_now: 'Hozir', lv_open: 'Ochilgan', lv_lock: 'Yopiq', lv_left: 'Keyingi darajagacha: {n}', lv_top: 'Siz eng yuqori darajadasiz',
+  going: 'Hozir jarayonda', going_none: 'Materialda «O‘qiyapman» ni belgilang — u shu yerda chiqadi.', catalog: 'Katalog', pts: 'ball',
   f_save: 'Saqlash', f_cancel: 'Bekor qilish', f_err: 'Nom va havolani tekshiring', note_ph: 'O‘zingiz uchun eslatma (ixtiyoriy)',
 };
 
