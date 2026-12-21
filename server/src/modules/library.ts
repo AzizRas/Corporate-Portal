@@ -1,5 +1,6 @@
 // Библиотека: книги, видео, статьи, курсы. Читают все; добавляют и правят manager, head, hr, editor, admin.
 // «Рекомендовано мне» — материалы, у которых comp совпадает с зонами роста (gaps) сотрудника из pathFor.
+import { libraryStats } from '../library-level.js';
 import type { FastifyInstance } from 'fastify';
 import { q } from '../db.js';
 import { audit, hasRole, requireAuth, isLead } from '../auth.js';
@@ -96,12 +97,14 @@ export async function libraryRoutes(app: FastifyInstance) {
       const rank = (c: string | null) => gaps.findIndex((g: any) => g.comp === c);
       recommended = rows.sort((a, b) => rank(a.comp) - rank(b.comp)).slice(0, 12);
     }
+    const byKindRows = (await q(`SELECT i.kind, count(*)::int AS n FROM library_progress pr JOIN library_items i ON i.id=pr.item_id WHERE pr.user_id=$1 AND pr.status='done' GROUP BY i.kind`, [u.id])).rows;
     return {
       items, recommended, can_edit: edit,
       gaps: gaps.map((g: any) => ({ comp: g.comp, gap: g.gap, name: { ru: names[g.comp]?.name_ru ?? g.comp, uz: names[g.comp]?.name_uz ?? g.comp } })),
       categories: (await q(`SELECT DISTINCT category FROM library_items WHERE active AND category<>'' ORDER BY category`)).rows.map((r) => r.category),
       comps: (await q('SELECT id,name_ru,name_uz FROM competencies WHERE active ORDER BY sort')).rows.map((c) => ({ id: c.id, name: { ru: c.name_ru, uz: c.name_uz } })),
-      done: (await q(`SELECT count(*)::int AS n FROM library_progress pr JOIN library_items i ON i.id=pr.item_id WHERE pr.user_id=$1 AND pr.status='done'`, [u.id])).rows[0].n,
+      done: byKindRows.reduce((n, r) => n + r.n, 0),
+      stats: libraryStats(Object.fromEntries(byKindRows.map((r) => [r.kind, r.n]))),
     };
   });
 

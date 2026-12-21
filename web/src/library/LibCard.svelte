@@ -2,27 +2,36 @@
   import Icon from '../components/Icon.svelte';
   import { lt, ln } from './l18n';
   import { parseEmbed } from './embed';
+  import { catColor, fmt, ytThumb } from './cat';
 
-  let { it, canEdit = false, onstatus, onplay, onedit, onhide }: {
-    it: any; canEdit?: boolean; onstatus: (id: number, s: string | null) => void; onplay: (it: any) => void; onedit: (it: any) => void; onhide: (it: any) => void;
+  let { it, pts = 0, canEdit = false, onstatus, onplay, onedit, onhide }: {
+    it: any; pts?: number; canEdit?: boolean; onstatus: (id: number, s: string | null) => void; onplay: (it: any) => void; onedit: (it: any) => void; onhide: (it: any) => void;
   } = $props();
   const ICONS: Record<string, string> = { book: 'library', video: 'video', link: 'link', article: 'news', course: 'training' };
   const e = $derived(parseEmbed(it.url));
-  const tags = $derived(String(it.tags || '').split(',').map((x: string) => x.trim()).filter(Boolean).slice(0, 4));
+  const thumb = $derived(e.type === 'iframe' && e.provider === 'youtube' ? ytThumb(e.src) : '');
+  const tags = $derived(String(it.tags || '').split(',').map((x: string) => x.trim()).filter(Boolean).slice(0, 3));
 </script>
 
-<article class="card l-card" class:off={!it.active}>
+<article class="card l-card" class:off={!it.active} style:--cc={catColor(it.category)}>
+  {#if e.type === 'iframe' || e.type === 'video'}
+    <button class="l-thumb" onclick={() => onplay(it)} aria-label={`${lt('watch')}: ${it.title}`}>
+      {#if thumb}<img src={thumb} alt="" loading="lazy" />{/if}
+      <span class="l-play" aria-hidden="true"><Icon name="video" /></span>
+      <span class="l-src">{e.type === 'iframe' ? (e.provider === 'youtube' ? 'YouTube' : 'Vimeo') : 'Video'}</span>
+    </button>
+  {/if}
   <div class="l-top">
     <div class="l-ic" aria-hidden="true"><Icon name={ICONS[it.kind] ?? 'file'} /></div>
-    <div class="u-3922d32">
+    <div class="l-head">
       <h3>{it.title}</h3>
-      {#if it.author}<div class="au">{it.author}</div>{/if}
+      <div class="au">{#if it.author}{it.author} · {/if}{#if it.category}<span class="l-cat">{it.category}</span>{/if}</div>
     </div>
+    {#if pts > 0}<span class="l-pts" title={lt('st_points')}>+{fmt(pts)}</span>{/if}
   </div>
   {#if it.descr}<p class="ds">{it.descr}</p>{/if}
   <div class="l-tags">
     <span class="l-tag">{lt('k_' + it.kind)}</span>
-    {#if it.category}<span class="l-tag">{it.category}</span>{/if}
     {#if it.level}<span class="l-tag">{lt('l_' + it.level)}</span>{/if}
     {#if it.comp_name}<span class="l-tag comp">{lt('develops')}: {ln(it.comp_name)}</span>{/if}
     {#each tags as tg}<span class="l-tag">#{tg}</span>{/each}

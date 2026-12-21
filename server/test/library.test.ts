@@ -1,0 +1,56 @@
+// Библиотека: статистика и уровни в GET /api/library (баллы из статусов «Изучено»).
+// Запуск: npx tsx --test test/learn-grow.test.ts (БД portal_test_library пересоздаётся)
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import { createDb } from './helpers.js';
+
+const base = process.env.TEST_DATABASE_URL || 'postgres://portal:portal@localhost:5432';
+process.env.DATABASE_URL = `${base}/portal_test_library`;
+process.env.ADMIN_PASSWORD = 'admin-test-1';
+process.env.UPLOAD_DIR = '/tmp/portal-test-uploads-library';
+delete process.env.ANTHROPIC_API_KEY; delete process.env.OPENROUTER_API_KEY;
+
+let app: Awaited<ReturnType<typeof import('../src/app.js').buildApp>>;
+let pool: pg.Pool;
+
+before(async () => {
+  const admin = new pg.Client({ connectionString: `${base}/postgres` });
+  await admin.connect();
+  await admin.query('DROP DATABASE IF EXISTS portal_test_library WITH (FORCE)');
+  await createDb(admin, 'portal_test_library');
+  await admin.end();
+  const { migrate } = await import('../src/migrate.js');
+  const seed = await import('../src/seed.js');
+  await migrate(false);
+  await seed.ensureBase();
+  await seed.seedDemo();
+  app = await (await import('../src/app.js')).buildApp();
+  pool = (await import('../src/db.js')).pool;
+});
+after(async () => { await app.close(); await pool.end(); });
+
+async function login(l: string, p = 'demo12345') {
+  const r = await app.inject({ method: 'POST', url: '/api/login', payload: { login: l, password: p } });
+  assert.equal(r.statusCode, 200, `вход ${l}`);
+  const c = r.cookies[0];
+  return { cookies: { [c.name]: c.value } };
+}
+const get = (who: any, url: string) => app.inject({ method: 'GET', url, ...who });
+const send = (who: any, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: unknown) => app.inject({ method, url, payload: payload as any, ...who });
+
+test('GET /api/library: stats считает баллы по типам «Изучено» и обновляется после смены статуса', async () => {
+  const who = await login('op1');
+  const mk = async (kind: string) => (await pool.query(`INSERT INTO library_items(kind,title) VALUES($1,$2) RETURNING id`, [kind, `T ${kind} ${Math.random()}`])).rows[0].id as number;
+  const b1 = await mk('book'), b2 = await mk('book'), v = await mk('video');
+  const stats = async () => (await get(who, '/api/library')).json().stats;
+  const before = await stats();
+  for (const id of [b1, b2, v]) assert.equal((await send(who, 'PUT', `/api/library/${id}/progress`, { status: 'done' })).statusCode, 200);
+  const after = await stats();
+  assert.equal(after.points - before.points, 2.25);
+  assert.equal(after.by_kind.book - (before.by_kind.book ?? 0), 2);
+  assert.deepEqual(after.levels, [3, 6, 12, 24]);
+  assert.equal(after.weight.course, 3);
+  await send(who, 'PUT', `/api/library/${v}/progress`, { status: 'reading' });
+  assert.equal((await stats()).points - before.points, 2);
+});
