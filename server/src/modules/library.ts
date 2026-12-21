@@ -1,11 +1,11 @@
 // Библиотека: книги, видео, статьи, курсы. Читают все; добавляют и правят manager, head, hr, editor, admin.
 // «Рекомендовано мне» — материалы, у которых comp совпадает с зонами роста (gaps) сотрудника из pathFor.
-import { libraryStats } from '../library-level.js';
+import { userLibraryStats } from '../library-stats.js';
 import type { FastifyInstance } from 'fastify';
 import { q } from '../db.js';
 import { audit, hasRole, requireAuth, isLead } from '../auth.js';
 import { getSetting, setSetting } from '../settings.js';
-import { pathFor } from './path.js';
+import { pathFor, syncBadges } from './path.js';
 
 export const KINDS = ['book', 'video', 'link', 'article', 'course'];
 const LEVELS = ['', 'basic', 'mid', 'adv'];
@@ -97,14 +97,14 @@ export async function libraryRoutes(app: FastifyInstance) {
       const rank = (c: string | null) => gaps.findIndex((g: any) => g.comp === c);
       recommended = rows.sort((a, b) => rank(a.comp) - rank(b.comp)).slice(0, 12);
     }
-    const byKindRows = (await q(`SELECT i.kind, count(*)::int AS n FROM library_progress pr JOIN library_items i ON i.id=pr.item_id WHERE pr.user_id=$1 AND pr.status='done' GROUP BY i.kind`, [u.id])).rows;
+    const stats = await userLibraryStats(u.id);
     return {
       items, recommended, can_edit: edit,
       gaps: gaps.map((g: any) => ({ comp: g.comp, gap: g.gap, name: { ru: names[g.comp]?.name_ru ?? g.comp, uz: names[g.comp]?.name_uz ?? g.comp } })),
       categories: (await q(`SELECT DISTINCT category FROM library_items WHERE active AND category<>'' ORDER BY category`)).rows.map((r) => r.category),
       comps: (await q('SELECT id,name_ru,name_uz FROM competencies WHERE active ORDER BY sort')).rows.map((c) => ({ id: c.id, name: { ru: c.name_ru, uz: c.name_uz } })),
-      done: byKindRows.reduce((n, r) => n + r.n, 0),
-      stats: libraryStats(Object.fromEntries(byKindRows.map((r) => [r.kind, r.n]))),
+      done: stats.by_kind ? Object.values(stats.by_kind).reduce((n: number, v) => n + (v as number), 0) : 0,
+      stats,
     };
   });
 
@@ -147,11 +147,19 @@ export async function libraryRoutes(app: FastifyInstance) {
     const id = Number((req.params as any).id);
     if (!(await q('SELECT 1 FROM library_items WHERE id=$1', [id])).rows.length) return reply.code(404).send({ error: 'not_found' });
     const b = (req.body ?? {}) as { status?: string | null; note?: string };
-    if (!b.status) { await q('DELETE FROM library_progress WHERE user_id=$1 AND item_id=$2', [req.user!.id, id]); return { ok: true, status: null }; }
+    const earned = async () => {   // значки уровней: пересчитать и вернуть только что полученные
+      const have = async () => new Set((await q(`SELECT badge FROM user_badges WHERE user_id=$1 AND badge LIKE 'lib%'`, [req.user!.id])).rows.map((r) => r.badge));
+      const before = await have();
+      await syncBadges(req.user!.id);
+      const after = await have();
+      const ids = [...after].filter((x) => !before.has(x));
+      return ids.length ? (await q('SELECT id,icon,name_ru,name_uz FROM badges WHERE id=ANY($1::text[]) ORDER BY sort', [ids])).rows : [];
+    };
+    if (!b.status) { await q('DELETE FROM library_progress WHERE user_id=$1 AND item_id=$2', [req.user!.id, id]); await earned(); return { ok: true, status: null, new_badges: [] }; }
     if (!STATUSES.includes(b.status)) return reply.code(400).send({ error: 'invalid' });
     await q(`INSERT INTO library_progress(user_id,item_id,status,note) VALUES($1,$2,$3,$4)
              ON CONFLICT (user_id,item_id) DO UPDATE SET status=$3, note=CASE WHEN $5 THEN $4 ELSE library_progress.note END, updated_at=now()`,
       [req.user!.id, id, b.status, String(b.note ?? '').slice(0, 500), typeof b.note === 'string']);
-    return { ok: true, status: b.status };
+    return { ok: true, status: b.status, new_badges: await earned() };
   });
 }

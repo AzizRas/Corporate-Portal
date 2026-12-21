@@ -54,3 +54,17 @@ test('GET /api/library: stats считает баллы по типам «Изу
   await send(who, 'PUT', `/api/library/${v}/progress`, { status: 'reading' });
   assert.equal((await stats()).points - before.points, 2);
 });
+
+test('Три балла «Изучено» выдают значок «Читатель» один раз; повторная отметка нового значка не даёт', async () => {
+  const who = await login('op2');
+  const ids: number[] = [];
+  for (let i = 0; i < 3; i++) ids.push((await pool.query(`INSERT INTO library_items(kind,title) VALUES('book',$1) RETURNING id`, [`Книга значок ${i}`])).rows[0].id);
+  const res = [];
+  for (const id of ids) res.push((await send(who, 'PUT', `/api/library/${id}/progress`, { status: 'done' })).json());
+  assert.deepEqual(res[0].new_badges, []); assert.deepEqual(res[1].new_badges, []);
+  assert.deepEqual(res[2].new_badges.map((b: any) => b.id), ['lib1']);
+  const again = (await send(who, 'PUT', `/api/library/${ids[0]}/progress`, { status: 'reading' })).json();
+  assert.deepEqual(again.new_badges, []);
+  const have = (await get(who, '/api/path/me')).json().badges.find((b: any) => b.id === 'lib1');
+  assert.equal(have.have, true);
+});

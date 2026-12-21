@@ -4,6 +4,7 @@
   // Страница #/library: поиск и фильтры, «Рекомендовано мне» по зонам роста, статусы «хочу / читаю / изучено».
   import { api } from '../lib/api';
   import Modal from '../components/Modal.svelte';
+  import { app } from '../lib/state.svelte';
   import { lt, ln } from './l18n';
   import { parseEmbed } from './embed';
   import LibCard from './LibCard.svelte';
@@ -15,7 +16,7 @@
 
   let data: any = $state(null), err = $state(false);
   let text = $state(''), kind = $state(''), category = $state(''), status = $state(''), all = $state(false);
-  let form: any = $state(null), playing: any = $state(null);
+  let form: any = $state(null), playing: any = $state(null), earned: any[] = $state([]);
   let timer: ReturnType<typeof setTimeout> | undefined, seq = 0;
 
   async function load() {
@@ -46,7 +47,8 @@
     const before = data.items.find((x: any) => x.id === id)?.my ?? data.recommended.find((x: any) => x.id === id)?.my ?? null;
     patchLocal(id, s ? { status: s, note: before?.note ?? '' } : null);
     try {
-      await api.put(`/api/library/${id}/progress`, { status: s });
+      const pr = await api.put(`/api/library/${id}/progress`, { status: s });
+      if (pr?.new_badges?.length) earned = pr.new_badges;
       const r = await api.get('/api/library?' + new URLSearchParams(all ? { all: '1' } : {}));
       data.done = r.done; data.stats = r.stats; data.recommended = r.recommended;
     } catch { patchLocal(id, before); }
@@ -151,6 +153,13 @@
   </div>
 {/if}
 
+{#if earned.length}
+  <Modal onclose={() => (earned = [])}>
+    <h2 class="l-sec">{lt('new_badge')}</h2>
+    {#each earned as b}<p class="l-earned"><span class="l-ei" aria-hidden="true">{b.icon}</span><b>{app.lang === 'uz' ? b.name_uz : b.name_ru}</b></p>{/each}
+    <div class="row"><a class="btn primary" href="#/path">{lt('see_badges')}</a><button class="btn" onclick={() => (earned = [])}>{lt('close')}</button></div>
+  </Modal>
+{/if}
 {#if form}<LibForm item={form.id ? form : null} categories={data.categories} comps={data.comps} onclose={() => (form = null)} onsaved={saved} />{/if}
 {#if playing}
   <Modal wide onclose={() => (playing = null)}>

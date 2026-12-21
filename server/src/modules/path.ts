@@ -1,3 +1,4 @@
+import { userLibraryStats } from '../library-stats.js';
 import type { FastifyInstance } from 'fastify';
 import { q } from '../db.js';
 import { audit, hasRole, requireAuth, requireRole, teamIds, isLead, requireLead } from '../auth.js';
@@ -77,7 +78,9 @@ export async function syncBadges(userId: number, history?: { period: string; pct
   const last = h.length - 1;
   let up = 0; for (let i = last; i > 0 && h[i] != null && h[i - 1] != null && (h[i] as number) > (h[i - 1] as number); i--) up++;
   const gain = last >= 2 && h[last] != null && h[last - 2] != null ? (h[last] as number) - (h[last - 2] as number) : 0;
+  const lib = (await userLibraryStats(userId)).level;   // уровни библиотеки: значки lib1…lib4
   const prog: Record<string, number> = {
+    lib1: lib >= 1 ? 1 : 0, lib2: lib >= 2 ? 1 : 0, lib3: lib >= 3 ? 1 : 0, lib4: lib >= 4 ? 1 : 0,
     b1: u?.target_position_code && selfRated ? 1 : 0, b3: up, b6: onTime, b8: Math.max(0, gain), b11: confirms, b12: asked, b13: surveyStreak, b14: goalsDone, b15: comments,
   };
   const rows = (await q(
