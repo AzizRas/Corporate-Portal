@@ -176,6 +176,8 @@
   // канал как в Telegram: посты слева, без аватаров и имён (подпись автора — если включена в настройках)
   // меню целиком в окне: если снизу не помещается — поднимаем (как в Telegram, пункты не обрезаются)
   const isChan = $derived(cur?.kind === 'channel');
+  // «Просмотрели» со списком читателей — в группах и общих чатах (Общий, отделы, внешние подразделения)
+  const multiRead = $derived(cur?.kind === 'group' || cur?.kind === 'company' || cur?.kind === 'dept' || cur?.kind === 'ext');
   // «Избранное» как в Telegram: пересланное лежит слева, от имени и с аватаром исходного автора
   const sf = (m: any) => cur?.kind === 'saved' && !!m.fwd_from;
   // фильтр «Избранного» по источнику (из сведений): только свои заметки или сохранённое от одного человека
@@ -201,19 +203,11 @@
   const mentionPool = $derived(cur && (cur.kind === 'group' || cur.kind === 'dm') ? members.map((m) => byId.get(m.id) ?? m) : people);
 
   let retried = '';
-  // без номера открываем чат с непрочитанным, иначе самый свежий
-  const firstChat = () => {
-    const live = channels.filter((c) => !c.archived), at = (c: any) => (c.last_at ? new Date(c.last_at).getTime() : 0);
-    return live.find((c) => (notif.chat[c.id]?.n ?? 0) > 0) ?? [...live].sort((a, b) => at(b) - at(a))[0] ?? channels[0];
-  };
-  // чат закрыт по Esc — не открываем первый попавшийся снова, пока пользователь сам не выберет чат
-  let closedByEsc = $state(false);
-  $effect(() => { if (channel) closedByEsc = false; });
+  // неизвестный номер чата — один раз перечитываем список, затем возвращаем к списку чатов
   $effect(() => {
-    if (!loaded || !channels.length || cur || isReplies) return;
-    if (!channel) { if (!narrow && !join && !closedByEsc) go(`/chat/${encodeURIComponent(firstChat().id)}`); return; }
+    if (!loaded || !channels.length || cur || isReplies || !channel) return;
     if (retried !== channel) { retried = channel; loadChannels(); return; }
-    go(narrow ? '/chat' : `/chat/${encodeURIComponent(firstChat().id)}`);
+    go('/chat');
   });
 
   const scroll = async (smooth = false) => { await tick(); box?.scrollTo({ top: box.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }); };
@@ -305,7 +299,13 @@
     if (ev.type === 'requests') return;
     if (ev.type === 'del_msg') { msgs = msgs.filter((m) => m.id !== ev.messageId); if (threadFor) threadBump++; return; }
     if (ev.refetch) { void refetch(ev.messageId, ev.type); return; }
-    if (ev.type === 'read') { readers = readers.map((r) => (r.user_id === ev.userId ? { ...r, last_id: Math.max(r.last_id, ev.lastId) } : r)); return; }
+    if (ev.type === 'read') {
+      if (ev.userId === app.user?.id) return;
+      readers = readers.some((r) => r.user_id === ev.userId)
+        ? readers.map((r) => (r.user_id === ev.userId ? { ...r, last_id: Math.max(r.last_id, ev.lastId) } : r))
+        : [...readers, { user_id: ev.userId, last_id: ev.lastId }];   // в общих чатах состав не фиксирован — читатель появляется в первый раз
+      return;
+    }
     if (ev.type === 'pins') { void loadPins(); void poll(false); return; }
     if (!ev.message) { if (['new_msg', 'reaction', 'edit_msg', 'pin'].includes(ev.type)) void poll(false); return; }
     upsert(localShape(ev.message), ev.type, ev.client_id);
@@ -619,7 +619,7 @@
       const t = e.target as HTMLElement | null;
       if (t && t !== ta && t.closest('input, textarea, select, [contenteditable="true"]')) return; // поиск по списку и прочие поля
       if (!channel && !isReplies) return;
-      stopEsc(e); closedByEsc = true; ta?.blur(); go('/chat');
+      stopEsc(e); ta?.blur(); go('/chat');
     };
     document.addEventListener('keydown', onEsc, true);
     // буква, нажатая мимо поля ввода (после щелчка по сообщению, списку и т.п.), уходит в поле ввода
@@ -1089,7 +1089,7 @@
   const closeReadersSoon = () => { if (popTimer) clearTimeout(popTimer); popTimer = setTimeout(() => { readInfoId = null; popTimer = null; }, 250); };
   function replyToMessage(m: any) { if (archived || peerGone) return; replyTo = m; readInfoId = null; ta?.focus(); }
   function onMessageDoubleClick(e: MouseEvent, m: any) {
-    if (!['dm', 'group', 'channel'].includes(cur?.kind) || !canPostHere || m.system) return;
+    if (!['dm', 'group', 'channel', 'company', 'dept', 'ext'].includes(cur?.kind) || !canPostHere || m.system) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('a,button,input,textarea,select,[contenteditable="true"]')) return;
     replyToMessage(m);
@@ -1101,7 +1101,7 @@
     contextMessageId = m.id;
     contextX = Math.max(8, Math.min(e.clientX, window.innerWidth - 290));
     contextY = Math.max(8, Math.min(e.clientY, window.innerHeight - 330));
-    messageReaders = []; readersLoading = (cur?.kind === 'group' || cur?.kind === 'dm') && mine(m);
+    messageReaders = []; readersLoading = (multiRead || cur?.kind === 'dm') && mine(m);
     if (readersLoading) void api.get(`/api/chat/message/${m.id}/readers`).then((r) => { if (contextMessageId === m.id) messageReaders = r.readers ?? []; }).catch(() => {}).finally(() => { readersLoading = false; });
   }
   async function copyMessageText(m: any) {
@@ -1311,9 +1311,9 @@
                 {#if m.edited_at}<span class="ch-edited">{wt('ch_edited')}</span>{/if}
                 <span>{fmtTime(m.created_at)}</span>
                 {#if m.sending}<span class="ch-clock" title={wt('ch_sending')} use:bump={{ k: `t${m.client_id ?? m.id}`, v: 0 }}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" /></svg></span>
-                {:else if mine(m) && (cur?.kind === 'group' || readers.length)}
+                {:else if mine(m) && (multiRead || readers.length)}
                   {#if cur?.kind === 'dm'}<span class="tick" class:seen={readN(m) > 0} use:bump={{ k: `t${m.client_id ?? m.id}`, v: readN(m) > 0 ? 2 : 1 }}><Icon name={readN(m) ? 'checks' : 'check'} inline /></span>
-                  {:else if cur?.kind === 'group'}
+                  {:else if multiRead}
                     <span class="ch-read-wrap" role="group" onmouseenter={() => openReaders(m)} onmouseleave={closeReadersSoon}>
                       <button type="button" class="tick ch-read-trigger" class:seen={readN(m) > 0} use:bump={{ k: `t${m.client_id ?? m.id}`, v: readN(m) > 0 ? 2 : 1 }} aria-label={app.lang === 'uz' ? `Xabarni ${readN(m)} kishi ko‘rgan` : `Просмотрели: ${readN(m)}`} aria-expanded={readInfoId === m.id} onclick={(e) => { e.stopPropagation(); if (readInfoId === m.id) readInfoId = null; else openReaders(m); }}><Icon name={readN(m) ? 'checks' : 'check'} inline /></button>
                       {#if readInfoId === m.id}
@@ -1372,7 +1372,7 @@
         {:else}
         {#if cur?.kind === 'dm' && mine(contextMessage) && messageReaders.length}
           <div class="ch-context-readers first"><div><span>{app.lang === 'uz' ? 'Ko‘rildi' : 'Просмотрено'}</span><time>{readDateTime(messageReaders[0].read_at)}</time></div></div>
-        {:else if cur?.kind === 'group' && mine(contextMessage)}
+        {:else if multiRead && mine(contextMessage)}
           <div class="ch-context-readers first">
             <b>{app.lang === 'uz' ? 'Kim ko‘rdi' : 'Кто просмотрел'}</b>
             {#if readersLoading}<small>{app.lang === 'uz' ? 'Yuklanmoqda…' : 'Загрузка…'}</small>

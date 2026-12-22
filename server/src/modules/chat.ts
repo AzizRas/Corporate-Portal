@@ -196,7 +196,10 @@ export async function chatRoutes(app: FastifyInstance) {
     if (!after && !before) await q('UPDATE chat_reads SET marked=false WHERE user_id=$1 AND channel=$2 AND marked', [u.id, ch]);
     // «прочитано»: в личных чатах и группах видно, до какого сообщения дочитал каждый участник
     let readers: { user_id: number; last_id: number }[] = [];
-    if (c.kind === 'dm' || c.kind === 'group')
+    if (c.kind === 'company' || c.kind === 'dept' || c.kind === 'ext')
+      // в общих чатах участников нет в chat_members — читатели это те, кто открывал чат (есть запись chat_reads)
+      readers = (await q(`SELECT r.user_id, r.last_id FROM chat_reads r JOIN users x ON x.id=r.user_id AND x.active WHERE r.channel=$1 AND r.user_id<>$2`, [ch, u.id])).rows;
+    else if (c.kind === 'dm' || c.kind === 'group')
       readers = (await q(`SELECT m.user_id, COALESCE(r.last_id,0) AS last_id FROM chat_members m LEFT JOIN chat_reads r ON r.channel=m.channel AND r.user_id=m.user_id
                            WHERE m.channel=$1 AND m.left_at IS NULL AND m.user_id<>$2`, [ch, u.id])).rows;
     const now = Date.now();
@@ -220,7 +223,7 @@ export async function chatRoutes(app: FastifyInstance) {
     if (!message || message.system) return err(reply, 404, 'not_found');
     const channel = await chatAccess(u, message.channel);
     if (!channel) return err(reply, 404, 'not_found');
-    if ((channel.kind !== 'group' && channel.kind !== 'dm') || message.user_id !== u.id) return err(reply, 403, 'forbidden');
+    if (!['group', 'dm', 'company', 'dept', 'ext'].includes(channel.kind) || message.user_id !== u.id) return err(reply, 403, 'forbidden');
     const readers = (await q(`SELECT u.id AS user_id,u.name,u.avatar_v,r.read_at
       FROM chat_message_reads r JOIN users u ON u.id=r.user_id
       WHERE r.message_id=$1 ORDER BY r.read_at,u.name`, [id])).rows;
@@ -305,7 +308,13 @@ export async function chatRoutes(app: FastifyInstance) {
     const repliesMuted = threadId && replyOwner ? !!(await q('SELECT chat_replies_muted FROM users WHERE id=$1', [replyOwner])).rows[0]?.chat_replies_muted : false;
     if (replyOwner && replyOwner !== u.id && !mentions.includes(replyOwner) && !repliesMuted) await notify([replyOwner], 'reply', `↩ ${u.name}`, preview, link, { silent });
     if (c.kind === 'dm' && c.peer && c.peer.id !== replyOwner && !mentions.includes(c.peer.id)) {
-      void pushTo([c.peer.id], { title: u.name, body: preview, url: `/${link}`, silent }, { kind: 'chat', channel: ch });
+      void pushTo([c.peer.id], { title: u.name, body: preview, url: `/${link}`, silent, reply: { channel: ch, id } }, { kind: 'chat', channel: ch });
+    }
+    // группы и посты каналов: push всем участникам (кроме автора и тех, кто уже получил упоминание/ответ); общие чаты и отделы — только по упоминанию, иначе шторка завалена
+    if ((c.kind === 'group' || c.kind === 'channel') && !threadId) {
+      const skip = new Set<number>([u.id, ...mentions, ...(replyOwner ? [replyOwner] : [])]);
+      const to = (await q('SELECT user_id FROM chat_members WHERE channel=$1 AND left_at IS NULL', [ch])).rows.map((r) => r.user_id as number).filter((x) => !skip.has(x));
+      void pushTo(to, { title: `${c.name_ru} · ${u.name}`, body: preview, url: `/${link}`, silent, reply: { channel: ch, id } }, { kind: 'chat', channel: ch });
     }
     // ответ на чужой комментарий попадает в его «Ответы», как в Telegram
     if (threadId && replyOwner && replyOwner !== u.id) chatBus.emit('replies', { userId: replyOwner });

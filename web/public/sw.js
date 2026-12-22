@@ -34,20 +34,36 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'Qadam', {
+  // портал открыт и в фокусе — человек и так видит сообщение (звук/значок обновит сам портал), шторку не засоряем
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    if (list.some((c) => c.focused && c.visibilityState === 'visible')) return;
+    return self.registration.showNotification(d.title || 'Qadam', {
     body: d.body || '',
     icon: '/icon-192.png',
     badge: '/badge-72.png',
-    data: { url: d.url || '/#/' },
+    data: { url: d.url || '/#/', reply: d.reply || null },
+    // «Ответить» прямо из уведомления: где браузер умеет поле ввода — отвечаем сразу, иначе открываем чат
+    actions: d.reply ? [{ action: 'reply', type: 'text', title: 'Javob yozish / Ответить', placeholder: 'Javob… / Ответ…' }] : [],
     tag: d.url || undefined,       // несколько сообщений из одного чата не копятся в шторке
     renotify: !!d.url && !d.silent,
     silent: !!d.silent,          // «отправить без звука» из чата
+    });
   }));
 });
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const url = (e.notification.data && e.notification.data.url) || '/#/';
+  const data = e.notification.data || {};
+  const url = data.url || '/#/';
+  const text = typeof e.reply === 'string' ? e.reply.trim() : '';
+  if (e.action === 'reply' && text && data.reply && data.reply.channel) {
+    // отвечаем от имени сотрудника по его сессии; не вышло (сессия истекла, нет сети) — открываем чат
+    e.waitUntil(fetch('/api/chat/' + encodeURIComponent(data.reply.channel), {
+      method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ body: text.slice(0, 4096), reply_to: data.reply.id }),
+    }).then((r) => { if (!r.ok) throw new Error('send'); }).catch(() => self.clients.openWindow(url)));
+    return;
+  }
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
     for (const c of list) { if ('focus' in c) { c.navigate(url).catch(() => {}); return c.focus(); } }
     return self.clients.openWindow(url);
