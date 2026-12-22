@@ -35,7 +35,7 @@
         {/if}
       </div>
       <hr />
-      <button type="button" role="menuitem" onclick={() => act('info')}><Icon name={cur?.kind === 'dm' ? 'user' : 'info'} /><span>{cur?.kind === 'dm' ? wt('ch_view_profile') : wt('ch_chat_info')}</span></button>
+      <button type="button" role="menuitem" onclick={() => act('info')}><Icon name={cur?.kind === 'dm' && cur.peer?.id != null ? 'user' : 'info'} /><span>{cur?.kind === 'dm' && cur.peer?.id != null ? wt('ch_view_profile') : wt('ch_chat_info')}</span></button>
       <button type="button" role="menuitem" onclick={() => act('media')}><Icon name="image" /><span>{wt('ch_media_title')}</span></button>
       {#if hasPins}<button type="button" role="menuitem" onclick={() => act('pins')}><Icon name="pin" /><span>{wt('ch_pins')}</span></button>{/if}
       <button type="button" role="menuitem" onclick={() => act('select')}><Icon name="check" /><span>{wt('ch_select_msgs')}</span></button>

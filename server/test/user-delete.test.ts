@@ -73,3 +73,39 @@ test('Кандидат ждёт решения этого человека — 4
   assert.ok(await val('SELECT 1 FROM users WHERE id=$1', [boss]));
   await pool.query(`UPDATE hire_approvals SET status='rejected',reason='нет',decided_at=now() WHERE id=$1`, [h]); assert.equal((await del(boss, 'Имя headdel')).statusCode, 200);
 });
+
+test('Чаты: сообщения удалённого остаются под именем «Удалённый аккаунт», личное и ничьё стирается', async () => {
+  const gone = await mk('chatgone'), keep = await mk('chatkeep'), G = 'Удалённый аккаунт';
+  const a = await login('chatgone'), b = await login('chatkeep');
+  const say = async (who: object, ch: string, body: string, extra = {}) => { const r = await post(who, `/api/chat/${encodeURIComponent(ch)}`, { body, ...extra }); assert.equal(r.statusCode, 200, r.body); return r.json().id as number; };
+  const get = async (url: string) => { const r = await app.inject({ method: 'GET', url, ...b }); assert.equal(r.statusCode, 200, r.body); return r.json(); };
+  const dm = (await post(a, '/api/chat/dm', { user_id: keep })).json().channel as string;
+  await pool.query(`INSERT INTO chats(channel,kind,name) VALUES('g:gone','group','Группа')`);
+  await pool.query(`INSERT INTO chat_members(channel,user_id) VALUES('g:gone',$1),('g:gone',$2)`, [gone, keep]);
+  const first = await say(a, dm, 'привет из прошлого'), inGroup = await say(a, 'g:gone', 'сообщение в группе');
+  const reply = await say(b, 'g:gone', 'ответ', { reply_to: inGroup });
+  await say(a, `saved:${gone}`, 'личная заметка');
+  assert.equal((await post(b, `/api/chat/message/${first}/forward`, { to: 'g:gone' })).statusCode, 200);
+  const r = await del(gone, 'Имя chatgone'); assert.equal(r.statusCode, 200, r.body);
+
+  const c = (await get('/api/chat/channels')).channels.find((x: any) => x.id === dm);
+  assert.deepEqual([c.name_ru, c.name_uz, c.peer.id, c.peer.active, c.peer.online, c.last_body], [G, 'O‘chirilgan hisob', null, false, false, 'привет из прошлого']);
+  const m = (await get(`/api/chat/${encodeURIComponent(dm)}`)).messages.find((x: any) => x.id === String(first) || x.id === first);
+  assert.deepEqual([m.author, m.user_id, m.former, m.body], [G, null, true, 'привет из прошлого']);
+  const g = (await get('/api/chat/g%3Agone')).messages;
+  assert.equal(g.find((x: any) => Number(x.id) === Number(reply)).reply_author, G);
+  assert.equal(g.find((x: any) => x.fwd_from)?.fwd_from, G);
+  assert.deepEqual(g.find((x: any) => x.system?.type === 'left')?.system, { type: 'left', actor: G, names: [G] });
+  assert.equal((await get(`/api/chat/search?q=${encodeURIComponent('прошлого')}`)).messages.some((x: any) => x.author === G), true);
+  assert.equal((await post(b, `/api/chat/${encodeURIComponent(dm)}`, { body: 'ау' })).statusCode, 409);
+  assert.equal((await val('SELECT count(*)::int n FROM chat_messages WHERE channel=$1', [`saved:${gone}`])).n, 0);
+
+  // непрочитанное от удалённого продолжает считаться
+  await pool.query('UPDATE chat_reads SET last_id=0 WHERE user_id=$1 AND channel=$2', [keep, dm]);
+  assert.equal((await get('/api/notify')).chat[dm]?.n, 1);
+
+  // удалили и второго — переписку больше некому открыть
+  assert.equal((await del(keep, 'Имя chatkeep')).statusCode, 200);
+  assert.equal((await val('SELECT count(*)::int n FROM chat_messages WHERE channel=$1', [dm])).n, 0);
+  assert.equal((await val(`SELECT count(*)::int n FROM chat_messages WHERE channel='g:gone' AND system IS NULL`)).n, 3);
+});

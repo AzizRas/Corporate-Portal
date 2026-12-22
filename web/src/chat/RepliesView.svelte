@@ -7,6 +7,7 @@
   import { fmtTime, fmtDate } from '../lib/format';
   import Avatar from '../components/Avatar.svelte';
   import Icon from '../components/Icon.svelte';
+  import { personName } from '../lib/deleted';
   import { parseRich, plainText, type RichNode } from './rich';
   import RepliesMedia from './RepliesMedia.svelte';
   let { bump = 0, onback, onopen, onuser, onread }: {
@@ -57,11 +58,11 @@
     {#each items as m, i (m.id)}
       {#if i === 0 || dayKey(items[i - 1].created_at) !== dayKey(m.created_at)}<div class="rv-day"><span>{fmtDate(m.created_at)}</span></div>{/if}
       <div class="rv-row">
-        <button type="button" class="rv-av" aria-label={m.author} onclick={() => onuser?.(m.user_id, m.channel)}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v }} size={36} /></button>
+        <button type="button" class="rv-av" aria-label={personName(m.author)} disabled={m.user_id == null} onclick={() => onuser?.(m.user_id, m.channel)}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v }} size={36} /></button>
         <div class="rv-bub">
-          <button type="button" class="rv-who" onclick={() => onuser?.(m.user_id, m.channel)}>{m.author}</button>
+          <button type="button" class="rv-who" disabled={m.user_id == null} onclick={() => onuser?.(m.user_id, m.channel)}>{personName(m.author)}</button>
           <button type="button" class="rv-quote" onclick={() => onopen(m.channel, m.thread_id, m.reply_to)}>
-            <b><span>{m.reply_author}</span><Icon name="megaphone" inline /><span>{label(m.chat)}</span></b>
+            <b><span>{personName(m.reply_author)}</span><Icon name="megaphone" inline /><span>{label(m.chat)}</span></b>
             <span>{plainText(m.reply_body ?? '') || wt('ch_pv_file')}</span>
           </button>
           {#if m.file?.voice}<div class="rv-body"><Icon name="mic" inline /> {wt('ch_pv_voice')}</div>

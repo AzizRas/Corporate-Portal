@@ -10,6 +10,7 @@
   import { presenceText } from '../lib/presence';
   import Avatar from '../components/Avatar.svelte';
   import Icon from '../components/Icon.svelte';
+  import { firstName, personName } from '../lib/deleted';
   import ChatAva from './ChatAva.svelte';
   import Invites from './Invites.svelte';
   import { fitMenu } from '../lib/fit';
@@ -27,6 +28,8 @@
   const enc = $derived(encodeURIComponent(chan.id));
   const isRoom = $derived(chan.kind === 'group' || chan.kind === 'channel');
   const isChannel = $derived(chan.kind === 'channel');
+  // собеседник удалён навсегда: карточки сотрудника нет, остаются только медиа переписки
+  const gone = $derived(chan.kind === 'dm' && chan.peer?.id == null);
   const mine = $derived(chan.role as string | undefined);
   const admin = $derived(!!data?.can_manage);
   const canInfo = $derived(isRoom && (admin || (chan.kind === 'group' && !!data?.settings?.perms?.change_info)));
@@ -217,9 +220,9 @@
       <div class="ci-top">
         <ChatAva {chan} size={96} />
         <h2>{label(chan)}</h2>
-        <p class="ci-sub">{#if isChannel}{wt('ch_subscribers_n', { n: data.count })}{:else if chan.kind === 'group'}{wt('ch_members_n', { n: data.count })} · {wt('ch_online_n', { n: data.online })}{:else if chan.kind === 'saved'}{sources.length ? wt('ch_saved_chats_n', { n: sources.length }) : wt('ch_saved_sub')}{:else}{wt('ch_members_n', { n: data.count })}{/if}</p>
+        <p class="ci-sub">{#if isChannel}{wt('ch_subscribers_n', { n: data.count })}{:else if chan.kind === 'group'}{wt('ch_members_n', { n: data.count })} · {wt('ch_online_n', { n: data.online })}{:else if chan.kind === 'saved'}{sources.length ? wt('ch_saved_chats_n', { n: sources.length }) : wt('ch_saved_sub')}{:else if gone}{:else}{wt('ch_members_n', { n: data.count })}{/if}</p>
       </div>
-      {#if chan.kind !== 'saved'}
+      {#if chan.kind !== 'saved' && !gone}
         <div class="ci-acts">
           <button type="button" class="ci-act" disabled={busy} onclick={toggleMute}><Icon name={chan.muted ? 'bell' : 'mute'} /><small>{chan.muted ? wt('ch_unmute') : wt('ch_mute')}</small></button>
           {#if canAdd && !chan.archived}<button type="button" class="ci-act" onclick={() => { view = 'add'; find = ''; picked = []; }}><Icon name="user-plus" /><small>{wt('ch_add')}</small></button>{/if}
@@ -228,7 +231,7 @@
       {/if}
       {#if admin && data.requests}<button type="button" class="ci-row link ci-reqbar" onclick={() => (view = 'invites')}><Icon name="user-plus" /><span><b>{wt('ch_requests_n', { n: data.requests })}</b></span><Icon name="chev" /></button>{/if}
       {#if data.about}<div class="ci-rows"><div class="ci-row"><Icon name="info" /><span><b class="pre">{data.about}</b><small>{wt('ch_about')}</small></span></div></div>{/if}
-      {#if !isRoom && chan.kind !== 'saved'}<p class="ci-note">{wt('ch_virtual')}</p>{/if}
+      {#if gone}<p class="ci-note">{wt('ch_deleted_note')}</p>{:else if !isRoom && chan.kind !== 'saved'}<p class="ci-note">{wt('ch_virtual')}</p>{/if}
       <div class="ci-sec">
         {#each media as [ic, key, n, type] (key)}<button type="button" class="ci-row link" onclick={() => onmedia?.(type)}><Icon name={ic} /><span><b>{cnt(key, n)}</b></span></button>{/each}
         {#if !media.length}<button type="button" class="ci-row link" onclick={() => onmedia?.('photo')}><Icon name="image" /><span><b>{wt('ch_media_title')}</b></span></button>{/if}
@@ -236,13 +239,13 @@
       {#if chan.kind === 'saved' && sources.length}
         <div class="ci-sec ci-srcs">
           {#each sources as x (x.key)}
-            <button type="button" class="ci-src" onclick={() => onsource?.({ key: x.key, label: x.label })}>
+            <button type="button" class="ci-src" onclick={() => onsource?.({ key: x.key, label: personName(x.label) })}>
               {#if x.kind === 'chat' && x.chat}<ChatAva chan={x.chat} size={46} />
               {:else if x.kind === 'user'}<Avatar u={{ id: x.user_id ?? 0, name: x.label, avatar_v: x.avatar_v }} size={46} />
               {:else}<span class="ci-src-me"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h4" /></svg></span>{/if}
               <span class="ci-src-c">
-                <span class="ci-src-r1">{#if x.kind === 'chat'}<Icon name="megaphone" inline />{/if}<b>{x.label || wt('ch_my_notes')}</b><time>{srcDate(x.at)}</time></span>
-                <span class="ci-src-r2">{#if x.kind !== 'notes'}<em>{x.kind === 'chat' ? x.label : (x.who ?? x.label).split(/\s+/)[0]}:</em>&nbsp;{/if}{x.body || wt('ch_pv_file')}</span>
+                <span class="ci-src-r1">{#if x.kind === 'chat'}<Icon name="megaphone" inline />{/if}<b>{personName(x.label) || wt('ch_my_notes')}</b><time>{srcDate(x.at)}</time></span>
+                <span class="ci-src-r2">{#if x.kind !== 'notes'}<em>{x.kind === 'chat' ? x.label : firstName(x.who ?? x.label)}:</em>&nbsp;{/if}{x.body || wt('ch_pv_file')}</span>
               </span>
             </button>
           {/each}

@@ -172,7 +172,7 @@
   <Modal onclose={() => { if (!deleting) deleteTarget = null; }}>
     <form class="stack" onsubmit={remove}>
       <h2>{t('Удалить навсегда', 'Butunlay o‘chirish')}</h2>
-      <p>{t('Учётная запись, история сотрудника, его публикации и сообщения в чатах будут удалены без возможности восстановления. Кандидаты и история найма останутся.', 'Hisob, xodim tarixi, uning postlari va chatdagi xabarlari qaytarib bo‘lmaydigan tarzda o‘chiriladi. Nomzodlar va yollash tarixi saqlanadi.')}</p>
+      <p>{t('Учётная запись, история сотрудника, его публикации и «Избранное» будут удалены без возможности восстановления. Сообщения в чатах останутся с подписью «Удалённый аккаунт», кандидаты и история найма — тоже.', 'Hisob, xodim tarixi, uning postlari va «Saqlangan xabarlar»i qaytarib bo‘lmaydigan tarzda o‘chiriladi. Chatdagi xabarlari «O‘chirilgan hisob» nomi bilan qoladi, nomzodlar va yollash tarixi saqlanadi.')}</p>
       <label class="f"><span>{t('Для подтверждения введите', 'Tasdiqlash uchun kiriting')}: <b>{deleteTarget.name}</b></span><input bind:value={confirmName} autocomplete="off" /></label>
       {#if delError}<p class="alert" role="alert">{delError}</p>{/if}
       <div class="row wrap delete-actions">

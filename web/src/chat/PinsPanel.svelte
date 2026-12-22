@@ -3,6 +3,7 @@
   import { wt } from '../lib/w18n';
   import { fmtDate, fmtTime } from '../lib/format';
   import Icon from '../components/Icon.svelte';
+  import { personName } from '../lib/deleted';
   import { plainText } from './rich';
   let { pins, canAll, onclose, onjump, onunpin, onclear }: {
     pins: any[]; canAll: boolean; onclose: () => void; onjump: (id: number) => void; onunpin: (m: any) => void; onclear: () => void;
@@ -20,7 +21,7 @@
     {#each pins as m (m.id)}
       <div class="pp-row">
         <button type="button" class="pp-msg" onclick={() => onjump(m.id)}>
-          <span class="pp-top"><b>{m.author}</b>{#if m.scope === 'me'}<em>{wt('ch_pin_mine')}</em>{/if}<time>{fmtDate(m.created_at)} {fmtTime(m.created_at)}</time></span>
+          <span class="pp-top"><b>{personName(m.author)}</b>{#if m.scope === 'me'}<em>{wt('ch_pin_mine')}</em>{/if}<time>{fmtDate(m.created_at)} {fmtTime(m.created_at)}</time></span>
           <span class="pp-text">{preview(m)}</span>
         </button>
         {#if canUnpin(m)}<button type="button" class="pp-x" title={wt('ch_unpin')} aria-label={wt('ch_unpin')} onclick={() => onunpin(m)}><Icon name="close" /></button>{/if}

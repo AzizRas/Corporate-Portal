@@ -8,6 +8,7 @@
   import { wt } from '../lib/w18n';
   import { portal } from '../lib/portal';
   import Icon from './Icon.svelte';
+  import { personName } from '../lib/deleted';
   import { helpData, loadHelp } from '../lib/help-load.svelte';
   import { ui } from './Search.svelte';
   import { pointAt, visitSearch } from '../lib/tour.svelte';
@@ -61,7 +62,7 @@
       for (const c of res.candidates ?? []) out.push({ key: `a${c.id}`, group: wt('sr_cands'), label: `${c.last_name ?? ''} ${c.first_name}`.trim(), sub: c.position, href: `/hire/a/${c.id}` });
       for (const p of res.people) out.push({ key: `p${p.id}`, group: wt('sr_people'), label: p.name, sub: p.position, person: p, href: `/people/${p.id}?tab=profile` });
       for (const c of res.chats.channels) out.push({ key: `c${c.id}`, group: wt('sr_chats'), label: tr(c, 'name'), href: `/chat/${encodeURIComponent(c.id)}` });
-      for (const m of res.chats.messages) out.push({ key: `m${m.id}`, group: wt('sr_chats'), label: m.snippet, sub: `${m.author} · ${wt('sr_msg_in')} ${m.channel === 'general' ? st('c_channels') : m.channel.replace('dept:', '')}`, href: `/chat/${encodeURIComponent(m.channel)}` });
+      for (const m of res.chats.messages) out.push({ key: `m${m.id}`, group: wt('sr_chats'), label: m.snippet, sub: `${personName(m.author)} · ${wt('sr_msg_in')} ${m.channel === 'general' ? st('c_channels') : m.channel.replace('dept:', '')}`, href: `/chat/${encodeURIComponent(m.channel)}` });
     }
     return out;
   });

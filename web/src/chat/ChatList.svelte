@@ -9,6 +9,7 @@
   import { notif } from '../lib/notify.svelte';
   import Avatar from '../components/Avatar.svelte';
   import Icon from '../components/Icon.svelte';
+  import { DELETED_NAME, firstName, personName } from '../lib/deleted';
   import { plainText } from './rich';
   import ChatAva from './ChatAva.svelte';
   import { sysText } from './sys';
@@ -221,9 +222,10 @@
     return opts({ day: '2-digit', month: '2-digit', year: '2-digit' });
   }
   function who(c: any) {
-    if (!c.last_user_id || c.last_kind === 'system') return '';
+    if (!c.last_kind || c.last_kind === 'system') return '';
     if (c.last_user_id === me) return `${st('c_you')}: `;
     if (c.kind === 'dm') return '';
+    if (!c.last_user_id) return c.kind === 'channel' || c.kind === 'saved' || c.kind === 'replies' ? '' : `${personName(DELETED_NAME)}: `;
     const n = byId.get(c.last_user_id)?.name;
     return n ? `${n.split(/\s+/)[0]}: ` : '';
   }
@@ -311,7 +313,7 @@
   function onKey(e: KeyboardEvent) { if (e.key === 'Escape') { e.stopPropagation(); if (q) q = ''; else closeSearch(); } }
   // подпись в поиске: «в сети» / «был(а) недавно» у человека, число подписчиков или участников у канала и группы
   function subOf(c: any) {
-    if (c.kind === 'dm') return c.peer?.online ? wt('ch_online') : presenceText(c.peer?.last_active_at, !!c.peer?.recently, app.lang).toLowerCase();
+    if (c.kind === 'dm') return c.peer?.id == null ? '' : c.peer.online ? wt('ch_online') : presenceText(c.peer?.last_active_at, !!c.peer?.recently, app.lang).toLowerCase();
     if (c.kind === 'channel') return c.members_n != null ? wt('ch_subscribers_n', { n: c.members_n }) : wt('ch_k_channel');
     if (c.kind === 'group') return c.members_n != null ? wt('ch_members_n', { n: c.members_n }) : wt('ch_k_group');
     return '';
@@ -397,7 +399,7 @@
     <span class="cl-ava" title={compact ? wt('ch_replies') : undefined}><span class="cl-ph cl-rep"><Icon name="reply" /></span>{#if compact && replies!.unread}<em class="cl-cn" class:quiet={replies!.muted}>{replies!.unread > 99 ? '99+' : replies!.unread}</em>{/if}</span>
     <span class="cl-col">
       <span class="cl-r1"><span class="cl-nm">{wt('ch_replies')}</span>{#if replies!.muted}<span class="cl-mute"><Icon name="mute" inline /></span>{/if}<time>{when(m.created_at)}</time></span>
-      <span class="cl-r2"><span class="cl-pv"><span class="cl-who">{m.author.split(/\s+/)[0]}: </span>{plainText(m.body ?? '').replace(/\s+/g, ' ').trim() || (m.file?.voice ? wt('ch_pv_voice') : m.file ? wt('ch_pv_file') : '')}</span>
+      <span class="cl-r2"><span class="cl-pv"><span class="cl-who">{firstName(m.author)}: </span>{plainText(m.body ?? '').replace(/\s+/g, ' ').trim() || (m.file?.voice ? wt('ch_pv_voice') : m.file ? wt('ch_pv_file') : '')}</span>
         {#if replies!.unread}<em class="cl-n" class:quiet={replies!.muted} use:bump={{ k: 'clreplies', v: replies!.unread }}>{replies!.unread > 999 ? '999+' : replies!.unread}</em>{/if}</span>
     </span>
   </a>
@@ -452,8 +454,8 @@
           <button type="button" class="cl-row" onclick={() => openHit(m)}>
             <span class="cl-ava"><span class="cl-mic"><Icon name={sTab === 'link' ? 'link' : sTab === 'voice' ? 'mic' : 'file'} /></span></span>
             <span class="cl-col">
-              <span class="cl-r1"><span class="cl-nm">{sTab === 'link' ? mHost(mUrl(m.body)) : sTab === 'voice' ? m.author : f?.name}</span><time>{when(m.created_at)}</time></span>
-              <span class="cl-r2"><span class="cl-pv">{sTab === 'link' ? mUrl(m.body) : `${m.author} · ${label(m.chat)}`}</span></span>
+              <span class="cl-r1"><span class="cl-nm">{sTab === 'link' ? mHost(mUrl(m.body)) : sTab === 'voice' ? personName(m.author) : f?.name}</span><time>{when(m.created_at)}</time></span>
+              <span class="cl-r2"><span class="cl-pv">{sTab === 'link' ? mUrl(m.body) : `${personName(m.author)} · ${label(m.chat)}`}</span></span>
             </span>
           </button>
         {/each}
@@ -498,7 +500,7 @@
           <button type="button" class="cl-row" class:on={m.chat.id === channel} onclick={() => openHit(m)}>
             <span class="cl-ava"><ChatAva chan={m.chat} /></span>
             <span class="cl-col"><span class="cl-r1"><span class="cl-nm">{label(m.chat)}</span><span class="cl-at">{when(m.created_at)}</span></span>
-              <span class="cl-r2"><span class="cl-pv">{#if m.chat.kind !== 'dm' || m.user_id === me}<b class="cl-who">{m.user_id === me ? wt('ch_you_short') : m.author}:</b>&nbsp;{/if}{hitText(m)}</span></span></span>
+              <span class="cl-r2"><span class="cl-pv">{#if m.chat.kind !== 'dm' || m.user_id === me}<b class="cl-who">{m.user_id === me ? wt('ch_you_short') : personName(m.author)}:</b>&nbsp;{/if}{hitText(m)}</span></span></span>
           </button>
         {/each}
         {#if hitsMore}<button type="button" class="cl-more" disabled={hitsBusy} onclick={() => findMsgs(true)}>{wt('ch_show_more')}</button>{/if}
