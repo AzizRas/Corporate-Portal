@@ -313,22 +313,25 @@ export async function scheduleRoutes(app: FastifyInstance) {
     const ids = [...new Set((b.user_ids ?? []).map(Number).filter(Boolean))].slice(0, 500);
     if (!ids.length) return reply.code(400).send({ error: 'invalid' });
     const pol = await schedulePolicy(), hm = /^([01]\d|2[0-3]):[0-5]\d$/;
+    // «hours» — только часы: закреплённые выходные у каждого остаются свои
+    const hoursOnly = b.preset === 'hours';
     let ss = pol.start, se = pol.end, dow: number[] = [];
     if (b.preset !== 'standard') {
       if (!hm.test(String(b.shift_start)) || !hm.test(String(b.shift_end))) return reply.code(400).send({ error: 'invalid' });
       ss = b.shift_start!; se = b.shift_end!;
+      if (hoursOnly && ss === se) return reply.code(400).send({ error: 'invalid' });
       dow = [...new Set((b.days_off ?? []).map(Number).filter((x) => x >= 1 && x <= 7))].sort();
     }
     const { ok } = await editable(u, ids);
     // предпросмотр: у кого сбросятся закреплённые выходные и у кого поменяются часы; ничего не пишем
-    const resets = ok.filter((t) => t.days_off.length > 0 && t.days_off.join() !== dow.join());
+    const resets = hoursOnly ? [] : ok.filter((t) => t.days_off.length > 0 && t.days_off.join() !== dow.join());
     const hours = ok.filter((t) => t.shift_start !== ss || t.shift_end !== se);
     if ((b as any).dry_run) return { dry_run: true, people: ok.length, skipped: ids.length - ok.length, shift_start: ss, shift_end: se, would_reset: resets.length, would_reset_people: resets.slice(0, 50).map((t) => ({ id: t.id, name: t.name, days_off: t.days_off })), hours_change: hours.length };
     // прежние значения возвращаем в ответе (кнопка «Отменить») и пишем в журнал
     const prev = ok.map((t) => ({ user_id: t.id, days_off: t.days_off, shift_start: t.shift_start, shift_end: t.shift_end }));
-    if (ok.length) await q('UPDATE users SET days_off=$2,shift_start=$3,shift_end=$4 WHERE id = ANY($1::int[])', [ok.map((t) => t.id), dow, ss, se]);
+    if (ok.length) await q('UPDATE users SET days_off=COALESCE($2,days_off),shift_start=$3,shift_end=$4 WHERE id = ANY($1::int[])', [ok.map((t) => t.id), hoursOnly ? null : dow, ss, se]);
     await notify(ok.map((t) => t.id), 'dayoff', '📅', '#schedule', '#/schedule');
-    await audit(req, 'schedule_bulk_pattern', null as any, { people: ok.length, preset: b.preset ?? 'custom', shift: `${ss}-${se}`, days_off: dow, before: prev });
+    await audit(req, 'schedule_bulk_pattern', null as any, { people: ok.length, preset: b.preset ?? 'custom', shift: `${ss}-${se}`, days_off: hoursOnly ? null : dow, before: prev });
     return { changed: ok.length, skipped: ids.length - ok.length, shift_start: ss, shift_end: se, reset: resets.length, undo: prev };
   });
 

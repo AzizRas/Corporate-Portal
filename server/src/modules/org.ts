@@ -294,6 +294,24 @@ export async function orgRoutes(app: FastifyInstance) {
     return { ok: true, applied: applied > 0 };
   });
 
+  // перевод сразу нескольких в один узел: те же журнал, руководитель и чаты, что и у одного; уволенные, служебные и те, кто уже там, пропускаются
+  app.post('/api/org/transfers/bulk', adm, async (req, reply) => {
+    const b = (req.body ?? {}) as any, all = await orgNodes(), node = all.find((n) => n.id === Number(b.node_id) && !n.archived);
+    const ids = Array.isArray(b.user_ids) ? [...new Set<number>(b.user_ids.map(Number).filter((x: number) => Number.isInteger(x) && x > 0 && x <= 2147483647))] : [];
+    if (!ids.length || ids.length > 500 || !node || node.kind === 'root' || (b.date && !isoDate(b.date))) return reply.code(400).send({ error: 'invalid' });
+    const date = isoDate(b.date) ?? tzDate(), now = date <= tzDate();
+    const moved = (await q(`INSERT INTO user_transfers(user_id,from_node_id,to_node_id,effective_date,created_by)
+        SELECT id,node_id,$2,$3,$4 FROM users WHERE id = ANY($1::int[]) AND active AND NOT is_system AND node_id IS DISTINCT FROM $2::int RETURNING user_id`,
+      [ids, node.id, date, req.user!.id])).rows.map((r) => r.user_id as number);
+    if (now) await applyDueTransfers();
+    for (const id of moved) {
+      await logEmployment(id, 'transfer', { to: node.id, date }, req.user!.id);
+      await audit(req, 'emp_transfer', String(id), { to: node.id, date, immediate: now, bulk: moved.length });
+    }
+    if (!now && moved.length) await notify(moved, 'org', 'Запланирован перевод', `${pathName(all, node.id) || node.name_ru}, с ${date}`, '#/profile');
+    return { changed: moved.length, skipped: ids.length - moved.length, applied: now, date };
+  });
+
   app.post('/api/org/users/:id/to-staff', adm, async (req, reply) => {
     const id = Number((req.params as any).id), u = await uRow(id);
     if (!u?.active) return reply.code(400).send({ error: 'invalid' });
