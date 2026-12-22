@@ -12,6 +12,7 @@ import { getSetting, tzDate } from '../settings.js';
 import { transition } from '../hire-flow.js';
 import { notify } from '../notify.js';
 import { POSITIONS } from '../model.js';
+import { positionNames, tidyPosition } from '../positions.js';
 import { loginFrom, positionInfo, simplePassword } from './users.js';
 import { decide, decideAvailable } from '../ai-decide.js';
 import { internNode, supervisorGroups } from '../internship.js';
@@ -72,6 +73,7 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
       },
       offer_status: p.offer_status ?? null, status_type: p.status_type,
       positions: Object.entries(POSITIONS).map(([c, x]) => ({ code: c, ru: x.ru, uz: x.uz })),
+      position_names: await positionNames(),
       nodes: all.filter((n) => !n.archived && n.kind !== 'root').map((n) => ({ id: n.id, name: pathName(all, n.id) })),
       courses,
       // группы супервайзеров всей структуры с нагрузкой — для выбора у стажёра (отсортированы: меньше стажёров — выше)
@@ -116,7 +118,7 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
     const placeId = intern ? await internNode(node.id) : node.id;
     const roles = onboardRoles(String(b.position ?? POSITIONS[code].ru), intern);
     const password = quick ? `Qd!${simplePassword()}` : simplePassword();
-    const position = String(b.position ?? POSITIONS[code].ru).slice(0, 120);
+    const position = tidyPosition(b.position ?? POSITIONS[code].ru);
     const emp: NewEmployee = {
       login, password, name, position, position_code: code, node_id: placeId, employment: intern ? 'intern' : 'staff', roles,
       lang: b.lang, phone: String(b.phone ?? p.phone ?? '').slice(0, 40) || null, hired_at: start, birthday: isDay(b.birthday) ? b.birthday : p.birthday,
@@ -182,6 +184,7 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
       prefill: { name: '', phone: '', birthday: null, position: POSITIONS.op.ru, position_code: 'op', node_id: '', employment: 'staff', start_date: start,
         probation_end: addMonths(start, 3), salary: null, login: '', lang: 'ru', course_id: courses.find((c) => c.is_default)?.id ?? null },
       positions: Object.entries(POSITIONS).map(([c, x]) => ({ code: c, ru: x.ru, uz: x.uz })),
+      position_names: await positionNames(),
       nodes: all.filter((n) => !n.archived && n.kind !== 'root').map((n) => ({ id: n.id, name: pathName(all, n.id) })),
       courses,
       groups: (await supervisorGroups(all.find((n) => n.kind === 'root')?.id ?? null)).map((g) => ({ ...g, path: pathName(all, g.node_id) })),
@@ -201,7 +204,7 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
     if ((await q('SELECT 1 FROM users WHERE lower(login)=$1', [login])).rows.length) return err(reply, 409, 'login_taken');
     const passport = parsePassport(b.passport);
     if ('error' in passport) return err(reply, 400, passport.error);
-    const intern = b.employment === 'intern', position = String(b.position || POSITIONS[code].ru).slice(0, 120);
+    const intern = b.employment === 'intern', position = tidyPosition(b.position) || POSITIONS[code].ru;
     const password = simplePassword();
     try {
       const done = await createEmployee({

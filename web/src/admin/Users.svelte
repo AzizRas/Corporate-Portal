@@ -4,6 +4,9 @@
   import { fmtDate } from '../lib/format';
   import { app } from '../lib/state.svelte';
   import { confirmBox } from '../lib/dialog.svelte';
+  import PositionField from '../components/PositionField.svelte';
+  import PositionNames from './PositionNames.svelte';
+  import { countNames, positionIndex } from '../lib/positions';
   import UsersTable, { type RowAct } from './UsersTable.svelte';
   import UserCard from './UserCard.svelte';
   import { roleLabel, wt } from '../lib/w18n';
@@ -15,7 +18,7 @@
 
   // роли показываются словами на языке пользователя (roleLabel), а не кодами
   let users: any[] = $state([]), depts: any[] = $state([]), edit: any = $state(null), isNew = $state(false), msg = $state(''), tempPw = $state('');
-  let imp: any = $state(null), onboard = $state(false);   // «+ Сотрудник» — общая форма оформления (как из найма)
+  let imp: any = $state(null), onboard = $state(false), posNames = $state(false);   // «+ Сотрудник» — общая форма оформления (как из найма)
   let card: any = $state(null);   // карточка сотрудника как в мессенджере (имя, аватар, «Посмотреть профиль»)
   let deleteTarget: any = $state(null), confirmName = $state(''), deleting = $state(false), delError = $state('');
   let loading = $state(true), loadError: unknown = $state(null);
@@ -65,8 +68,8 @@
     { ru: 'Доступ к разделам', uz: 'Bo‘limlarga kirish', roles: ['hr', 'recruiter', 'accountant', 'editor', 'admin'] },
   ];
   let positions: { code: string; ru: string; uz: string }[] = $state([]);
-  // должность: выбор из списка ставит код и название; название можно уточнить вручную
-  function pickPosition(code: string) { const p = positions.find((x) => x.code === code); const was = positions.find((x) => x.code === edit.position_code); edit.position_code = code; if (p && (!edit.position || edit.position === was?.ru)) edit.position = p.ru; }
+  const names = $derived(countNames(users.filter((u) => u.active)));
+  const posIndex = $derived(positionIndex(names, positions));
   let action: null | 'transfer' | 'staff' | 'dismiss' | 'restore' = $state(null), af: any = $state({}), busy = $state(false);
   function act(a: typeof action) { action = a; af = {}; msg = ''; }
   async function runAct() {
@@ -141,12 +144,13 @@
   const mgrName = (id: number | null) => users.find((x) => x.id === id)?.name ?? '—';
 </script>
 
-<UsersTable {users} nodes={orgNodes} {place} manager={mgrName} {loading} error={loadError} retry={first} canManage={amAdmin} onopen={(u) => (card = u)} onact={rowAct}
+<UsersTable {users} nodes={orgNodes} {place} manager={mgrName} {loading} error={loadError} retry={first} canManage={amAdmin} pos={posIndex} onopen={(u) => (card = u)} onact={rowAct}
   tools={[{ label: t('Импорт из Excel', 'Exceldan import'), run: () => (imp = { dept: '', file: null, res: null, busy: false }) },
-    ...(amAdmin ? [{ label: t('Служебная запись…', 'Xizmat hisobi…'), run: () => open(null, true) }] : [])]}>
+    ...(amAdmin ? [{ label: t('Названия должностей…', 'Lavozim nomlari…'), run: () => (posNames = true) }, { label: t('Служебная запись…', 'Xizmat hisobi…'), run: () => open(null, true) }] : [])]}>
   {#snippet actions()}{#if amAdmin}<button class="btn grad" onclick={() => (onboard = true)}>+ {t('Сотрудник', 'Xodim')}</button>{/if}{/snippet}
 </UsersTable>
 
+{#if posNames}<PositionNames {users} catalog={positions} onclose={() => (posNames = false)} onchange={load} />{/if}
 {#if onboard}<Onboard onclose={() => (onboard = false)} ondone={load} />{/if}
 {#if card}<UserCard u={card} dept={place(card)} manager={mgrName(card.manager_id)} onclose={() => (card = null)} onedit={() => open(card)} />{/if}
 {#if deleteTarget}
@@ -192,8 +196,7 @@
         <label class="f">{t('Телефон', 'Telefon')}<input bind:value={edit.phone} /></label>
         <label class="f">{t('Дата рождения', 'Tug‘ilgan sana')}<input type="date" bind:value={edit.birthday} /></label>
         <label class="f">{t('Табельный №', 'Tabel raqami')}<input bind:value={edit.tab_number} /></label>
-        <label class="f">{t('Должность', 'Lavozim')}<select value={edit.position_code} onchange={(e) => pickPosition((e.currentTarget as HTMLSelectElement).value)}>{#each positions as p}<option value={p.code}>{uz ? p.uz : p.ru}</option>{/each}</select></label>
-        <label class="f">{t('Название должности', 'Lavozim nomi')}<input bind:value={edit.position} /></label>
+        <PositionField bind:name={edit.position} bind:code={edit.position_code} {names} catalog={positions} />
         <label class="f">{t('Язык', 'Til')}<select bind:value={edit.lang}><option value="ru">RU</option><option value="uz">UZ</option></select></label>
         <label class="f">{t('Смена с', 'Smena boshi')}<input type="time" bind:value={edit.shift_start} /></label>
         <label class="f">{t('Смена до', 'Smena oxiri')}<input type="time" bind:value={edit.shift_end} /></label>
