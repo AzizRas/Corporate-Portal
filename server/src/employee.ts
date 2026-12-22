@@ -12,6 +12,7 @@ import { schedulePolicy } from './modules/schedule.js';
 import { tzDate } from './settings.js';
 import { dropPanelCache } from './panel-cache.js';
 import { logEmployment, membershipChanged, placeUser, syncManager, syncUserDept } from './org-core.js';
+import { savePassport, type Passport } from './passport.js';
 import { startInternship, type InternshipResult } from './internship.js';
 import { notify } from './notify.js';
 
@@ -44,6 +45,7 @@ export type NewEmployee = {
   salary?: number | null;
   salary_note?: string;
   course_id?: number | null;
+  passport?: Passport;
 };
 
 export type CreateOpts = {
@@ -80,6 +82,7 @@ export async function insertEmployee(c: PoolClient, e: NewEmployee, o: CreateOpt
   for (const r of new Set(e.roles)) await c.query('INSERT INTO user_roles VALUES($1,$2) ON CONFLICT DO NOTHING', [id, r]);
   if (e.salary != null) await c.query('INSERT INTO employee_compensation(user_id,base_salary,effective_from,note,created_by) VALUES($1,$2,$3,$4,$5)', [id, e.salary, start, e.salary_note ?? '', o.by]);
   if (probEnd) await c.query('INSERT INTO probations(user_id,starts_on,ends_on) VALUES($1,$2,$3)', [id, start, probEnd]);
+  if (e.passport) await savePassport(c, id, e.passport, o.by);
   if (o.inTx) await o.inTx(c, id);
   return { id, password, start, probation_end: probEnd };
 }

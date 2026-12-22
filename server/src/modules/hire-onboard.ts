@@ -16,6 +16,7 @@ import { loginFrom, positionInfo, simplePassword } from './users.js';
 import { decide, decideAvailable } from '../ai-decide.js';
 import { internNode, supervisorGroups } from '../internship.js';
 import { createEmployee, dayOffTask, type NewEmployee } from '../employee.js';
+import { parsePassport, pinflTaken } from '../passport.js';
 
 const require = createRequire(import.meta.url);
 const fontDir = () => require.resolve('dejavu-fonts-ttf/package.json').replace(/package\.json$/, 'ttf/');
@@ -107,6 +108,9 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
     if (salary !== null && !(salary >= 0)) return err(reply, 400, 'invalid');
     if (probEnd && probEnd < start) return err(reply, 400, 'invalid');
     if ((await q('SELECT 1 FROM users WHERE lower(login)=$1', [login])).rows.length) return err(reply, 409, 'login_taken');
+    // паспорт вводят только HR и администратор: от рекрутера поле не принимается
+    const passport = hasRole(me, 'hr') ? parsePassport(b.passport) : null;
+    if (passport && 'error' in passport) return err(reply, 400, passport.error);
     const intern = b.employment === 'intern';
     // стажёр встаёт в группу супервайзера (тот и наставник); выбрали отдел — группа наименее загруженного супервайзера в нём
     const placeId = intern ? await internNode(node.id) : node.id;
@@ -116,7 +120,7 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
     const emp: NewEmployee = {
       login, password, name, position, position_code: code, node_id: placeId, employment: intern ? 'intern' : 'staff', roles,
       lang: b.lang, phone: String(b.phone ?? p.phone ?? '').slice(0, 40) || null, hired_at: start, birthday: isDay(b.birthday) ? b.birthday : p.birthday,
-      probation_end: probEnd, salary, salary_note: 'оффер', course_id: Number(b.course_id) || null,
+      probation_end: probEnd, salary, salary_note: 'оффер', course_id: Number(b.course_id) || null, passport: passport?.data,
     };
     let done: Awaited<ReturnType<typeof createEmployee>>;
     try {
@@ -147,6 +151,7 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
     } catch (e: any) {
       if (e.code === 'approval_required') return err(reply,409,'approval_required');
       if (e.code === 'already') return reply.code(409).send({ error: 'already' });
+      if (pinflTaken(e)) return err(reply, 409, 'pinfl_taken');
       if (e.code === '23505') return err(reply, 409, 'login_taken');
       throw e;
     }
@@ -194,6 +199,8 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
     const salary = b.salary === null || b.salary === '' || b.salary === undefined ? null : Number(b.salary);
     if (!name || !/^[a-z0-9_.-]{3,32}$/.test(login) || !node || (salary !== null && !(salary >= 0)) || (probEnd && probEnd < start)) return err(reply, 400, 'invalid');
     if ((await q('SELECT 1 FROM users WHERE lower(login)=$1', [login])).rows.length) return err(reply, 409, 'login_taken');
+    const passport = parsePassport(b.passport);
+    if ('error' in passport) return err(reply, 400, passport.error);
     const intern = b.employment === 'intern', position = String(b.position || POSITIONS[code].ru).slice(0, 120);
     const password = simplePassword();
     try {
@@ -202,13 +209,14 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
         // у админа роли выбираются в форме (как раньше, внизу); «Сотрудник» / «Новичок» — от типа (штат / стажёр)
         roles: Array.isArray(b.roles) ? [...new Set([intern ? 'newbie' : 'employee', ...b.roles.filter((r: string) => (ALL_ROLES as string[]).includes(r) && r !== 'employee' && r !== 'newbie')])]
           : onboardRoles(position, intern), lang: b.lang, phone: String(b.phone ?? '').slice(0, 40) || null, hired_at: start,
-        birthday: isDay(b.birthday) ? b.birthday : null, probation_end: probEnd, salary, course_id: Number(b.course_id) || null,
+        birthday: isDay(b.birthday) ? b.birthday : null, probation_end: probEnd, salary, course_id: Number(b.course_id) || null, passport: passport.data,
       }, { by: me.id, via: 'admin' });
       await audit(req, 'user_create', String(done.id), { via: 'onboard', salary: salary !== null });
       const url = baseUrl(req), m = done.internship;
       return { user_id: done.id, login, password, url, name, qr: await QRCode.toDataURL(url, { margin: 1, width: 200 }),
         mentor: m?.mentor ? { id: m.mentor_id, name: m.mentor, supervisor: m.supervisor } : null };
     } catch (e: any) {
+      if (pinflTaken(e)) return err(reply, 409, 'pinfl_taken');
       if (e.code === '23505') return err(reply, 409, 'login_taken');
       throw e;
     }

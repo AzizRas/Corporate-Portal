@@ -2,6 +2,8 @@
   import { api, ApiError } from '../lib/api';
   import { app } from '../lib/state.svelte';
   import Modal from '../components/Modal.svelte';
+  import PassportFields from '../components/PassportFields.svelte';
+  import { passportError } from '../lib/passport';
   import { roleLabel } from '../lib/w18n';
 
   // pipelineId нет — «Новый сотрудник» у админа: та же форма и тот же путь создания, только без вакансии
@@ -21,15 +23,18 @@
   let roles: string[] = $state([]);
   const toggleRole = (r: string) => (roles = roles.includes(r) ? roles.filter((x) => x !== r) : [...roles, r]);
   let meta: any = $state(null), f: any = $state(null), busy = $state(false), msg = $state(''), res: any = $state(null), noProb = $state(false);
+  let passport: Record<string, string | null> = $state({});
+  // паспорт вводят только HR и администратор (сервер от остальных поле не принимает)
+  const seesPassport = $derived(!!app.user?.roles.some((r) => r === 'admin' || r === 'hr'));
   $effect(() => {
     api.get(base).then((r) => { meta = r; f = { ...r.prefill }; }).catch(() => (msg = L.err));
   });
   async function submit(e: Event) {
     e.preventDefault(); busy = true; msg = '';
     try {
-      res = await api.post(base, { ...f, ...(pipelineId ? {} : { roles }), probation_end: noProb ? null : f.probation_end, salary: f.salary === '' ? null : f.salary, node_id: Number(f.node_id), course_id: f.course_id || null });
+      res = await api.post(base, { ...f, passport, ...(pipelineId ? {} : { roles }), probation_end: noProb ? null : f.probation_end, salary: f.salary === '' ? null : f.salary, node_id: Number(f.node_id), course_id: f.course_id || null });
       ondone?.();
-    } catch (x) { msg = x instanceof ApiError ? ({ already: L.already, login_taken: L.taken, invalid: L.invalid } as any)[x.code] ?? L.err : L.err; } finally { busy = false; }
+    } catch (x) { msg = x instanceof ApiError ? passportError(x.code, uz) ?? ({ already: L.already, login_taken: L.taken, invalid: L.invalid } as any)[x.code] ?? L.err : L.err; } finally { busy = false; }
   }
   // стажёра ведёт супервайзер: выбираем его группу; при смене «Штат» → «Стажёр» ставим группу наименее загруженного супервайзера
   const groups = $derived<any[]>(meta?.groups ?? []);
@@ -81,6 +86,10 @@
         <label class="f">{L.course}<select bind:value={f.course_id}><option value="">{L.none}</option>{#each meta.courses as c}<option value={c.id}>{uz ? c.title_uz || c.title_ru : c.title_ru}</option>{/each}</select></label>
       </div>
       <label class="chk"><input type="checkbox" bind:checked={noProb} /> {L.noProb}</label>
+      {#if seesPassport}
+        <div class="muted small">{uz ? 'Pasport maʼlumotlari' : 'Паспортные данные'}</div>
+        <div class="grid ob-grid"><PassportFields bind:p={passport} /></div>
+      {/if}
       {#if !pipelineId}
         <div class="muted small">{uz ? 'Rollar (bir nechta bo‘lishi mumkin) · «Xodim» / «Yangi xodim» — turiga qarab' : 'Роли (можно несколько) · «Сотрудник» / «Новичок» — по типу'}</div>
         {#each ROLE_GROUPS as g}

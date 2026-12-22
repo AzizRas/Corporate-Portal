@@ -7,6 +7,8 @@
   import UserCard from './UserCard.svelte';
   import { roleLabel, wt } from '../lib/w18n';
   import Onboard from '../hire/Onboard.svelte';
+  import PassportFields from '../components/PassportFields.svelte';
+  import { passportError } from '../lib/passport';
   const amAdmin = $derived(!!app.user?.roles.includes('admin'));
   const uz = $derived(app.lang === 'uz');
 
@@ -36,7 +38,16 @@
   const deptName = (id: number) => depts.find((d) => d.id === id)?.name_ru ?? '';
 
   const blank = () => ({ name: '', login: '', tab_number: '', position: '', position_code: 'op', dept_id: '', node_id: '', lang: 'ru', is_system: false, roles: ['employee'], active: true, shift_start: '09:00', shift_end: '18:00' });
-  function open(u: any | null, system = false) { isNew = !u; svc = u ? !!u.is_system : system; edit = u ? { ...u, roles: [...u.roles], shift_start: u.shift_start?.slice(0, 5), shift_end: u.shift_end?.slice(0, 5) } : system ? { name: '', login: '', lang: 'ru', is_system: true, roles: [] } : blank(); msg = ''; tempPw = ''; }
+  // паспорт грузится при открытии карточки; пока не загружен, поля не показываются и не сохраняются (чтобы не стереть пустыми)
+  let passport: Record<string, string | null> | null = $state(null), passportWas = '';
+  async function loadPassport(id: number) {
+    try {
+      const r = await api.get(`/api/admin/users/${id}/passport`);
+      if (edit?.id !== id) return;
+      passport = { number: '', pinfl: '', issued_on: '', expires_on: '', issued_by: '', ...r.passport }; passportWas = JSON.stringify(passport);
+    } catch { if (edit?.id === id) msg = t('Не удалось загрузить паспортные данные', 'Pasport maʼlumotlarini yuklab bo‘lmadi'); }
+  }
+  function open(u: any | null, system = false) { passport = null; isNew = !u; svc = u ? !!u.is_system : system; edit = u ? { ...u, roles: [...u.roles], shift_start: u.shift_start?.slice(0, 5), shift_end: u.shift_end?.slice(0, 5) } : system ? { name: '', login: '', lang: 'ru', is_system: true, roles: [] } : blank(); msg = ''; tempPw = ''; if (u && !u.is_system) loadPassport(u.id); }
   // служебная учётная запись — не сотрудник: только название, логин, язык и роли доступа; структуры, должности, смены и ролей сотрудника нет
   let svc = $state(false);   // фиксируется при открытии: галочка в карточке сотрудника не меняет форму на лету
   const SVC_ROLES = ['admin', 'editor', 'accountant', 'recruiter', 'hr'];
@@ -77,9 +88,13 @@
         : Object.fromEntries(['name', 'phone', 'birthday', 'tab_number', 'position', 'position_code', 'lang', 'shift_start', 'shift_end', 'roles'].map((k) => [k, rest[k] ?? null]).filter(([k, v]) => v !== null || !k.startsWith('shift')));
       if (!amAdmin) delete body.is_system;
       if (isNew) { const r = await api.post('/api/admin/users', body); tempPw = r.password; isNew = false; edit.id = r.id; edit.active = true; }
-      else { await api.patch(`/api/admin/users/${edit.id}`, body); edit = null; }
+      else {
+        // паспорт первым: при ошибке в нём карточка остаётся открытой и ничего не сохранено наполовину
+        if (!svc && passport && JSON.stringify(passport) !== passportWas) { await api.put(`/api/admin/users/${edit.id}/passport`, passport); passportWas = JSON.stringify(passport); }
+        await api.patch(`/api/admin/users/${edit.id}`, body); edit = null;
+      }
       await load();
-    } catch (e) { msg = e instanceof ApiError ? ({ exists: 'Такой логин или табельный уже есть', invalid: 'Проверьте введённые данные', invalid_login: 'Логин должен быть латиницей и содержать от 3 до 32 символов', invalid_name: 'Укажите ФИО', invalid_roles: 'Выберите роли из списка', invalid_shift: 'Укажите время начала и окончания смены', self_lock: 'Нельзя заблокировать себя или снять с себя роль администратора', forbidden_role: 'Роли администратора, HR и бухгалтерии и их учётные записи меняет только администратор', self: 'Свой пароль меняйте в профиле' } as any)[e.code] ?? e.code : 'Ошибка'; }
+    } catch (e) { msg = e instanceof ApiError ? passportError(e.code, uz) ?? ({ exists: 'Такой логин или табельный уже есть', invalid: 'Проверьте введённые данные', invalid_login: 'Логин должен быть латиницей и содержать от 3 до 32 символов', invalid_name: 'Укажите ФИО', invalid_roles: 'Выберите роли из списка', invalid_shift: 'Укажите время начала и окончания смены', self_lock: 'Нельзя заблокировать себя или снять с себя роль администратора', forbidden_role: 'Роли администратора, HR и бухгалтерии и их учётные записи меняет только администратор', self: 'Свой пароль меняйте в профиле' } as any)[e.code] ?? e.code : 'Ошибка'; }
   }
   async function remove(u: any) {
     if (deleting || !amAdmin || u.id === app.user?.id) return;
@@ -194,6 +209,11 @@
         <label class="f">{t('Смена с', 'Smena boshi')}<input type="time" bind:value={edit.shift_start} /></label>
         <label class="f">{t('Смена до', 'Smena oxiri')}<input type="time" bind:value={edit.shift_end} /></label>
       </div>
+
+      {#if passport}
+        <h3 class="uc-h">{t('Паспорт', 'Pasport')}</h3>
+        <div class="grid u-e5976ac"><PassportFields bind:p={passport} /></div>
+      {/if}
 
       <h3 class="uc-h">{t('Работа', 'Ish')}</h3>
       <dl class="uc-dl">
