@@ -27,7 +27,7 @@ export async function orgRoutes(app: FastifyInstance) {
 
   /** Может ли смотреть узел: админ — любой; остальные — свою ветку и свой узел. */
   const canOpenNode = (u: AuthUser, id: number) => isAdmin(u) || u.branch_nodes.includes(id) || u.node_id === id;
-  const uRow = async (id: number) => (await q('SELECT id,name,login,active,employment,node_id FROM users WHERE id=$1', [id])).rows[0];
+  const uRow = async (id: number) => (await q('SELECT id,name,login,active,employment,node_id,is_system FROM users WHERE id=$1', [id])).rows[0];
   /** Управлять человеком (история, отмена отпуска): админ или руководитель, у которого он в ветке. */
   const canHandle = async (u: AuthUser, targetId: number) => isAdmin(u) || (await teamIds(u)).includes(targetId);
   /** Отпуск или больничный оформляет руководитель сотрудника (у кого руководителей нет — админ, см. mayDecideFor); свой — и сам руководитель (с заместителем). */
@@ -421,6 +421,8 @@ export async function orgRoutes(app: FastifyInstance) {
     const id = Number((req.params as any).id), u = await uRow(id);
     if (!u) return reply.code(404).send({ error: 'not_found' });
     if (id === req.user!.id) return reply.code(400).send({ error: 'self_lock' });
+    // необратимо, поэтому только после увольнения (журнал, выходное интервью); служебная запись — не сотрудник, её удаляют сразу
+    if (u.active && !u.is_system) return reply.code(409).send({ error: 'not_dismissed' });
     const confirm = String((req.body as any)?.confirm_name ?? '').trim().toLowerCase();
     if (!confirm || confirm !== String(u.name).trim().toLowerCase()) return reply.code(422).send({ error: 'confirm_mismatch' });
     if ((await q(`SELECT 1 FROM user_roles WHERE user_id=$1 AND role='admin'`, [id])).rows.length) {

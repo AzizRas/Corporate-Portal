@@ -251,10 +251,15 @@ test('Увольнение: доступ закрыт сразу, сессии �
   // полное удаление: только админ и только с вводом имени
   const name = 'Нилуфар Х.';
   assert.equal((await send(hr, 'POST', `/api/org/users/${op4}/delete`, { confirm_name: name })).statusCode, 403, 'HR не удаляет');
+  const early = await send(adm, 'POST', `/api/org/users/${op4}/delete`, { confirm_name: name });
+  assert.deepEqual([early.statusCode, early.json().error], [409, 'not_dismissed'], 'работающего удалить нельзя — сначала увольнение');
+  assert.equal((await send(adm, 'POST', `/api/org/users/${op4}/dismiss`, { reason: 'тест' })).statusCode, 200);
   assert.equal((await send(adm, 'POST', `/api/org/users/${op4}/delete`, { confirm_name: 'не то' })).statusCode, 422);
   assert.equal((await send(adm, 'POST', `/api/org/users/${op4}/delete`, { confirm_name: name.toUpperCase() })).statusCode, 200);
   assert.equal((await pool.query(`SELECT count(*)::int n FROM users WHERE id=$1`, [op4])).rows[0].n, 0);
   assert.ok((await pool.query(`SELECT 1 FROM audit_log WHERE action='emp_delete' AND meta->>'login'='op4'`)).rows.length, 'удаление в журнале');
+  const bot = (await send(adm, 'POST', '/api/admin/users', { name: 'Бот удаления', login: 'bot.del', is_system: true, roles: [] })).json().id;
+  assert.equal((await send(adm, 'POST', `/api/org/users/${bot}/delete`, { confirm_name: 'Бот удаления' })).statusCode, 200, 'служебную запись — сразу');
 });
 
 test('Журнал структуры: изменения видны админу, HR и посторонним нет', async () => {
