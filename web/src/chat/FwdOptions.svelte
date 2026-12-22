@@ -51,7 +51,7 @@
   .fo-acts button { display: flex; align-items: center; gap: 18px; padding: 11px 24px; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
   .fo-acts button:hover { background: var(--card-2); }
   .fo-acts button :global(svg) { color: var(--muted); font-size: 18px; }
-  .fo-acts .danger, .fo-acts .danger :global(svg) { color: #ef4444; }
+  .fo-acts .danger, .fo-acts .danger :global(svg) { color: var(--bad); }
   .fo-note { margin: 0; padding: 12px 22px; font-size: 13px; color: var(--muted); background: color-mix(in srgb, var(--card-2) 60%, var(--card)); }
   .fo-foot { display: flex; justify-content: flex-end; gap: 6px; padding: 10px 14px; }
   .fo-b { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; padding: 8px 14px; border-radius: 8px; cursor: pointer; }

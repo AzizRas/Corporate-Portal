@@ -42,7 +42,7 @@
     background: var(--card);
     box-shadow: 0 18px 64px #0005;
   }
-  dialog::backdrop { background: #12121485; }
+  dialog::backdrop { background: #12112285; }
   .close { position: absolute; z-index: 1; top: 12px; right: 12px; }
   .close button { display: grid; place-items: center; min-width: 44px; min-height: 44px; padding: 0; color: var(--text); }
 </style>

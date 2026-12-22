@@ -19,6 +19,6 @@
 
 <svelte:window onkeydown={key} />
 
-<button class="nv" title="{wt('sr_open')} (Ctrl+K)" onclick={openSearch} onpointerenter={() => { if (!Panel) void preload(); }}><i><Icon name="search" /></i><span class="lbl">{wt('sr_open')}</span></button>
+<button class="nv" title="{wt('sr_open')} (Ctrl+K)" onclick={openSearch} onpointerenter={() => { if (!Panel) void preload(); }}><i><Icon name="search" /></i><span class="lbl">{wt('sr_open')}</span><kbd>Ctrl K</kbd></button>
 
 {#if Panel}<Panel />{/if}

@@ -39,7 +39,7 @@
 
 <style>
   .vp { display: flex; align-items: center; gap: 10px; min-width: 230px; max-width: 320px; padding: 2px 0; }
-  .vp-btn { flex: none; width: 42px; height: 42px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; display: grid; place-items: center; cursor: pointer; }
+  .vp-btn { flex: none; width: 42px; height: 42px; border-radius: 50%; border: 0; background: var(--accent); color: var(--grad-ink); display: grid; place-items: center; cursor: pointer; }
   .vp-btn svg { width: 20px; height: 20px; fill: currentColor; }
   .vp-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .vp-wave { display: flex; align-items: center; gap: 2px; height: 26px; padding: 0; border: 0; background: none; cursor: pointer; width: 100%; }
@@ -47,5 +47,5 @@
   .vp-wave i.on { background: var(--accent); }
   .vp-meta { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); min-height: 16px; }
   .vp-rate { border: 0; border-radius: 6px; padding: 0 5px; font: inherit; font-weight: 700; font-size: 11px; background: color-mix(in srgb, var(--text) 10%, transparent); color: inherit; cursor: pointer; }
-  .vp-rate.on { background: var(--accent); color: #fff; }
+  .vp-rate.on { background: var(--accent); color: var(--grad-ink); }
 </style>

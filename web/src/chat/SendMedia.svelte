@@ -91,7 +91,7 @@
   .sm-x.flat { position: static; background: none; color: var(--muted); }
   .sm-file { display: flex; align-items: center; gap: 12px; padding: 4px 0; }
   .sm-file img, .sm-fic { width: 48px; height: 48px; border-radius: 10px; object-fit: cover; flex: none; }
-  .sm-fic { display: grid; place-items: center; background: var(--accent); color: #fff; font-size: 20px; }
+  .sm-fic { display: grid; place-items: center; background: var(--accent); color: var(--grad-ink); font-size: 20px; }
   .sm-fn { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .sm-fn b { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sm-fn small { color: var(--muted); font-size: 12.5px; }

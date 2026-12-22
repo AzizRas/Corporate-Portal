@@ -71,7 +71,7 @@
   .rm-grid img, .rm-grid video { width: 100%; height: 100%; object-fit: cover; display: block; aspect-ratio: 1; background: #000; }
   .rm-item { display: flex; align-items: center; gap: 12px; padding: 8px 6px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0; }
   .rm-item:hover { background: var(--card-2); }
-  .rm-lic { width: 40px; height: 40px; flex: none; border-radius: 10px; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 18px; }
+  .rm-lic { width: 40px; height: 40px; flex: none; border-radius: 10px; background: var(--accent); color: var(--grad-ink); display: grid; place-items: center; font-size: 18px; }
   .rm-t { display: flex; flex-direction: column; min-width: 0; }
   .rm-t b, .rm-t small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .rm-t b { font-size: 14px; } .rm-t small { font-size: 12.5px; color: var(--muted); }

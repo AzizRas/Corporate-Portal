@@ -137,8 +137,8 @@
   .wl-b { border: 1px solid var(--border); background: var(--chip); color: var(--text); padding: 9px 14px; border-radius: 999px; font-weight: 700; font-size: 13px; cursor: pointer; }
   .wl-b:hover { filter: brightness(1.08); }
   .wl-b.primary { background: #e7e0ff; color: #2b1f5c; border-color: transparent; }
-  :global(:root[data-theme='light']) .wl-b.primary { background: var(--grad); color: #fff; }
-  .wl-b.grad { background: var(--grad); color: #fff; border-color: transparent; flex: 1 1 100%; padding: 11px 14px; }
+  :global(:root[data-theme='light']) .wl-b.primary { background: var(--grad); color: var(--grad-ink); }
+  .wl-b.grad { background: var(--grad); color: var(--grad-ink); border-color: transparent; flex: 1 1 100%; padding: 11px 14px; }
   .wl-b.link { background: transparent; border-color: transparent; color: var(--muted); font-weight: 600; }
   @keyframes wl-in { from { transform: translateY(24px) scale(.96); opacity: 0; } to { transform: none; opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .wl { animation: none; } .wl-bar i { transition: none; } }

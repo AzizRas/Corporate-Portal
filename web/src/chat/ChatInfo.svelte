@@ -380,7 +380,7 @@
   .ci-acts { display: flex; justify-content: center; gap: 8px; }
   .ci-act { flex: 1; max-width: 110px; display: grid; justify-items: center; gap: 4px; padding: 10px 6px; border: 0; border-radius: 12px; background: var(--card-2); color: var(--accent-ink, var(--accent)); font: inherit; cursor: pointer; text-decoration: none; }
   .ci-act:hover { background: color-mix(in srgb, var(--accent) 12%, var(--card-2)); text-decoration: none; }
-  .ci-act.danger { color: #ef4444; }
+  .ci-act.danger { color: var(--bad); }
   .ci-act small { font-size: 12px; font-weight: 600; }
   .ci-act :global(svg), .ci-row :global(svg) { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
   .ci-rows, .ci-sec { display: flex; flex-direction: column; background: var(--card-2); border-radius: 12px; padding: 4px; }
@@ -388,7 +388,7 @@
   .ci-row > :global(svg) { color: var(--muted); }
   .ci-row.link { cursor: pointer; }
   .ci-row.link:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
-  .ci-row.danger, .ci-row.danger > :global(svg) { color: #ef4444; }
+  .ci-row.danger, .ci-row.danger > :global(svg) { color: var(--bad); }
   .ci-row.on { background: color-mix(in srgb, var(--accent) 14%, transparent); }
   .ci-row > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .ci-row b::first-letter { text-transform: uppercase; }
@@ -406,7 +406,7 @@
   .ci-pop { position: absolute; right: 8px; top: 100%; z-index: 5; min-width: 200px; padding: 6px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 30px rgba(0,0,0,.35); display: flex; flex-direction: column; }
   .ci-pop button { border: 0; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; padding: 8px 10px; border-radius: 7px; cursor: pointer; }
   .ci-pop button:hover { background: var(--card-2); }
-  .ci-pop button.danger { color: #ef4444; }
+  .ci-pop button.danger { color: var(--bad); }
   .ci-memhead { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
   .ci-memhead b { flex: none; font-size: 14px; }
   .ci-memhead input { flex: 1; min-width: 0; font-size: 13px; }
@@ -429,13 +429,13 @@
   .ci-addrow, .ci-addrow > :global(svg) { color: var(--accent-ink, var(--accent)) !important; }
   .ci-save { color: var(--accent-ink, var(--accent)); }
   .ci-save:disabled { opacity: .35; }
-  .ci-link { align-self: flex-start; border: 0; background: none; color: #ef4444; font: inherit; font-size: 13px; cursor: pointer; padding: 0; }
+  .ci-link { align-self: flex-start; border: 0; background: none; color: var(--bad); font: inherit; font-size: 13px; cursor: pointer; padding: 0; }
   .ci-sw { appearance: none; width: 38px; height: 22px; border-radius: 11px; background: color-mix(in srgb, var(--muted) 45%, transparent); position: relative; cursor: pointer; flex: none; transition: background .15s; }
   .ci-sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
   .ci-sw:checked { background: var(--accent); }
   .ci-sw:checked::after { transform: translateX(16px); }
   .ci-pick { max-height: 360px; overflow-y: auto; }
   .ci-ck { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--muted); display: grid; place-items: center; flex: none; }
-  .ci-row.on .ci-ck { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .ci-row.on .ci-ck { background: var(--accent); border-color: var(--accent); color: var(--grad-ink); }
   .ci-ck :global(svg) { width: 14px !important; height: 14px !important; stroke-width: 3 !important; }
 </style>

@@ -205,7 +205,7 @@
   .tp-sp { width: 34px; flex: none; }
   .tp-bub { position: relative; min-width: 0; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 6px 12px 5px; }
   .tp-c.last:not(.me) .tp-bub { border-bottom-left-radius: 4px; }
-  .tp-c.me .tp-bub { background: linear-gradient(165deg, color-mix(in srgb, var(--accent) 34%, var(--card)), color-mix(in srgb, #7c5cff 34%, var(--card))) fixed; border-color: transparent; }
+  .tp-c.me .tp-bub { --text: var(--chat-mine-ink); --muted: var(--chat-mine-muted); background: var(--chat-mine); color: var(--chat-mine-ink); border-color: transparent; }
   .tp-c.me.last .tp-bub { border-bottom-right-radius: 4px; }
   .tp-who { font-size: 13px; }
   .tp-who b { color: var(--accent-ink, var(--accent)); }
@@ -213,7 +213,7 @@
   .tp-t { float: right; display: inline-flex; align-items: center; gap: 3px; margin: 6px 0 -4px 10px; font-size: 11px; color: var(--muted); }
   .tp-tick { letter-spacing: -3px; padding-right: 3px; font-weight: 700; }
   .tp-tick.seen { color: #7cc5ff; }
-  :global([data-theme='light']) .tp-tick.seen { color: #2fb344; }
+  :global([data-theme='light']) .tp-tick.seen { color: var(--chat-seen); }
   .tp-av { border: 0; padding: 0; background: none; border-radius: 50%; cursor: pointer; flex: none; display: grid; }
   .tp-name { border: 0; padding: 0; background: none; font: inherit; font-weight: 700; color: var(--accent-ink, var(--accent)); cursor: pointer; }
   .tp-name:hover { text-decoration: underline; }
@@ -223,7 +223,7 @@
   .tp-img { display: block; margin: 4px 0; } .tp-img img { display: block; max-width: 100%; max-height: 320px; border-radius: 10px; }
   .tp-video { display: block; max-width: 100%; max-height: 320px; border-radius: 10px; margin: 4px 0; }
   .tp-doc { display: flex; align-items: center; gap: 10px; margin: 4px 0; color: inherit; text-decoration: none; font-size: 13.5px; }
-  .tp-doc-ic { width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 18px; flex: none; }
+  .tp-doc-ic { width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--grad-ink); display: grid; place-items: center; font-size: 18px; flex: none; }
   .tp-quote { text-align: left; border-top: 0; border-right: 0; border-bottom: 0; font-family: inherit; color: inherit; cursor: pointer; display: flex; flex-direction: column; font-size: 12.5px; border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 4px; padding: 2px 8px; margin: 2px 0 4px; max-width: 320px; }
   .tp-quote b { color: var(--accent-ink, var(--accent)); }
   .tp-quote span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -249,7 +249,7 @@
   .tp-emo :global(.ep) { right: 0; left: auto; bottom: 48px; }
   .tp-cancel { width: auto; padding: 0 12px; border-radius: 10px; font-size: 14px; color: var(--accent); margin-left: auto; }
   .tp-rec { display: flex; align-items: center; gap: 8px; height: 42px; padding-left: 8px; font-variant-numeric: tabular-nums; }
-  .tp-rec i { width: 10px; height: 10px; border-radius: 50%; background: #e5484d; animation: tp-blink 1s infinite; }
+  .tp-rec i { width: 10px; height: 10px; border-radius: 50%; background: var(--bad); animation: tp-blink 1s infinite; }
   @keyframes tp-blink { 50% { opacity: .3; } }
   .tp-prog { height: 3px; background: var(--card-2); } .tp-prog i { display: block; height: 100%; background: var(--accent); transition: width .2s; }
   .tp-send { width: 42px; height: 42px; border: 0; border-radius: 50%; background: none; color: var(--accent); display: grid; place-items: center; cursor: pointer; font-size: 20px; }
@@ -258,5 +258,5 @@
   .tp-menu { position: fixed; z-index: 61; min-width: 180px; padding: 6px; border-radius: 12px; background: var(--card); border: 1px solid var(--border); box-shadow: 0 12px 30px rgba(0,0,0,.35); display: flex; flex-direction: column; }
   .tp-menu button { display: flex; gap: 12px; align-items: center; padding: 8px 12px; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; border-radius: 8px; cursor: pointer; text-align: left; }
   .tp-menu button:hover { background: var(--card-2); }
-  .tp-menu .danger { color: #ef4444; }
+  .tp-menu .danger { color: var(--bad); }
 </style>

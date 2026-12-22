@@ -2,12 +2,13 @@
   import type { Snippet } from 'svelte';
   import { onMount } from 'svelte';
   import { api } from '../lib/api';
-  import { app, logout, go, can } from '../lib/state.svelte';
+  import { app, logout, go, can, toggleTheme } from '../lib/state.svelte';
   import { st } from '../lib/s18n';
+  import { t } from '../lib/i18n';
   import { wt } from '../lib/w18n';
   import { enhanceTables } from '../lib/table-cards';
   import { notif, startNotify } from '../lib/notify.svelte';
-  import { activeItem, landing, navHubs, adminHubs, adminHome, canManage, hubLabel, mobileTabDefs, ADMIN_SHARED } from '../lib/nav';
+  import { ITEMS, activeItem, landing, navHubs, adminHubs, adminHome, canManage, hubLabel, mobileTabDefs, ADMIN_SHARED } from '../lib/nav';
   import { hubOfActive, activeTab } from '../lib/nav-core';
   import HubTabs from './HubTabs.svelte';
   import Search, { openSearch } from './Search.svelte';
@@ -16,6 +17,7 @@
   import Icon from './Icon.svelte';
   import LangSwitch from './LangSwitch.svelte';
   import Avatar from './Avatar.svelte';
+  import Logo from './Logo.svelte';
   import NotifyBell from './NotifyBell.svelte';
   import CheckIn from './CheckIn.svelte';
 
@@ -76,6 +78,8 @@
   const hubs = $derived(adminMode ? adminHubs() : navHubs());
   const active = $derived(activeItem(app.route));
   const curHub = $derived(hubOfActive(hubs, active));
+  const curItem = $derived(ITEMS.find((i) => i.id === active));   // последняя «крошка» верхней панели
+  const dark = $derived(app.theme === 'dark' || (app.theme === 'system' && document.documentElement.dataset.theme === 'dark'));
   const hubBadge = (h: { items: { badge?: number }[] }) => h.items.reduce((n, i) => n + (i.badge ?? 0), 0);
   const manageHref = $derived(adminHome());
   const onProfile = $derived(active === 'profile' || active === 'settings');
@@ -88,18 +92,14 @@
 <div class="shell" class:app--admin={adminMode}>
   <aside class="side" class:collapsed>
     <div class="side-top">
-      <div class="logo"><i></i><span class="lbl">Qadam</span></div>
-      <div class="side-btns">
-        <a class="side-help" href="#/help" data-tour="help" aria-label={wt('ut_help')} title={wt('ut_help')}><Icon name="help" /></a>
-        <button class="collapse" onclick={toggle} aria-label={collapsed ? st('n_expand') : st('n_collapse')} title={collapsed ? st('n_expand') : st('n_collapse')}>
-          <svg viewBox="0 0 24 24" style:transform="rotate({collapsed ? 0 : 180}deg)"><path d="M9 6l6 6-6 6" /></svg>
-        </button>
-      </div>
+      <div class="logo"><Logo /><span class="lbl">Qadam</span></div>
+      <button class="collapse" onclick={toggle} aria-label={collapsed ? st('n_expand') : st('n_collapse')} title={collapsed ? st('n_expand') : st('n_collapse')}>
+        <svg viewBox="0 0 24 24" style:transform="rotate({collapsed ? 0 : 180}deg)"><path d="M9 6l6 6-6 6" /></svg>
+      </button>
     </div>
     {#if adminMode}
       <a class="nv am-back" href="#/home" title={collapsed ? wt('am_back') : undefined}><i><Icon name="back" /></i><span class="lbl">{wt('am_back')}</span></a>
     {/if}
-    <div class="side-tools"><span class="tr-wrap" data-tour="search"><Search /></span><span class="tr-wrap" data-tour="bell"><NotifyBell row /></span></div>
     <nav class="nvs" aria-label="menu">
       <!-- в обычном режиме 7 разделов, в режиме «Управление» — его группы; внутри раздела вкладки наверху страницы -->
       {#each hubs as h (h.id)}
@@ -121,18 +121,31 @@
           <div class="muted xs clip1">{wt('ut_profile_settings')}</div>
         </div>
       </a>
-      <a class="nv" class:on={active === 'help'} href="#/help" title={collapsed ? wt('ut_help') : undefined}><i><Icon name="help" /></i><span class="lbl">{wt('ut_help')}</span></a>
+      <a class="nv" class:on={active === 'help'} href="#/help" data-tour="help" aria-label={wt('ut_help')} title={collapsed ? wt('ut_help') : undefined}><i><Icon name="help" /></i><span class="lbl">{wt('ut_help')}</span></a>
       <!-- «Выйти» и язык интерфейса в одном ряду: RU | UZ переключается прямо здесь -->
       <div class="nv-row"><button class="nv" onclick={logout} title={wt('ut_logout')}><i><Icon name="logout" /></i><span class="lbl">{wt('ut_logout')}</span></button><LangSwitch compact={collapsed} /></div>
     </div>
   </aside>
 
+  <div class="shell-col">
+  <!-- верхняя панель компьютера; на телефоне вместо неё .topbar -->
+  <header class="hdr">
+    <div class="crumb">
+      {#if curHub && curItem && hubLabel(curHub.id) !== curItem.label()}<a href={'#' + curHub.items[0].href}>{hubLabel(curHub.id)}</a><Icon name="chev" /><b>{curItem.label()}</b>
+      {:else}<b>{curHub ? hubLabel(curHub.id) : (curItem?.label() ?? '')}</b>{/if}
+    </div>
+    <div class="hdr-tools">
+      <span class="tr-wrap" data-tour="search"><Search /></span>
+      <span class="tr-wrap" data-tour="bell"><NotifyBell /></span>
+      <button class="tb-btn" aria-label={t('profile_theme')} title={t('profile_theme')} onclick={toggleTheme}><Icon name={dark ? 'sun' : 'moon'} /></button>
+    </div>
+  </header>
   <main class="main">
     <div class="topbar">
       {#if adminMode}
         <a class="am-back-m" href="#/home">{wt('am_back')}</a>
       {:else}
-        <div class="logo sm"><i></i>Qadam</div>
+        <div class="logo sm"><Logo />Qadam</div>
       {/if}
       <div class="row">
         <button class="tb-btn" data-tour="search" aria-label={wt('sr_open')} title="{wt('sr_open')} (Ctrl+K)" onclick={openSearch}><Icon name="search" /></button>
@@ -146,6 +159,7 @@
     {#if curHub && key !== 'chat' && app.route.split('?')[0] !== '/team/hire'}<HubTabs items={curHub.items} active={active ?? undefined} title={hubLabel(curHub.id)} sub={curHub.id.startsWith('m_') ? '' : wt('hs_' + curHub.id)} />{/if}
     {@render children()}
   </main>
+  </div>
 
   <nav class="tabbar" class:n3={tabs.length === 3} class:n4={tabs.length === 4} class:n2={tabs.length <= 2} aria-label="menu">
     {#each tabs as tb (tb.id)}

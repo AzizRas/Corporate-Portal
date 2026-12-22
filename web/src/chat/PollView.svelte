@@ -60,8 +60,8 @@
   .pv-tick { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); flex: none; mask: radial-gradient(circle, #000 60%, transparent 62%); }
   .pv-bar { position: absolute; left: 50px; right: 2px; bottom: 3px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text) 8%, transparent); }
   .pv-bar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
-  .pv-o.right .pv-bar i, .pv-o.right .pv-tick { background: #22c55e; }
-  .pv-o.wrong .pv-bar i, .pv-o.wrong .pv-tick { background: #ef4444; }
+  .pv-o.right .pv-bar i, .pv-o.right .pv-tick { background: var(--good); }
+  .pv-o.wrong .pv-bar i, .pv-o.wrong .pv-tick { background: var(--bad); }
   .pv-foot { display: flex; align-items: center; gap: 12px; font-size: 12.5px; color: var(--muted); flex-wrap: wrap; }
   .pv-link { border: 0; background: none; padding: 0; color: var(--accent-ink, var(--accent)); font: inherit; font-weight: 600; cursor: pointer; }
   .pv-link:disabled { opacity: .5; cursor: default; }

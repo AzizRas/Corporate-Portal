@@ -48,7 +48,7 @@
   h4 { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); font-weight: 600; }
   .pc-opt { display: flex; align-items: center; gap: 8px; }
   .pc-opt input:not([type=radio]) { flex: 1; min-width: 0; }
-  .pc-opt input[type=radio] { width: 18px; height: 18px; accent-color: #22c55e; }
+  .pc-opt input[type=radio] { width: 18px; height: 18px; accent-color: var(--good); }
   .pc-chk { display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; }
   .pc-chk input { width: 17px; height: 17px; accent-color: var(--accent); }
   .pc-hint { margin: 0; font-size: 12.5px; color: var(--muted); }

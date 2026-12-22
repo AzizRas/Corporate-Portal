@@ -8,7 +8,6 @@
   import { portal } from '../lib/portal';
   import Icon from './Icon.svelte';
 
-  let { row = false }: { row?: boolean } = $props();
   let open = $state(false), btn: HTMLButtonElement | undefined = $state(), pos = $state('');
   const total = $derived(notif.unread + notif.chat_total);
   const kindIcon = (k: string) => ({ news: 'news', mention: 'chat', reply: 'chat', dayoff: 'schedule', training: 'training', test: 'tests', task: 'tests' } as Record<string, string>)[k] ?? 'bell';
@@ -39,17 +38,10 @@
 
 <svelte:window onresize={() => open && place()} onkeydown={(e) => open && e.key === 'Escape' && (open = false)} />
 
-{#if row}
-  <button class="nv bellrow" bind:this={btn} title={st('nt_title')} aria-expanded={open} onclick={toggle}>
-    <i><Icon name="bell" /></i><span class="lbl">{st('nt_title')}</span>
-    {#if total}<em>{total > 99 ? '99+' : total}</em>{/if}
-  </button>
-{:else}
-  <button class="bell" bind:this={btn} aria-label={st('nt_title')} aria-expanded={open} onclick={toggle}>
-    <i><Icon name="bell" /></i>
-    {#if total}<b use:bump={{ k: 'bell', v: total }}>{total > 99 ? '99+' : total}</b>{/if}
-  </button>
-{/if}
+<button class="bell" bind:this={btn} aria-label={st('nt_title')} aria-expanded={open} onclick={toggle}>
+  <i><Icon name="bell" /></i>
+  {#if total}<b use:bump={{ k: 'bell', v: total }}>{total > 99 ? '99+' : total}</b>{/if}
+</button>
 
 {#if open}
   <div use:portal class="np-layer">
@@ -93,10 +85,11 @@
 {/if}
 
 <style>
-  .bell { position: relative; border: 1px solid var(--border); background: var(--card); width: 44px; height: 44px; border-radius: 50%; cursor: pointer; display: grid; place-items: center; color: var(--text); flex: none; }
+  .bell { position: relative; border: 0; background: none; width: 42px; height: 42px; padding: 0; border-radius: 10px; cursor: pointer; display: grid; place-items: center; color: var(--text); flex: none; }
   .bell i { display: block; width: 22px; height: 22px; }
   .bell :global(svg) { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  .bell b { position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--grad); color: #fff; font-size: 11px; display: grid; place-items: center; }
+  .bell:hover { background: var(--card-2); }
+  .bell b { position: absolute; top: 0; right: -2px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--grad); color: var(--grad-ink); font-size: 11px; display: grid; place-items: center; }
   /* отдельный слой поверх всего интерфейса */
   :global(.np-layer) { position: fixed; inset: 0; z-index: 2000; }
   :global(.np-back) { position: absolute; inset: 0; background: rgba(0, 0, 0, .25); }

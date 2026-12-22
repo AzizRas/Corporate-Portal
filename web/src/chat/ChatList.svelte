@@ -591,7 +591,7 @@
   .cl-search:focus-within { border-color: var(--accent); background: var(--card); }
   .cl-search input { flex: 1; min-width: 0; border: 0; background: none; padding: 0; height: 100%; color: var(--text); font: inherit; font-size: 14px; outline: none; box-shadow: none; }
   .cl-clear { border: 0; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; padding: 2px; }
-  .cl-new { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; font-size: 22px; line-height: 1; cursor: pointer; }
+  .cl-new { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--accent); color: var(--grad-ink); font-size: 22px; line-height: 1; cursor: pointer; }
   /* открыли поиск, как в Telegram: поле плавно растягивается на всю ширину, кнопка «+» сжимается и уходит,
      под полем выезжают вкладки поиска, список сменяется результатами (motion.css: cl-swap) */
   .cl-search { transition: border-color var(--dur-2) var(--ease-out), background-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
@@ -608,9 +608,9 @@
   h4 { margin: 10px 10px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
   .cl-row { display: flex; align-items: center; gap: 12px; padding: 7px 10px; border-radius: 12px; color: var(--text); text-decoration: none; border: 0; background: none; font: inherit; text-align: left; width: 100%; cursor: pointer; }
   .cl-row:hover { background: var(--card-2); text-decoration: none; }
-  .cl-row.on { background: var(--accent); color: #fff; }
+  .cl-row.on { background: var(--accent); color: var(--grad-ink); }
   .cl-row.on .cl-pv, .cl-row.on time, .cl-row.on .cl-who, .cl-row.on .cl-mute, .cl-row.on .cl-draft { color: inherit; opacity: .9; }
-  .cl-row.on .cl-n, .cl-row.on .cl-at { background: #fff; color: var(--accent); }
+  .cl-row.on .cl-n, .cl-row.on .cl-at { background: var(--grad-ink); color: var(--accent); }
   .cl-mhead { display: flex; align-items: center; justify-content: space-between; padding-right: 8px; }
   .cl-dbtn { border: 0; background: none; color: var(--muted); font-size: 17px; cursor: pointer; padding: 4px 6px; border-radius: 8px; }
   .cl-dbtn.on, .cl-dbtn:hover { color: var(--accent); background: var(--card-2); }
@@ -633,11 +633,11 @@
   .cl.compact .cl-scroll { overflow-x: hidden; padding: 0 4px 8px; }
   .cl.compact .cl-archmini { justify-content: center; padding: 8px 0; }
   .cl.compact .cl-archmini > span, .cl.compact .cl-archmini > em { display: none; }
-  .cl-cn { position: absolute; right: -4px; bottom: -2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; font-style: normal; font-weight: 700; display: grid; place-items: center; border: 2px solid var(--card); }
+  .cl-cn { position: absolute; right: -4px; bottom: -2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--grad-ink); font-size: 11px; font-style: normal; font-weight: 700; display: grid; place-items: center; border: 2px solid var(--card); }
   .cl-cn.quiet { background: var(--muted); }
   .cl-dot { min-width: 12px !important; width: 12px; height: 12px; padding: 0 !important; }
   .cl-leftrow { cursor: default; }
-  .cl-menu button.danger { color: #ef4444; }
+  .cl-menu button.danger { color: var(--bad); }
   .cl-ava { flex: none; width: 46px; height: 46px; display: grid; place-items: center; }
   .cl-ph { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 16px; background: linear-gradient(160deg, hsl(var(--h, 210) 70% 62%), hsl(var(--h, 210) 60% 48%)); }
   .cl-ph.chan { background: var(--grad); font-size: 20px; }
@@ -649,22 +649,22 @@
   .cl-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14.5px; }
   .cl-mute { color: var(--muted); display: inline-grid; }
   .cl-tick { display: inline-grid; flex: none; margin-left: 4px; font-size: 14px; color: var(--muted); }
-  .cl-tick.seen { color: #3b9ce8; }
+  .cl-tick.seen { color: var(--chat-seen); }
   .cl-row.on .cl-tick, .cl-row.on .cl-tick.seen { color: inherit; }
   time { flex: none; font-size: 12px; color: var(--muted); }
   .cl-pv { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; color: var(--muted); }
   .cl-who { color: var(--text); }
-  .cl-draft { color: #e5484d; }
+  .cl-draft { color: var(--bad); }
   .cl-ava { position: relative; }
-  .cl-online { position: absolute; right: 1px; bottom: 1px; width: 13px; height: 13px; border-radius: 50%; background: #3ccf5a; border: 2.5px solid var(--card); box-sizing: border-box; }
-  .cl-row.on .cl-online { border-color: var(--accent, #2bcbe6); }
-  .cl-typing { color: var(--accent, #2bcbe6); }
+  .cl-online { position: absolute; right: 1px; bottom: 1px; width: 13px; height: 13px; border-radius: 50%; background: var(--good); border: 2.5px solid var(--card); box-sizing: border-box; }
+  .cl-row.on .cl-online { border-color: var(--accent); }
+  .cl-typing { color: var(--accent); }
   .cl-row.on .cl-typing { color: inherit; }
   .cl-tdots { display: inline-flex; gap: 2px; margin-left: 3px; vertical-align: middle; }
   .cl-tdots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: cl-td 1.2s infinite ease-in-out; }
   .cl-tdots i:nth-child(2) { animation-delay: .2s; } .cl-tdots i:nth-child(3) { animation-delay: .4s; }
   @keyframes cl-td { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
-  em { flex: none; font-style: normal; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--accent); color: #fff; }
+  em { flex: none; font-style: normal; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--accent); color: var(--grad-ink); }
   em.quiet { background: color-mix(in srgb, var(--muted) 70%, transparent); }
   .cl-at { padding: 0; width: 22px; }
   .cl-arch { display: flex; align-items: center; gap: 12px; padding: 7px 10px; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; border-radius: 12px; margin-top: 6px; }
@@ -680,7 +680,7 @@
   .cl-folders button.on { color: var(--accent-ink, var(--accent)); border-radius: 10px 10px 0 0; }
   .cl-folders button:hover { background: var(--card-2); }
   .cl-folders em { min-width: 18px; height: 18px; font-size: 11px; padding: 0 5px; }
-  .cl-folders em.fb { display: inline-grid; place-items: center; border-radius: 9px; background: var(--accent); color: #fff; font-style: normal; font-weight: 700; }
+  .cl-folders em.fb { display: inline-grid; place-items: center; border-radius: 9px; background: var(--accent); color: var(--grad-ink); font-style: normal; font-weight: 700; }
   .cl-folders em.fb.quiet { background: color-mix(in srgb, var(--muted) 70%, var(--card)); }
   .cl-archhead { display: flex; align-items: center; gap: 8px; padding: 2px 10px 8px; border-bottom: 1px solid var(--border); font-size: 15px; }
   .cl-farr-b { border: 0; background: none; color: var(--text); cursor: pointer; padding: 6px; border-radius: 8px; display: grid; place-items: center; font-size: 16px; }
@@ -696,7 +696,7 @@
   .cl-fedit:hover { background: var(--card-2); color: var(--text); }
   .cl-pin { color: var(--muted); display: inline-grid; transform: rotate(45deg); }
   .cl-row.on .cl-pin { color: inherit; }
-  .cl-err { margin: 0 10px 6px; font-size: 12.5px; color: #e5484d; }
+  .cl-err { margin: 0 10px 6px; font-size: 12.5px; color: var(--bad); }
   .cl-menu-back { position: fixed; inset: 0; z-index: 70; }
   .cl-menu { position: fixed; z-index: 71; min-width: 220px; padding: 6px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 14px 40px rgba(0,0,0,.35); display: flex; flex-direction: column; }
   .cl-menu button { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
@@ -728,6 +728,6 @@
   .cl-mgrid button { position: relative; padding: 0; border: 0; background: var(--card-2); aspect-ratio: 1; cursor: pointer; overflow: hidden; }
   .cl-mgrid img, .cl-mgrid video { width: 100%; height: 100%; object-fit: cover; display: block; }
   .cl-play { position: absolute; left: 6px; bottom: 6px; color: #fff; font-size: 14px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
-  .cl-mic { width: 46px; height: 46px; border-radius: 12px; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 20px; }
+  .cl-mic { width: 46px; height: 46px; border-radius: 12px; background: var(--accent); color: var(--grad-ink); display: grid; place-items: center; font-size: 20px; }
   .cl-empty { color: var(--muted); text-align: center; margin: 24px 8px; font-size: 13px; }
 </style>
