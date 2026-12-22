@@ -130,6 +130,7 @@
       const code = error instanceof ApiError ? error.code : '';
       delError = code === 'confirm_mismatch' || code === 'not_found' ? t('Учётная запись изменилась. Обновите список.', 'Hisob ma’lumotlari o‘zgargan. Ro‘yxatni yangilang.')
         : code === 'not_dismissed' ? t('Сначала увольте сотрудника: удалить можно только уволенного.', 'Avval xodimni bo‘shating: faqat bo‘shatilgan xodimni o‘chirish mumkin.')
+        : code === 'pending_approvals' ? t('Кандидаты ждут решения этого человека. Сначала закройте их в разделе «Подбор», затем удалите запись.', 'Nomzodlar shu odamning qarorini kutmoqda. Avval ularni «Tanlov» bo‘limida yakunlang, so‘ng hisobni o‘chiring.')
         : code === 'last_admin' || code === 'self_lock' ? t('Эту учётную запись администратора удалить нельзя.', 'Bu administrator hisobini o‘chirib bo‘lmaydi.')
         : t('Не удалось удалить учётную запись.', 'Hisobni o‘chirib bo‘lmadi.');
     } finally { deleting = false; }
@@ -171,7 +172,7 @@
   <Modal onclose={() => { if (!deleting) deleteTarget = null; }}>
     <form class="stack" onsubmit={remove}>
       <h2>{t('Удалить навсегда', 'Butunlay o‘chirish')}</h2>
-      <p>{t('Учётная запись и история сотрудника будут удалены без возможности восстановления.', 'Hisob va xodim tarixi qaytarib bo‘lmaydigan tarzda o‘chiriladi.')}</p>
+      <p>{t('Учётная запись, история сотрудника, его публикации и сообщения в чатах будут удалены без возможности восстановления. Кандидаты и история найма останутся.', 'Hisob, xodim tarixi, uning postlari va chatdagi xabarlari qaytarib bo‘lmaydigan tarzda o‘chiriladi. Nomzodlar va yollash tarixi saqlanadi.')}</p>
       <label class="f"><span>{t('Для подтверждения введите', 'Tasdiqlash uchun kiriting')}: <b>{deleteTarget.name}</b></span><input bind:value={confirmName} autocomplete="off" /></label>
       {#if delError}<p class="alert" role="alert">{delError}</p>{/if}
       <div class="row wrap delete-actions">
