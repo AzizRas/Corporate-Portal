@@ -77,14 +77,16 @@ export async function ensureBase() {
   for (const [i, s] of KB.entries()) await q('INSERT INTO kb_sections(slug,title_ru,title_uz,sort) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING', [s[0], s[1], s[2], i]);
   await q('INSERT INTO attendance_settings(dept_id,geo,selfie,qr,wifi) SELECT NULL,false,false,false,false WHERE NOT EXISTS (SELECT 1 FROM attendance_settings WHERE dept_id IS NULL)');
 
-  // администратор: пароль из ADMIN_PASSWORD применяется при каждом запуске; иначе создаётся один раз со случайным
+  // администратор: пароль из ADMIN_PASSWORD применяется к действующей записи при каждом запуске; без пароля создаётся один раз со случайным.
+  // Удалённую или отключённую запись запуск не возвращает, пока в портале есть другой действующий администратор
   const login = config.adminLogin;
-  const ex = (await q('SELECT id FROM users WHERE lower(login)=$1', [login])).rows[0];
-  if (config.adminPassword) {
+  const ex = (await q('SELECT id,active FROM users WHERE lower(login)=$1', [login])).rows[0];
+  const otherAdmin = (await q(`SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id AND r.role='admin' WHERE u.active AND lower(u.login)<>$1 LIMIT 1`, [login])).rows.length > 0;
+  if (config.adminPassword && (ex?.active || !otherAdmin)) {
     if (ex) await q('UPDATE users SET pass_hash=$2, active=true WHERE id=$1', [ex.id, hashPassword(config.adminPassword)]);
     else await createUser({ login, name: 'Администратор', roles: ['admin'], password: config.adminPassword, must_change: false });
     if (ex) await q(`INSERT INTO user_roles VALUES($1,'admin') ON CONFLICT DO NOTHING`, [ex.id]);
-  } else if (!ex && !(await q(`SELECT 1 FROM user_roles WHERE role='admin' LIMIT 1`)).rows.length) {
+  } else if (!config.adminPassword && !ex && !(await q(`SELECT 1 FROM user_roles WHERE role='admin' LIMIT 1`)).rows.length) {
     const pw = randomPassword();
     await createUser({ login, name: 'Администратор', roles: ['admin'], password: pw, must_change: true });
     console.log(`[portal] Создан администратор: ${login} / ${pw}  (смените пароль при входе)`);
