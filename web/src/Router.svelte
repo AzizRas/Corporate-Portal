@@ -61,6 +61,7 @@
   const hrLoader = () => import('./pages/HrHub.svelte');
   const reviewAdminLoader = () => import('./pages/ReviewAdmin.svelte');
   const requestsLoader = () => import('./pages/HrRequests.svelte');
+  const inboxLoader = () => import('./pages/Inbox.svelte');
   const tasksLoader = () => import('./team/Tasks.svelte');
   const pathLoader = () => import('./pages/Path.svelte');
   const attLoader = () => import('./pages/Attendance.svelte');
@@ -87,7 +88,7 @@
       {#if parts[1] === 'join'}<Lazy load={chatLoader} channel={null} join={dec(parts[2] ?? '')} />
       {:else}<Lazy load={chatLoader} channel={parts[1] ? dec(parts[1]) : null} info={parts[2] === 'info'} />{/if}
     {:else if head === 'home'}<Home />
-    {:else if head === 'inbox'}<Lazy load={tasksLoader} title="inbox" />
+    {:else if head === 'inbox'}<Lazy load={inboxLoader} title="inbox" />
     {:else if head === 'requests'}<Lazy load={requestsLoader} />
     {:else if head === 'news'}<Lazy load={newsLoader} />
     {:else if head === 'schedule'}<Lazy load={scheduleLoader} />

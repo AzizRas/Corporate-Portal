@@ -2,9 +2,14 @@
   import Icon from '../components/Icon.svelte';
   import PageHelp from '../components/PageHelp.svelte';
   import { api } from '../lib/api';
+  import { app } from '../lib/state.svelte';
   import { pt } from './p18n';
   import { fmtDate } from '../lib/format';
 
+  // board — доска внутри «Входящих»: шапку рисует сама страница, после смены статуса она обновляет свой список
+  let { board = false, onchange }: { board?: boolean; onchange?: () => void } = $props();
+  const T = (ru: string, uz: string) => (app.lang === 'uz' ? uz : ru);
+  const PRIO: Record<string, () => string> = { low: () => T('низкий', 'past'), normal: () => T('обычный', 'oddiy'), high: () => T('высокий', 'yuqori'), urgent: () => T('срочный', 'shoshilinch') };
   let items: any[] = $state([]), loading = $state(true), failed = $state(false), err = $state(''), busyId: number | null = $state(null);
   let viewMode = $state<'list' | 'kanban'>('kanban');
 
@@ -22,7 +27,7 @@
     busyId = t.id; err = '';
     try {
       await api.post(`/api/tasks/${t.id}/status`, { status });
-      await load();
+      await load(); onchange?.();
     } catch {
       err = pt('t_err');
     } finally {
@@ -37,16 +42,16 @@
   }
 </script>
 
-<header class="page-head">
+{#if !board}<header class="page-head">
   <div>
     <h1>{pt('t_title')}<PageHelp topic="tasks" /></h1>
     <p class="sub">{pt('t_sub')}</p>
   </div>
   <div class="row" style="gap: 8px;">
-    <button class="chip" class:on={viewMode === 'kanban'} onclick={() => (viewMode = 'kanban')}><Icon inline name="grid" /> Канбан-доска</button>
-    <button class="chip" class:on={viewMode === 'list'} onclick={() => (viewMode = 'list')}><Icon inline name="list" /> Список</button>
+    <button class="chip" class:on={viewMode === 'kanban'} onclick={() => (viewMode = 'kanban')}><Icon inline name="grid" /> {T('Канбан-доска', 'Doska')}</button>
+    <button class="chip" class:on={viewMode === 'list'} onclick={() => (viewMode = 'list')}><Icon inline name="list" /> {T('Список', 'Ro‘yxat')}</button>
   </div>
-</header>
+</header>{/if}
 
 {#if loading}<p class="muted"><span class="spin"></span></p>
 {:else if failed}<p class="alert">{pt('t_load_err')}</p>
@@ -61,7 +66,7 @@
       <div class="kb-col">
         <div class="kb-col-head">
           <span class="kb-dot dot-todo"></span>
-          <h4>К выполнению</h4>
+          <h4>{T('К выполнению', 'Bajarilishi kerak')}</h4>
           <span class="aside">{todo.length}</span>
         </div>
         <div class="kb-col-cards">
@@ -69,7 +74,7 @@
             <div class="kb-card">
               <div class="kb-card-top">
                 <b class="ttl">{t.title}</b>
-                <span class="kb-badge badge-{t.priority || 'normal'}">{t.priority || 'обычный'}</span>
+                <span class="kb-badge badge-{t.priority || 'normal'}">{PRIO[t.priority]?.() ?? t.priority ?? ''}</span>
               </div>
               {#if t.note}<p class="small muted note">{t.note}</p>{/if}
               <div class="meta xs">
@@ -77,11 +82,11 @@
                 {#if t.by_name}<span class="muted">{pt('t_by', { n: t.by_name })}</span>{/if}
               </div>
               <div class="kb-card-actions">
-                <button class="btn sm" disabled={busyId === t.id} onclick={() => setStatus(t, 'in_progress')}>В работу →</button>
+                <button class="btn sm" disabled={busyId === t.id} onclick={() => setStatus(t, 'in_progress')}>{T('В работу →', 'Ishga olish →')}</button>
               </div>
             </div>
           {:else}
-            <p class="muted small text-center">Нет задач</p>
+            <p class="muted small text-center">{T('Нет задач', 'Vazifa yo‘q')}</p>
           {/each}
         </div>
       </div>
@@ -90,7 +95,7 @@
       <div class="kb-col">
         <div class="kb-col-head">
           <span class="kb-dot dot-progress"></span>
-          <h4>В работе</h4>
+          <h4>{T('В работе', 'Ishda')}</h4>
           <span class="aside">{inProgress.length}</span>
         </div>
         <div class="kb-col-cards">
@@ -98,19 +103,19 @@
             <div class="kb-card in-work">
               <div class="kb-card-top">
                 <b class="ttl">{t.title}</b>
-                <span class="kb-badge badge-{t.priority || 'normal'}">{t.priority || 'обычный'}</span>
+                <span class="kb-badge badge-{t.priority || 'normal'}">{PRIO[t.priority]?.() ?? t.priority ?? ''}</span>
               </div>
               {#if t.note}<p class="small muted note">{t.note}</p>{/if}
               <div class="meta xs">
                 <span class={t.overdue ? 'pill-bad' : 'muted'}>{t.due ? pt('t_due', { d: fmtDate(t.due + 'T12:00:00Z') }) : pt('t_no_due')}</span>
               </div>
               <div class="kb-card-actions">
-                <button class="btn sm" disabled={busyId === t.id} onclick={() => setStatus(t, 'todo')}>← Назад</button>
-                <button class="btn sm" disabled={busyId === t.id} onclick={() => setStatus(t, 'review')}>На проверку →</button>
+                <button class="btn sm" disabled={busyId === t.id} onclick={() => setStatus(t, 'todo')}>{T('← Назад', '← Orqaga')}</button>
+                <button class="btn sm" disabled={busyId === t.id} onclick={() => setStatus(t, 'review')}>{T('На проверку →', 'Tekshiruvga →')}</button>
               </div>
             </div>
           {:else}
-            <p class="muted small text-center">Нет задач</p>
+            <p class="muted small text-center">{T('Нет задач', 'Vazifa yo‘q')}</p>
           {/each}
         </div>
       </div>
@@ -119,7 +124,7 @@
       <div class="kb-col">
         <div class="kb-col-head">
           <span class="kb-dot dot-review"></span>
-          <h4>На проверке</h4>
+          <h4>{T('На проверке', 'Tekshiruvda')}</h4>
           <span class="aside">{review.length}</span>
         </div>
         <div class="kb-col-cards">
@@ -127,19 +132,19 @@
             <div class="kb-card">
               <div class="kb-card-top">
                 <b class="ttl">{t.title}</b>
-                <span class="kb-badge badge-{t.priority || 'normal'}">{t.priority || 'обычный'}</span>
+                <span class="kb-badge badge-{t.priority || 'normal'}">{PRIO[t.priority]?.() ?? t.priority ?? ''}</span>
               </div>
               {#if t.note}<p class="small muted note">{t.note}</p>{/if}
               <div class="meta xs">
                 <span class={t.overdue ? 'pill-bad' : 'muted'}>{t.due ? pt('t_due', { d: fmtDate(t.due + 'T12:00:00Z') }) : pt('t_no_due')}</span>
               </div>
               <div class="kb-card-actions">
-                <button class="btn sm" disabled={busyId === t.id} onclick={() => setStatus(t, 'in_progress')}>← В работу</button>
-                <button class="btn sm grad" disabled={busyId === t.id} onclick={() => setStatus(t, 'done')}>Готово ✓</button>
+                <button class="btn sm" disabled={busyId === t.id} onclick={() => setStatus(t, 'in_progress')}>{T('← В работу', '← Ishga')}</button>
+                <button class="btn sm grad" disabled={busyId === t.id} onclick={() => setStatus(t, 'done')}>{T('Готово ✓', 'Bajarildi ✓')}</button>
               </div>
             </div>
           {:else}
-            <p class="muted small text-center">Нет задач</p>
+            <p class="muted small text-center">{T('Нет задач', 'Vazifa yo‘q')}</p>
           {/each}
         </div>
       </div>
@@ -148,7 +153,7 @@
       <div class="kb-col">
         <div class="kb-col-head">
           <span class="kb-dot dot-done"></span>
-          <h4>Завершено</h4>
+          <h4>{T('Завершено', 'Bajarilgan')}</h4>
           <span class="aside">{done.length}</span>
         </div>
         <div class="kb-col-cards">
@@ -159,11 +164,11 @@
               </div>
               {#if t.note}<p class="small muted note">{t.note}</p>{/if}
               <div class="kb-card-actions">
-                <button class="btn sm" disabled={busyId === t.id} onclick={() => setStatus(t, 'todo')}>Вернуть</button>
+                <button class="btn sm" disabled={busyId === t.id} onclick={() => setStatus(t, 'todo')}>{T('Вернуть', 'Qaytarish')}</button>
               </div>
             </div>
           {:else}
-            <p class="muted small text-center">Нет задач</p>
+            <p class="muted small text-center">{T('Нет задач', 'Vazifa yo‘q')}</p>
           {/each}
         </div>
       </div>

@@ -2,7 +2,7 @@
 import { app } from './state.svelte';
 const ru: Record<string, string> = {
   // кнопка «Отпуска» на странице команды и оценки ответов ИИ (подписи меню — ниже: n2_*, hs_*, i2_*, m_*, ai_*, mt_*)
-  i_leaves: 'Отпуска', af_helpful: 'Полезно', af_not: 'Не помогло', af_thanks: 'Спасибо за оценку',
+  af_helpful: 'Полезно', af_not: 'Не помогло', af_thanks: 'Спасибо за оценку',
   // уведомления
   nt_today: 'Сегодня', nt_earlier: 'Раньше', nt_mark: 'Отметить прочитанным', nt_chat_unread: 'Непрочитанные сообщения', nt_close: 'Закрыть', nt_unread_n: 'Новых: {n}',
   // поиск
@@ -57,6 +57,7 @@ const ru: Record<string, string> = {
   n2_home: 'Главная', n2_chat: 'Чаты', n2_team: 'Моя команда', n2_work: 'Моя работа', n2_learn: 'Обучение', n2_grow: 'Рост', n2_company: 'Компания',
   hs_home: 'Что сделать сегодня', hs_chat: 'Личные, группы и каналы', hs_team: 'Ваши люди: кто на месте, что согласовать, новички, обучение и рост', hs_work: 'Смена, заявки и зарплата',
   hs_learn: 'Что нужно знать и уметь для работы: назначает компания, есть срок и зачёт', hs_grow: 'Куда расти дальше: цели, встречи 1:1, оценка 360° и карьера — вместе с руководителем', hs_company: 'Новости, люди, база знаний и опросы',
+  ut_quick: 'Быстрый доступ', ut_more: 'Язык и выход', tm_give: 'Поручить',
   i2_today: 'Сегодня', i2_inbox: 'Входящие', i2_chat: 'Чаты', i2_team: 'Обзор', i2_team_schedule: 'График и отпуска', i2_team_newbies: 'Обучение команды', i2_team_learning: 'Тесты команды', i2_team_growth: 'Рост команды', i2_team_tasks: 'Поручения', i2_team_hire: 'Приём на работу',
   i2_schedule: 'График', i2_requests: 'Заявки', i2_pay: 'Зарплата и KPI', i2_start: 'Мой старт', i2_dept_courses: 'Курсы отдела', i2_courses: 'Курсы', i2_reference: 'Справочник', i2_trainer: 'Тренажёр', i2_tests: 'Проверка знаний', i2_library: 'Библиотека', i2_lead_school: 'Школа руководителя',
   i2_path: 'Карьера', i2_talks: 'Встречи и цели', i2_reviews: 'Оценка 360°', i2_self: 'Самопознание', i2_advisor: 'ИИ-советник', i2_news: 'Новости', i2_people: 'Люди', i2_kb: 'База знаний', i2_assist: 'Помощник оператора', i2_surveys: 'Опросы',
@@ -76,7 +77,7 @@ const ru: Record<string, string> = {
   role_hr: 'HR', role_recruiter: 'Рекрутёр', role_accountant: 'Бухгалтерия', role_editor: 'Редактор базы знаний', role_admin: 'Администратор',
 };
 const uz: Record<string, string> = {
-  i_leaves: 'Ta’tillar', af_helpful: 'Foydali', af_not: 'Yordam bermadi', af_thanks: 'Bahoyingiz uchun rahmat',
+  af_helpful: 'Foydali', af_not: 'Yordam bermadi', af_thanks: 'Bahoyingiz uchun rahmat',
   nt_today: 'Bugun', nt_earlier: 'Avvalroq', nt_mark: 'O‘qilgan deb belgilash', nt_chat_unread: 'O‘qilmagan xabarlar', nt_close: 'Yopish', nt_unread_n: 'Yangi: {n}',
   sr_cands: 'Nomzodlar', sr_open: 'Qidiruv', sr_ph: 'Portal bo‘yicha qidiruv: bilimlar bazasi, testlar, odamlar, chatlar…', sr_sections: 'Bo‘limlar', sr_kb: 'Bilimlar bazasi', sr_tests: 'Testlar', sr_library: 'Kutubxona', sr_people: 'Odamlar', sr_chats: 'Chatlar',
   sr_none: 'Hech narsa topilmadi', sr_ask: 'Bilimlar bazasi bo‘yicha AIdan so‘rash', sr_ask_hint: 'AIdan so‘rash uchun Enter bosing', sr_asking: 'Bilimlar bazasidan javob qidiryapman…', sr_answer: 'AI javobi', sr_sources: 'Manbalar',
@@ -121,6 +122,7 @@ const uz: Record<string, string> = {
   n2_home: 'Bosh sahifa', n2_chat: 'Chatlar', n2_team: 'Mening jamoam', n2_work: 'Mening ishim', n2_learn: 'O‘qish', n2_grow: 'O‘sish', n2_company: 'Kompaniya',
   hs_home: 'Bugun nima qilish kerak', hs_chat: 'Shaxsiy, guruhlar va kanallar', hs_team: 'Xodimlaringiz: kim joyida, nimani tasdiqlash, yangi xodimlar, o‘qish va o‘sish', hs_work: 'Smena, arizalar va maosh',
   hs_learn: 'Ish uchun nimani bilish kerak: kompaniya tayinlaydi, muddat va sinov bor', hs_grow: 'Qayerga o‘sish: maqsadlar, 1:1 uchrashuvlar, 360° baholash va martaba — rahbar bilan birga', hs_company: 'Yangiliklar, xodimlar, bilimlar bazasi va so‘rovnomalar',
+  ut_quick: 'Tezkor kirish', ut_more: 'Til va chiqish', tm_give: 'Topshiriq berish',
   i2_today: 'Bugun', i2_inbox: 'Kiruvchi', i2_chat: 'Chatlar', i2_team: 'Umumiy holat', i2_team_schedule: 'Jadval va ta’tillar', i2_team_newbies: 'Jamoa o‘qishi', i2_team_learning: 'Jamoa testlari', i2_team_growth: 'Jamoa o‘sishi', i2_team_tasks: 'Topshiriqlar', i2_team_hire: 'Ishga qabul qilish',
   i2_schedule: 'Ish jadvali', i2_requests: 'Arizalar', i2_pay: 'Maosh va KPI', i2_start: 'Moslashuv', i2_dept_courses: 'Bo‘lim kurslari', i2_courses: 'Kurslar', i2_reference: 'Ma’lumotnoma', i2_trainer: 'Trenajyor', i2_tests: 'Bilimni tekshirish', i2_library: 'Kutubxona', i2_lead_school: 'Rahbarlar maktabi',
   i2_path: 'Martaba', i2_talks: 'Uchrashuvlar va maqsadlar', i2_reviews: '360° baholash', i2_self: 'O‘zini anglash', i2_advisor: 'AI-maslahatchi', i2_news: 'Yangiliklar', i2_people: 'Xodimlar', i2_kb: 'Bilimlar bazasi', i2_assist: 'Operator yordamchisi', i2_surveys: 'So‘rovnomalar',

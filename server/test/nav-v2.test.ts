@@ -534,7 +534,8 @@ test('A5 «Оболочка»: цвет режима «Управление» в
   assert.equal(t.light['mode-admin'], '#ede9fe'); assert.equal(t.light['mode-admin-ink'], '#3b2f6b');
   assert.ok((PAIRS as unknown[][]).some((p) => p[0] === 'mode-admin-ink' && p[1] === 'mode-admin' && p[2] === 4.5), 'пара в PAIRS');
   for (const th of ['dark', 'light']) assert.ok(ratio(t[th]['mode-admin-ink'], t[th]['mode-admin']) >= 4.5, th);
-  assert.match(css, /\.app--admin \.side, \.app--admin \.topbar \{ background: var\(--mode-admin\); color: var\(--mode-admin-ink\); \}/);
+  assert.match(css, /\.app--admin \.topbar \{ background: var\(--mode-admin\); color: var\(--mode-admin-ink\); \}/);
+  assert.match(web('components/Shell.svelte'), /\{#if adminMode\}<div class="am-mode"/, 'на компьютере режим подписан плашкой «Управление» (дизайн «Чўққи»)');
   // нижняя панель телефона остаётся на пять пунктов (G1 меняет состав, а не сетку)
   assert.match(web('tokens.css'), /\.tabbar \{ grid-template-columns: repeat\(5, 1fr\)/);
 });

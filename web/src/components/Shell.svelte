@@ -80,6 +80,9 @@
   const curHub = $derived(hubOfActive(hubs, active));
   const curItem = $derived(ITEMS.find((i) => i.id === active));   // последняя «крошка» верхней панели
   const dark = $derived(app.theme === 'dark' || (app.theme === 'system' && document.documentElement.dataset.theme === 'dark'));
+  // «Быстрый доступ»: то, что открывают весь день, — без захода в раздел
+  const quick = $derived.by(() => { const seen = new Set(hubs.flatMap((h) => h.items.map((i) => i.id))); return ITEMS.filter((i) => ['assist', 'kb', 'pay'].includes(i.id) && seen.has(i.id)); });
+  let meOpen = $state(false);   // «Выйти» и язык — под стрелкой у карточки профиля
   const hubBadge = (h: { items: { badge?: number }[] }) => h.items.reduce((n, i) => n + (i.badge ?? 0), 0);
   const manageHref = $derived(adminHome());
   const onProfile = $derived(active === 'profile' || active === 'settings');
@@ -97,9 +100,7 @@
         <svg viewBox="0 0 24 24" style:transform="rotate({collapsed ? 0 : 180}deg)"><path d="M9 6l6 6-6 6" /></svg>
       </button>
     </div>
-    {#if adminMode}
-      <a class="nv am-back" href="#/home" title={collapsed ? wt('am_back') : undefined}><i><Icon name="back" /></i><span class="lbl">{wt('am_back')}</span></a>
-    {/if}
+    {#if adminMode}<div class="am-mode" title={wt('am_enter')}><Icon name="lock" /><span class="lbl">{wt('am_enter')}</span></div>{/if}
     <nav class="nvs" aria-label="menu">
       <!-- в обычном режиме 7 разделов, в режиме «Управление» — его группы; внутри раздела вкладки наверху страницы -->
       {#each hubs as h (h.id)}
@@ -108,9 +109,21 @@
           <i><Icon name={h.icon} /></i><span class="lbl">{hubLabel(h.id)}</span>
           {#if hubBadge(h)}<em>{hubBadge(h) > 99 ? '99+' : hubBadge(h)}</em>{/if}
         </a>
+        {#if adminMode && !collapsed && h.id.startsWith('m_') && curHub?.id === h.id}
+          <div class="nv-sub">{#each h.items as i (i.id)}<a href={'#' + i.href} class:on={active === i.id} aria-current={active === i.id ? 'page' : undefined}>{i.label}{#if i.badge}<em>{i.badge}</em>{/if}</a>{/each}</div>
+        {/if}
       {/each}
     </nav>
+    {#if !adminMode && quick.length}
+      <nav class="nvs quick" aria-label={wt('ut_quick')}>
+        <p class="lbl">{wt('ut_quick')}</p>
+        {#each quick as i (i.id)}<a class="nv" class:on={active === i.id} href={'#' + i.href} title={collapsed ? i.label() : undefined}><i><Icon name={i.icon} /></i><span class="lbl">{i.label()}</span></a>{/each}
+      </nav>
+    {/if}
     <div class="side-foot">
+      {#if adminMode}
+        <a class="nv am-back" href="#/home" title={collapsed ? wt('am_back') : undefined}><i><Icon name="back" /></i><span class="lbl">{wt('am_back')}</span></a>
+      {/if}
       {#if !adminMode && manageHref && canManage()}
         <a class="nv am-enter" href={'#' + manageHref} data-tour="am-enter" title={collapsed ? wt('am_enter') : undefined}><i><Icon name="gear" /></i><span class="lbl">{wt('am_enter')}</span></a>
       {/if}
@@ -121,9 +134,10 @@
           <div class="muted xs clip1">{wt('ut_profile_settings')}</div>
         </div>
       </a>
+      <button class="me-more lbl" aria-label={wt('ut_more')} title={wt('ut_more')} aria-expanded={meOpen} onclick={() => (meOpen = !meOpen)}><Icon name="chev" /></button>
       <a class="nv" class:on={active === 'help'} href="#/help" data-tour="help" aria-label={wt('ut_help')} title={collapsed ? wt('ut_help') : undefined}><i><Icon name="help" /></i><span class="lbl">{wt('ut_help')}</span></a>
       <!-- «Выйти» и язык интерфейса в одном ряду: RU | UZ переключается прямо здесь -->
-      <div class="nv-row"><button class="nv" onclick={logout} title={wt('ut_logout')}><i><Icon name="logout" /></i><span class="lbl">{wt('ut_logout')}</span></button><LangSwitch compact={collapsed} /></div>
+      <div class="nv-row" class:shut={!meOpen && !collapsed}><button class="nv" onclick={logout} title={wt('ut_logout')}><i><Icon name="logout" /></i><span class="lbl">{wt('ut_logout')}</span></button><LangSwitch compact={collapsed} /></div>
     </div>
   </aside>
 
@@ -154,9 +168,10 @@
         <a href="#/profile" data-tour="me-card" aria-label={wt('ut_profile_settings')}><Avatar u={{ ...app.user!, bday: false }} size={36} /></a>
       </div>
     </div>
-    {#if head !== 'chat'}<CheckIn />{/if}
-    <!-- заголовок раздела, строка «для кого» и единственный ряд вкладок; у группы режима «Управление» подзаголовка нет; мессенджер занимает всю область и свой заголовок рисует сам -->
-    {#if curHub && key !== 'chat' && app.route.split('?')[0] !== '/team/hire'}<HubTabs items={curHub.items} active={active ?? undefined} title={hubLabel(curHub.id)} sub={curHub.id.startsWith('m_') ? '' : wt('hs_' + curHub.id)} />{/if}
+    <!-- на главной «Пришёл» — большая кнопка в шапке страницы, вторая полоска там не нужна -->
+    {#if head !== 'chat' && key !== 'home'}<CheckIn />{/if}
+    <!-- «Главная» и «Входящие» рисуют свою шапку сами; у остальных — заголовок раздела, строка «для кого» и единственный ряд вкладок; у группы режима «Управление» подзаголовка нет; мессенджер занимает всю область и свой заголовок рисует сам -->
+    {#if curHub && curHub.id !== 'home' && key !== 'chat' && app.route.split('?')[0] !== '/team/hire'}<HubTabs items={curHub.items} active={active ?? undefined} art={!curHub.id.startsWith('m_')} title={curHub.id.startsWith('m_') && curItem ? curItem.label() : hubLabel(curHub.id)} sub={curHub.id.startsWith('m_') ? '' : wt('hs_' + curHub.id)} />{/if}
     {@render children()}
   </main>
   </div>
