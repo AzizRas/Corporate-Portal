@@ -1414,7 +1414,9 @@ test('E6 «Роли»: в Профиле роли словами в «Мои д�
   assert.doesNotMatch(profile, /style="/);
   // Users.svelte: ни одной роли кодом
   assert.doesNotMatch(users, /\{r\}/, 'в списке ролей нет голого {r}'); assert.match(users, /import \{ roleLabel, wt \} from '\.\.\/lib\/w18n'/);
-  assert.match(users, /\{#each u\.roles as r\}<span class="chip u-ec1174f">\{roleLabel\(r\)\}<\/span>\{\/each\}/); assert.match(users, /\{#each g\.roles as r\}[\s\S]*\{roleLabel\(r\)\}<\/label>\{\/each\}/, 'роли сотрудника — группами, словами');
+  const table = web('admin/UsersTable.svelte');   // сам список — отдельным компонентом
+  assert.match(table, /\{#each extra as r\}<i>\{roleLabel\(r\)\}<\/i>\{\/each\}/); assert.doesNotMatch(table, />\{r\}</, 'в списке нет голого {r}');
+  assert.match(users, /\{#each g\.roles as r\}[\s\S]*\{roleLabel\(r\)\}<\/label>\{\/each\}/, 'роли сотрудника — группами, словами');
   assert.doesNotMatch(users, /'Админ'|'Рекрутер'|супервайзер/, 'старые подписи ролей в Users.svelte удалены');
   // во всём интерфейсе роли не выводятся кодом: нет шаблонов вида {r} / {role} внутри перебора ролей
   const bad: string[] = [];

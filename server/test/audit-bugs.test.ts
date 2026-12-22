@@ -64,6 +64,7 @@ test('BUG-04: удаление сотрудника, владеющего вак
   const v = (await pool.query(`INSERT INTO hire_vacancies(title,owner_id) VALUES('Тест',$1) RETURNING id`, [boss])).rows[0].id;
   await pool.query('INSERT INTO hire_vacancy_members(vacancy_id,user_id) VALUES($1,$2)', [v, boss]).catch(() => {});
   const adm = await login('admin', 'admin-test-1');
+  await pool.query(`UPDATE users SET active=false, employment='dismissed', dismissed_at=now() WHERE id=$1`, [boss]);   // удаляют только уволенных
   const r = await app.inject({ method: 'POST', url: `/api/org/users/${boss}/delete`, ...adm, payload: { confirm_name: 'Удаляемый Босс' } });
   assert.equal(r.statusCode, 200, r.body);
   assert.equal((await pool.query('SELECT manager_id FROM users WHERE id=$1', [sub])).rows[0].manager_id, null);

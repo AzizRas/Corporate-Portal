@@ -3,7 +3,8 @@
   import Modal from '../components/Modal.svelte';
   import { fmtDate } from '../lib/format';
   import { app } from '../lib/state.svelte';
-  import Avatar from '../components/Avatar.svelte';
+  import { confirmBox } from '../lib/dialog.svelte';
+  import UsersTable, { type RowAct } from './UsersTable.svelte';
   import UserCard from './UserCard.svelte';
   import { roleLabel, wt } from '../lib/w18n';
   import Onboard from '../hire/Onboard.svelte';
@@ -13,15 +14,16 @@
   const uz = $derived(app.lang === 'uz');
 
   // роли показываются словами на языке пользователя (roleLabel), а не кодами
-  let users: any[] = $state([]), depts: any[] = $state([]), edit: any = $state(null), isNew = $state(false), msg = $state(''), tempPw = $state(''), q = $state('');
+  let users: any[] = $state([]), depts: any[] = $state([]), edit: any = $state(null), isNew = $state(false), msg = $state(''), tempPw = $state('');
   let imp: any = $state(null), onboard = $state(false);   // «+ Сотрудник» — общая форма оформления (как из найма)
   let card: any = $state(null);   // карточка сотрудника как в мессенджере (имя, аватар, «Посмотреть профиль»)
-  let profile: any = $state(null), deleteTarget: any = $state(null), deleting = $state(false), listError = $state('');
+  let deleteTarget: any = $state(null), confirmName = $state(''), deleting = $state(false), delError = $state('');
+  let loading = $state(true), loadError: unknown = $state(null);
   async function runImport(commit: boolean) {
     imp.busy = true;
     const fd = new FormData(); fd.append('dept_id', imp.dept); fd.append('commit', commit ? '1' : '0'); fd.append('file', imp.file);
     try { imp.res = await api.upload('/api/admin/users/import', fd); if (commit) await load(); }
-    catch { imp.err = 'Не удалось прочитать файл: нужна таблица с колонкой «ФИО»'; } finally { imp.busy = false; }
+    catch { imp.err = t('Не удалось прочитать файл: нужна таблица с колонкой «ФИО»', 'Faylni o‘qib bo‘lmadi: «ФИО» ustuni bor jadval kerak'); } finally { imp.busy = false; }
   }
   function downloadCreds() {
     const rows = imp.res.rows.filter((r: any) => r.status === 'new');
@@ -29,13 +31,17 @@
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = 'logins.csv'; a.click();
   }
   const load = () => api.get('/api/admin/users').then((r) => { users = r.users; positions = r.positions ?? []; });
-  load(); api.get('/api/departments').then((r) => (depts = r.departments));
+  // первая загрузка: заглушка, а при сбое — ошибка с «Повторить» вместо пустой таблицы
+  function first() { loading = true; loadError = null; load().catch((e) => (loadError = e)).finally(() => (loading = false)); }
+  first(); api.get('/api/departments').then((r) => (depts = r.departments)).catch(() => {});
   // узлы структуры: сотрудник размещается в узле дерева, отдел определяется по нему
   let orgNodes: any[] = $state([]);
   api.get('/api/org/tree').then((r) => (orgNodes = r.nodes)).catch(() => {});
-  const nodePath = (id: number | null): string => { const n = orgNodes.find((x) => x.id === id); return n ? [n.parent_id != null && orgNodes.find((x) => x.id === n.parent_id)?.kind !== 'root' ? nodePath(n.parent_id) : '', n.name_ru].filter(Boolean).join(' / ') : ''; };
-  const shown = $derived(users.filter((u) => !q || (u.name + u.login + (u.tab_number ?? '')).toLowerCase().includes(q.toLowerCase())));
-  const deptName = (id: number) => depts.find((d) => d.id === id)?.name_ru ?? '';
+  const nodeById = $derived(new Map<number, any>(orgNodes.map((n) => [n.id, n])));
+  const nodeName = (n: any): string => (uz && n.name_uz) || n.name_ru;
+  const nodePath = (id: number | null): string => { const n = id === null ? null : nodeById.get(id); return n ? [n.parent_id != null && nodeById.get(n.parent_id)?.kind !== 'root' ? nodePath(n.parent_id) : '', nodeName(n)].filter(Boolean).join(' / ') : ''; };
+  const deptName = (id: number) => { const d = depts.find((x) => x.id === id); return d ? nodeName(d) : ''; };
+  const place = (u: any) => nodePath(u.node_id) || deptName(u.dept_id);
 
   const blank = () => ({ name: '', login: '', tab_number: '', position: '', position_code: 'op', dept_id: '', node_id: '', lang: 'ru', is_system: false, roles: ['employee'], active: true, shift_start: '09:00', shift_end: '18:00' });
   // паспорт грузится при открытии карточки; пока не загружен, поля не показываются и не сохраняются (чтобы не стереть пустыми)
@@ -80,6 +86,14 @@
   }
   const toggleRole = (r: string) => (edit.roles = edit.roles.includes(r) ? edit.roles.filter((x: string) => x !== r) : [...edit.roles, r]);
 
+  const saveError = (code: string) => ({
+    exists: t('Такой логин или табельный уже есть', 'Bunday login yoki tabel raqami allaqachon bor'), invalid: t('Проверьте введённые данные', 'Kiritilgan ma’lumotlarni tekshiring'),
+    invalid_login: t('Логин должен быть латиницей и содержать от 3 до 32 символов', 'Login lotin harflarida, 3 tadan 32 tagacha belgi bo‘lishi kerak'), invalid_name: t('Укажите ФИО', 'F.I.Sh.ni kiriting'),
+    invalid_roles: t('Выберите роли из списка', 'Rollarni ro‘yxatdan tanlang'), invalid_shift: t('Укажите время начала и окончания смены', 'Smena boshlanishi va tugash vaqtini kiriting'),
+    self_lock: t('Нельзя заблокировать себя или снять с себя роль администратора', 'O‘zingizni bloklab yoki o‘zingizdan administrator rolini olib bo‘lmaydi'),
+    forbidden_role: t('Роли администратора, HR и бухгалтерии и их учётные записи меняет только администратор', 'Administrator, HR va buxgalteriya rollari hamda hisoblarini faqat administrator o‘zgartiradi'),
+    self: t('Свой пароль меняйте в профиле', 'O‘z parolingizni profilda almashtiring'),
+  } as Record<string, string>)[code] ?? code;
   async function save() {
     msg = '';
     try {
@@ -94,84 +108,59 @@
         await api.patch(`/api/admin/users/${edit.id}`, body); edit = null;
       }
       await load();
-    } catch (e) { msg = e instanceof ApiError ? passportError(e.code, uz) ?? ({ exists: 'Такой логин или табельный уже есть', invalid: 'Проверьте введённые данные', invalid_login: 'Логин должен быть латиницей и содержать от 3 до 32 символов', invalid_name: 'Укажите ФИО', invalid_roles: 'Выберите роли из списка', invalid_shift: 'Укажите время начала и окончания смены', self_lock: 'Нельзя заблокировать себя или снять с себя роль администратора', forbidden_role: 'Роли администратора, HR и бухгалтерии и их учётные записи меняет только администратор', self: 'Свой пароль меняйте в профиле' } as any)[e.code] ?? e.code : 'Ошибка'; }
+    } catch (e) { msg = e instanceof ApiError ? passportError(e.code, uz) ?? saveError(e.code) : t('Ошибка', 'Xatolik'); }
   }
-  async function remove(u: any) {
-    if (deleting || !amAdmin || u.id === app.user?.id) return;
-    deleting = true;
-    listError = '';
+  // удалить насовсем можно только уволенного или служебную запись, и только введя имя руками (сервер проверяет то же самое)
+  function askDelete(u: any) { edit = null; deleteTarget = u; confirmName = ''; delError = ''; }
+  const nameOk = $derived(!!deleteTarget && confirmName.trim().toLowerCase() === String(deleteTarget.name).trim().toLowerCase());
+  async function remove(e: SubmitEvent) {
+    e.preventDefault();
+    if (deleting || !nameOk) return;
+    deleting = true; delError = '';
+    const id = deleteTarget.id;
     try {
-      await api.post(`/api/org/users/${u.id}/delete`, { confirm_name: u.name });
-      users = users.filter((person) => person.id !== u.id);
+      await api.post(`/api/org/users/${id}/delete`, { confirm_name: confirmName });
+      users = users.filter((person) => person.id !== id);
+      deleteTarget = null;
     } catch (error) {
       const code = error instanceof ApiError ? error.code : '';
-      if (code === 'confirm_mismatch' || code === 'not_found') {
-        listError = uz ? 'Hisob ma’lumotlari o‘zgargan. Ro‘yxatni yangilang.' : 'Учётная запись изменилась. Обновите список.';
-      } else if (code === 'last_admin' || code === 'self_lock') {
-        listError = uz ? 'Bu administrator hisobini o‘chirib bo‘lmaydi.' : 'Эту учётную запись администратора удалить нельзя.';
-      } else {
-        listError = uz ? 'Hisobni o‘chirib bo‘lmadi.' : 'Не удалось удалить учётную запись.';
-      }
-    } finally { deleting = false; deleteTarget = null; }
+      delError = code === 'confirm_mismatch' || code === 'not_found' ? t('Учётная запись изменилась. Обновите список.', 'Hisob ma’lumotlari o‘zgargan. Ro‘yxatni yangilang.')
+        : code === 'not_dismissed' ? t('Сначала увольте сотрудника: удалить можно только уволенного.', 'Avval xodimni bo‘shating: faqat bo‘shatilgan xodimni o‘chirish mumkin.')
+        : code === 'last_admin' || code === 'self_lock' ? t('Эту учётную запись администратора удалить нельзя.', 'Bu administrator hisobini o‘chirib bo‘lmaydi.')
+        : t('Не удалось удалить учётную запись.', 'Hisobni o‘chirib bo‘lmadi.');
+    } finally { deleting = false; }
   }
   async function reset() {
+    if (!(await confirmBox(t(`Сбросить пароль: ${edit.name}? Старый пароль перестанет действовать.`, `${edit.name} paroli tiklansinmi? Eski parol ishlamay qoladi.`), { ok: t('Сбросить', 'Tiklash') })) || !edit) return;
     msg = '';
     try { tempPw = (await api.post(`/api/admin/users/${edit.id}/reset-password`)).password; }
-    catch (e) { msg = e instanceof ApiError && e.code === 'forbidden_role' ? 'Пароль администратору, HR и бухгалтерии сбрасывает только администратор' : e instanceof ApiError && e.code === 'self' ? 'Свой пароль меняйте в профиле' : 'Ошибка'; }
+    catch (e) { msg = e instanceof ApiError && e.code === 'forbidden_role' ? t('Пароль администратору, HR и бухгалтерии сбрасывает только администратор', 'Administrator, HR va buxgalteriya parolini faqat administrator tiklaydi') : e instanceof ApiError && e.code === 'self' ? saveError('self') : t('Ошибка', 'Xatolik'); }
   }
+  // меню строки открывает ту же карточку правки сразу на нужном действии
+  function rowAct(a: RowAct, u: any) { open(u); if (a === 'reset') reset(); else if (a !== 'edit') act(a); }
   const mgrName = (id: number | null) => users.find((x) => x.id === id)?.name ?? '—';
 </script>
 
-<div class="row u-87c136d"><input class="u-3521b3d" type="search" placeholder="Поиск" bind:value={q} /><span class="sp"></span><button class="btn" onclick={() => (imp = { dept: '', file: null, res: null, busy: false })}>Импорт из Excel</button>{#if amAdmin}<button class="btn" title="Учётная запись без структуры и графика (бот, интеграция)" onclick={() => open(null, true)}>+ Служебная запись</button><button class="btn grad" onclick={() => (onboard = true)}>+ Сотрудник</button>{/if}</div>
-{#if listError}<p class="alert" role="alert">{listError}</p>{/if}
-<div class="card scroll-x u-fdf20b9">
-  <table class="table">
-    <thead><tr><th>Таб.</th><th>ФИО</th><th>Должность</th><th>Отдел</th><th>Роли</th><th></th></tr></thead>
-    <tbody>
-      {#each shown as u (u.id)}
-        <tr style:opacity={u.active ? 1 : .5}><td>{u.tab_number ?? ''}</td><td><button type="button" class="u-who" title={uz ? 'Profilni ko‘rish' : 'Посмотреть профиль'} onclick={() => (card = u)}><Avatar u={{ id: u.id, name: u.name, avatar_v: u.avatar_v }} size={36} /><span><b>{u.name}</b><span class="muted xs">{u.login}</span></span></button></td><td>{u.position}</td><td>{nodePath(u.node_id) || deptName(u.dept_id)}{#if u.employment === 'intern'} <span class="chip">{uz ? 'stajyor' : 'стажёр'}</span>{:else if u.employment === 'retraining'} <span class="chip">{uz ? 'qayta o‘qishda' : 'повторное обучение'}</span>{/if}{#if u.is_system} <span class="chip">{uz ? 'xizmat hisobi' : 'служебная'}</span>{/if}</td>
-          <td>{#each u.roles as r}<span class="chip u-ec1174f">{roleLabel(r)}</span>{/each}</td>
-          <td><div class="row wrap">
-            <button class="btn sm" onclick={() => (card = u)}>{uz ? 'Profilni ko‘rish' : 'Посмотреть профиль'}</button>
-            <button class="btn sm" onclick={() => open(u)}>{uz ? 'Tahrirlash' : 'Править'}</button>
-            {#if amAdmin && u.id !== app.user?.id}<button class="btn sm danger" disabled={deleting} onclick={() => (deleteTarget = u)}>{uz ? 'O‘chirish' : 'Удалить'}</button>{/if}
-          </div></td>
-        </tr>
-      {/each}
-    </tbody>
-  </table>
-</div>
+<UsersTable {users} nodes={orgNodes} {place} manager={mgrName} {loading} error={loadError} retry={first} canManage={amAdmin} onopen={(u) => (card = u)} onact={rowAct}
+  tools={[{ label: t('Импорт из Excel', 'Exceldan import'), run: () => (imp = { dept: '', file: null, res: null, busy: false }) },
+    ...(amAdmin ? [{ label: t('Служебная запись…', 'Xizmat hisobi…'), run: () => open(null, true) }] : [])]}>
+  {#snippet actions()}{#if amAdmin}<button class="btn grad" onclick={() => (onboard = true)}>+ {t('Сотрудник', 'Xodim')}</button>{/if}{/snippet}
+</UsersTable>
 
 {#if onboard}<Onboard onclose={() => (onboard = false)} ondone={load} />{/if}
-{#if card}<UserCard u={card} dept={nodePath(card.node_id) || deptName(card.dept_id)} manager={mgrName(card.manager_id)} onclose={() => (card = null)} onedit={() => open(card)} />{/if}
-{#if profile}
-  <Modal onclose={() => (profile = null)}>
-    <div class="u-phead"><Avatar u={{ id: profile.id, name: profile.name, avatar_v: profile.avatar_v }} size={64} /><h2>{profile.name}</h2></div>
-    <p class="muted">@{profile.login} · {profile.active ? (uz ? 'Faol' : 'Активен') : (uz ? 'Faol emas' : 'Неактивен')}</p>
-    <dl class="profile-details">
-      <dt>{uz ? 'Tabel raqami' : 'Табельный №'}</dt><dd>{profile.tab_number || '—'}</dd>
-      <dt>{uz ? 'Lavozim' : 'Должность'}</dt><dd>{profile.position || '—'}</dd>
-      <dt>{uz ? 'Bo‘lim' : 'Отдел'}</dt><dd>{nodePath(profile.node_id) || deptName(profile.dept_id) || '—'}</dd>
-      <dt>{uz ? 'Rahbar' : 'Руководитель'}</dt><dd>{mgrName(profile.manager_id)}</dd>
-      <dt>{uz ? 'Ishga kirgan sana' : 'Дата приёма'}</dt><dd>{profile.hired_at ? fmtDate(profile.hired_at) : '—'}</dd>
-      <dt>{uz ? 'Telefon' : 'Телефон'}</dt><dd>{profile.phone || '—'}</dd>
-      <dt>{uz ? 'Rollar' : 'Роли'}</dt><dd>{profile.roles.map(roleLabel).join(', ') || '—'}</dd>
-    </dl>
-    {#if !deleteTarget}<a class="btn" href={`#/people/${profile.id}?tab=profile`} onclick={() => (profile = null)}>{uz ? 'Sahifasini ochish' : 'Открыть страницу сотрудника'}</a>{/if}
-    <button class="btn" onclick={() => (profile = null)}>{deleteTarget ? (uz ? 'Orqaga' : 'Назад') : (uz ? 'Yopish' : 'Закрыть')}</button>
-  </Modal>
-{:else if deleteTarget}
+{#if card}<UserCard u={card} dept={place(card)} manager={mgrName(card.manager_id)} onclose={() => (card = null)} onedit={() => open(card)} />{/if}
+{#if deleteTarget}
   <Modal onclose={() => { if (!deleting) deleteTarget = null; }}>
-    <div class="stack">
-      <h2>{uz ? 'Hisobni o‘chirish' : 'Удаление учётной записи'}</h2>
-      <p>{uz ? `«${deleteTarget.name}» (@${deleteTarget.login}) hisobini butunlay o‘chirishga aminmisiz? Bu amalni bekor qilib bo‘lmaydi.`
-        : `Удалить учётную запись «${deleteTarget.name}» (@${deleteTarget.login}) без возможности восстановления?`}</p>
+    <form class="stack" onsubmit={remove}>
+      <h2>{t('Удалить навсегда', 'Butunlay o‘chirish')}</h2>
+      <p>{t('Учётная запись и история сотрудника будут удалены без возможности восстановления.', 'Hisob va xodim tarixi qaytarib bo‘lmaydigan tarzda o‘chiriladi.')}</p>
+      <label class="f"><span>{t('Для подтверждения введите', 'Tasdiqlash uchun kiriting')}: <b>{deleteTarget.name}</b></span><input bind:value={confirmName} autocomplete="off" /></label>
+      {#if delError}<p class="alert" role="alert">{delError}</p>{/if}
       <div class="row wrap delete-actions">
-        <button type="button" class="btn" disabled={deleting} onclick={() => (profile = deleteTarget)}>{uz ? 'Profilni ko‘rish' : 'Посмотреть профиль'}</button>
-        <button type="button" class="btn" disabled={deleting} onclick={() => (deleteTarget = null)}>{uz ? 'Bekor qilish' : 'Отмена'}</button>
-        <button type="button" class="btn danger" disabled={deleting} onclick={() => remove(deleteTarget)}>{uz ? 'O‘chirish' : 'Удалить'}</button>
+        <button type="button" class="btn" disabled={deleting} onclick={() => (deleteTarget = null)}>{t('Отмена', 'Bekor qilish')}</button>
+        <button class="btn danger" disabled={deleting || !nameOk}>{t('Удалить навсегда', 'Butunlay o‘chirish')}</button>
       </div>
-    </div>
+    </form>
   </Modal>
 {/if}
 
@@ -262,6 +251,7 @@
     <div class="row u-ee23b8e">
       {#if !isNew && edit.active !== false}<button class="btn" onclick={reset}>{t('Сбросить пароль', 'Parolni tiklash')}</button>{/if}
       {#if !svc && !isNew && amAdmin}{#if edit.active}<button class="btn danger" disabled={edit.id === app.user?.id} onclick={() => act('dismiss')}>{t('Уволить…', 'Bo‘shatish…')}</button>{:else}<button class="btn" onclick={() => act('restore')}>{t('Восстановить', 'Tiklash')}</button>{/if}{/if}
+      {#if !isNew && amAdmin && edit.id !== app.user?.id && (svc || !edit.active)}<button class="btn danger" onclick={() => askDelete(edit)}>{t('Удалить навсегда…', 'Butunlay o‘chirish…')}</button>{/if}
       <span class="sp"></span><button class="btn" onclick={() => (edit = null)}>{t('Закрыть', 'Yopish')}</button>{#if svc || edit.active !== false}<button class="btn grad" onclick={save}>{t('Сохранить', 'Saqlash')}</button>{/if}
     </div>
   </Modal>
@@ -276,40 +266,32 @@
   .o-exit summary { cursor: pointer; color: var(--muted); }
   .bad { color: var(--bad); }
   .delete-actions { justify-content: flex-end; }
-  .profile-details { display: grid; grid-template-columns: minmax(7rem, auto) 1fr; gap: 8px 16px; margin: 16px 0; }
-  .profile-details dt { color: var(--muted); }
-  .profile-details dd { margin: 0; overflow-wrap: anywhere; }
-  /* сотрудник в списке: аватар и имя — одна кнопка, открывает карточку учётной записи */
-  .u-who { display: flex; align-items: center; gap: 10px; border: 0; background: none; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 10px; }
-  .u-who > span { display: flex; flex-direction: column; }
-  .u-who:hover b { color: var(--accent-ink, var(--accent)); text-decoration: underline; text-underline-offset: 2px; }
-  .u-phead { display: flex; align-items: center; gap: 14px; margin-bottom: 4px; }
 </style>
 
 {#if imp}
   <Modal onclose={() => (imp = null)} wide>
-    <h2>Импорт сотрудников из Excel</h2>
+    <h2>{t('Импорт сотрудников из Excel', 'Xodimlarni Exceldan import qilish')}</h2>
     {#if !imp.res?.committed}
-      <p class="muted small u-da12f28">Нужны колонки «ФИО», «Должность», «Дата приёма» (можно тот же файл с зарплатой). Каждому создаётся логин (латиницей, например <b>kosimjonov.davron</b>) и пароль из 6 цифр; при первом входе сотрудник задаёт свой. Уже существующие ФИО пропускаются.</p>
+      <p class="muted small u-da12f28">{t('Нужны колонки «ФИО», «Должность», «Дата приёма» (можно тот же файл с зарплатой). Каждому создаётся логин латиницей, например kosimjonov.davron, и пароль из 6 цифр; при первом входе сотрудник задаёт свой. Уже существующие ФИО пропускаются.', '«ФИО», «Должность», «Дата приёма» ustunlari kerak (oylik fayli ham bo‘ladi). Har kimga lotincha login, masalan kosimjonov.davron, va 6 xonali parol yaratiladi; birinchi kirishda xodim o‘zinikini qo‘yadi. Mavjud F.I.Sh. o‘tkazib yuboriladi.')}</p>
       <div class="grid u-9a8dcf5">
-        <label class="f">Отдел<select bind:value={imp.dept}><option value="">—</option>{#each depts as d}<option value={d.id}>{d.name_ru}</option>{/each}</select></label>
-        <label class="f">Файл .xlsx<input type="file" accept=".xlsx" onchange={(e) => { imp.file = (e.currentTarget as HTMLInputElement).files?.[0] ?? null; imp.res = null; imp.err = ''; }} /></label>
+        <label class="f">{t('Отдел', 'Bo‘lim')}<select bind:value={imp.dept}><option value="">—</option>{#each depts as d}<option value={d.id}>{nodeName(d)}</option>{/each}</select></label>
+        <label class="f">{t('Файл .xlsx', '.xlsx fayl')}<input type="file" accept=".xlsx" onchange={(e) => { imp.file = (e.currentTarget as HTMLInputElement).files?.[0] ?? null; imp.res = null; imp.err = ''; }} /></label>
       </div>
       {#if imp.err}<div class="alert">{imp.err}</div>{/if}
       {#if imp.res}
-        <div class="scroll-x u-c06aa7a"><table class="table"><thead><tr><th>ФИО</th><th>Должность</th><th>Принят</th><th>Логин</th><th></th></tr></thead><tbody>
-          {#each imp.res.rows as r}<tr style:opacity={r.status === 'new' ? 1 : .5}><td>{r.name}</td><td>{r.position}</td><td>{r.hired ? fmtDate(r.hired) : ''}</td><td>{r.login ?? ''}</td><td class="xs">{r.status === 'new' ? 'будет создан' : 'уже есть'}</td></tr>{/each}
+        <div class="scroll-x u-c06aa7a"><table class="table"><thead><tr><th>{t('ФИО', 'F.I.Sh.')}</th><th>{t('Должность', 'Lavozim')}</th><th>{t('Принят', 'Qabul qilingan')}</th><th>{t('Логин', 'Login')}</th><th></th></tr></thead><tbody>
+          {#each imp.res.rows as r}<tr style:opacity={r.status === 'new' ? 1 : .5}><td>{r.name}</td><td>{r.position}</td><td>{r.hired ? fmtDate(r.hired) : ''}</td><td>{r.login ?? ''}</td><td class="xs">{r.status === 'new' ? t('будет создан', 'yaratiladi') : t('уже есть', 'allaqachon bor')}</td></tr>{/each}
         </tbody></table></div>
       {/if}
-      <div class="row u-9ace0bf"><button class="btn" onclick={() => (imp = null)}>Отмена</button>
-        {#if !imp.res}<button class="btn grad" disabled={!imp.file || imp.busy} onclick={() => runImport(false)}>Проверить</button>
-        {:else}<button class="btn grad" disabled={imp.busy || !imp.res.rows.some((r) => r.status === 'new')} onclick={() => runImport(true)}>Создать {imp.res.rows.filter((r) => r.status === 'new').length}</button>{/if}</div>
+      <div class="row u-9ace0bf"><button class="btn" onclick={() => (imp = null)}>{t('Отмена', 'Bekor qilish')}</button>
+        {#if !imp.res}<button class="btn grad" disabled={!imp.file || imp.busy} onclick={() => runImport(false)}>{t('Проверить', 'Tekshirish')}</button>
+        {:else}<button class="btn grad" disabled={imp.busy || !imp.res.rows.some((r) => r.status === 'new')} onclick={() => runImport(true)}>{t('Создать', 'Yaratish')} {imp.res.rows.filter((r) => r.status === 'new').length}</button>{/if}</div>
     {:else}
-      <div class="alert ok u-da12f28">Создано: {imp.res.rows.filter((r) => r.status === 'new').length}. Пароли показаны один раз — сохраните список и передайте сотрудникам.</div>
-      <div class="scroll-x u-364e470"><table class="table"><thead><tr><th>ФИО</th><th>Логин</th><th>Пароль</th></tr></thead><tbody>
+      <div class="alert ok u-da12f28">{t('Создано', 'Yaratildi')}: {imp.res.rows.filter((r) => r.status === 'new').length}. {t('Пароли показаны один раз — сохраните список и передайте сотрудникам.', 'Parollar bir marta ko‘rsatiladi — ro‘yxatni saqlang va xodimlarga bering.')}</div>
+      <div class="scroll-x u-364e470"><table class="table"><thead><tr><th>{t('ФИО', 'F.I.Sh.')}</th><th>{t('Логин', 'Login')}</th><th>{t('Пароль', 'Parol')}</th></tr></thead><tbody>
         {#each imp.res.rows.filter((r) => r.status === 'new') as r}<tr><td>{r.name}</td><td><b class="u-28fa523">{r.login}</b></td><td><b class="u-28fa523">{r.password}</b></td></tr>{/each}
       </tbody></table></div>
-      <div class="row u-ee23b8e"><button class="btn grad" onclick={downloadCreds}>Скачать список (CSV для Excel)</button><button class="btn" onclick={() => (imp = null)}>Закрыть</button></div>
+      <div class="row u-ee23b8e"><button class="btn grad" onclick={downloadCreds}>{t('Скачать список (CSV для Excel)', 'Ro‘yxatni yuklab olish (Excel uchun CSV)')}</button><button class="btn" onclick={() => (imp = null)}>{t('Закрыть', 'Yopish')}</button></div>
     {/if}
   </Modal>
 {/if}
