@@ -3,8 +3,9 @@
   import Modal from '../components/Modal.svelte';
   import { fmtDate } from '../lib/format';
   import { app } from '../lib/state.svelte';
-  import { confirmBox } from '../lib/dialog.svelte';
+  import { alertBox, confirmBox } from '../lib/dialog.svelte';
   import PositionField from '../components/PositionField.svelte';
+  import BulkActions from './BulkActions.svelte';
   import PositionNames from './PositionNames.svelte';
   import { countNames, positionIndex } from '../lib/positions';
   import UsersTable, { type RowAct } from './UsersTable.svelte';
@@ -139,17 +140,30 @@
     try { tempPw = (await api.post(`/api/admin/users/${edit.id}/reset-password`)).password; }
     catch (e) { msg = e instanceof ApiError && e.code === 'forbidden_role' ? t('Пароль администратору, HR и бухгалтерии сбрасывает только администратор', 'Administrator, HR va buxgalteriya parolini faqat administrator tiklaydi') : e instanceof ApiError && e.code === 'self' ? saveError('self') : t('Ошибка', 'Xatolik'); }
   }
+  let bulk: null | { kind: 'transfer' | 'hours'; people: any[]; places: { id: number; label: string }[] } = $state(null);
+  const heads = $derived(new Set<number>(orgNodes.map((n) => n.head?.id).filter(Boolean)));
+  // список уходит в запросе, а не в адресе: в нём могут быть сотни людей
+  async function exportXlsx(ids: number[]) {
+    try {
+      const r = await fetch('/api/admin/users/export.xlsx', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids }) });
+      if (r.status === 401) window.dispatchEvent(new Event('session-expired'));
+      if (!r.ok) throw new Error();
+      const a = document.createElement('a'), url = URL.createObjectURL(await r.blob());
+      a.href = url; a.download = `${t('Сотрудники', 'Xodimlar')} ${new Date().toLocaleDateString('sv-SE')}.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch { alertBox(t('Не удалось подготовить файл. Попробуйте ещё раз.', 'Faylni tayyorlab bo‘lmadi. Qayta urinib ko‘ring.')); }
+  }
   // меню строки открывает ту же карточку правки сразу на нужном действии
   function rowAct(a: RowAct, u: any) { open(u); if (a === 'reset') reset(); else if (a !== 'edit') act(a); }
   const mgrName = (id: number | null) => users.find((x) => x.id === id)?.name ?? '—';
 </script>
 
-<UsersTable {users} nodes={orgNodes} {place} manager={mgrName} {loading} error={loadError} retry={first} canManage={amAdmin} pos={posIndex} onopen={(u) => (card = u)} onact={rowAct}
+<UsersTable {users} nodes={orgNodes} {place} manager={mgrName} {loading} error={loadError} retry={first} canManage={amAdmin} pos={posIndex} onopen={(u) => (card = u)} onact={rowAct} onbulk={(kind, people, places) => (bulk = { kind, people, places })} onexport={exportXlsx}
   tools={[{ label: t('Импорт из Excel', 'Exceldan import'), run: () => (imp = { dept: '', file: null, res: null, busy: false }) },
     ...(amAdmin ? [{ label: t('Названия должностей…', 'Lavozim nomlari…'), run: () => (posNames = true) }, { label: t('Служебная запись…', 'Xizmat hisobi…'), run: () => open(null, true) }] : [])]}>
   {#snippet actions()}{#if amAdmin}<button class="btn grad" onclick={() => (onboard = true)}>+ {t('Сотрудник', 'Xodim')}</button>{/if}{/snippet}
 </UsersTable>
 
+{#if bulk}<BulkActions kind={bulk.kind} people={bulk.people} places={bulk.places} {heads} onclose={() => (bulk = null)} ondone={load} />{/if}
 {#if posNames}<PositionNames {users} catalog={positions} onclose={() => (posNames = false)} onchange={load} />{/if}
 {#if onboard}<Onboard onclose={() => (onboard = false)} ondone={load} />{/if}
 {#if card}<UserCard u={card} dept={place(card)} manager={mgrName(card.manager_id)} onclose={() => (card = null)} onedit={() => open(card)} />{/if}

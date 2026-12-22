@@ -17,9 +17,10 @@
 
   export type RowAct = 'edit' | 'transfer' | 'reset' | 'dismiss' | 'restore';
   type Item = { label: string; bad?: boolean; run: () => void };
-  let { users, nodes, place, manager, loading, error, retry, canManage, pos, onopen, onact, tools, actions }: {
+  let { users, nodes, place, manager, loading, error, retry, canManage, pos, onopen, onact, onbulk, onexport, tools, actions }: {
     users: any[]; nodes: any[]; place: (u: any) => string; manager: (id: number | null) => string; loading: boolean; error: unknown; retry: () => void; canManage: boolean; pos: Positions;
-    onopen: (u: any) => void; onact: (a: RowAct, u: any) => void; tools: Item[]; actions?: Snippet;
+    onopen: (u: any) => void; onact: (a: RowAct, u: any) => void;
+    onbulk: (kind: 'transfer' | 'hours', people: any[], places: { id: number; label: string }[]) => void; onexport: (ids: number[]) => void; tools: Item[]; actions?: Snippet;
   } = $props();
   const uz = $derived(app.lang === 'uz');
   const t = (ru: string, z: string) => (uz ? z : ru);
@@ -70,6 +71,14 @@
     return { text: t('штат', 'shtat'), tone: 'ok' };
   }
 
+  /* ---- выделение: действуют только видимые строки — скрытый фильтром человек под действие не попадёт ---- */
+  let sel: Set<number> = $state(new Set());
+  const picked = $derived(shown.filter((u) => sel.has(u.id)));
+  const working = $derived(v.tab !== 'dismissed' && v.tab !== 'system');
+  function pick(id: number, on: boolean) { const s = new Set(sel); if (on) s.add(id); else s.delete(id); sel = s; }
+  const pickAll = (on: boolean) => (sel = on ? new Set(shown.map((u) => u.id)) : new Set());
+  const allTools = $derived<Item[]>([...(shown.length && !loading && !error ? [{ label: t(`Скачать список в Excel (${shown.length})`, `Ro‘yxatni Excelga yuklash (${shown.length})`), run: () => onexport(shown.map((u) => u.id)) }] : []), ...tools]);
+
   /* ---- меню: одно на страницу, fixed — иначе его обрезала бы прокрутка таблицы ---- */
   let menu: null | { key: string; top: number; right: number; items: Item[]; from: HTMLElement } = $state(null);
   function toggle(e: MouseEvent, key: string, items: Item[]) {
@@ -104,7 +113,7 @@
   }
   // строка целиком — цель для мыши; с клавиатуры то же делает кнопка с именем. Выделение текста мышью карточку не открывает
   function rowClick(e: MouseEvent, u: any) {
-    if ((e.target as HTMLElement).closest('button, a') || getSelection()?.toString()) return;
+    if ((e.target as HTMLElement).closest('button, a, input, label') || getSelection()?.toString()) return;
     onopen(u);
   }
 </script>
@@ -129,7 +138,7 @@
   <select aria-label={t('Роль', 'Rol')} bind:value={v.role}><option value="">{t('Все роли', 'Barcha rollar')}</option>{#each roles as r (r)}<option value={r}>{roleLabel(r)}</option>{/each}</select>
   {#if filtered}<button type="button" class="btn sm" onclick={clear}>{t('Сбросить', 'Tozalash')}</button>{/if}
   <span class="ul-end">
-    {#if tools.length}<button type="button" class="btn ul-dots" aria-label={t('Ещё действия', 'Boshqa amallar')} title={t('Ещё действия', 'Boshqa amallar')} aria-haspopup="menu" aria-expanded={menu?.key === 'tools'} onclick={(e) => toggle(e, 'tools', tools)}><Icon name="dots-v" /></button>{/if}
+    {#if allTools.length}<button type="button" class="btn ul-dots" aria-label={t('Ещё действия', 'Boshqa amallar')} title={t('Ещё действия', 'Boshqa amallar')} aria-haspopup="menu" aria-expanded={menu?.key === 'tools'} onclick={(e) => toggle(e, 'tools', allTools)}><Icon name="dots-v" /></button>{/if}
     {@render actions?.()}
   </span>
 </div>
@@ -143,9 +152,10 @@
       <button type="button" class="btn sm" onclick={clear}>{t('Сбросить фильтры', 'Filtrlarni tozalash')}</button></div>{/if}
   </EmptyState>
 {:else}
-  <div class="card scroll-x ul-card">
+  <div class="card scroll-x ul-card" class:picking={picked.length > 0}>
     <table class="table ul">
       <thead><tr>
+        <th class="ul-ck"><input type="checkbox" aria-label={t('Выбрать всех в списке', 'Ro‘yxatdagi hammani tanlash')} checked={picked.length === shown.length} indeterminate={picked.length > 0 && picked.length < shown.length} onchange={(e) => pickAll(e.currentTarget.checked)} /></th>
         {#each [['name', t('Сотрудник', 'Xodim')], ['position', t('Должность', 'Lavozim')], ['node', t('Подразделение', 'Bo‘linma')]] as [s, label]}
           <th aria-sort={aria(s as Sort)}><button type="button" onclick={() => sortBy(s as Sort)}>{label}</button></th>
         {/each}
@@ -158,7 +168,8 @@
           {@const st = status(u)}
           {@const extra = u.roles.filter((r: string) => r !== 'employee' && r !== 'newbie')}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-          <tr onclick={(e) => rowClick(e, u)}>
+          <tr class:on={sel.has(u.id)} onclick={(e) => rowClick(e, u)}>
+            <td class="ul-ck"><label><input type="checkbox" aria-label={`${t('Выбрать', 'Tanlash')}: ${u.name}`} checked={sel.has(u.id)} onchange={(e) => pick(u.id, e.currentTarget.checked)} /></label></td>
             <td><button type="button" class="ul-who" onclick={() => onopen(u)}><Avatar u={{ id: u.id, name: u.name, avatar_v: u.avatar_v }} size={36} />
               <span><b>{u.name}</b><span class="ul-sub"><span class="muted xs">{u.login}{#if u.tab_number}&nbsp;· № {u.tab_number}{/if}</span>{#each extra as r}<i>{roleLabel(r)}</i>{/each}</span>{#if v.issue}<span class="ul-iss xs">{issues.get(u.id)!.map((i) => ISSUE[i]()).join(', ')}</span>{/if}</span></button></td>
             <td>{u.position || '—'}</td>
@@ -170,6 +181,16 @@
         {/each}
       </tbody>
     </table>
+  </div>
+{/if}
+
+{#if picked.length}
+  <div class="ul-bulk" role="region" aria-label={t('Действия с выбранными', 'Tanlanganlar bilan amallar')}>
+    <b>{t('Выбрано', 'Tanlandi')}: {picked.length}</b>
+    {#if working}<button type="button" class="btn sm" onclick={() => onbulk('transfer', picked, places)}>{t('Перевести…', 'Ko‘chirish…')}</button>
+      <button type="button" class="btn sm" onclick={() => onbulk('hours', picked, places)}>{t('Сменить часы…', 'Soatlarni o‘zgartirish…')}</button>{/if}
+    <button type="button" class="btn sm" onclick={() => onexport(picked.map((u) => u.id))}>Excel</button>
+    <button type="button" class="ul-dots ul-row-dots" aria-label={t('Снять выделение', 'Tanlovni bekor qilish')} title={t('Снять выделение', 'Tanlovni bekor qilish')} onclick={() => pickAll(false)}><Icon name="close" /></button>
   </div>
 {/if}
 
@@ -195,7 +216,12 @@
   .ul-card { padding: var(--sp-2) var(--sp-3); margin-bottom: 80px; }   /* место под плавающей «Спросить ИИ»: она не закрывает последнюю строку */
   .ul td { vertical-align: middle; padding-top: 7px; padding-bottom: 7px; }
   .ul tbody tr { cursor: pointer; }
-  @media (min-width: 1200px) { .ul th:nth-child(1) { width: 34%; } .ul th:nth-child(2) { width: 19%; } .ul th:nth-child(3) { width: 25%; } }
+  @media (min-width: 1200px) { .ul th:nth-child(2) { width: 34%; } .ul th:nth-child(3) { width: 18%; } .ul th:nth-child(4) { width: 25%; } }
+  .ul-ck { width: 1%; } .ul-ck input { width: 18px; height: 18px; margin: 0; cursor: pointer; accent-color: var(--accent); vertical-align: middle; }
+  td.ul-ck label { display: inline-grid; place-items: center; padding: 10px 6px; margin: -10px -6px; cursor: pointer; }   /* промах мимо квадратика не открывает карточку */
+  .ul tr.on td { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+  .ul-card.picking { margin-bottom: 150px; }
+  .ul-bulk { position: fixed; left: 50%; transform: translateX(-50%); bottom: 20px; z-index: 41; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-3); background: var(--card); box-shadow: 0 10px 30px #0006; }
   .ul th button { border: 0; background: none; padding: 0; color: inherit; font: inherit; cursor: pointer; }
   .ul th button:hover, .ul th:is([aria-sort='ascending'], [aria-sort='descending']) button { color: var(--text); }
   .ul th[aria-sort='ascending'] button::after { content: ' ↑'; }
@@ -221,7 +247,9 @@
   @media (max-width: 880px) {
     .ul-q { flex-basis: 100%; max-width: none; } .ul-bar select { flex: 1 1 140px; }
     .ul-dots { min-width: var(--tap); min-height: var(--tap); } .ul-menu button { min-height: var(--tap); }
+    .ul-bulk { left: 12px; right: 78px; transform: none; bottom: calc(96px + env(safe-area-inset-bottom)); }   /* справа — кнопка «Спросить ИИ», снизу — панель разделов */
+    .ul-card.picking { margin-bottom: 240px; }
   }
   /* карточки на телефоне: имя — во всю ширину, без подписи колонки */
-  @media (max-width: 640px) { .ul-card { background: none; border: 0; padding: 0; } .ul td:first-child::before { display: none; } .ul td:first-child { justify-content: flex-start; } .ul-act { justify-content: flex-end; } .ul-place { align-items: flex-end; } }
+  @media (max-width: 640px) { .ul-card { background: none; border: 0; padding: 0; } .ul td:nth-child(-n+2)::before { display: none; } .ul td:nth-child(-n+2) { justify-content: flex-start; } .ul-ck { float: right; width: auto !important; } .ul tr.on td { background: none; } .ul tr.on { background: color-mix(in srgb, var(--accent) 9%, var(--surface)); border-color: var(--accent); } .ul-act { justify-content: flex-end; } .ul-place { align-items: flex-end; } }
 </style>
