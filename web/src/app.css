@@ -392,11 +392,8 @@ input[type='tel'], input[type='email'], input[type='url'], input[type='datetime-
 .am-back-m:hover { text-decoration: none; }
 .side:not(.collapsed) .am-back i { display: none; }   /* в подписи уже есть стрелка; значок нужен только свёрнутой колонке */
 .side.collapsed > .nv.am-back { display: flex; }      /* свёрнутая колонка прячет прямые пункты, а «Вернуться в портал» нужен и ей */
-/* режим «Управление»: колонка и верхняя панель телефона окрашены токеном --mode-admin, чтобы было видно, что это не обычный портал; внутри колонки весь текст цвета --mode-admin-ink (контраст проверяет web/scripts/contrast.mjs) */
-.app--admin .side, .app--admin .topbar { background: var(--mode-admin); color: var(--mode-admin-ink); }
-.app--admin .side { --text: var(--mode-admin-ink); --muted: var(--mode-admin-ink); --nav-on: color-mix(in srgb, var(--mode-admin-ink) 16%, transparent); --border: color-mix(in srgb, var(--mode-admin-ink) 32%, transparent); --card: color-mix(in srgb, var(--mode-admin-ink) 8%, transparent); --card-2: color-mix(in srgb, var(--mode-admin-ink) 12%, transparent); --chip: color-mix(in srgb, var(--mode-admin-ink) 12%, transparent); }
-.app--admin .side .nv.on svg { stroke: currentColor; }
-.app--admin .side .nv.on { font-weight: 700; }
+/* режим «Управление»: верхняя панель телефона окрашена токеном --mode-admin (контраст проверяет web/scripts/contrast.mjs); на компьютере колонка того же цвета, что и в портале, а режим подписан плашкой .am-mode */
+.app--admin .topbar { background: var(--mode-admin); color: var(--mode-admin-ink); }
 .app--admin .topbar { padding: 8px 12px; border-radius: var(--r-2); margin-bottom: 12px; }
 
 /* мессенджер занимает всю область под верхней панелью */
@@ -417,3 +414,25 @@ input[type='tel'], input[type='email'], input[type='url'], input[type='datetime-
   .tabbar a.on svg { stroke: currentColor; }
   .tabbar em { top: -4px; right: -4px; border-radius: 10px; }
 }
+
+/* ---- «Чўққи»: подпункты «Управления», «Быстрый доступ», стрелка у профиля ---- */
+.nv-sub { display: grid; gap: 1px; margin: 3px 0 8px 23px; padding-left: 12px; border-left: 2px solid var(--border); }
+.nv-sub a { display: flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 10px; color: var(--muted); font-size: 13px; font-weight: 700; text-decoration: none; }
+.nv-sub a:hover { color: var(--accent-ink); } .nv-sub a.on { color: var(--accent-ink); background: var(--nav-on); }
+.nv-sub em { margin-left: auto; font-style: normal; font-size: 11px; }
+.quick { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.quick p { padding: 0 14px 6px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.quick .nv { min-height: 42px; font-size: 13px; } .quick .nv i, .quick .nv svg { width: 19px; height: 19px; }
+.side-foot { position: relative; }
+.me-more { position: absolute; right: 0; bottom: 22px; z-index: 1; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
+.me-more:hover { background: var(--nav-on); color: var(--accent-ink); }
+.me-more svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transform: rotate(90deg); transition: transform .15s; }
+.me-more[aria-expanded='true'] svg { transform: rotate(-90deg); }
+.nv-row.shut { display: none; }
+@media (min-width: 881px) { .main > .page-head h1 { font-size: clamp(24px, 2vw, 30px); font-weight: 800; letter-spacing: -.04em; } }
+.am-mode { display: flex; align-items: center; gap: 10px; min-height: 42px; margin-bottom: 14px; padding: 0 14px; border-radius: 12px; background: var(--nav-on); color: var(--accent-ink); font-weight: 800; }
+.am-mode svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.side.collapsed .am-mode { justify-content: center; padding: 0; }
+/* низ колонки (профиль, помощь) виден всегда, даже когда пункты не помещаются */
+.side > .side-foot { position: sticky; bottom: 0; z-index: 2; margin-bottom: -16px; padding-bottom: 16px; background: var(--card); }
+.side.collapsed .nv { gap: 0; }

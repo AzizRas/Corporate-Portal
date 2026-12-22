@@ -3,6 +3,7 @@ import './app.css';
 import './tokens.css';
 import './inline.css';
 import './motion.css';
+import './peak.css';
 import App from './App.svelte';
 import { registerSW } from './lib/push';
 import { startRipple } from './lib/ripple';

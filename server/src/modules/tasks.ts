@@ -24,7 +24,7 @@ export async function taskRoutes(app: FastifyInstance) {
 
   app.get('/api/tasks', auth, async (req) => ({
     items: (await q(
-      `SELECT t.id,t.title,t.note,to_char(t.due,'YYYY-MM-DD') AS due,t.done_at,t.created_at,u.name AS by_name, (t.draft_id IS NOT NULL) AS from_ai,
+      `SELECT t.id,t.title,t.note,to_char(t.due,'YYYY-MM-DD') AS due,t.done_at,t.created_at,t.created_by AS by_id,u.name AS by_name, (t.draft_id IS NOT NULL) AS from_ai,
               COALESCE(t.status, CASE WHEN t.done_at IS NOT NULL THEN 'done' ELSE 'todo' END) AS status,
               COALESCE(t.priority, 'normal') AS priority,
               (t.done_at IS NULL AND t.due < $2::date) AS overdue

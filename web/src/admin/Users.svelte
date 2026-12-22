@@ -161,6 +161,7 @@
 <UsersTable {users} nodes={orgNodes} {place} manager={mgrName} {loading} error={loadError} retry={first} canManage={amAdmin} pos={posIndex} onopen={(u) => (card = u)} onact={rowAct} onbulk={(kind, people, places) => (bulk = { kind, people, places })} onexport={exportXlsx}
   tools={[{ label: t('Импорт из Excel', 'Exceldan import'), run: () => (imp = { dept: '', file: null, res: null, busy: false }) },
     ...(amAdmin ? [{ label: t('Названия должностей…', 'Lavozim nomlari…'), run: () => (posNames = true) }, { label: t('Служебная запись…', 'Xizmat hisobi…'), run: () => open(null, true) }] : [])]}>
+  {#snippet side(u)}<UserCard {u} panel dept={place(u)} manager={mgrName(u.manager_id)} onclose={() => {}} onedit={() => open(u)} />{/snippet}
   {#snippet actions()}{#if amAdmin}<button class="btn grad" onclick={() => (onboard = true)}>+ {t('Сотрудник', 'Xodim')}</button>{/if}{/snippet}
 </UsersTable>
 

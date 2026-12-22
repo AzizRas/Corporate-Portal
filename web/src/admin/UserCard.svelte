@@ -10,17 +10,17 @@
   import Avatar from '../components/Avatar.svelte';
   import Icon from '../components/Icon.svelte';
 
-  let { u, dept, manager, onclose, onedit }: { u: any; dept: string; manager: string; onclose: () => void; onedit?: () => void } = $props();
+  let { u, dept, manager, onclose, onedit, panel = false }: { u: any; dept: string; manager: string; onclose: () => void; onedit?: () => void; panel?: boolean } = $props();   // panel — карточка стоит справа от списка, а не окном
   const uz = $derived(app.lang === 'uz');
   const T = (ru: string, z: string) => (uz ? z : ru);
-  let dialog: HTMLDialogElement;
+  let dialog: HTMLDialogElement | undefined = $state();
   let info: any = $state(null), common: any[] = $state([]), failed = $state(false), busy = $state(false);
 
   onMount(() => {
-    dialog.showModal();
+    dialog?.showModal();
     // сведения как в мессенджере (присутствие уважает настройку «скрывать время захода» — как в чате)
     api.get(`/api/chat/user/${u.id}`).then((r) => { info = r.user; common = r.common ?? []; }).catch(() => (failed = true));
-    return () => dialog.close();
+    return () => dialog?.close();
   });
 
   const presence = $derived(!info ? '' : u.id === app.user?.id ? T('это вы', 'bu siz') : info.online ? T('в сети', 'onlayn') : presenceText(info.last_active_at, !!info.recently, app.lang));
@@ -32,8 +32,7 @@
   const phone = $derived(info?.phone || u.phone);
 </script>
 
-<dialog bind:this={dialog} class="uc" onclose={onclose} aria-label={u.name}>
-  <form method="dialog" class="uc-x"><button class="btn" aria-label={T('Закрыть', 'Yopish')}><Icon inline name="close" /></button></form>
+{#snippet body()}
   <div class="uc-top">
     <Avatar u={{ id: u.id, name: u.name, avatar_v: info?.avatar_v ?? u.avatar_v }} size={96} />
     <h2>{u.name}</h2>
@@ -68,11 +67,24 @@
     <h4>{T(`Общие группы · ${common.length}`, `Umumiy guruhlar · ${common.length}`)}</h4>
     <div class="uc-rows">{#each common as g (g.id)}<button type="button" class="uc-row link" onclick={() => { onclose(); go(`/chat/${encodeURIComponent(g.id)}`); }}><Icon name="users" /><span><b>{g.name}</b></span></button>{/each}</div>
   {/if}
-</dialog>
+{/snippet}
+
+{#if panel}<aside class="card uc-side" aria-label={u.name}>{@render body()}</aside>
+{:else}<dialog bind:this={dialog} class="uc" onclose={onclose} aria-label={u.name}>
+  <form method="dialog" class="uc-x"><button class="btn" aria-label={T('Закрыть', 'Yopish')}><Icon inline name="close" /></button></form>
+  {@render body()}
+</dialog>{/if}
 
 <style>
   .uc { position: fixed; inset: 0; margin: auto; width: min(420px, calc(100% - 32px)); max-height: 92dvh; overflow: auto; padding: 28px 18px 18px;
     border: 1px solid var(--border); border-radius: 24px; color: var(--text); background: var(--card); box-shadow: 0 18px 64px #0005; }
+  .uc-side { position: sticky; top: calc(var(--hdr) + 20px); max-height: calc(100vh - var(--hdr) - 40px); overflow-y: auto; scrollbar-width: thin; }
+  /* справа от списка — как в макете: «Править» главной кнопкой, сведения строками «название — значение» без подложек и значков */
+  .uc-side .uc-act:last-child { background: var(--grad); color: var(--grad-ink); }
+  .uc-side .uc-rows { gap: 0; padding: 0; background: none; border-top: 1px solid var(--border); border-radius: 0; }
+  .uc-side .uc-row { padding: 12px 0; border-bottom: 1px solid var(--border); border-radius: 0; } .uc-side .uc-row > :global(svg) { display: none; }
+  .uc-side .uc-row span { flex: 1; flex-direction: row-reverse; justify-content: flex-end; gap: 12px; } .uc-side .uc-row small { flex: 0 0 38%; font-size: 14px; font-weight: 600; } .uc-side .uc-row b { font-weight: 700; }
+  .uc-side h4 { margin: 20px 0 8px; }
   .uc::backdrop { background: #12112285; }
   /* тонкая полоса прокрутки как в мессенджере: без стрелок, видна только под курсором */
   .uc::-webkit-scrollbar { width: 6px; }
@@ -92,7 +104,7 @@
   .uc-act:hover { background: color-mix(in srgb, var(--accent) 14%, var(--card-2)); }
   .uc-act small { font-size: 12px; font-weight: 600; }
   /* значки — линии цвета текста (в тёмной теме светлые, в светлой тёмные), как в профиле мессенджера */
-  .uc :global(svg) { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  :is(.uc, .uc-side) :global(svg) { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .uc-act :global(svg) { width: 22px; height: 22px; }
   h4 { margin: 16px 6px 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
   .uc-rows { display: grid; gap: 2px; border-radius: 14px; background: var(--card-2); padding: 4px; }

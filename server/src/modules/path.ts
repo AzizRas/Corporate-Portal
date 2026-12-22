@@ -153,6 +153,6 @@ export async function pathRoutes(app: FastifyInstance) {
     const ids = all.slice(offset, offset + limit);
     const out = [];
     for (const id of ids) { const p = await pathFor(id, false, { badges: false }); if (p) out.push({ id, name: p.user.name, readiness: p.readiness, target: p.target.ru, delta: p.delta_month }); }
-    return { items: out, total: all.length, offset, limit };
+    return { items: out, total: all.length, offset, limit, threshold: await getSetting('path_threshold', 90) };
   });
 }

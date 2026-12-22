@@ -1,0 +1,38 @@
+/* Дизайн «Чўққи»: общие детали страниц — полоса с горами, цветные плитки значков, заголовок карточки со ссылкой, список «имя — значение». */
+:root { --art: url('./assets/hero-night.webp'); --art-bg: #1a1838; --art-ink: #f3f2fc; --art-sub: #c3c0e2;
+  --t0: #b9adff; --t0-bg: #2f2a58; --t1: #5fdcae; --t1-bg: #17392f; --t2: #ffb77f; --t2-bg: #402b1c; --t3: #8fc0ff; --t3-bg: #1e3355; --soft: #5b519e; }
+:root[data-theme='light'] { --art: url('./assets/hero-day.webp'); --art-bg: #e9e8ff; --art-ink: #191e37; --art-sub: #565773;
+  --t0: #6a48d0; --t0-bg: #f0ecff; --t1: #07705f; --t1-bg: #def7ef; --t2: #a84d12; --t2-bg: #fff0df; --t3: #2563bd; --t3-bg: #e7f2ff; --soft: #c9c1f7; }
+
+.pk-strip { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 132px; margin-bottom: 16px;
+  padding: 22px clamp(20px, 3vw, 40px); border-radius: 22px; color: var(--art-ink); background: var(--art-bg) var(--art) 50% 46% / cover no-repeat; }
+.pk-strip h1, .pk-strip h2 { font-size: clamp(26px, 2.4vw, 36px); font-weight: 800; letter-spacing: -.045em; line-height: 1.16; }
+.pk-strip p, .pk-strip p.muted { margin-top: 6px; color: var(--art-sub); font-size: 15px; font-weight: 600; }
+.pk-strip p { max-width: 520px; } .pk-strip:has(> .btn) p { max-width: 430px; }
+.pk-strip .btn { flex: none; padding: 12px 22px; }
+
+.pk-ct { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.pk-ct h2, .pk-ct h3 { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 800; letter-spacing: -.035em; line-height: 1.35; }
+.pk-ct em { padding: 3px 8px; border-radius: 8px; background: var(--nav-on); color: var(--accent-ink); font-size: 13px; font-style: normal; letter-spacing: 0; }
+.pk-lnk { display: inline-flex; align-items: center; gap: 7px; padding: 0; border: 0; background: none; color: var(--accent-ink); font-size: 13px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.pk-lnk:hover { text-decoration: underline; text-underline-offset: 4px; }
+.pk-tile { display: inline-grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 13px; color: var(--t0); background: var(--t0-bg); }
+.pk-tile.t1 { color: var(--t1); background: var(--t1-bg); } .pk-tile.t2 { color: var(--t2); background: var(--t2-bg); } .pk-tile.t3 { color: var(--t3); background: var(--t3-bg); }
+.pk-tile svg, .pk-facts svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.pk-prog { height: 6px; border-radius: 9px; background: var(--track); }
+.pk-prog i { display: block; height: 100%; max-width: 100%; border-radius: inherit; background: var(--accent); }
+.pk-who-l { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.pk-who-l b { display: block; font-weight: 800; } .pk-who-l small { color: var(--muted); font-size: 13px; font-weight: 600; }
+.pk-facts { margin: 22px 0; border-top: 1px solid var(--border); }
+.pk-facts div { display: flex; gap: 18px; padding: 13px 0; border-bottom: 1px solid var(--border); }
+.pk-facts dt { flex: 0 0 38%; color: var(--muted); font-weight: 600; } .pk-facts dd { margin: 0; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+.pk-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.pk-pill { display: inline-block; padding: 4px 10px; border-radius: 8px; color: var(--accent-ink); background: var(--nav-on); font-size: 13px; font-weight: 700; white-space: nowrap; }
+.pk-pill.ok { color: var(--t1); background: var(--t1-bg); } .pk-pill.warn { color: var(--t2); background: var(--t2-bg); } .pk-pill.info { color: var(--t3); background: var(--t3-bg); }
+.pk-pill.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
+
+@media (max-width: 880px) {
+  .pk-strip { background: linear-gradient(90deg, var(--art-bg) 38%, transparent 88%), var(--art-bg) var(--art) 60% 46% / cover no-repeat; min-height: 112px; padding: 18px; border-radius: 16px; }
+  .pk-strip .btn { padding: 10px 14px; } .pk-strip:has(> .btn) p { display: none; }
+  .pk-ct h2, .pk-ct h3 { font-size: 17px; }
+}
