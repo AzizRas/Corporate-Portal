@@ -42,7 +42,7 @@ async function login(l: string) {
 const url = (l: string) => `/api/admin/users/${ids[l]}/passport`;
 const put = (who: any, l: string, payload: object) => app.inject({ method: 'PUT', url: url(l), payload, ...who });
 const get = (who: any, l: string) => app.inject({ method: 'GET', url: url(l), ...who });
-const full = { number: 'aa 1234567', pinfl: '12345678901234', issued_on: '2020-03-01', expires_on: '2030-02-28', issued_by: 'IIB' };
+const full = { number: 'aa 1234567', pinfl: '12345678901234' };
 
 test('HR сохраняет и читает паспорт; серия приводится к виду AA1234567', async () => {
   const hr = await login('hr1');
@@ -53,8 +53,7 @@ test('HR сохраняет и читает паспорт; серия прив�
 
 test('Неверные значения не сохраняются', async () => {
   const hr = await login('hr1');
-  for (const [body, error] of [[{ number: 'A1234567' }, 'invalid_passport'], [{ pinfl: '123' }, 'invalid_pinfl'],
-    [{ issued_on: '2025-02-31' }, 'invalid_passport_date'], [{ issued_on: '2025-01-01', expires_on: '2024-01-01' }, 'invalid_passport_date']] as const) {
+  for (const [body, error] of [[{ number: 'A1234567' }, 'invalid_passport'], [{ pinfl: '123' }, 'invalid_pinfl']] as const) {
     const r = await put(hr, 'op2', body);
     assert.equal(r.statusCode, 400);
     assert.equal(r.json().error, error);

@@ -44,7 +44,7 @@
     try {
       const r = await api.get(`/api/admin/users/${id}/passport`);
       if (edit?.id !== id) return;
-      passport = { number: '', pinfl: '', issued_on: '', expires_on: '', issued_by: '', ...r.passport }; passportWas = JSON.stringify(passport);
+      passport = { number: '', pinfl: '', ...r.passport }; passportWas = JSON.stringify(passport);
     } catch { if (edit?.id === id) msg = t('Не удалось загрузить паспортные данные', 'Pasport maʼlumotlarini yuklab bo‘lmadi'); }
   }
   function open(u: any | null, system = false) { passport = null; isNew = !u; svc = u ? !!u.is_system : system; edit = u ? { ...u, roles: [...u.roles], shift_start: u.shift_start?.slice(0, 5), shift_end: u.shift_end?.slice(0, 5) } : system ? { name: '', login: '', lang: 'ru', is_system: true, roles: [] } : blank(); msg = ''; tempPw = ''; if (u && !u.is_system) loadPassport(u.id); }
