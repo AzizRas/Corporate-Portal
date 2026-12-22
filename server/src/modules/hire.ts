@@ -578,8 +578,8 @@ export async function hireRoutes(app: FastifyInstance) {
       // who decides on this vacancy's candidates: a drop on «Решение руководителя» sends the candidate to this head
       head: v.guided && v.hiring_manager_id ? (await q('SELECT id,name FROM users WHERE id=$1 AND active', [v.hiring_manager_id])).rows[0] ?? null : null,
       members: (await q('SELECT m.role,u.id,u.name FROM hire_vacancy_members m JOIN users u ON u.id=m.user_id WHERE m.vacancy_id=$1', [v.id])).rows,
-      asks: v.guided ? (await q(`SELECT a.id,a.kind,a.text,a.created_at,a.done_at,a.outcome,a.answer,u.name AS author,d.name AS done_by_name FROM hire_vacancy_asks a
-        JOIN users u ON u.id=a.by_id LEFT JOIN users d ON d.id=a.done_by WHERE a.vacancy_id=$1 ORDER BY a.id DESC LIMIT 20`, [v.id])).rows : [],
+      asks: v.guided ? (await q(`SELECT a.id,a.kind,a.text,a.created_at,a.done_at,a.outcome,a.answer,COALESCE(u.name,'удалённый сотрудник') AS author,d.name AS done_by_name FROM hire_vacancy_asks a
+        LEFT JOIN users u ON u.id=a.by_id LEFT JOIN users d ON d.id=a.done_by WHERE a.vacancy_id=$1 ORDER BY a.id DESC LIMIT 20`, [v.id])).rows : [],
       reasons: (await q('SELECT * FROM hire_reject_reasons WHERE active ORDER BY id')).rows,
     };
   });
@@ -720,9 +720,9 @@ export async function hireRoutes(app: FastifyInstance) {
   // HR: every ask (open first); a head: their own
   app.get('/api/hire/asks', R_OR_H, async (req) => {
     const me = req.user!, hr = me.roles.includes('hr') || me.roles.includes('recruiter');
-    return { asks: (await q(`SELECT a.id,a.kind,a.text,a.created_at,a.done_at,a.outcome,a.answer,a.vacancy_id,a.request_id,a.by_id,u.name AS author,d.name AS done_by_name,
+    return { asks: (await q(`SELECT a.id,a.kind,a.text,a.created_at,a.done_at,a.outcome,a.answer,a.vacancy_id,a.request_id,a.by_id,COALESCE(u.name,'удалённый сотрудник') AS author,d.name AS done_by_name,
         COALESCE(v.title, r.data->>'title') AS title, v.state AS vacancy_state
-      FROM hire_vacancy_asks a JOIN users u ON u.id=a.by_id LEFT JOIN users d ON d.id=a.done_by
+      FROM hire_vacancy_asks a LEFT JOIN users u ON u.id=a.by_id LEFT JOIN users d ON d.id=a.done_by
       LEFT JOIN hire_vacancies v ON v.id=a.vacancy_id LEFT JOIN hire_requests r ON r.id=a.request_id
       WHERE ${hr ? 'true' : 'a.by_id=$1'} ORDER BY (a.done_at IS NULL) DESC, a.id DESC LIMIT 200`, hr ? [] : [me.id])).rows };
   });
@@ -827,7 +827,7 @@ export async function hireRoutes(app: FastifyInstance) {
         LEFT JOIN hire_statuses s ON s.id=p.status_id WHERE p.id=$1 FOR UPDATE OF p`, [id])).rows[0];
       if (!p) return { error: 'not_found' as const };
       if (p.user_id || ['ready', 'hired'].includes(p.flow_step) || p.stype === 'hired') return { error: 'already_hired' as const };
-      const heads = (await c.query(`SELECT DISTINCT reviewer_id FROM hire_approvals WHERE pipeline_id=$1 AND status='pending'`, [id])).rows.map((x) => x.reviewer_id as number);
+      const heads = (await c.query(`SELECT DISTINCT reviewer_id FROM hire_approvals WHERE pipeline_id=$1 AND status='pending' AND reviewer_id IS NOT NULL`, [id])).rows.map((x) => x.reviewer_id as number);
       const people = (await c.query(`SELECT DISTINCT ip.user_id FROM hire_interviews i JOIN hire_interview_people ip ON ip.interview_id=i.id
         WHERE i.pipeline_id=$1 AND i.status='planned' AND i.starts_at > now()`, [id])).rows.map((x) => x.user_id as number);
       await c.query(`UPDATE hire_applicant_units SET vacancy_id=NULL, vacancy_title=$3 WHERE applicant_id=$1 AND vacancy_id=$2`, [p.applicant_id, p.vacancy_id, p.title]);
@@ -865,17 +865,17 @@ export async function hireRoutes(app: FastifyInstance) {
     const u = req.user!;
     // История заявки доступна HR и только её автору, включая администратора без роли HR.
     const rows = u.roles.includes('hr')
-      ? (await q(`SELECT r.*,u.name AS requester,db.name AS decided_by_name,(SELECT name FROM users WHERE id=(r.data->>'replaces_id')::int) AS replaces_name,v.title AS vacancy_title,v.state AS vacancy_state,v.quota AS vacancy_quota,v.close_note AS vacancy_close_note,v.close_reason AS vacancy_close_reason,v.closed_at AS vacancy_closed_at,
+      ? (await q(`SELECT r.*,COALESCE(u.name,'удалённый сотрудник') AS requester,db.name AS decided_by_name,(SELECT name FROM users WHERE id=(r.data->>'replaces_id')::int) AS replaces_name,v.title AS vacancy_title,v.state AS vacancy_state,v.quota AS vacancy_quota,v.close_note AS vacancy_close_note,v.close_reason AS vacancy_close_reason,v.closed_at AS vacancy_closed_at,
           a.status AS approval_status,a.reviewer_id AS approval_reviewer_id,ru.name AS approval_reviewer,a.note AS approval_note,a.decided_at AS approval_decided_at,
           (SELECT count(*)::int FROM hire_pipeline p WHERE p.vacancy_id=v.id AND
             ((v.guided AND p.flow_step IN ('ready','hired')) OR (NOT v.guided AND p.status_id IN (SELECT id FROM hire_statuses WHERE type='hired')))) AS vacancy_hired
-          FROM hire_requests r JOIN users u ON u.id=r.requester_id LEFT JOIN users db ON db.id=r.decided_by LEFT JOIN hire_vacancies v ON v.id=r.vacancy_id LEFT JOIN hire_request_approvals a ON a.request_id=r.id LEFT JOIN users ru ON ru.id=a.reviewer_id
+          FROM hire_requests r LEFT JOIN users u ON u.id=r.requester_id LEFT JOIN users db ON db.id=r.decided_by LEFT JOIN hire_vacancies v ON v.id=r.vacancy_id LEFT JOIN hire_request_approvals a ON a.request_id=r.id LEFT JOIN users ru ON ru.id=a.reviewer_id
           ORDER BY r.created_at DESC LIMIT 200`)).rows
-      : (await q(`SELECT r.*,u.name AS requester,db.name AS decided_by_name,(SELECT name FROM users WHERE id=(r.data->>'replaces_id')::int) AS replaces_name,v.title AS vacancy_title,v.state AS vacancy_state,v.quota AS vacancy_quota,v.close_note AS vacancy_close_note,v.close_reason AS vacancy_close_reason,v.closed_at AS vacancy_closed_at,
+      : (await q(`SELECT r.*,COALESCE(u.name,'удалённый сотрудник') AS requester,db.name AS decided_by_name,(SELECT name FROM users WHERE id=(r.data->>'replaces_id')::int) AS replaces_name,v.title AS vacancy_title,v.state AS vacancy_state,v.quota AS vacancy_quota,v.close_note AS vacancy_close_note,v.close_reason AS vacancy_close_reason,v.closed_at AS vacancy_closed_at,
           a.status AS approval_status,a.reviewer_id AS approval_reviewer_id,ru.name AS approval_reviewer,a.note AS approval_note,a.decided_at AS approval_decided_at,
           (SELECT count(*)::int FROM hire_pipeline p WHERE p.vacancy_id=v.id AND
             ((v.guided AND p.flow_step IN ('ready','hired')) OR (NOT v.guided AND p.status_id IN (SELECT id FROM hire_statuses WHERE type='hired')))) AS vacancy_hired
-          FROM hire_requests r JOIN users u ON u.id=r.requester_id LEFT JOIN users db ON db.id=r.decided_by LEFT JOIN hire_vacancies v ON v.id=r.vacancy_id LEFT JOIN hire_request_approvals a ON a.request_id=r.id LEFT JOIN users ru ON ru.id=a.reviewer_id
+          FROM hire_requests r LEFT JOIN users u ON u.id=r.requester_id LEFT JOIN users db ON db.id=r.decided_by LEFT JOIN hire_vacancies v ON v.id=r.vacancy_id LEFT JOIN hire_request_approvals a ON a.request_id=r.id LEFT JOIN users ru ON ru.id=a.reviewer_id
           WHERE r.requester_id=$1 OR a.reviewer_id=$1 ORDER BY r.created_at DESC LIMIT 200`, [u.id])).rows;
     return { requests: rows };
   });

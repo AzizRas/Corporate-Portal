@@ -444,11 +444,17 @@ export async function orgRoutes(app: FastifyInstance) {
     if (u.active && !u.is_system) return reply.code(409).send({ error: 'not_dismissed' });
     const confirm = String((req.body as any)?.confirm_name ?? '').trim().toLowerCase();
     if (!confirm || confirm !== String(u.name).trim().toLowerCase()) return reply.code(422).send({ error: 'confirm_mismatch' });
+    // кандидаты ждут решения именно этого человека: удалим — решать станет некому, поэтому сначала закрывают их
+    const waiting = (await q(`SELECT count(*)::int AS n FROM hire_approvals h JOIN hire_pipeline p ON p.id=h.pipeline_id JOIN hire_vacancies v ON v.id=p.vacancy_id
+      WHERE h.reviewer_id=$1 AND h.status='pending' AND v.state<>'closed'`, [id])).rows[0].n as number;
+    if (waiting) return reply.code(409).send({ error: 'pending_approvals', count: waiting });
     if ((await q(`SELECT 1 FROM user_roles WHERE user_id=$1 AND role='admin'`, [id])).rows.length) {
       const others = (await q(`SELECT count(*)::int n FROM users u JOIN user_roles r ON r.user_id=u.id AND r.role='admin' WHERE u.active AND u.id<>$1`, [id])).rows[0].n;
       if (!others) return reply.code(400).send({ error: 'last_admin' });
     }
     await dismissCleanup(id);
+    // заявка на подбор, ждавшая его согласования, переходит к HR («согласующий не назначен»)
+    await q(`UPDATE hire_request_approvals SET status='unassigned', reviewer_id=NULL WHERE reviewer_id=$1 AND status='pending'`, [id]);
     await q('DELETE FROM users WHERE id=$1', [id]);
     await audit(req, 'emp_delete', String(id), { name: u.name, login: u.login });
     return { ok: true };

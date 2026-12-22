@@ -5,7 +5,7 @@ import { liveBus } from './live.js';
 
 /** Уведомление одному или нескольким сотрудникам (колокольчик + браузерное уведомление на клиенте). */
 export async function notify(userIds: number[], kind: string, title: string, body = '', link: string | null = null, o: { silent?: boolean } = {}) {
-  const ids = [...new Set(userIds)];
+  const ids = [...new Set(userIds)].filter((x) => x != null);   // автор заявки мог быть удалён: ссылка на него пустая
   if (!ids.length) return;
   // сотрудник мог отключить объявления или упоминания в настройках уведомлений
   await q(

@@ -148,7 +148,7 @@ export async function hireWorkflowRoutes(app: FastifyInstance) {
       FROM hire_interviews i
       JOIN hire_pipeline p ON p.id=i.pipeline_id JOIN hire_applicants a ON a.id=p.applicant_id
       JOIN hire_vacancies v ON v.id=p.vacancy_id WHERE i.pipeline_id=ANY($1::int[]) ORDER BY i.starts_at`,[ids])).rows : [];
-    const history = !queue && ids.length ? (await q(`SELECT l.*,u.name AS author FROM hire_flow_log l JOIN users u ON u.id=l.by_id
+    const history = !queue && ids.length ? (await q(`SELECT l.*,COALESCE(u.name,'удалённый сотрудник') AS author FROM hire_flow_log l LEFT JOIN users u ON u.id=l.by_id
       WHERE pipeline_id=ANY($1::int[]) ORDER BY l.id DESC`,[ids])).rows : [];
     const heads = (await q(`SELECT DISTINCT u.id,u.name FROM users u JOIN user_roles r ON r.user_id=u.id AND r.role='head'
       WHERE u.active AND u.employment<>'dismissed' AND NOT u.is_system ORDER BY u.name`)).rows;
