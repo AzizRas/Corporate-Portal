@@ -88,8 +88,7 @@ export async function usersRoutes(app: FastifyInstance) {
   app.get('/api/admin/users/:id/passport', hr, async (req, reply) => {
     const id = await passportTarget(req, reply);
     if (id === null) return reply;
-    const r = await q(`SELECT number,pinfl,to_char(issued_on,'YYYY-MM-DD') AS issued_on,to_char(expires_on,'YYYY-MM-DD') AS expires_on,issued_by
-                         FROM employee_passports WHERE user_id=$1`, [id]);
+    const r = await q(`SELECT number,pinfl FROM employee_passports WHERE user_id=$1`, [id]);
     await audit(req, 'passport_view', String(id));
     return { passport: r.rows[0] ?? null };
   });
