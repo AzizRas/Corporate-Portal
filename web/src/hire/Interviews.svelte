@@ -197,7 +197,7 @@
   .keys { gap: 16px; margin-bottom: 14px; font-size: 12px; color: var(--muted); }
   .keys span { display: inline-flex; align-items: center; gap: 6px; }
   .k { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
-  .k.hr, .who.hr { --c: #6865d4; } .k.recruiter, .who.recruiter { --c: #25cfe8; } .k.manager, .who.manager { --c: #ff8e7d; } .who.other { --c: #a3a3ad; }
+  .k.hr, .who.hr { --c: #7a68e8; } .k.recruiter, .who.recruiter { --c: #1fa9be; } .k.manager, .who.manager { --c: #ff8e7d; } .who.other { --c: #a3a3ad; }
   .k { background: var(--c); }
   .who { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: color-mix(in srgb, var(--c) 16%, transparent); border-left: 3px solid var(--c); color: var(--text); }
 
@@ -209,7 +209,7 @@
   .cell.out { opacity: .45; }
   .cell.sel { background: color-mix(in srgb, var(--accent) 10%, transparent); }
   .dn { font-size: 13px; font-weight: 600; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; }
-  .today .dn { background: var(--accent); color: #0e0e10; }
+  .today .dn { background: var(--accent); color: var(--grad-ink); }
   .pill { font-size: 12px; background: color-mix(in srgb, var(--accent) 16%, transparent); border-left: 3px solid var(--accent); border-radius: 4px; padding: 1px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pill.done { background: color-mix(in srgb, var(--good) 14%, transparent); border-left-color: var(--good); }
   .pill.cancelled { background: var(--card-2); border-left-color: var(--muted); color: var(--muted); text-decoration: line-through; }

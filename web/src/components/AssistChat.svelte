@@ -115,7 +115,7 @@
   header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); }
   .x { background: none; border: 0; color: var(--muted); font-size: 22px; line-height: 1; cursor: pointer; }
   .body { position: relative; flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; min-height: 140px; }
-  .me { align-self: flex-end; background: var(--grad-soft); color: #fff; padding: 8px 12px; border-radius: 14px 14px 4px 14px; max-width: 85%; white-space: pre-wrap; word-break: break-word; font-size: 14px; }
+  .me { align-self: flex-end; background: var(--grad-soft); color: var(--grad-ink); padding: 8px 12px; border-radius: 14px 14px 4px 14px; max-width: 85%; white-space: pre-wrap; word-break: break-word; font-size: 14px; }
   .bot { align-self: flex-start; background: var(--card-2); padding: 8px 12px; border-radius: 14px 14px 14px 4px; max-width: 94%; font-size: 14px; }
   .bot p { margin: 4px 0; word-break: break-word; }
   .bot .ans { white-space: pre-line; }
@@ -131,7 +131,7 @@
   .note { color: var(--muted); border-top: 1px solid var(--border); padding-top: 6px; }
   footer { display: flex; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--border); align-items: flex-end; }
   textarea { flex: 1; height: 40px; min-height: 40px; box-sizing: border-box; resize: none; max-height: 90px; background: var(--card-2); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 8px 10px; font: inherit; font-size: 14px; }
-  .go { width: 38px; height: 38px; border-radius: 50%; border: 0; background: var(--grad); color: #fff; cursor: pointer; }
+  .go { width: 38px; height: 38px; border-radius: 50%; border: 0; background: var(--grad); color: var(--grad-ink); cursor: pointer; }
   .go:disabled { opacity: .4; }
   .priv { padding: 0 12px 8px; }
   @media (max-width: 760px) {

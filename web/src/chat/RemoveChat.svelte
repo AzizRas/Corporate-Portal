@@ -51,11 +51,11 @@
   .rc-head b { font-size: 16.5px; }
   p { margin: 6px 0; font-size: 14.5px; line-height: 1.4; }
   .rc-warn { color: var(--muted); font-size: 13.5px; }
-  .rc-err { color: #ef4444; font-size: 13px; }
+  .rc-err { color: var(--bad); font-size: 13px; }
   .rc-ck { display: flex; align-items: center; gap: 10px; margin: 12px 0 4px; font-size: 14.5px; cursor: pointer; }
   .rc-ck input { width: 18px; height: 18px; accent-color: var(--accent); flex: none; margin: 0; }
   .rc-btns { display: flex; justify-content: flex-end; gap: 4px; margin-top: 10px; }
   .rc-b { border: 0; background: none; color: var(--accent-ink, var(--accent)); font: inherit; font-weight: 600; font-size: 14.5px; padding: 9px 14px; border-radius: 8px; cursor: pointer; }
   .rc-b:hover { background: var(--card-2); }
-  .rc-b.danger { color: #ef4444; }
+  .rc-b.danger { color: var(--bad); }
 </style>

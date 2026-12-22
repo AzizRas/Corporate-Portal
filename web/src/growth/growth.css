@@ -6,7 +6,7 @@
 .g-lv { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 8px 0 18px; }
 .g-lv button { padding: 10px 6px; border-radius: 14px; border: 1px solid var(--border); background: var(--card-2); color: var(--text); cursor: pointer; font-size: 12px; font-weight: 600; line-height: 1.2; }
 .g-lv button b { display: block; font-size: 18px; }
-.g-lv button.on { background: var(--grad); color: #fff; border-color: transparent; }
+.g-lv button.on { background: var(--grad); color: var(--grad-ink); border-color: transparent; }
 .g-q { font-weight: 700; margin-top: 6px; }
 .g-q small { display: block; color: var(--muted); font-weight: 500; margin-top: 2px; }
 .g-prog { height: 8px; border-radius: 99px; background: var(--track); overflow: hidden; }
@@ -24,8 +24,6 @@
 .g-post .head { display: flex; gap: 12px; align-items: center; }
 .g-post .body { white-space: pre-wrap; word-break: break-word; font-size: 16px; }
 .g-post.pinned { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); }
-.g-act { background: none; border: 0; color: var(--muted); cursor: pointer; font-weight: 600; padding: 4px 8px; border-radius: 10px; }
-.g-act:hover { background: var(--card-2); color: var(--text); }
 .g-act.on { color: var(--pink-tag); }
 .g-spark { display: inline-flex; gap: 2px; align-items: flex-end; height: 22px; }
 .g-spark i { width: 5px; background: var(--accent); border-radius: 2px; opacity: .8; }

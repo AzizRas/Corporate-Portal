@@ -46,7 +46,7 @@
 .l-lv li.cur { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
 .l-dot { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; background: var(--chip); color: var(--muted); }
 .l-lv li.ok .l-dot { background: var(--good); color: #fff; }
-.l-lv li.cur .l-dot { background: var(--accent); color: #0b1b1f; }
+.l-lv li.cur .l-dot { background: var(--accent); color: var(--grad-ink); }
 .l-lvt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .l-lvs { font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; }
 .l-lv li.ok .l-lvs { color: var(--good); }

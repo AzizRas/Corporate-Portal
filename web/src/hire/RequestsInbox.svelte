@@ -299,7 +299,7 @@
   .reason { padding: .5rem .75rem; border-radius: 10px; background: color-mix(in srgb, var(--bad) 10%, transparent); }
   .pre { white-space: pre-wrap; }
   .fresh { box-shadow: 0 0 0 2px var(--accent); }
-  .new { margin-left: .4rem; padding: .05em .5em; border-radius: 999px; background: var(--accent); color: #fff; font-size: .75em; font-weight: 600; vertical-align: middle; }
+  .new { margin-left: .4rem; padding: .05em .5em; border-radius: 999px; background: var(--accent); color: var(--grad-ink); font-size: .75em; font-weight: 600; vertical-align: middle; }
   .grow { flex: 1; min-width: 220px; }
   .filters { gap: .4rem; }
   .acts { gap: .4rem; margin-top: .2rem; }

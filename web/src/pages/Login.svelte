@@ -5,6 +5,7 @@
   import { app } from '../lib/state.svelte';
   import { setLang, toggleTheme } from '../lib/state.svelte';
   import Icon from '../components/Icon.svelte';
+  import Logo from '../components/Logo.svelte';
 
   let login = $state(''), password = $state(''), code = $state(''), second = $state(false), err = $state(''), busy = $state(false), showPw = $state(false);
   const uz = $derived(app.lang === 'uz');
@@ -25,7 +26,7 @@
   <svg class="lg-chart" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path class="lg-line" pathLength="1" d="M0 640 C150 630 220 600 320 560 S500 500 600 440 S800 330 920 260 S1100 130 1200 90" /></svg>
   <div class="lg-card">
   <aside class="lg-side">
-    <div class="lg-logo"><i></i>Qadam</div>
+    <div class="lg-logo"><Logo />Qadam</div>
     <div class="lg-pitch">
       <h2>{uz ? 'Bilim, o‘sish va jamoa — bir joyda' : 'Знания, рост и команда — в одном месте'}</h2>
       <p>{uz ? 'Kurslar, ta’tillar, chat va vazifalar Darian Electronics xodimlari uchun.' : 'Курсы, отпуска, чат и задачи для сотрудников Darian Electronics.'}</p>
@@ -34,7 +35,7 @@
   </aside>
   <main class="lg-main">
     <div class="lg-bar">
-      <div class="lg-logo lg-logo-m"><i></i>Qadam</div>
+      <div class="lg-logo lg-logo-m"><Logo />Qadam</div>
       <div class="lg-ctl">
         <div class="lg-seg" role="group" aria-label="Language">
           <button type="button" class:on={!uz} aria-pressed={!uz} onclick={() => setLang('ru')}>RU</button>
@@ -70,7 +71,7 @@
   .lg-side { flex: 0 0 340px; box-sizing: border-box; padding: 32px; display: flex; flex-direction: column; justify-content: space-between;
     background: color-mix(in srgb, var(--accent) 13%, var(--card)); border-right: 1px solid var(--border); }
   .lg-logo { position: relative; display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 700; letter-spacing: -.02em; }
-  .lg-logo i { width: 32px; height: 32px; border-radius: 10px; background: var(--accent); display: block; }
+  .lg-logo :global(svg) { width: 36px; height: 36px; color: var(--accent); }
   .lg-logo-m { display: none; }
   .lg-pitch { position: relative; }
   .lg-pitch h2 { margin: 0; font-size: 26px; line-height: 1.15; font-weight: 700; letter-spacing: -.03em; }
@@ -92,7 +93,7 @@
   .lg-f:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
   .lg-f input { flex: 1; min-width: 0; border: 0 !important; outline: 0 !important; box-shadow: none !important; background: transparent !important; padding: 0 !important; font-size: 15px; color: var(--text); }
   .lg-eye { border: 0; background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center; padding: 6px; font-size: 18px; }
-  .lg-btn { height: 50px; border: 0; border-radius: 10px; background: var(--accent); color: #04232a; font-size: 16px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .lg-btn { height: 50px; border: 0; border-radius: 10px; background: var(--accent); color: var(--grad-ink); font-size: 16px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; }
   .lg-btn:disabled { opacity: .6; cursor: not-allowed; }
   @media (max-width: 880px) {
     .lg-side { display: none; }

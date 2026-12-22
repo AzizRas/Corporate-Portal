@@ -97,12 +97,12 @@
   .iv-txt small { font-size: 12.5px; color: var(--muted); }
   .iv-ic { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); flex: none; }
   .iv-ic :global(svg), .iv-new :global(svg), .iv-row .ch-ib :global(svg) { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-  .ch-ib.danger { color: #ef4444; }
+  .ch-ib.danger { color: var(--bad); }
   .iv-row select { width: auto; font-size: 13px; padding: 4px 6px; }
   .iv-new { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 0; border-radius: 12px; background: var(--card-2); color: var(--accent-ink, var(--accent)); font: inherit; font-weight: 600; font-size: 14.5px; cursor: pointer; text-align: left; }
   .iv-new:hover { background: color-mix(in srgb, var(--accent) 12%, var(--card-2)); }
   .iv-note { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
-  .iv-ok { margin: 0; font-size: 13px; color: #10b981; }
+  .iv-ok { margin: 0; font-size: 13px; color: var(--good); }
   .iv-btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
   .iv-sw { appearance: none; width: 38px; height: 22px; border-radius: 11px; background: color-mix(in srgb, var(--muted) 45%, transparent); position: relative; cursor: pointer; flex: none; transition: background .15s; }
   .iv-sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }

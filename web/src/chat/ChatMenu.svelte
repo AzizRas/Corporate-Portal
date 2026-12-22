@@ -54,9 +54,9 @@
   .cm-menu button { display: flex; align-items: center; gap: 14px; width: 100%; padding: 9px 12px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
   .cm-menu button span { flex: 1; }
   .cm-menu button:hover { background: var(--card-2); }
-  .cm-menu button.danger { color: #ef4444; }
+  .cm-menu button.danger { color: var(--bad); }
   .cm-menu :global(svg) { width: 19px; height: 19px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
-  .cm-menu button.danger :global(svg) { color: #ef4444; }
+  .cm-menu button.danger :global(svg) { color: var(--bad); }
   hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
   @media (max-width: 600px) { .cm-sub { right: 0; top: 100%; } }
 </style>

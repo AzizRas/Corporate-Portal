@@ -39,8 +39,8 @@
 
 <style>
   .undo-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 60; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
-  .undo-item { pointer-events: auto; display: flex; align-items: center; gap: 14px; background: #1d1d1f; color: #f4f4f5; border: 1px solid #34343a; border-radius: 14px; padding: 10px 14px; box-shadow: 0 12px 40px rgba(0,0,0,.35); max-width: calc(100vw - 32px); }
-  .undo-item .btn { background: #2a2a2f; border-color: #3a3a41; color: #f4f4f5; }
+  .undo-item { pointer-events: auto; display: flex; align-items: center; gap: 14px; background: var(--toast-bg); color: #f4f4f5; border: 1px solid #ffffff24; border-radius: 14px; padding: 10px 14px; box-shadow: 0 12px 40px rgba(0,0,0,.35); max-width: calc(100vw - 32px); }
+  .undo-item .btn { background: #ffffff1a; border-color: #ffffff2e; color: #f4f4f5; }
   @media (max-width: 880px) { .undo-bar { bottom: calc(96px + env(safe-area-inset-bottom)); } }
   .dlg { min-width: min(420px, 80vw); }
   .dlg-text { margin: 0; white-space: pre-line; line-height: 1.5; }

@@ -50,7 +50,7 @@
   .fw-list { overflow-y: auto; display: flex; flex-direction: column; gap: 1px; min-height: 120px; }
   .fw-row { display: flex; align-items: center; gap: 12px; padding: 7px 8px; border: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: 12px; cursor: pointer; }
   .fw-row:hover { background: var(--card-2); }
-  .fw-ph { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--grad); color: #fff; font-weight: 700; font-size: 14px; flex: none; }
+  .fw-ph { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--grad); color: var(--grad-ink); font-weight: 700; font-size: 14px; flex: none; }
   .fw-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   .fw-empty { color: var(--muted); text-align: center; font-size: 13px; }
 </style>

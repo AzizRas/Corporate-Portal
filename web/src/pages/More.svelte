@@ -60,5 +60,5 @@
   .more-i { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 14px; background: var(--card-2); color: inherit; text-decoration: none; font-weight: 600; font-size: 14px; }
   .more-i i { width: 20px; height: 20px; flex: none; display: block; }
   .more-i :global(svg) { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  .more-i em { margin-left: auto; font-style: normal; background: var(--grad); color: #fff; border-radius: 10px; min-width: 20px; height: 20px; padding: 0 6px; display: grid; place-items: center; font-size: 11px; }
+  .more-i em { margin-left: auto; font-style: normal; background: var(--grad); color: var(--grad-ink); border-radius: 10px; min-width: 20px; height: 20px; padding: 0 6px; display: grid; place-items: center; font-size: 11px; }
 </style>
