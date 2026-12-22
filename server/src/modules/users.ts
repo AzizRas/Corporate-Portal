@@ -1,5 +1,6 @@
 import { afterCreate, createEmployee, insertEmployee, type Created, type NewEmployee } from '../employee.js';
 import { startInternship } from '../internship.js';
+import { parsePassport, pinflTaken, savePassport } from '../passport.js';
 import { tzDate } from '../settings.js';
 import type { FastifyInstance } from 'fastify';
 import { POSITIONS } from '../model.js';
@@ -72,6 +73,36 @@ export async function usersRoutes(app: FastifyInstance) {
          FROM users u ORDER BY u.name`,
     );
     return { users: r.rows, positions: Object.entries(POSITIONS).map(([code, x]) => ({ code, ru: x.ru, uz: x.uz })) };
+  });
+
+  // паспорт — отдельными запросами: в общий список сотрудников он не попадает; значения в журнал не пишутся
+  const hr = { preHandler: requireRole('hr') };
+  const passportTarget = async (req: any, reply: any): Promise<number | null> => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1 || id > 2147483647 || !(await q('SELECT 1 FROM users WHERE id=$1 AND NOT is_system', [id])).rows.length) { reply.code(404).send({ error: 'not_found' }); return null; }
+    // как и остальную учётную запись: данные администратора и бухгалтерии — только администратору
+    if (!isAdmin(req.user) && (await rolesNow(id)).some((r) => PRIVILEGED.includes(r) && r !== 'hr')) { await audit(req, 'access_denied', `passport:${id}`); reply.code(403).send({ error: 'forbidden_role' }); return null; }
+    return id;
+  };
+
+  app.get('/api/admin/users/:id/passport', hr, async (req, reply) => {
+    const id = await passportTarget(req, reply);
+    if (id === null) return reply;
+    const r = await q(`SELECT number,pinfl,to_char(issued_on,'YYYY-MM-DD') AS issued_on,to_char(expires_on,'YYYY-MM-DD') AS expires_on,issued_by
+                         FROM employee_passports WHERE user_id=$1`, [id]);
+    await audit(req, 'passport_view', String(id));
+    return { passport: r.rows[0] ?? null };
+  });
+
+  app.put('/api/admin/users/:id/passport', hr, async (req, reply) => {
+    const id = await passportTarget(req, reply);
+    if (id === null) return reply;
+    const p = parsePassport(req.body);
+    if ('error' in p) return reply.code(400).send({ error: p.error });
+    try { await tx((c) => savePassport(c, id, p.data, req.user!.id)); }
+    catch (e) { if (pinflTaken(e)) return reply.code(409).send({ error: 'pinfl_taken' }); throw e; }
+    await audit(req, 'passport_update', String(id));
+    return { ok: true };
   });
 
   app.post('/api/admin/users', pre, async (req, reply) => {
