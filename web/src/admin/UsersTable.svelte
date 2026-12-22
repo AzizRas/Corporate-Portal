@@ -12,12 +12,13 @@
   import EmptyState from '../components/EmptyState.svelte';
   import ErrorState from '../components/ErrorState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
-  import { TABS, countTabs, defaultView, filterRows, inTab, positionsOf, readView, sortRows, writeView, type Sort, type Tab } from './users-list';
+  import type { Positions } from '../lib/positions';
+  import { ISSUES, issuesOf, type Issue, TABS, countTabs, defaultView, filterRows, inTab, positionsOf, readView, sortRows, writeView, type Sort, type Tab } from './users-list';
 
   export type RowAct = 'edit' | 'transfer' | 'reset' | 'dismiss' | 'restore';
   type Item = { label: string; bad?: boolean; run: () => void };
-  let { users, nodes, place, manager, loading, error, retry, canManage, onopen, onact, tools, actions }: {
-    users: any[]; nodes: any[]; place: (u: any) => string; manager: (id: number | null) => string; loading: boolean; error: unknown; retry: () => void; canManage: boolean;
+  let { users, nodes, place, manager, loading, error, retry, canManage, pos, onopen, onact, tools, actions }: {
+    users: any[]; nodes: any[]; place: (u: any) => string; manager: (id: number | null) => string; loading: boolean; error: unknown; retry: () => void; canManage: boolean; pos: Positions;
     onopen: (u: any) => void; onact: (a: RowAct, u: any) => void; tools: Item[]; actions?: Snippet;
   } = $props();
   const uz = $derived(app.lang === 'uz');
@@ -32,14 +33,24 @@
   });
   const onhash = () => { if (/^#\/admin\/users(\?|$)/.test(location.hash)) v = fromUrl(); };
 
-  const found = $derived(filterRows(users, v, nodes));
+  const today = new Date().toLocaleDateString('sv-SE');
+  const issues = $derived(new Map<number, Issue[]>(users.map((u) => [u.id, issuesOf(u, today, pos)])));
+  const base = $derived(filterRows(users, v, nodes));
+  const hit = (u: any, i: '' | 'any' | Issue) => !i || (i === 'any' ? !!issues.get(u.id)!.length : issues.get(u.id)!.includes(i));
+  const found = $derived(base.filter((u) => hit(u, v.issue)));
+  // числа в списке «Требуют внимания» — по текущей вкладке: сколько строк покажет выбор
+  const issueCount = $derived(Object.fromEntries((['any', ...ISSUES] as const).map((i) => [i, base.filter((u) => inTab(u, v.tab) && hit(u, i)).length])) as Record<'any' | Issue, number>);
+  const ISSUE: Record<Issue, () => string> = {
+    position: () => t('должность', 'lavozim'), place: () => t('нет подразделения', 'bo‘linmasi yo‘q'), manager: () => t('нет руководителя', 'rahbari yo‘q'),
+    mentor: () => t('нет наставника', 'murabbiyi yo‘q'), probation: () => t('решить по испытательному', 'sinov muddati qarori'), phone: () => t('нет телефона', 'telefoni yo‘q'),
+  };
   const counts = $derived(countTabs(found));
   const total = $derived(countTabs(users));
   const shown = $derived(sortRows(found.filter((u) => inTab(u, v.tab)), v, place));
   const positions = $derived(positionsOf(users));
   const roles = $derived([...new Set<string>(users.flatMap((u) => u.roles))].filter((r) => r !== 'employee').sort((a, b) => roleLabel(a).localeCompare(roleLabel(b), 'ru')));
   const places = $derived(nodes.filter((n) => n.kind !== 'root' && !n.archived).map((n) => ({ id: n.id as number, label: place({ node_id: n.id }) })).sort((a, b) => a.label.localeCompare(b.label, 'ru')));
-  const filtered = $derived(!!(v.q.trim() || v.node || v.pos || v.role));
+  const filtered = $derived(!!(v.q.trim() || v.node || v.pos || v.role || v.issue));
   const TAB: Record<Tab, () => string> = {
     active: () => t('Работают', 'Faol'), intern: () => t('Стажёры', 'Stajyorlar'), probation: () => t('Испытательный срок', 'Sinov muddatida'),
     retraining: () => t('Повторное обучение', 'Qayta o‘qishda'), dismissed: () => t('Уволенные', 'Bo‘shatilganlar'), system: () => t('Служебные', 'Xizmat hisoblari'),
@@ -101,7 +112,15 @@
 <svelte:window onhashchange={onhash} onclick={() => close()} onresize={() => close()} onkeydown={(e) => e.key === 'Escape' && close(true)} />
 <svelte:document onscrollcapture={() => close()} />
 
-<div class="ul-tabs"><Segmented options={tabs} value={v.tab} onchange={(id) => (v.tab = id as Tab)} label={t('Статус сотрудников', 'Xodimlar holati')} /></div>
+<div class="ul-tabs"><div class="ul-seg"><Segmented options={tabs} value={v.tab} onchange={(id) => (v.tab = id as Tab)} label={t('Статус сотрудников', 'Xodimlar holati')} /></div>
+  {#if !loading && !error && (issueCount.any || v.issue)}
+    <select class="ul-issue" class:on={!!v.issue} aria-label={t('Требуют внимания', 'E’tibor kerak')} bind:value={v.issue}>
+      <option value="">{v.issue ? t('Все сотрудники', 'Barcha xodimlar') : `${t('Требуют внимания', 'E’tibor kerak')}: ${issueCount.any}`}</option>
+      <option value="any">{t('Любая причина', 'Har qanday sabab')} ({issueCount.any})</option>
+      {#each ISSUES.filter((i) => issueCount[i] || v.issue === i) as i (i)}<option value={i}>{ISSUE[i]()} ({issueCount[i]})</option>{/each}
+    </select>
+  {/if}
+</div>
 
 <div class="ul-bar">
   <input class="ul-q" type="search" placeholder={t('ФИО, телефон, логин, должность', 'F.I.Sh., telefon, login, lavozim')} aria-label={t('Поиск', 'Qidiruv')} bind:value={v.q} />
@@ -141,7 +160,7 @@
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
           <tr onclick={(e) => rowClick(e, u)}>
             <td><button type="button" class="ul-who" onclick={() => onopen(u)}><Avatar u={{ id: u.id, name: u.name, avatar_v: u.avatar_v }} size={36} />
-              <span><b>{u.name}</b><span class="ul-sub"><span class="muted xs">{u.login}{#if u.tab_number}&nbsp;· № {u.tab_number}{/if}</span>{#each extra as r}<i>{roleLabel(r)}</i>{/each}</span></span></button></td>
+              <span><b>{u.name}</b><span class="ul-sub"><span class="muted xs">{u.login}{#if u.tab_number}&nbsp;· № {u.tab_number}{/if}</span>{#each extra as r}<i>{roleLabel(r)}</i>{/each}</span>{#if v.issue}<span class="ul-iss xs">{issues.get(u.id)!.map((i) => ISSUE[i]()).join(', ')}</span>{/if}</span></button></td>
             <td>{u.position || '—'}</td>
             <td><span class="ul-place">{place(u) || '—'}{#if u.manager_id}<span class="muted xs">{manager(u.manager_id)}</span>{/if}</span></td>
             <td><span class="ul-st {st.tone}">{st.text}</span></td>
@@ -163,7 +182,10 @@
 {/if}
 
 <style>
-  .ul-tabs { margin-bottom: var(--sp-3); }
+  .ul-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+  .ul-seg { min-width: 0; max-width: 100%; }
+  .ul-issue { width: auto; max-width: 100%; margin-left: auto; } .ul-issue.on { border-color: var(--warning); }
+  .ul-iss { color: var(--warning); }
   .ul-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-4); }
   .ul-q { flex: 1 1 260px; max-width: 360px; }
   .ul-bar select { flex: 0 1 190px; width: auto; min-width: 0; text-overflow: ellipsis; }

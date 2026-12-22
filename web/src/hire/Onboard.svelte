@@ -2,6 +2,7 @@
   import { api, ApiError } from '../lib/api';
   import { app } from '../lib/state.svelte';
   import Modal from '../components/Modal.svelte';
+  import PositionField from '../components/PositionField.svelte';
   import PassportFields from '../components/PassportFields.svelte';
   import { passportError } from '../lib/passport';
   import { roleLabel } from '../lib/w18n';
@@ -68,8 +69,7 @@
       <div class="grid ob-grid">
         <label class="f">{L.name}<input bind:value={f.name} required /></label>
         <label class="f">{L.phone}<input bind:value={f.phone} /></label>
-        <label class="f">{L.position}<input bind:value={f.position} required /></label>
-        <label class="f">{L.code}<select bind:value={f.position_code}>{#each meta.positions as p}<option value={p.code}>{uz ? p.uz : p.ru}</option>{/each}</select></label>
+        <PositionField bind:name={f.position} bind:code={f.position_code} names={meta.position_names ?? []} catalog={meta.positions} required />
         {#if asIntern}
           <label class="f">{L.group}<select bind:value={f.node_id} required>{#each groups as g (g.node_id)}<option value={g.node_id}>{g.supervisor} · {g.interns} {L.interns} — {g.path}</option>{/each}</select>
             <small class="muted xs">{L.groupHint}</small></label>

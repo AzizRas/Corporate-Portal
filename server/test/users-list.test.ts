@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as L from '../../web/src/admin/users-list.ts';
+import { positionIndex } from '../../web/src/lib/positions.ts';
 
 let id = 0;
 const u = (o: Partial<L.Row>): L.Row => ({ id: ++id, name: 'Тест', login: 'test', tab_number: null, position: 'Оператор', phone: null, node_id: null, dept_id: null, employment: 'staff', is_system: false, active: true, hired_at: null, roles: ['employee'], probation: null, ...o });
@@ -40,9 +41,22 @@ test('Сортировка: пустые в конце в обе стороны'
 });
 
 test('Адрес: вид восстанавливается, по умолчанию чистый, мусор отбрасывается', () => {
-  const v: L.View = { tab: 'dismissed', q: 'Ўткир & co', node: 7, pos: 'старший оператор', role: 'hr', sort: 'hired', desc: true };
+  const v: L.View = { tab: 'dismissed', q: 'Ўткир & co', node: 7, pos: 'старший оператор', role: 'hr', issue: 'phone', sort: 'hired', desc: true };
   assert.deepEqual(L.readView(L.writeView(v)), v); assert.equal(L.writeView(L.defaultView()), '');
-  assert.deepEqual(L.readView('tab=x&sort=y&node=-1'), L.defaultView());
+  assert.deepEqual(L.readView('tab=x&sort=y&node=-1&issue=z'), L.defaultView());
+});
+
+test('Требуют внимания: каждая причина отдельно; уволенных и служебных не касается', () => {
+  const cat = [{ code: 'op', ru: 'Оператор', uz: 'Operator' }, { code: 'rm', ru: 'Региональный менеджер', uz: 'Hududiy menejer' }], pos = positionIndex([], cat);
+  const good = { phone: '+998', node_id: 1, manager_id: 2, position_code: 'op' }, is = (o: Partial<L.Row>) => L.issuesOf(u({ ...good, ...o }), '2026-12-22', pos);
+  assert.deepEqual(is({}), []); assert.deepEqual(is({ phone: ' ' }), ['phone']); assert.deepEqual(is({ node_id: null, manager_id: null }), ['place']);
+  assert.deepEqual(is({ manager_id: null }), ['manager']); assert.deepEqual(is({ manager_id: null, roles: ['head'] }), []);
+  assert.deepEqual(is({ employment: 'intern' }), ['mentor']); assert.deepEqual(is({ employment: 'intern', mentor_name: 'А' }), []);
+  const p = (ends_on: string, status = 'active') => is({ probation: { ends_on, status } });
+  assert.deepEqual([p('2027-01-05'), p('2027-01-06'), p('2026-12-01'), p('2026-12-01', 'passed')], [['probation'], [], ['probation'], []]);
+  assert.deepEqual(is({ position: 'Ркгиональный менеджер', position_code: 'rm' }), ['position']); assert.deepEqual(is({ position: '' }), ['position']);
+  assert.deepEqual(is({ position: 'Региональный менеджер' }), ['position'], 'ступень «Оператор» у менеджера');
+  assert.deepEqual(is({ phone: null, active: false }), []); assert.deepEqual(is({ phone: null, is_system: true }), []);
 });
 
 test('Удаления в списке нет, имя для подтверждения вводится руками', () => {

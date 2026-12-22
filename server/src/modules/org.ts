@@ -1,3 +1,4 @@
+import { catalogCode } from '../positions.js';
 // Структура компании и жизненный цикл сотрудника: дерево (админ правит), переводы, штат, отпуск/больничный, делегирование, увольнение, архив, удаление, Excel.
 import { startInternship } from '../internship.js';
 import { createEmployee, dayOffTask } from '../employee.js';
@@ -553,7 +554,7 @@ export async function orgRoutes(app: FastifyInstance) {
       const roles = u.roles.length ? u.roles : intern ? ['employee', 'newbie'] : ['employee'];
       if (intern && !roles.includes('newbie')) roles.push('newbie');
       // общий путь создания, «тихо»: без уведомлений, задач и испытательного срока (люди уже работают); журнал и стажировка — как у всех
-      await createEmployee({ login: u.login, password, name: u.name, position: u.position, position_code: 'op', node_id: nodeId, employment: intern ? 'intern' : 'staff',
+      await createEmployee({ login: u.login, password, name: u.name, position: u.position, position_code: catalogCode(u.position) ?? 'op', node_id: nodeId, employment: intern ? 'intern' : 'staff',
         roles, lang: u.lang, phone: u.phone || null, tab_number: u.tab || null, hired_at: null, probation_end: null }, { by: req.user!.id, via: 'org_import', silent: true });
       created.push({ login: u.login, name: u.name, password });
     }

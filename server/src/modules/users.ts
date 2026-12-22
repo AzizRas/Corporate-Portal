@@ -4,6 +4,7 @@ import { parsePassport, pinflTaken, savePassport } from '../passport.js';
 import { tzDate } from '../settings.js';
 import type { FastifyInstance } from 'fastify';
 import { POSITIONS } from '../model.js';
+import { canonicalizer, catalogCode, renamePosition, tidyPosition } from '../positions.js';
 import { q, tx } from '../db.js';
 import { ALL_ROLES, audit, requireRole } from '../auth.js';
 import { dismissCleanup, membershipChanged, syncManager, syncUserDept } from '../org-core.js';
@@ -27,7 +28,7 @@ export const positionInfo = (pos: string) => {
   const p = normName(pos);
   if (POSITION[p]) return POSITION[p];
   if (p.startsWith('руководитель')) return { code: 'hd', roles: ['employee', 'manager', 'head'] };
-  return { code: 'op', roles: ['employee'] };
+  return { code: catalogCode(pos) ?? 'op', roles: ['employee'] };
 };
 
 async function parseEmployees(buf: Buffer) {
@@ -184,7 +185,7 @@ export async function usersRoutes(app: FastifyInstance) {
     const nullable = new Set(['dept_id', 'node_id', 'phone', 'tab_number', 'hired_at', 'birthday']);
     for (const f of fields) {
       if (!(f in b)) continue;
-      const value = f === 'position' ? b[f] ?? '' : f === 'name' ? b[f].trim() : b[f];
+      const value = f === 'position' ? tidyPosition(b[f]) : f === 'name' ? b[f].trim() : b[f];
       vals.push(nullable.has(f) && value === '' ? null : value);
       sets.push(`${f}=$${vals.length}`);
     }
@@ -214,13 +215,23 @@ export async function usersRoutes(app: FastifyInstance) {
   });
 
   // Импорт сотрудников из Excel (ФИО, Должность, Дата приёма): предпросмотр (commit=0) и создание (commit=1)
+  // исправить название должности сразу у всех; code — ступень, null — не менять
+  app.post('/api/admin/positions/rename', pre, async (req, reply) => {
+    const b = (req.body ?? {}) as any, from = tidyPosition(b.from), to = tidyPosition(b.to), code = b.code ? String(b.code) : null;
+    if (!from || !to || (code !== null && !Object.hasOwn(POSITIONS, code))) return reply.code(400).send({ error: 'invalid' });
+    const done = await renamePosition(from, to, code);
+    await audit(req, 'position_rename', null as any, { from, to, code, ...done });
+    return done;
+  });
+
   app.post('/api/admin/users/import', pre, async (req, reply) => {
     const file = await req.file();
     if (!file) return reply.code(400).send({ error: 'no_file' });
     const f = file.fields as any;
     const commit = f.commit?.value === '1';
     const deptId = f.dept_id?.value ? Number(f.dept_id.value) : null;
-    const people = await parseEmployees(await file.toBuffer());
+    const canon = await canonicalizer();
+    const people = (await parseEmployees(await file.toBuffer())).map((p) => ({ ...p, position: canon(p.position) }));
     if (!people.length) return reply.code(422).send({ error: 'no_rows' });
     const existing = (await q('SELECT name,login FROM users')).rows;
     const names = new Set(existing.map((u) => normName(u.name)));
