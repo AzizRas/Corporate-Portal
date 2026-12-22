@@ -11,7 +11,7 @@ import { checkChatText, strictChatModeration } from '../chat-moderation.js';
 import { STICKERS } from '../stickers.js';
 import { audit, hasRole, loadUserById, requireAuth, type AuthUser } from '../auth.js';
 import { bdaySql, notify } from '../notify.js';
-import { channelsFor, chatAccess, dmChannel, DEFAULT_PERMS, isRoom, type Channel, type ChatPerms } from '../chat-core.js';
+import { channelsFor, chatAccess, DELETED_SQL, dmChannel, DEFAULT_PERMS, isRoom, type Channel, type ChatPerms } from '../chat-core.js';
 import { every } from '../jobs.js';
 import { externalRootOf, orgHooks, orgNodes, subtreeIds } from '../org-core.js';
 
@@ -35,8 +35,8 @@ const MSG_SELECT = `SELECT m.id,m.channel,m.body,m.created_at,m.edited_at,m.user
        (SELECT json_build_object('question',p.question,'options',p.options,'multiple',p.multiple,'anonymous',p.anonymous,'correct',p.correct,'closed',p.closed,
                'votes',(SELECT COALESCE(json_agg(json_build_object('o',v.option,'u',v.user_id)),'[]'::json) FROM chat_poll_votes v WHERE v.message_id=p.message_id))
           FROM chat_polls p WHERE p.message_id=m.id) AS poll,(m.pinned_at IS NOT NULL) AS pinned,m.pinned_at AS pinned_at_ts,
-       u.name AS author,u.avatar_v,u.status,u.position AS author_position,NOT u.active AS former,${bdaySql('u')} AS bday,
-       rp.body AS reply_body, ru.name AS reply_author,
+       COALESCE(u.name,${DELETED_SQL}) AS author,u.avatar_v,u.status,u.position AS author_position,COALESCE(NOT u.active,true) AS former,${bdaySql('u')} AS bday,
+       rp.body AS reply_body, CASE WHEN rp.id IS NOT NULL THEN COALESCE(ru.name,${DELETED_SQL}) END AS reply_author,
        CASE WHEN f.id IS NULL THEN NULL ELSE json_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size,'voice',f.voice,'duration_ms',f.duration_ms,'waveform',f.waveform,'as_doc',f.as_doc) END AS file,
        (SELECT json_agg(json_build_object('id',af.id,'name',af.name,'mime',af.mime,'size',af.size,'voice',af.voice,'duration_ms',af.duration_ms,'waveform',af.waveform,'as_doc',af.as_doc) ORDER BY af.id) FROM chat_files af WHERE af.message_id=m.id HAVING count(*) > 1) AS files,
        COALESCE((
@@ -50,7 +50,7 @@ const MSG_SELECT = `SELECT m.id,m.channel,m.body,m.created_at,m.edited_at,m.user
            GROUP BY cr.emoji
          ) r
        ), '[]'::json) AS reactions
-  FROM chat_messages m JOIN users u ON u.id=m.user_id
+  FROM chat_messages m LEFT JOIN users u ON u.id=m.user_id
   LEFT JOIN chat_messages rp ON rp.id=m.reply_to LEFT JOIN users ru ON ru.id=rp.user_id
   LEFT JOIN LATERAL (SELECT * FROM chat_files cf WHERE cf.message_id=m.id ORDER BY cf.id LIMIT 1) f ON true`;
 function readSticker(value: unknown) {
@@ -87,7 +87,7 @@ const markRead = async (uid: number, ch: string, id: number) => {
     ), logged AS (
       INSERT INTO chat_message_reads(message_id,user_id,read_at)
       SELECT m.id,$1,now() FROM chat_messages m,prior p
-      WHERE m.channel=$2 AND m.id>p.last_id AND m.id<=$3 AND m.user_id<>$1 AND m.system IS NULL
+      WHERE m.channel=$2 AND m.id>p.last_id AND m.id<=$3 AND m.user_id IS DISTINCT FROM $1 AND m.system IS NULL
       ON CONFLICT(message_id,user_id) DO NOTHING RETURNING message_id
     ) SELECT * FROM advance`, [uid, ch, id]);
   if (r.rowCount) emitChat(ch, { type: 'read', channel: ch, userId: uid, lastId: id });
@@ -168,7 +168,7 @@ export async function chatRoutes(app: FastifyInstance) {
       const r = at.get(c.id), a = archivedAt.get(c.id);
       // личный архив: новое сообщение после архивации возвращает незаглушённый чат в основной список
       const in_archive = a != null && (c.muted || !r || new Date(r.at).getTime() <= a || r.user_id === req.user!.id);
-      return { ...c, ...(c.peer ? { peer: { ...c.peer, online: online.has(c.peer.id), ...(seen.get(c.peer.id) ?? {}) } } : {}), ...(counts.has(c.id) ? { members_n: counts.get(c.id) } : {}), in_archive, last_at: r?.at ?? null, last_body: r?.sticker ? '🖼 Стикер' : r?.body ?? null, last_user_id: r?.user_id ?? null, last_id: r ? Number(r.mid) : null, last_seen: !!r?.seen, last_kind: kind(r), last_system: r?.sys ? r.sysdata : null, last_file: r?.file_name ?? null, last_files: r?.file_n ?? 0, pinned_pos: pinnedChats.get(c.id) ?? null };
+      return { ...c, ...(c.peer ? { peer: { ...c.peer, online: online.has(c.peer.id!), ...(seen.get(c.peer.id!) ?? {}) } } : {}), ...(counts.has(c.id) ? { members_n: counts.get(c.id) } : {}), in_archive, last_at: r?.at ?? null, last_body: r?.sticker ? '🖼 Стикер' : r?.body ?? null, last_user_id: r?.user_id ?? null, last_id: r ? Number(r.mid) : null, last_seen: !!r?.seen, last_kind: kind(r), last_system: r?.sys ? r.sysdata : null, last_file: r?.file_name ?? null, last_files: r?.file_n ?? 0, pinned_pos: pinnedChats.get(c.id) ?? null };
     }) };
   });
 
@@ -208,7 +208,7 @@ export async function chatRoutes(app: FastifyInstance) {
       ? (await q(`${MSG_SELECT} WHERE m.channel=$1 AND m.thread_id IS NULL AND m.id<=$2 AND m.touched_at>=to_timestamp($3::double precision / 1000) ORDER BY m.touched_at DESC LIMIT 200`, [ch, after, since])).rows.map((m) => shape(m, u.id))
       : [];
     const activeTyping = [...(typing.get(ch)?.keys() ?? [])].filter((id) => id !== u.id);
-    const peer = c.peer ? { online: typing.get(ch)?.has(c.peer.id) ?? false } : null;
+    const peer = c.peer ? { online: typing.get(ch)?.has(c.peer.id!) ?? false } : null;
     // просмотры постов канала, как в Telegram: сколько подписчиков дочитало канал до поста (автор и сам читающий — тоже)
     if (c.kind === 'channel' && (msgs.length || updated.length)) {
       const seen = (await q('SELECT last_id FROM chat_reads WHERE channel=$1', [ch])).rows.map((r) => Number(r.last_id));
@@ -307,7 +307,7 @@ export async function chatRoutes(app: FastifyInstance) {
     // ответ в комментариях не тревожит, если «Ответы» заглушены (кнопка внизу «Ответов», как в Telegram)
     const repliesMuted = threadId && replyOwner ? !!(await q('SELECT chat_replies_muted FROM users WHERE id=$1', [replyOwner])).rows[0]?.chat_replies_muted : false;
     if (replyOwner && replyOwner !== u.id && !mentions.includes(replyOwner) && !repliesMuted) await notify([replyOwner], 'reply', `↩ ${u.name}`, preview, link, { silent });
-    if (c.kind === 'dm' && c.peer && c.peer.id !== replyOwner && !mentions.includes(c.peer.id)) {
+    if (c.kind === 'dm' && c.peer?.id != null && c.peer.id !== replyOwner && !mentions.includes(c.peer.id)) {
       void pushTo([c.peer.id], { title: u.name, body: preview, url: `/${link}`, silent, reply: { channel: ch, id } }, { kind: 'chat', channel: ch });
     }
     // группы и посты каналов: push всем участникам (кроме автора и тех, кто уже получил упоминание/ответ); общие чаты и отделы — только по упоминанию, иначе шторка завалена
@@ -447,7 +447,7 @@ export async function chatRoutes(app: FastifyInstance) {
     const rows = (await q(`SELECT * FROM (${MSG_SELECT} WHERE m.thread_id=$1 AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$2) ORDER BY m.id DESC LIMIT 300) x ORDER BY id`, [id, u.id])).rows;
     // открыл обсуждение — прочитал чужие комментарии: у авторов галочка становится двойной
     const fresh = (await q(`INSERT INTO chat_message_reads(message_id,user_id,read_at)
-        SELECT m.id,$2,now() FROM chat_messages m WHERE m.thread_id=$1 AND m.user_id<>$2
+        SELECT m.id,$2,now() FROM chat_messages m WHERE m.thread_id=$1 AND m.user_id IS DISTINCT FROM $2
         ON CONFLICT(message_id,user_id) DO NOTHING RETURNING message_id`, [id, u.id])).rowCount;
     if (fresh) emitChat(ch, { type: 'read', channel: ch, thread_id: id, userId: u.id });
     const mineIds = rows.filter((m) => m.user_id === u.id).map((m) => m.id);
@@ -456,7 +456,7 @@ export async function chatRoutes(app: FastifyInstance) {
   });
 
   /* ----- «Ответы», как в Telegram: чужие ответы на мои комментарии к постам каналов ----- */
-  const repliesWhere = `m.thread_id IS NOT NULL AND m.user_id<>$1 AND m.channel = ANY($2::text[])
+  const repliesWhere = `m.thread_id IS NOT NULL AND m.user_id IS DISTINCT FROM $1 AND m.channel = ANY($2::text[])
       AND EXISTS (SELECT 1 FROM chat_messages t WHERE t.id=m.reply_to AND t.user_id=$1)
       AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$1)`;
   const repliesState = async (u: AuthUser) => {
@@ -501,10 +501,10 @@ export async function chatRoutes(app: FastifyInstance) {
       file: `((f.mime NOT LIKE 'image/%' AND f.mime NOT LIKE 'video/%' AND f.mime NOT LIKE 'audio/%') OR (f.as_doc AND NOT f.voice))`
     };
     const items = type === 'link'
-      ? (await q(`SELECT m.id AS message_id,m.channel,m.thread_id,m.body,m.created_at,us.name AS author FROM chat_messages m JOIN users us ON us.id=m.user_id
+      ? (await q(`SELECT m.id AS message_id,m.channel,m.thread_id,m.body,m.created_at,COALESCE(us.name,${DELETED_SQL}) AS author FROM chat_messages m LEFT JOIN users us ON us.id=m.user_id
           WHERE ${repliesWhere} AND m.body ~* '(https?://|www\\.)' ORDER BY m.id DESC LIMIT 100`, [u.id, ids])).rows
-      : cond[type] ? (await q(`SELECT f.id,f.name,f.mime,f.size,m.id AS message_id,m.channel,m.thread_id,m.created_at,us.name AS author
-          FROM chat_messages m JOIN chat_files f ON f.message_id=m.id JOIN users us ON us.id=m.user_id
+      : cond[type] ? (await q(`SELECT f.id,f.name,f.mime,f.size,m.id AS message_id,m.channel,m.thread_id,m.created_at,COALESCE(us.name,${DELETED_SQL}) AS author
+          FROM chat_messages m JOIN chat_files f ON f.message_id=m.id LEFT JOIN users us ON us.id=m.user_id
           WHERE ${repliesWhere} AND ${cond[type]} ORDER BY m.id DESC, f.id LIMIT 100`, [u.id, ids])).rows : [];
     return { media, items };
   });
@@ -658,8 +658,8 @@ export async function chatRoutes(app: FastifyInstance) {
     const u = req.user as AuthUser;
     ids = [...new Set(ids.map(Number).filter((x) => Number.isInteger(x) && x > 0))].slice(0, 100);
     if (!ids.length || !to) return err(reply, 400, 'invalid');
-    const rows = (await q(`SELECT m.id,m.channel,m.user_id,m.body,m.sticker,m.fwd_from,m.fwd_channel,m.fwd_msg_id,m.fwd_user_id,u.name AS author,c.kind AS src_kind,c.name AS src_name
-                             FROM chat_messages m JOIN users u ON u.id=m.user_id LEFT JOIN chats c ON c.channel=m.channel
+    const rows = (await q(`SELECT m.id,m.channel,m.user_id,m.body,m.sticker,m.fwd_from,m.fwd_channel,m.fwd_msg_id,m.fwd_user_id,COALESCE(u.name,${DELETED_SQL}) AS author,c.kind AS src_kind,c.name AS src_name
+                             FROM chat_messages m LEFT JOIN users u ON u.id=m.user_id LEFT JOIN chats c ON c.channel=m.channel
                             WHERE m.id = ANY($1::bigint[]) AND m.system IS NULL ORDER BY m.id`, [ids])).rows;
     const filesOf = new Map<number, FileRec[]>();
     for (const f of (await q(`SELECT message_id,name,mime,size,path,data,voice,duration_ms,waveform,as_doc FROM chat_files WHERE message_id = ANY($1::bigint[]) ORDER BY id`, [ids])).rows)
@@ -791,7 +791,7 @@ export async function chatRoutes(app: FastifyInstance) {
   });
 
   // чужое удаляют владелец/админ группы; в общих каналах — только HR и админ (руководитель лишь закрепляет)
-  const canDeleteAll = (u: AuthUser, m: { user_id: number }, c: Channel | null) =>
+  const canDeleteAll = (u: AuthUser, m: { user_id: number | null }, c: Channel | null) =>
     !!c && (m.user_id === u.id || c.kind === 'dm' || (isRoom(c) && canModerate(u, c)) || (isStaff(u) && (c.kind === 'company' || c.kind === 'dept' || c.kind === 'ext')));
   async function removeMessages(req: any, ids: number[]) {
     const files = (await q(`SELECT DISTINCT path FROM chat_files WHERE message_id = ANY($1::bigint[])`, [ids])).rows.map((r) => r.path as string);
@@ -992,7 +992,7 @@ export async function chatRoutes(app: FastifyInstance) {
     const type = String(qs.type ?? 'photo'), before = Number(qs.before) || 0;
     const visible = `m.channel=$1 AND m.system IS NULL AND m.thread_id IS NULL AND ($2::bigint = 0 OR m.id < $2) AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$3)`;
     if (type === 'link') {
-      const rows = (await q(`SELECT m.id AS message_id,m.body,m.created_at,u.name AS author FROM chat_messages m JOIN users u ON u.id=m.user_id
+      const rows = (await q(`SELECT m.id AS message_id,m.body,m.created_at,COALESCE(u.name,${DELETED_SQL}) AS author FROM chat_messages m LEFT JOIN users u ON u.id=m.user_id
                               WHERE ${visible} AND m.body ~* '(https?://|www\.)' ORDER BY m.id DESC LIMIT 60`, [ch, before, u.id])).rows;
       const items = rows.flatMap((r) => [...String(r.body).matchAll(/(?:https?:\/\/|www\.)[^\s<>"|`]*[^\s<>".,;:!?)\]'»*_~|`]/gi)]
         .map((x) => ({ message_id: r.message_id, created_at: r.created_at, author: r.author, url: /^www\./i.test(x[0]) ? `https://${x[0]}` : x[0] })));
@@ -1003,9 +1003,9 @@ export async function chatRoutes(app: FastifyInstance) {
       file: `f.mime NOT LIKE 'image/%' AND f.mime NOT LIKE 'video/%' AND f.mime NOT LIKE 'audio/%'`
     };
     if (!cond[type]) return err(reply, 400, 'invalid');
-    const rows = (await q(`SELECT m.id AS message_id,m.created_at,u.name AS author,
+    const rows = (await q(`SELECT m.id AS message_id,m.created_at,COALESCE(u.name,${DELETED_SQL}) AS author,
                                   json_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size,'voice',f.voice,'duration_ms',f.duration_ms,'waveform',f.waveform) AS file
-                             FROM chat_files f JOIN chat_messages m ON m.id=f.message_id JOIN users u ON u.id=m.user_id
+                             FROM chat_files f JOIN chat_messages m ON m.id=f.message_id LEFT JOIN users u ON u.id=m.user_id
                             WHERE ${visible} AND ${cond[type]} ORDER BY m.id DESC, f.id LIMIT 120`, [ch, before, u.id])).rows;
     return { items: rows, next: rows.length === 120 ? rows.at(-1)!.message_id : null };
   });

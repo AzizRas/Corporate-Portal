@@ -2,6 +2,7 @@
 // В ИИ уходят только тексты опубликованных статей и сам вопрос: ни зарплаты, ни фото, ни личных данных.
 import type { FastifyInstance } from 'fastify';
 import { q } from '../db.js';
+import { DELETED_SQL } from '../chat-core.js';
 import { audit, hasRole, requireAuth, type AuthUser } from '../auth.js';
 import { AiUnavailable, aiCall, aiEnabled, aiStatus, parseJson } from '../ai.js';
 import { searchArticles } from './kb.js';
@@ -58,8 +59,8 @@ export async function searchRoutes(app: FastifyInstance) {
     const chans = await channelsFor(u);
     const ids = chans.map((c) => c.id);
     const msgs = (await q(
-      `SELECT m.id,m.channel,left(m.body,140) AS snippet,m.created_at,us.name AS author
-         FROM chat_messages m JOIN users us ON us.id=m.user_id
+      `SELECT m.id,m.channel,left(m.body,140) AS snippet,m.created_at,COALESCE(us.name,${DELETED_SQL}) AS author
+         FROM chat_messages m LEFT JOIN users us ON us.id=m.user_id
         WHERE m.channel = ANY($1::text[]) AND m.body ILIKE $2 ORDER BY m.id DESC LIMIT 5`, [ids, pat])).rows;
     // кандидаты — рекрутёрам, HR и админу (заказчик видит только своих кандидатов в «Найме»)
     const candidates = !hasRole(u, 'hr', 'recruiter')

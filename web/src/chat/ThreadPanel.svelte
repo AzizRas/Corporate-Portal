@@ -6,6 +6,7 @@
   import { fmtTime, fmtDate } from '../lib/format';
   import Avatar from '../components/Avatar.svelte';
   import Icon from '../components/Icon.svelte';
+  import { personName } from '../lib/deleted';
   import { parseRich, plainText, type RichNode } from './rich';
   import ReplyBar from './ReplyBar.svelte';
   import EmojiPanel from './EmojiPanel.svelte';
@@ -91,7 +92,7 @@
   $effect(() => { text; queueMicrotask(grow); });
   const filesOf = (m: any): any[] => m.files ?? (m.file ? [m.file] : []);
   const isImg = (f: any) => /^image\//.test(f.mime ?? '') && !f.as_doc;
-  const voiceItem = (m: any): VoiceItem => ({ id: m.file.id, msgId: m.id, channel, author: m.author, at: m.created_at, duration_ms: m.file.duration_ms, waveform: m.file.waveform });
+  const voiceItem = (m: any): VoiceItem => ({ id: m.file.id, msgId: m.id, channel, author: personName(m.author), at: m.created_at, duration_ms: m.file.duration_ms, waveform: m.file.waveform });
   const voiceQueue = () => comments.filter((x) => x.file?.voice).map(voiceItem);
   const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
   const views = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M` : n >= 1e4 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, '')}K` : String(n));
@@ -135,7 +136,7 @@
     {#if post}
       <div class="tp-start"><span>{fmtDate(post.created_at)}</span></div>
       <div class="tp-post">
-        <div class="tp-who"><b>{post.author}</b></div>
+        <div class="tp-who"><b>{personName(post.author)}</b></div>
         {@render media(post)}
         <div class="tp-body">{#if post.poll}{post.poll.question}{:else}{@render txt(parseRich(String(post.body ?? '')))}{/if}</div>
         <span class="tp-meta">{#if post.views}<span class="tp-views"><Icon name="eye" inline />{views(post.views)}</span>{/if}{#if post.edited_at}<span>{wt('ch_edited')}</span>{/if}<time>{fmtTime(post.created_at)}</time></span>
@@ -146,10 +147,10 @@
       {@const first = !same(comments[i - 1], m)}
       {@const last = !same(m, comments[i + 1])}
       <div class="tp-c" class:me={mine(m)} class:first class:last class:hit={hit === m.id} data-id={m.id} role="article" oncontextmenu={(e) => openMenu(e, m)} ondblclick={(e) => { if (!(e.target as HTMLElement).closest('a,button,input,textarea')) reply(m); }}>
-        {#if !mine(m)}{#if last}<button type="button" class="tp-av" aria-label={m.author} onclick={() => onuser?.(m.user_id)}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v }} size={34} /></button>{:else}<span class="tp-sp"></span>{/if}{/if}
+        {#if !mine(m)}{#if last}<button type="button" class="tp-av" aria-label={personName(m.author)} disabled={m.user_id == null} onclick={() => onuser?.(m.user_id)}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v }} size={34} /></button>{:else}<span class="tp-sp"></span>{/if}{/if}
         <div class="tp-bub">
-          {#if first && !mine(m)}<div class="tp-who"><button type="button" class="tp-name" onclick={() => onuser?.(m.user_id)}>{m.author}</button></div>{/if}
-          {#if m.reply_to && m.reply_author}<button type="button" class="tp-quote" onclick={() => goto(m.reply_to)}><b>{m.reply_author}</b><span>{plainText(m.reply_body ?? '')}</span></button>{/if}
+          {#if first && !mine(m)}<div class="tp-who"><button type="button" class="tp-name" disabled={m.user_id == null} onclick={() => onuser?.(m.user_id)}>{personName(m.author)}</button></div>{/if}
+          {#if m.reply_to && m.reply_author}<button type="button" class="tp-quote" onclick={() => goto(m.reply_to)}><b>{personName(m.reply_author)}</b><span>{plainText(m.reply_body ?? '')}</span></button>{/if}
           {@render media(m)}
           <div class="tp-body">{@render txt(parseRich(String(m.body ?? '')))}<span class="tp-t"><time>{fmtTime(m.created_at)}</time>{#if mine(m)}<span class="tp-tick" class:seen={m.seen} aria-label={m.seen ? wt('ch_read') : wt('ch_sent')}>{m.seen ? '✓✓' : '✓'}</span>{/if}</span></div>
           <button type="button" class="tp-rbtn" title={wt('ch_reply_short')} aria-label={wt('ch_reply_short')} onclick={() => reply(m)}>↩</button>

@@ -4,6 +4,7 @@
   import { wt } from '../lib/w18n';
   import { fmtDate } from '../lib/format';
   import Icon from '../components/Icon.svelte';
+  import { personName } from '../lib/deleted';
   let { onclose, onopen }: { onclose: () => void; onopen: (ch: string, thread: number, comment: number) => void } = $props();
   type T = 'photo' | 'video' | 'file' | 'audio' | 'voice' | 'link';
   const ROWS: [T, string, string][] = [['photo', 'photos', 'image'], ['video', 'videos', 'video'], ['file', 'files', 'file'], ['audio', 'audios', 'audio'], ['link', 'links', 'link'], ['voice', 'voice', 'mic']];
@@ -42,13 +43,13 @@
       {:else if got && !items.length}
         <div class="rm-empty"><span class="rm-eic"><Icon name={ROWS.find((r) => r[0] === type)?.[2] ?? 'image'} /></span><p>{wt(EMPTY[type])}</p></div>
       {:else if type === 'photo'}
-        <div class="rm-grid">{#each items as x (x.id)}<button type="button" onclick={() => go(x)} title={x.author}><img src="/api/chat/file/{x.id}" alt={x.name} loading="lazy" /></button>{/each}</div>
+        <div class="rm-grid">{#each items as x (x.id)}<button type="button" onclick={() => go(x)} title={personName(x.author)}><img src="/api/chat/file/{x.id}" alt={x.name} loading="lazy" /></button>{/each}</div>
       {:else if type === 'video'}
         <div class="rm-grid">{#each items as x (x.id)}<video src="/api/chat/file/{x.id}" preload="metadata" controls><track kind="captions" /></video>{/each}</div>
       {:else if type === 'link'}
         {#each items as x (x.message_id)}<button type="button" class="rm-item" onclick={() => go(x)}><span class="rm-lic"><Icon name="link" inline /></span><span class="rm-t"><b>{host(url(x.body))}</b><small>{url(x.body)}</small></span></button>{/each}
       {:else}
-        {#each items as x (x.id)}<button type="button" class="rm-item" onclick={() => go(x)}><span class="rm-lic"><Icon name={type === 'voice' ? 'mic' : type === 'audio' ? 'audio' : 'file'} inline /></span><span class="rm-t"><b>{type === 'voice' ? x.author : x.name}</b><small>{sizeL(x.size)} · {x.author} · {fmtDate(x.created_at)}</small></span></button>{/each}
+        {#each items as x (x.id)}<button type="button" class="rm-item" onclick={() => go(x)}><span class="rm-lic"><Icon name={type === 'voice' ? 'mic' : type === 'audio' ? 'audio' : 'file'} inline /></span><span class="rm-t"><b>{type === 'voice' ? personName(x.author) : x.name}</b><small>{sizeL(x.size)} · {personName(x.author)} · {fmtDate(x.created_at)}</small></span></button>{/each}
       {/if}
     </div>
   </div>

@@ -6,6 +6,8 @@ import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import ExcelJS from 'exceljs';
 import { q } from '../db.js';
+import { chatUserGone } from '../chat-gone.js';
+import { chatBus } from './chat.js';
 import { ALL_ROLES, audit, hasRole, requireAuth, requireRole, teamIds, type AuthUser, isLead } from '../auth.js';
 import { hashPasswordAsync } from '../security.js';
 import { notify } from '../notify.js';
@@ -455,7 +457,9 @@ export async function orgRoutes(app: FastifyInstance) {
     await dismissCleanup(id);
     // заявка на подбор, ждавшая его согласования, переходит к HR («согласующий не назначен»)
     await q(`UPDATE hire_request_approvals SET status='unassigned', reviewer_id=NULL WHERE reviewer_id=$1 AND status='pending'`, [id]);
+    const chatGone = await chatUserGone(id);
     await q('DELETE FROM users WHERE id=$1', [id]);
+    for (const ch of await chatGone()) chatBus.emit('change', ch);   // у собеседников чат сразу станет «Удалённый аккаунт»
     await audit(req, 'emp_delete', String(id), { name: u.name, login: u.login });
     return { ok: true };
   });

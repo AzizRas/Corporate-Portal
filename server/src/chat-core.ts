@@ -6,13 +6,18 @@ import { externalRootOf, orgNodes } from './org-core.js';
 export type ChatKind = 'company' | 'dept' | 'ext' | 'dm' | 'group' | 'channel' | 'saved';
 export interface Channel {
   id: string; kind: ChatKind; name_ru: string; name_uz: string; archived: boolean;
-  role?: 'owner' | 'admin' | 'member'; peer?: { id: number; name: string; avatar_v: number; active: boolean }; muted: boolean; muted_until?: string | null;
+  role?: 'owner' | 'admin' | 'member'; peer?: { /** null — аккаунт удалён */ id: number | null; name: string; avatar_v: number; active: boolean }; muted: boolean; muted_until?: string | null;
   perms?: ChatPerms; slow_mode?: number; sign_posts?: boolean; comments?: boolean; reactions?: boolean; photo_v?: number;
 }
 /** Права участников группы (как в Telegram); администраторы и владелец могут всё */
 export interface ChatPerms { send_messages: boolean; send_media: boolean; send_stickers: boolean; send_polls: boolean; add_members: boolean; pin_messages: boolean; change_info: boolean }
 export const DEFAULT_PERMS: ChatPerms = { send_messages: true, send_media: true, send_stickers: true, send_polls: true, add_members: false, pin_messages: false, change_info: false };
 export interface ChatUser { id: number; dept_id: number | null; node_id?: number | null; roles: string[]; external?: string[] | null }
+
+/** Имя вместо удалённого сотрудника; веб узнаёт его по этой строке и переводит (web/src/lib/deleted.ts) */
+export const DELETED_NAME = 'Удалённый аккаунт';
+const DELETED_NAME_UZ = 'O‘chirilgan hisob';
+export const DELETED_SQL = `'${DELETED_NAME}'`;
 
 export const dmChannel = (a: number, b: number) => `dm:${Math.min(a, b)}:${Math.max(a, b)}`;
 
@@ -52,7 +57,7 @@ export async function channelsFor(u: ChatUser): Promise<Channel[]> {
        LEFT JOIN users p ON p.id=pm.user_id
       WHERE m.user_id=$1 AND m.left_at IS NULL ORDER BY c.created_at DESC`, [u.id])).rows;
   for (const r of rows) {
-    if (r.kind === 'dm') push({ id: r.channel, kind: 'dm', name_ru: r.peer_name ?? '—', name_uz: r.peer_name ?? '—', archived: false, role: 'member', peer: { id: r.peer_id, name: r.peer_name, avatar_v: r.peer_av, active: r.peer_active } });
+    if (r.kind === 'dm') push({ id: r.channel, kind: 'dm', name_ru: r.peer_name ?? DELETED_NAME, name_uz: r.peer_name ?? DELETED_NAME_UZ, archived: false, role: 'member', peer: { id: r.peer_id, name: r.peer_name ?? DELETED_NAME, avatar_v: r.peer_av ?? 0, active: !!r.peer_active } });
     else push(roomOf(r));
   }
   return out;
@@ -86,7 +91,7 @@ export async function chatAccess(u: ChatUser, ch: string): Promise<Channel | nul
     if (!r) return null;
     const prefs = { muted: r.pref_muted, mute_until: r.pref_until };
     const base: Omit<Channel, 'muted'> = r.kind === 'dm'
-      ? { id: r.channel, kind: 'dm', name_ru: r.peer_name ?? '—', name_uz: r.peer_name ?? '—', archived: false, role: 'member', peer: { id: r.peer_id, name: r.peer_name, avatar_v: r.peer_av, active: r.peer_active } }
+      ? { id: r.channel, kind: 'dm', name_ru: r.peer_name ?? DELETED_NAME, name_uz: r.peer_name ?? DELETED_NAME_UZ, archived: false, role: 'member', peer: { id: r.peer_id, name: r.peer_name ?? DELETED_NAME, avatar_v: r.peer_av ?? 0, active: !!r.peer_active } }
       : roomOf(r);
     return { ...base, muted: isMuted(prefs, ch), muted_until: mutedUntil(prefs, ch) };
   }

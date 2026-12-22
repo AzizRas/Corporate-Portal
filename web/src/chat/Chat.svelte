@@ -11,6 +11,7 @@
   import { presenceText } from '../lib/presence';
   import Avatar from '../components/Avatar.svelte';
   import Icon from '../components/Icon.svelte';
+  import { personName } from '../lib/deleted';
   import NewChat from './NewChat.svelte';
   import ChatList from './ChatList.svelte';
   import ChatInfo from './ChatInfo.svelte';
@@ -921,7 +922,7 @@
     if (fwdChange && fwdDraft) fwdDraft = { ...fwdDraft, to };
     else {
       const ids = fwdIds ?? [];
-      fwdDraft = { to, ids, hide: false, items: msgs.filter((m) => ids.includes(m.id)).map((m) => ({ author: m.fwd_from ?? m.author, text: fwdText(m), thumb: filesOf(m).find(isImg)?.id })) };
+      fwdDraft = { to, ids, hide: false, items: msgs.filter((m) => ids.includes(m.id)).map((m) => ({ author: personName(m.fwd_from ?? m.author), text: fwdText(m), thumb: filesOf(m).find(isImg)?.id })) };
     }
     fwdIds = null; sel = []; fwdChange = false; fwdOpts = false;
     if (to !== channel) go(`/chat/${encodeURIComponent(to)}`); else ta?.focus();
@@ -935,7 +936,7 @@
   async function copySelected() {
     const list = msgs.filter((m) => sel.includes(m.id) && !m.system);
     const text = list.length === 1 ? (list[0].body || list[0].file?.name || '')
-      : list.map((m) => `${m.author}, [${readDateTime(m.created_at)}]\n${m.body || m.file?.name || ''}`).join('\n\n');
+      : list.map((m) => `${personName(m.author)}, [${readDateTime(m.created_at)}]\n${m.body || m.file?.name || ''}`).join('\n\n');
     try { await navigator.clipboard.writeText(text); } catch { /* нет доступа к буферу */ }
     sel = [];
   }
@@ -1027,7 +1028,7 @@
     go(r);
   }
   // голосовые чата по порядку — очередь общего плеера
-  const voiceItem = (m: any): VoiceItem => ({ id: m.file.id, msgId: m.id, channel: channel!, author: m.author, at: m.created_at, duration_ms: m.file.duration_ms, waveform: m.file.waveform });
+  const voiceItem = (m: any): VoiceItem => ({ id: m.file.id, msgId: m.id, channel: channel!, author: personName(m.author), at: m.created_at, duration_ms: m.file.duration_ms, waveform: m.file.waveform });
   const voiceQueue = () => msgs.filter((m) => m.file?.voice).map(voiceItem);
   // переход к дате: первое сообщение выбранного дня
   let dateIn: HTMLInputElement | undefined = $state();
@@ -1196,7 +1197,7 @@
           {:else if cur?.kind === 'saved'}<span class="ch-subtitle">{wt('ch_saved_sub')}</span>
           {:else if cur?.kind === 'group'}<span class="ch-subtitle">{wt('ch_members_n', { n: memberCount })} · {wt('ch_online_n', { n: onlineMembers })}</span>
           {:else if cur?.kind === 'dm' && dmPeer}<span class="ch-subtitle" class:ch-online={dmPeer.online}>{presenceLabel(dmPeer)}</span>
-          {:else if cur}<span class="ch-subtitle">{wt('ch_members_n', { n: memberCount })}</span>{/if}
+          {:else if cur && cur.kind !== 'dm'}<span class="ch-subtitle">{wt('ch_members_n', { n: memberCount })}</span>{/if}
         </span>
       </button>
       {#if cur?.muted}<span class="ch-muted-ic" title={wt('ch_muted_forever')}><Icon name="mute" /></span>{/if}
@@ -1209,7 +1210,7 @@
       <div class="ch-panel"><div class="ch-srow"><input placeholder={wt('ch_search_ph')} bind:value={sq} oninput={search} />
         <button type="button" class="ch-ib" title={wt('ch_jump_date')} aria-label={wt('ch_jump_date')} onclick={() => { try { dateIn?.showPicker(); } catch { dateIn?.focus(); } }}><Icon name="calendar" /></button>
         <input type="date" class="ch-datein" bind:this={dateIn} max={today()} onchange={(e) => jumpDate(e.currentTarget.value)} aria-label={wt('ch_jump_date')} /></div>
-        <div class="ch-res">{#each results as m (m.id)}<button onclick={() => jump(m.id)}><b>{m.author}</b> <span class="muted xs">{fmtDate(m.created_at)} {fmtTime(m.created_at)}</span><br />{plainText(m.body) || `📎 ${m.file?.name ?? ''}`}</button>{:else}{#if sq.trim().length >= 2}<p class="muted small">{wt('ch_none_found')}</p>{/if}{/each}</div></div>
+        <div class="ch-res">{#each results as m (m.id)}<button onclick={() => jump(m.id)}><b>{personName(m.author)}</b> <span class="muted xs">{fmtDate(m.created_at)} {fmtTime(m.created_at)}</span><br />{plainText(m.body) || `📎 ${m.file?.name ?? ''}`}</button>{:else}{#if sq.trim().length >= 2}<p class="muted small">{wt('ch_none_found')}</p>{/if}{/each}</div></div>
     {/if}
     <VoiceBar onopen={(id, ch) => { if (ch === channel) void jump(id); else go(`/chat/${encodeURIComponent(ch)}?message=${id}`); }} />
     {#if pinned && panel !== 'search'}
@@ -1252,7 +1253,7 @@
             {#if selecting}<span class="ch-check" class:on={sel.includes(m.id)} aria-hidden="true">{#if sel.includes(m.id)}<Icon name="check" />{/if}</span>{/if}
             <!-- свои сообщения — без аватара; у собеседника аватар стоит у последнего сообщения серии, как в Telegram -->
             {#if sf(m)}<span class="ch-av">{#if m.fwd_chat?.kind === 'channel'}<ChatAva chan={{ id: m.fwd_channel, kind: 'channel', name_ru: m.fwd_chat.name, photo_v: m.fwd_chat.photo_v }} size={36} />{:else}<Avatar u={{ id: m.fwd_user_id ?? 0, name: m.fwd_from, avatar_v: m.fwd_avatar_v ?? 0 }} size={36} />{/if}</span>
-            {:else if mine(m) || isChan}{:else if !tail}<span class="sp-av"></span>{:else if !m.former}<a class="ch-av" href="#/people/{m.user_id}?tab=profile" aria-label={m.author} onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: m.bday }} size={36} /></a>{:else}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: false }} size={36} />{/if}
+            {:else if mine(m) || isChan}{:else if !tail}<span class="sp-av"></span>{:else if !m.former}<a class="ch-av" href="#/people/{m.user_id}?tab=profile" aria-label={personName(m.author)} onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: m.bday }} size={36} /></a>{:else}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: false }} size={36} />{/if}
             <div class="ch-bub" class:sticker-bubble={!!m.sticker} use:reacts={m.reactions}>
               {#if !reactOff && m.id > 0 && !selecting && !m.system}
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1263,11 +1264,11 @@
                   <button type="button" class="ch-qr-main" title={EMOJIS[0]} aria-label={`${wt('ch_react')} ${EMOJIS[0]}`} onclick={() => qrPick(m, EMOJIS[0])}>{EMOJIS[0]}</button>
                 </div>
               {/if}
-              {#if !cont && !mine(m) && !isChan}<div class="ch-who">{#if m.former}{m.author}{:else}<a href="#/people/{m.user_id}?tab=profile" onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}>{m.author}</a>{/if}{#if m.former}<small class="former">{wt('ch_former')}</small>{:else if m.bday}<small>🎂 {st('c_birthday')}</small>{:else if m.status}<small>{m.status}</small>{/if}</div>{/if}
-              {#if sf(m)}<div class="ch-who"><span>{m.fwd_from}</span></div>
-              {:else if m.fwd_from}{#if origin(m)}<button type="button" class="ch-fwd link" onclick={() => go(origin(m)!)}>{wt('ch_fwd_from', { n: m.fwd_from })}</button>{:else}<div class="ch-fwd">{wt('ch_fwd_from', { n: m.fwd_from })}</div>{/if}{/if}
+              {#if !cont && !mine(m) && !isChan}<div class="ch-who">{#if m.former}{personName(m.author)}{:else}<a href="#/people/{m.user_id}?tab=profile" onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}>{m.author}</a>{/if}{#if m.user_id == null}{:else if m.former}<small class="former">{wt('ch_former')}</small>{:else if m.bday}<small>🎂 {st('c_birthday')}</small>{:else if m.status}<small>{m.status}</small>{/if}</div>{/if}
+              {#if sf(m)}<div class="ch-who"><span>{personName(m.fwd_from)}</span></div>
+              {:else if m.fwd_from}{#if origin(m)}<button type="button" class="ch-fwd link" onclick={() => go(origin(m)!)}>{wt('ch_fwd_from', { n: personName(m.fwd_from) })}</button>{:else}<div class="ch-fwd">{wt('ch_fwd_from', { n: personName(m.fwd_from) })}</div>{/if}{/if}
               {#if m.reply_to && m.reply_author}
-                <button class="ch-quote" onclick={() => jump(m.reply_to)}><b>{m.reply_author}</b><span>{plainText(m.reply_body)}</span></button>
+                <button class="ch-quote" onclick={() => jump(m.reply_to)}><b>{personName(m.reply_author)}</b><span>{plainText(m.reply_body)}</span></button>
               {/if}
               {#if typeof m.sticker === 'string'}
                 {#if /^p:\d+$/.test(m.sticker)}
@@ -1307,7 +1308,7 @@
               <div class="ch-meta">
                 {#if isChan && !m.system && m.id > 0}<span class="ch-views" title={wt('ch_views', { n: m.views ?? 1 })}><Icon name="eye" inline />{shortN(m.views ?? 1)}</span>{/if}
                 {#if m.pinned}<span class="ch-meta-pin" title={m.pinned_me ? wt('ch_pin_mine') : wt('ch_pinned_msg')}><Icon name="pin" /></span>{/if}
-                {#if isChan && cur?.sign_posts}<span class="ch-sign">{m.author}</span>{/if}
+                {#if isChan && cur?.sign_posts}<span class="ch-sign">{personName(m.author)}</span>{/if}
                 {#if m.edited_at}<span class="ch-edited">{wt('ch_edited')}</span>{/if}
                 <span>{fmtTime(m.created_at)}</span>
                 {#if m.sending}<span class="ch-clock" title={wt('ch_sending')} use:bump={{ k: `t${m.client_id ?? m.id}`, v: 0 }}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" /></svg></span>
@@ -1396,7 +1397,7 @@
     <div class="ch-form">
       {#if err}<div class="alert">{err}</div>{/if}
       {#if archived}<p class="muted small">{wt('ch_archived_note')}</p>
-      {:else if peerGone}<p class="muted small">{wt('ch_gone_note')}</p>
+      {:else if peerGone}<p class="muted small">{wt(cur?.peer?.id == null ? 'ch_deleted_note' : 'ch_gone_note')}</p>
       {:else if !canPostHere && cur?.kind === 'group'}<p class="muted small">{wt('ch_no_rights')}</p>
       {:else if !canPostHere}
         <button type="button" class="ch-subbar" onclick={() => mute(!cur?.muted)}>{cur?.muted ? wt('ch_unmute') : wt('ch_mute')}</button>

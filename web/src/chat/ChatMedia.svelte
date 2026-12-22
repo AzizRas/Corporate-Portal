@@ -5,6 +5,7 @@
   import { wt } from '../lib/w18n';
   import { fmtDate } from '../lib/format';
   import Icon from '../components/Icon.svelte';
+  import { personName } from '../lib/deleted';
   import VoicePlayer from './VoicePlayer.svelte';
 
   let { channel, start = 'photo', onclose, onjump, onphotos }: {
@@ -38,7 +39,7 @@
   const sizeL = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
   const photos = $derived(items.map((x) => ({ url: `/api/chat/file/${x.file?.id}`, name: x.file?.name ?? '', message_id: x.message_id })));
   const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
-  const vItem = (x: any) => ({ id: x.file.id, msgId: x.message_id ?? x.id, channel, author: x.author, at: x.created_at, duration_ms: x.file.duration_ms, waveform: x.file.waveform });
+  const vItem = (x: any) => ({ id: x.file.id, msgId: x.message_id ?? x.id, channel, author: personName(x.author), at: x.created_at, duration_ms: x.file.duration_ms, waveform: x.file.waveform });
 </script>
 
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape') onclose(); }} />
@@ -57,13 +58,13 @@
       {:else if tab === 'video'}
         <div class="md-grid">{#each items as x (x.file.id)}<video src="/api/chat/file/{x.file.id}" preload="metadata" controls><track kind="captions" /></video>{/each}</div>
       {:else if tab === 'voice'}
-        {#each items.filter((x) => x.file) as x (x.file.id)}<div class="md-row"><VoicePlayer file={x.file} item={vItem(x)} queue={() => items.map(vItem)} /><span class="md-sub">{x.author} · {fmtDate(x.created_at)}</span></div>{/each}
+        {#each items.filter((x) => x.file) as x (x.file.id)}<div class="md-row"><VoicePlayer file={x.file} item={vItem(x)} queue={() => items.map(vItem)} /><span class="md-sub">{personName(x.author)} · {fmtDate(x.created_at)}</span></div>{/each}
       {:else if tab === 'audio'}
         {#each items as x (x.file.id)}<div class="md-row col"><b>{x.file.name}</b><audio src="/api/chat/file/{x.file.id}" controls preload="none"></audio></div>{/each}
       {:else if tab === 'link'}
         {#each items as x, i (i)}<div class="md-row"><a class="md-link" href={x.url} target="_blank" rel="noopener noreferrer"><b>{host(x.url)}</b><span>{x.url}</span></a><button type="button" class="md-go" onclick={() => onjump(x.message_id)}>{wt('ch_to_msg')}</button></div>{/each}
       {:else}
-        {#each items as x (x.file.id)}<div class="md-row"><a class="md-file" href="/api/chat/file/{x.file.id}" download={x.file.name}><Icon name="file" inline /><span><b>{x.file.name}</b><small>{sizeL(x.file.size)} · {x.author} · {fmtDate(x.created_at)}</small></span></a><button type="button" class="md-go" onclick={() => onjump(x.message_id)}>{wt('ch_to_msg')}</button></div>{/each}
+        {#each items as x (x.file.id)}<div class="md-row"><a class="md-file" href="/api/chat/file/{x.file.id}" download={x.file.name}><Icon name="file" inline /><span><b>{x.file.name}</b><small>{sizeL(x.file.size)} · {personName(x.author)} · {fmtDate(x.created_at)}</small></span></a><button type="button" class="md-go" onclick={() => onjump(x.message_id)}>{wt('ch_to_msg')}</button></div>{/each}
       {/if}
       {#if next && !busy}<button type="button" class="btn sm md-more" onclick={() => load(true)}>{wt('ch_older')}</button>{/if}
       {#if busy}<p class="md-empty">{wt('ch_loading')}</p>{/if}
