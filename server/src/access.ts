@@ -30,7 +30,7 @@ const G = (prefix: string, any: Section[], except?: string[]): Gate => ({ prefix
 const GATES: Gate[] = [
   G('/api/training/trainer', ['trainer']), G('/api/training/ready', ['ready']),
   // окно «Спросить ИИ» отвечает по базе знаний, поэтому открыто и тем, у кого есть раздел kb (HR), даже без помощника оператора
-  G('/api/assist/data', ['assist']), G('/api/assist/search-log', ['assist']), G('/api/search/chat', ['assist', 'kb']),
+  G('/api/assist/data', ['assist']), G('/api/assist/search-log', ['assist']), G('/api/assist/reasons', ['assist']), G('/api/search/chat', ['assist', 'kb']),
   G('/api/feed', ['news']), G('/api/birthdays', ['news']),
   G('/api/tasks', ['tasks']),
   G('/api/chat', ['chat']),

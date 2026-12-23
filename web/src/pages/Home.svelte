@@ -1,7 +1,7 @@
 <script lang="ts">
   import HireToday from '../hire/Today.svelte';
   import { api } from '../lib/api';
-  import { app, go, can } from '../lib/state.svelte';
+  import { app, go, can, loadMe } from '../lib/state.svelte';
   import { t } from '../lib/i18n';
   import { fmtDate, fmtDay, fmtTime, monthLong } from '../lib/format';
   import { st } from '../lib/s18n';
@@ -9,6 +9,8 @@
   import MoodCard from '../components/MoodCard.svelte';
   import Checklist from '../components/Checklist.svelte';
   import { wt } from '../lib/w18n';
+  import { firstName } from '../lib/person-name';
+  import { uploadCover } from '../lib/cover';
   import { loadAsks, type Ask } from '../lib/asks';
   import Skeleton from '../components/Skeleton.svelte';
   import ErrorState from '../components/ErrorState.svelte';
@@ -51,6 +53,17 @@
     try { await api.post('/api/attendance/mark', {}); ci = { ...ci, marked: true, needs: false }; await loadMark(); } catch { err = st('ci_err'); } finally { busy = false; }
   }
 
+  /* ---- свой фон шапки ---- */
+  let bgBusy = $state(false);
+  async function changeBg(act: () => Promise<unknown>) {
+    bgBusy = true; err = '';
+    try { await act(); await loadMe(); } catch { err = T('Не удалось изменить фон. Попробуйте другое изображение: JPG, PNG или WebP.', 'Fonni o‘zgartirib bo‘lmadi. Boshqa rasmni sinab ko‘ring: JPG, PNG yoki WebP.'); } finally { bgBusy = false; }
+  }
+  async function pickBg(e: Event) {
+    const input = e.currentTarget as HTMLInputElement, f = input.files?.[0]; if (!f) return;
+    await changeBg(() => uploadCover(f)); input.value = '';
+  }
+
   /* ---- задачи и заявки, которые ждут моего решения ---- */
   let todo: { key: string; icon: string; tone: number; title: string; sub: string; when: string; late: boolean }[] = $state([]);
   async function loadTodo() {
@@ -85,9 +98,13 @@
   const dateLine = $derived(T(ruDate[0].toUpperCase() + ruDate.slice(1), `${UZ_DAYS[dow(iso) - 1]}, ${Number(iso.slice(8))}-${UZ_MON[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`));
 </script>
 
-<section class="hm-hero">
+<section class="hm-hero" class:own={!!app.user?.cover_v} style:--cover={app.user?.cover_v ? `url("/api/me/cover?v=${app.user.cover_v}")` : null}>
+  <div class="hm-bg">
+    <label class="hm-bg-b" class:busy={bgBusy} title={T('Сменить фон', 'Fonni almashtirish')}><Icon name="image" /><span>{T('Сменить фон', 'Fonni almashtirish')}</span><input type="file" accept="image/*" class="sr" onchange={pickBg} disabled={bgBusy} /></label>
+    {#if app.user?.cover_v}<button type="button" class="hm-bg-b" disabled={bgBusy} title={T('Вернуть стандартный фон', 'Standart fonni qaytarish')} aria-label={T('Вернуть стандартный фон', 'Standart fonni qaytarish')} onclick={() => changeBg(() => api.del('/api/me/cover'))}><Icon name="trash" /></button>{/if}
+  </div>
   <div class="hm-eyeline"><Icon inline name="calendar" /> {dateLine}</div>
-  <h1>{hello}, <span>{app.user?.name.split(' ')[0]}!</span></h1>
+  <h1>{hello}, <span>{firstName(app.user?.name)}!</span></h1>
   <p class="hm-h-sub">{#if !today}&nbsp;{:else if isWork(today)}{ci?.marked && nowHm < today.shift_end ? T('Вы на смене', 'Smenangiz boshlandi') : T('Ваша смена сегодня', 'Bugungi smenangiz')} <b>{today.shift_start} – {today.shift_end}</b>{:else}{T('Сегодня', 'Bugun')} <b>{offText(today).toLowerCase()}</b>{/if}</p>
   <div class="hm-h-row">
     {#if ci?.marked}<a class="btn grad" href="#/att"><Icon inline name="check" /> {T('Вы отметились', 'Keldim')}{#if came}&nbsp;· {fmtTime(came)}{/if}</a>

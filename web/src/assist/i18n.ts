@@ -5,21 +5,21 @@ import { app } from '../lib/state.svelte';
 const ru: Record<string, string> = {
   // общее
   copy: 'копировать', copied: 'Скопировано', copy_addr: 'копировать адрес', copy_client: 'копировать для клиента', no_uz: 'перевода на узбекский нет — показан русский',
-  search: 'Поиск', search_ph: 'Слово клиента, код ошибки, модель или телефон: «гудит», «E6», «suv oqyapti»…', sections: 'Разделы',
-  client_lang: 'Язык разговора с клиентом', script: 'Узбекский: кириллица / латиница', brand: 'Бренд', brand_line: 'Линия 7TECH', brand_other: 'Другие бренды — справочно',
+  search: 'Поиск', search_ph: 'Код ошибки, модель или слова клиента', sections: 'Разделы',
+  client_lang: 'Язык клиента', script: 'Узбекский: кириллица / латиница', brand: 'Бренд', brand_line: 'Линия 7TECH', brand_other: 'Другие бренды — справочно',
   new_call: 'Новый звонок', new_call_btn: 'Новый звонок', yes: 'Да', no: 'Нет', or: 'или', source: 'Источник', section: 'раздел', models: 'Модели',
   not_found: 'Такого раздела нет.', err_load: 'Не удалось загрузить справочник. Проверьте связь и повторите.', err_not_loaded: 'Содержимое справочника ещё не загружено. Обратитесь к администратору.',
   // меню
-  nav_g_call: 'Звонок', nav_g_tech: 'Техника', nav_g_crm: 'amoCRM', nav_g_warr: 'Гарантия', nav_g_ref: 'Справочник', nav_g_learn: 'Обучение',
+  nav_g_call: 'Сценарии звонка', nav_g_tech: 'Техника', nav_g_crm: 'amoCRM', nav_g_warr: 'Гарантия и магазины', nav_g_ref: 'Справочник', nav_g_learn: 'Обучение',
   nav_status: 'Статус заявки', nav_missed: 'Пропущенный звонок', nav_repeat: 'Жалоба, повторный ремонт',
   nav_crm: 'Как вести сделку', nav_fields: 'Как заполнять поля', nav_close: 'Причины закрытия', nav_model: 'Расшифровка модели',
   nav_warranty: 'Гарантия по бренду', nav_exc: 'Что не покрывает', nav_check: 'Чек-лист перед заявкой', nav_refusal: 'Платный ремонт и отказ',
   nav_sc: 'Сервисные центры', nav_shops: 'Магазины и шоурумы', nav_scripts: 'Фразы RU / UZ', nav_codes: 'Коды ошибок',
   nav_day1: 'Первый день', nav_errors: 'Частые ошибки в CRM', nav_quiz: 'Тренажёр', nav_ref: 'Справочник',
   // главный экран
-  home_h: 'Что нужно клиенту?', home_sub: 'Поздоровайтесь и выслушайте. Сделка уже создана телефонией — «Входящий 99…» в этапе «Новое обращение». Выберите, зачем звонят: помощник доведёт до готовой записи в amoCRM.',
+  home_pick: 'Причина звонка', home_more: 'Ещё бывает нужно', home_h: 'Что нужно клиенту?', home_sub: 'Поздоровайтесь, выслушайте и выберите причину звонка — помощник подскажет вопросы и подготовит запись для amoCRM.',
   greeting: 'Приветствие', q_model: 'Расшифровать модель', q_day1: 'Я первый день',
-  home_foot: 'Линия {phone}, {hours}. Поиск понимает слова клиента на русском и узбекском (латиницей и кириллицей), коды ошибок, модель с наклейки и телефон. Клавиша «/» — поиск, Esc — шаг назад.',
+  home_foot: 'Сделка уже создана телефонией: этап «Новое обращение», название «Входящий 99…». Линия {phone}, {hours}. Поиск понимает слова клиента на русском и узбекском (латиницей и кириллицей), коды ошибок, модель с наклейки и телефон. Клавиша «/» — поиск, Esc — шаг назад.',
   rt_start: 'Сломалась техника', rth_start: 'Новая заявка на ремонт или совет по неисправности',
   rt_status: 'Статус заявки, где мастер', rth_status: 'Клиент уже оставлял заявку',
   rt_repeat: 'Повторно, жалоба', rth_repeat: 'Не починили, мастер не пришёл, недоволен',
@@ -32,7 +32,7 @@ const ru: Record<string, string> = {
   rt_wrong: 'Ошиблись номером, тишина', rth_wrong: 'Не по адресу, молчание, сброс',
   // безопасность и техника
   safe_h: 'Сначала безопасность', safe_sub: 'Спросите клиента: есть запах газа, дым или гарь, бьёт током, вода рядом с розеткой? Если да — сначала инструкция по безопасности, потом заявка.',
-  safe_ask: 'Есть запах газа, дым или гарь? Техника бьёт током? Нет ли воды рядом с розеткой?', ask_label: 'Спросить',
+  ask_label: 'Спросить',
   sf_gas: 'Запах газа', sf_gas_h: 'Плита, варочная панель, духовка', sf_smoke: 'Дым, гарь, искры', sf_smoke_h: 'Любая техника',
   sf_shock: 'Бьёт током', sf_shock_h: 'Пощипывает от корпуса', sf_water: 'Вода у розетки', sf_water_h: 'Лужа рядом с электрикой',
   sf_none: 'Ничего такого нет', sf_none_h: 'Выбрать технику ниже',
@@ -115,19 +115,19 @@ const ru: Record<string, string> = {
 
 const uz: Record<string, string> = {
   copy: 'nusxalash', copied: 'Nusxalandi', copy_addr: 'manzilni nusxalash', copy_client: 'mijoz uchun nusxalash', no_uz: 'o‘zbekcha tarjima yo‘q — ruscha ko‘rsatilgan',
-  search: 'Qidiruv', search_ph: 'Mijoz so‘zi, xato kodi, model yoki telefon: «gumburlayapti», «E6», «suv oqyapti»…', sections: 'Bo‘limlar',
-  client_lang: 'Mijoz bilan suhbat tili', script: 'O‘zbekcha: kirill / lotin', brand: 'Brend', brand_line: '7TECH liniyasi', brand_other: 'Boshqa brendlar — ma’lumot uchun',
+  search: 'Qidiruv', search_ph: 'Xato kodi, model yoki mijoz so‘zi', sections: 'Bo‘limlar',
+  client_lang: 'Mijoz tili', script: 'O‘zbekcha: kirill / lotin', brand: 'Brend', brand_line: '7TECH liniyasi', brand_other: 'Boshqa brendlar — ma’lumot uchun',
   new_call: 'Yangi qo‘ng‘iroq', new_call_btn: 'Yangi qo‘ng‘iroq', yes: 'Ha', no: 'Yo‘q', or: 'yoki', source: 'Manba', section: 'bo‘lim', models: 'Modellar',
   not_found: 'Bunday bo‘lim yo‘q.', err_load: 'Ma’lumotnomani yuklab bo‘lmadi. Aloqani tekshirib, qayta urinib ko‘ring.', err_not_loaded: 'Ma’lumotnoma mazmuni hali yuklanmagan. Administratorga murojaat qiling.',
-  nav_g_call: 'Qo‘ng‘iroq', nav_g_tech: 'Texnika', nav_g_crm: 'amoCRM', nav_g_warr: 'Kafolat', nav_g_ref: 'Ma’lumotnoma', nav_g_learn: 'O‘qish',
+  nav_g_call: 'Qo‘ng‘iroq ssenariylari', nav_g_tech: 'Texnika', nav_g_crm: 'amoCRM', nav_g_warr: 'Kafolat va do‘konlar', nav_g_ref: 'Ma’lumotnoma', nav_g_learn: 'O‘qish',
   nav_status: 'Ariza holati', nav_missed: 'O‘tkazib yuborilgan qo‘ng‘iroq', nav_repeat: 'Shikoyat, takroriy ta’mir',
   nav_crm: 'Bitimni qanday yuritish', nav_fields: 'Maydonlarni to‘ldirish', nav_close: 'Yopish sabablari', nav_model: 'Modelni o‘qish',
   nav_warranty: 'Brend kafolati', nav_exc: 'Nimalar qoplanmaydi', nav_check: 'Ariza oldidan tekshiruv', nav_refusal: 'Pullik ta’mir va rad etish',
   nav_sc: 'Servis markazlari', nav_shops: 'Do‘kon va shourumlar', nav_scripts: 'RU / UZ iboralar', nav_codes: 'Xato kodlari',
   nav_day1: 'Birinchi kun', nav_errors: 'CRMdagi tez-tez xatolar', nav_quiz: 'Trenajyor', nav_ref: 'Ma’lumotnoma',
-  home_h: 'Mijozga nima kerak?', home_sub: 'Salomlashing va diqqat bilan tinglang. Bitim telefoniya orqali yaratilgan — «Новое обращение» bosqichida «Входящий 99…». Qo‘ng‘iroq sababini tanlang: yordamchi amoCRMdagi tayyor yozuvgacha olib boradi.',
+  home_pick: 'Qo‘ng‘iroq sababi', home_more: 'Yana kerak bo‘lishi mumkin', home_h: 'Mijozga nima kerak?', home_sub: 'Salomlashing, tinglang va qo‘ng‘iroq sababini tanlang — yordamchi savollarni aytib turadi va amoCRM uchun yozuvni tayyorlaydi.',
   greeting: 'Salomlashish', q_model: 'Modelni o‘qish', q_day1: 'Men birinchi kundaman',
-  home_foot: 'Liniya {phone}, {hours}. Qidiruv mijozning rus va o‘zbek (lotin va kirill) so‘zlarini, xato kodlarini, yorliqdagi modelni va telefonni tushunadi. «/» — qidiruv, Esc — bir qadam orqaga.',
+  home_foot: 'Bitim telefoniya orqali yaratilgan: «Новое обращение» bosqichi, nomi «Входящий 99…». Liniya {phone}, {hours}. Qidiruv mijozning rus va o‘zbek (lotin va kirill) so‘zlarini, xato kodlarini, yorliqdagi modelni va telefonni tushunadi. «/» — qidiruv, Esc — bir qadam orqaga.',
   rt_start: 'Texnika buzildi', rth_start: 'Ta’mirga yangi ariza yoki nosozlik bo‘yicha maslahat',
   rt_status: 'Ariza holati, usta qayerda', rth_status: 'Mijoz oldin ariza qoldirgan',
   rt_repeat: 'Takroran, shikoyat', rth_repeat: 'Tuzatilmadi, usta kelmadi, norozi',
@@ -139,7 +139,7 @@ const uz: Record<string, string> = {
   rt_return: 'Qaytarish, almashtirish, da’vo', rth_return: 'Pul, almashtirish, yurist',
   rt_wrong: 'Adashib qo‘ng‘iroq, sukunat', rth_wrong: 'Noto‘g‘ri raqam, jimlik, uzildi',
   safe_h: 'Avval xavfsizlik', safe_sub: 'Mijozdan so‘rang: gaz hidi, tutun yoki kuyik hidi bormi, tok uryaptimi, rozetka yonida suv bormi? Agar ha bo‘lsa — avval xavfsizlik ko‘rsatmasi, keyin ariza.',
-  safe_ask: 'Gaz hidi, tutun yoki kuygan hid bormi? Texnika tok uryaptimi? Rozetka yonida suv yo‘qmi?', ask_label: 'So‘rang',
+  ask_label: 'So‘rang',
   sf_gas: 'Gaz hidi', sf_gas_h: 'Plita, gaz panel, duxovka', sf_smoke: 'Tutun, kuyik, uchqun', sf_smoke_h: 'Har qanday texnika',
   sf_shock: 'Tok uryapti', sf_shock_h: 'Korpusdan chimirlatadi', sf_water: 'Rozetka yonida suv', sf_water_h: 'Elektr yonida ko‘lmak',
   sf_none: 'Bunday narsa yo‘q', sf_none_h: 'Texnikani pastdan tanlang',
@@ -220,3 +220,17 @@ export function at(key: string, vars?: Record<string, string | number>): string 
 }
 
 export const _dict = { ru, uz };
+
+/** Группы техники хранятся в данных по-русски; для узбекского интерфейса — перевод, незнакомая группа показывается как есть. */
+const GROUP_UZ: Record<string, string> = { 'Крупная техника': 'Yirik texnika', 'Климат и вода': 'Iqlim va suv', 'Мелкая техника': 'Mayda texnika', 'Кухня': 'Oshxona', 'Электроника': 'Elektronika' };
+export const groupLabel = (g: string) => (app.lang === 'uz' && GROUP_UZ[g]) || g;
+
+/** Названия техники по-узбекски (в данных — по-русски, как в CRM; значение для поля CRM всегда показывается по-русски отдельно). */
+const APP_UZ: Record<string, string> = {
+  washer: 'Kir yuvish mashinasi', fridge: 'Muzlatkich', freezer: 'Muzlatish kamerasi', dish: 'Idish yuvish mashinasi', dryer: 'Kir quritish mashinasi',
+  ac: 'Konditsioner', cooler: 'Suv kuleri', heater: 'Suv isitgich', purifier: 'Havo tozalagich',
+  gashob: 'Gaz paneli', gasstove: 'Gaz plitasi', oven: 'Duxovka va elektr panel', hood: 'Oshxona so‘rgichi', mw: 'Mikroto‘lqinli pech', coffee: 'Kofemashina',
+  tv: 'Televizor', phone: '7 Mobile smartfoni', monitor: 'Monitor',
+  vac: 'Changyutgich', grinder: 'Go‘sht maydalagich', airfryer: 'Aerogril', styler: 'Kiyim uchun styler', kettle: 'Elektr choynak', iron: 'Dazmol', mixer: 'Mikser', blender: 'Blender', minioven: 'Mini-pech', toaster: 'Toster',
+};
+export const appLabel = (d: { id: string; name: string }) => (app.lang === 'uz' && APP_UZ[d.id]) || d.name;

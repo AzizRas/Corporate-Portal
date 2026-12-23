@@ -6,7 +6,7 @@ import { getSetting, setSetting } from './settings.js';
 import { setTotpEnforceCache } from './totp.js';
 
 const hits = new Map<string, number[]>();
-const STRICT: [RegExp, number][] = [[/reset-password$/, 10], [/\/upload$|\/resume$|\/sources$|\/avatar$/, 30], [/^\/api\/(kb\/ask|growth\/mentor|sv\/ask|panel\/hints|help\/ask)/, 30]];
+const STRICT: [RegExp, number][] = [[/reset-password$/, 10], [/\/upload$|\/resume$|\/sources$|\/avatar$|\/cover$/, 30], [/^\/api\/(kb\/ask|growth\/mentor|sv\/ask|panel\/hints|help\/ask)/, 30]];
 export const LIMIT = () => Number(process.env.RATE_LIMIT_PER_MIN) || 120;
 export function rateHit(key: string, limit: number, now = Date.now()): boolean {
   const arr = (hits.get(key) ?? []).filter((t) => now - t < 60_000);

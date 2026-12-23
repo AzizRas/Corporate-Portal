@@ -1,7 +1,7 @@
 <script lang="ts">
   import { A, searchIndex } from './store.svelte';
   import { api } from '../lib/api';
-  import { at } from './i18n';
+  import { at, appLabel } from './i18n';
   import { fmtTel } from './logic';
   import ModelRes from './ModelRes.svelte';
   import ScCard from './ScCard.svelte';
@@ -65,7 +65,7 @@
       <a class="as-r" class:red={h.red} href="#/assist/{h.to}" onclick={() => picked(h)}>
         <span class="ico">{ico(h)}</span>
         <span class="u-3922d32">
-          <b>{#each parts(h.kind === 'zset' && h.title === 'zcodes' ? at('nav_codes') : h.title) as p}{#if p.m}<mark>{p.t}</mark>{:else}{p.t}{/if}{/each}</b>
+          <b>{#each parts(h.kind === 'zset' && h.title === 'zcodes' ? at('nav_codes') : h.kind === 'app' ? appLabel({ id: h.to.replace('app/', ''), name: h.title }) : h.title) as p}{#if p.m}<mark>{p.t}</mark>{:else}{p.t}{/if}{/each}</b>
           <small>{h.sub ?? ''}{h.kind === 'zset' && h.tag ? ` · ${h.tag}` : ''}</small>
         </span>
         <span class="kind pill {h.tone ?? ''}">{at('k_' + h.kind)}</span>

@@ -1,6 +1,7 @@
 // Сопровождение по этапам (экран 13 макета): сообщения, встречи 1:1, пульс-опросы и «если отстаёт» — события курса,
 // которые срабатывают сами по плану стажёра. Каждое событие уходит одному стажёру один раз (course_event_log).
 // Уведомление идёт в портал и, если стажёр подписан, в Telegram (notify). Встреча — задача наставнику на этот день.
+import { firstName } from './person-name.js';
 import { q } from './db.js';
 import { notify } from './notify.js';
 import { tzDate, tzMinutes } from './settings.js';
@@ -111,10 +112,9 @@ export async function hasMeetings(courseId: number): Promise<boolean> {
   return (await q(`SELECT 1 FROM course_events WHERE course_id=$1 AND kind='meet' LIMIT 1`, [courseId])).rows.length > 0;
 }
 
-const first = (name: string) => String(name ?? '').trim().split(/\s+/)[0] ?? '';
 /** Подстановка {имя}/{ism}, {наставник}/{murabbiy}, {курс}/{kurs}. */
 export const fillText = (t: string, v: { name: string; mentor: string | null; course: string }) =>
-  t.replace(/\{(имя|ism)\}/g, first(v.name)).replace(/\{(наставник|murabbiy)\}/g, v.mentor ?? '—').replace(/\{(курс|kurs)\}/g, v.course);
+  t.replace(/\{(имя|ism)\}/g, firstName(v.name)).replace(/\{(наставник|murabbiy)\}/g, v.mentor ?? '—').replace(/\{(курс|kurs)\}/g, v.course);
 
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 /** Сколько рабочих дней после срока событие ещё может сработать (если задача не запускалась — например, выходной). */

@@ -54,6 +54,29 @@ export async function socialRoutes(app: FastifyInstance) {
     return reply.send(r.data);
   });
 
+  // личный фон шапки на главной: виден только самому сотруднику; клиент присылает уже уменьшенный JPEG (data URL)
+  app.post('/api/me/cover', auth, async (req, reply) => {
+    const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String((req.body as any)?.data ?? ''));
+    if (!m) return reply.code(400).send({ error: 'invalid' });
+    const buf = Buffer.from(m[2], 'base64');
+    if (buf.length > 700_000) return reply.code(413).send({ error: 'too_big' });
+    await q(`INSERT INTO user_covers(user_id,mime,data) VALUES($1,$2,$3) ON CONFLICT (user_id) DO UPDATE SET mime=$2,data=$3,updated_at=now()`, [req.user!.id, m[1], buf]);
+    // версия — время, а не счётчик: после «удалить и загрузить снова» браузер не покажет старую картинку из кэша
+    const v = (await q('UPDATE users SET cover_v=GREATEST(cover_v+1, extract(epoch FROM now())::int) WHERE id=$1 RETURNING cover_v', [req.user!.id])).rows[0].cover_v;
+    return { cover_v: v };
+  });
+  app.delete('/api/me/cover', auth, async (req) => {
+    await q('DELETE FROM user_covers WHERE user_id=$1', [req.user!.id]);
+    await q('UPDATE users SET cover_v=0 WHERE id=$1', [req.user!.id]);
+    return { cover_v: 0 };
+  });
+  app.get('/api/me/cover', auth, async (req, reply) => {
+    const r = (await q('SELECT mime,data FROM user_covers WHERE user_id=$1', [req.user!.id])).rows[0];
+    if (!r) return reply.code(404).send({ error: 'not_found' });
+    reply.header('content-type', r.mime).header('cache-control', 'private, max-age=86400');
+    return reply.send(r.data);
+  });
+
   /* ----- уведомления: непрочитанные сообщения чата, новости, упоминания, решения по выходным ----- */
   app.get('/api/notify', auth, async (req) => {
     const u = req.user!;

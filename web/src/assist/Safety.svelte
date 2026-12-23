@@ -1,6 +1,6 @@
 <script lang="ts">
   import { A } from './store.svelte';
-  import { at } from './i18n';
+  import { at, appLabel, groupLabel } from './i18n';
   import ModelRes from './ModelRes.svelte';
   import Say from './Say.svelte';
   const D = $derived(A.data!);
@@ -14,8 +14,8 @@
 <div class="as-crumbs"><a href="#/assist">{at('new_call')}</a> / {at('rt_start')}</div>
 <h1 class="as-h1">{at('safe_h')}</h1>
 <p class="as-sub">{at('safe_sub')}</p>
-<Say label={at('ask_label')} ru={at('safe_ask')} uzText="Gaz hidi, tutun yoki kuygan hid bormi? Texnika tok uryaptimi? Rozetka yonida suv yo‘qmi?" />
-<div class="as-router">
+<Say label={at('ask_label')} ru="Есть запах газа, дым или гарь? Техника бьёт током? Нет ли воды рядом с розеткой?" uzText="Gaz hidi, tutun yoki kuygan hid bormi? Texnika tok uryaptimi? Rozetka yonida suv yo‘qmi?" />
+<div class="as-router safe">
   {#each SAFE as [k, t, h]}
     <a class="as-rbtn red" href="#/assist/safe/{k}"><b>{at(t)}</b><span>{at(h)}</span></a>
   {/each}
@@ -32,10 +32,10 @@
   <ModelRes raw={A.extras.model} />
 </div>
 {#each groups as gr}
-  <div class="as-lbl5">{gr}</div>
+  <div class="as-lbl5">{groupLabel(gr)}</div>
   <div class="as-router">
     {#each (D.DATA as any[]).filter((d) => d.group === gr) as d}
-      <a class="as-rbtn" href="#/assist/app/{d.id}"><b><span aria-hidden="true">{d.g}</span> {d.name}</b><span>{d.crm ? `CRM: ${d.crm}` : at('no_crm_val')}</span></a>
+      <a class="as-rbtn" href="#/assist/app/{d.id}"><b><span aria-hidden="true">{d.g}</span> {appLabel(d)}</b><span>{d.crm ? `CRM: ${d.crm}` : at('no_crm_val')}</span></a>
     {/each}
   </div>
 {/each}

@@ -187,6 +187,11 @@ export const ROUTER = [
   { id: 'return', go: 'flow/return' },
   { id: 'wrong', go: 'flow/wrong' },
 ] as const;
+/** Порядок причин: «Сломалась техника» всегда первая (с неё начинается проверка безопасности), дальше по частоте; чего нет в order — в конце, как в ROUTER. */
+export function sortReasons(order: string[]) {
+  const pos = (id: string) => { const i = order.indexOf(id); return id === 'start' ? -1 : i < 0 ? order.length : i; };
+  return [...ROUTER].sort((a, b) => pos(a.id) - pos(b.id));
+}
 
 /** ссылка внутри помощника по «адресу» из данных: safe:gas, flow:status, page:crm, washer:w2, sc:tsh, zc:acM:E1 */
 export function hashFor(target: string, fromApp?: string | null): string {

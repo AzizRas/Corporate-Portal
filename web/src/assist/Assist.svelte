@@ -3,7 +3,8 @@
   import { app, go } from '../lib/state.svelte';
   import { t } from '../lib/i18n';
   import { A, loadAssist, newCall, setClientLang, setScript, brandOf } from './store.svelte';
-  import { at } from './i18n';
+  import { at, appLabel, groupLabel } from './i18n';
+  import Icon from '../components/Icon.svelte';
   import './assist.css';
   import Home from './Home.svelte';
   import Safety from './Safety.svelte';
@@ -33,18 +34,19 @@
 
   const D = $derived(A.data);
   const groups = $derived(D ? [...new Set((D.DATA as any[]).map((d) => d.group))] : []);
-  const cur = $derived(`${route.v}/${route.a}`);
   const isOn = (h: string) => app.route.split('?')[0].replace(/\/$/, '') === h;
 
-  const NAV: { h: string; items: [string, string, string][] }[] = [
-    { h: 'nav_g_call', items: [['', '☎', 'new_call'], ['safety', '⚠', 'rt_start'], ['flow/status', '⏱', 'nav_status'], ['flow/missed', '↻', 'nav_missed'], ['flow/hc', '★', 'Happy Call'], ['flow/repeat', '!', 'nav_repeat']] },
+  // меню: сверху то, что открывают во время звонка; остальное — в свёрнутых группах, раскрыта только текущая
+  const MAIN: [string, string, string][] = [['', 'phone', 'new_call'], ['codes', 'search', 'nav_codes'], ['p/sc', 'pin', 'nav_sc'], ['p/scripts', 'chat', 'nav_scripts']];
+  const MORE: { h: string; icon: string; items: [string, string][] }[] = [
+    { h: 'nav_g_call', icon: 'request', items: [['safety', 'rt_start'], ['flow/status', 'nav_status'], ['flow/repeat', 'nav_repeat'], ['flow/missed', 'nav_missed'], ['flow/hc', 'Happy Call']] },
+    { h: 'nav_g_crm', icon: 'pencil', items: [['p/crm', 'nav_crm'], ['p/fields', 'nav_fields'], ['p/close', 'nav_close'], ['p/model', 'nav_model']] },
+    { h: 'nav_g_warr', icon: 'checks', items: [['p/warranty', 'nav_warranty'], ['p/exc', 'nav_exc'], ['p/check', 'nav_check'], ['p/refusal', 'nav_refusal'], ['p/shops', 'nav_shops']] },
+    { h: 'nav_g_learn', icon: 'training', items: [['p/day1', 'nav_day1'], ['p/errors', 'nav_errors'], ['p/quiz', 'nav_quiz']] },
   ];
-  const NAV2: { h: string; items: [string, string, string][] }[] = [
-    { h: 'nav_g_crm', items: [['p/crm', '⇢', 'nav_crm'], ['p/fields', '✎', 'nav_fields'], ['p/close', '✓', 'nav_close'], ['p/model', '7', 'nav_model']] },
-    { h: 'nav_g_warr', items: [['p/warranty', '◎', 'nav_warranty'], ['p/exc', '✕', 'nav_exc'], ['p/check', '☑', 'nav_check'], ['p/refusal', '❝', 'nav_refusal']] },
-    { h: 'nav_g_ref', items: [['p/sc', '⌂', 'nav_sc'], ['p/shops', '⌘', 'nav_shops'], ['p/scripts', '⁂', 'nav_scripts'], ['codes', 'Z', 'nav_codes']] },
-    { h: 'nav_g_learn', items: [['p/day1', '1', 'nav_day1'], ['p/errors', '⚑', 'nav_errors'], ['p/quiz', '?', 'nav_quiz']] },
-  ];
+  const inTech = $derived(route.v === 'app' || route.v === 'sym');
+  const LANGS = [['ru', null, 'Русский'], ['uz', 'lat', 'O‘zbekcha'], ['uz', 'cyr', 'Ўзбекча']] as const;
+  const langOn = (l: string, s: string | null) => A.cl === l && (!s || A.script === s);
   const lbl = (k: string) => (k.includes(' ') || /^[A-Z]/.test(k) ? k : at(k));
 
   function onKey(e: KeyboardEvent) {
@@ -76,15 +78,8 @@
       </div>
       <div>
         <span class="as-lbl">{at('client_lang')}</span>
-        <div class="u-5ef1677">
-          <div class="as-seg" role="group" aria-label={at('client_lang')}>
-            <button class:on={A.cl === 'ru'} aria-pressed={A.cl === 'ru'} onclick={() => setClientLang('ru')}>RU</button>
-            <button class:on={A.cl === 'uz'} aria-pressed={A.cl === 'uz'} onclick={() => setClientLang('uz')}>UZ</button>
-          </div>
-          <div class="as-seg" role="group" aria-label={at('script')} style:opacity={A.cl === 'uz' ? 1 : .55} title={at('script')}>
-            <button class:on={A.script === 'cyr'} aria-pressed={A.script === 'cyr'} onclick={() => setScript('cyr')}>Кир</button>
-            <button class:on={A.script === 'lat'} aria-pressed={A.script === 'lat'} onclick={() => setScript('lat')}>Lat</button>
-          </div>
+        <div class="as-seg" role="group" aria-label={at('client_lang')}>
+          {#each LANGS as [l, sc, name]}<button class:on={langOn(l, sc)} aria-pressed={langOn(l, sc)} onclick={() => { setClientLang(l); if (sc) setScript(sc); }}>{name}</button>{/each}
         </div>
       </div>
       <div>
@@ -99,28 +94,26 @@
 
     <div class="as-body">
       <nav class="card as-nav" class:open={navOpen} aria-label={at('sections')}>
-        {#each NAV as g}
-          <h4>{at(g.h)}</h4>
-          {#each g.items as [h, ic, k]}
-            <a href="#/assist{h ? `/${h}` : ''}" class:on={isOn(`/assist${h ? `/${h}` : ''}`)}><span class="g">{ic}</span>{lbl(k)}</a>
-          {/each}
+        {#each MAIN as [h, ic, k]}
+          <a href="#/assist{h ? `/${h}` : ''}" class:on={isOn(`/assist${h ? `/${h}` : ''}`) || (h === 'codes' && route.v === 'codes')}><Icon inline name={ic} />{lbl(k)}</a>
         {/each}
-        <h4>{at('nav_g_tech')}</h4>
-        {#each groups as gr}
-          <details open={(D.DATA as any[]).some((d) => d.group === gr && route.v === 'app' && route.a === d.id) || (route.v === 'sym' && (D.DATA as any[]).some((d) => d.group === gr && d.id === route.a))}>
-            <summary>{gr}</summary>
-            <div class="sub">
+        <hr />
+        <details open={inTech}>
+          <summary><Icon inline name="gear" />{at('nav_g_tech')}</summary>
+          <div class="sub">
+            {#each groups as gr}
+              <h4>{groupLabel(gr)}</h4>
               {#each (D.DATA as any[]).filter((d) => d.group === gr) as d}
-                <a href="#/assist/app/{d.id}" class:on={(route.v === 'app' || route.v === 'sym') && route.a === d.id}><span class="g">{d.g}</span>{d.name}{#if !d.crm}<span class="nocrm" title={at('no_crm_val')}>∅ CRM</span>{/if}</a>
+                <a href="#/assist/app/{d.id}" class:on={inTech && route.a === d.id} title={d.name}>{appLabel(d)}{#if !d.crm}<span class="nocrm" title={at('no_crm_val')}>∅ CRM</span>{/if}</a>
               {/each}
-            </div>
+            {/each}
+          </div>
+        </details>
+        {#each MORE as g}
+          <details open={g.items.some(([h]) => isOn(`/assist/${h}`))}>
+            <summary><Icon inline name={g.icon} />{at(g.h)}</summary>
+            <div class="sub">{#each g.items as [h, k]}<a href="#/assist/{h}" class:on={isOn(`/assist/${h}`)}>{lbl(k)}</a>{/each}</div>
           </details>
-        {/each}
-        {#each NAV2 as g}
-          <h4>{at(g.h)}</h4>
-          {#each g.items as [h, ic, k]}
-            <a href="#/assist/{h}" class:on={isOn(`/assist/${h}`)}><span class="g">{ic}</span>{lbl(k)}</a>
-          {/each}
         {/each}
       </nav>
 

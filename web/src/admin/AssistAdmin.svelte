@@ -10,7 +10,8 @@
   let cols: any[] = $state([]), active: any = $state(null), releases: any[] = $state([]), note = $state(''), toast = $state('');
   const loadCols = async () => { const r = await api.get('/api/admin/assist/collections'); cols = r.collections; active = r.active; };
   const loadReleases = async () => (releases = (await api.get('/api/admin/assist/releases')).releases);
-  let report: { misses: any[]; top: any[] } = $state({ misses: [], top: [] });
+  let report: { misses: any[]; top: any[]; reasons: { reason: string; n: number }[] } = $state({ misses: [], top: [], reasons: [] });
+  const REASON: Record<string, string> = { start: 'Сломалась техника', status: 'Статус заявки', repeat: 'Повторно, жалоба', buy: 'Покупка, цены, магазин', phone: 'Смартфон 7 Mobile', parts: 'Запчасти, пульт, фильтр', brand: 'Другой бренд', sc: 'Адрес сервисного центра', return: 'Возврат, обмен, претензия', wrong: 'Ошиблись номером' };
   const loadReport = async () => { try { report = await api.get('/api/admin/assist/search-report'); } catch { /* нет доступа — блок скрыт */ } };
   loadCols(); loadReleases(); loadReport();
 
@@ -120,6 +121,13 @@
       <div class="list">{#each report.misses as m}<div><span><b>{m.query}</b><div class="muted xs">последний раз {fmtDateTime(m.last)}</div></span><span class="chip">{m.n}×</span></div>{/each}</div>
       <p class="muted xs u-6926ebb">Добавьте недостающие слова в «Деревья неисправностей» (поля tags и uz симптома) или новые сценарии — и опубликуйте выпуск.</p>
     {:else}<p class="muted u-2156831">Пока все запросы находили ответ.</p>{/if}
+  </div>
+
+  <h3 class="card-title u-855107b">Причины звонков (60 дней)</h3>
+  <div class="card u-34116c7">
+    {#if report.reasons.length}<div class="list">{#each report.reasons as r}<div><span><b>{REASON[r.reason] ?? r.reason}</b></span><span class="chip">{r.n}×</span></div>{/each}</div>
+      <p class="muted xs u-6926ebb">На стартовом экране помощника причины стоят по частоте за последние 30 дней (когда выборов не меньше 100); «Сломалась техника» всегда первая.</p>
+    {:else}<p class="muted u-2156831">Операторы ещё не выбирали причины звонка.</p>{/if}
   </div>
 
   <h3 class="card-title u-855107b">История выпусков</h3>

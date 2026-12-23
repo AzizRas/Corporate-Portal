@@ -8,11 +8,10 @@
   import { wt } from '../lib/w18n';
   import { enhanceTables } from '../lib/table-cards';
   import { notif, startNotify } from '../lib/notify.svelte';
-  import { ITEMS, activeItem, landing, navHubs, adminHubs, adminHome, canManage, hubLabel, mobileTabDefs, ADMIN_SHARED } from '../lib/nav';
+  import { ITEMS, activeItem, landing, navHubs, persona, adminHubs, adminHome, canManage, hubLabel, mobileTabDefs, ADMIN_SHARED } from '../lib/nav';
   import { hubOfActive, activeTab } from '../lib/nav-core';
   import HubTabs from './HubTabs.svelte';
   import Search, { openSearch } from './Search.svelte';
-  import AssistChat from './AssistChat.svelte';
   import Dialogs from './Dialogs.svelte';
   import Icon from './Icon.svelte';
   import LangSwitch from './LangSwitch.svelte';
@@ -41,12 +40,13 @@
   });
   // Тур, учёт посещений и «отдохни» не нужны для первого экрана: их код грузится отдельно, когда браузер освободится после показа страницы.
   const tourMod = () => import('../lib/tour.svelte');
-  let Tour: any = $state(null), Wellness: any = $state(null);
+  let Tour: any = $state(null), Wellness: any = $state(null), AssistChat: any = $state(null);
   onMount(() => {
     startNotify();
     const t = setTimeout(() => {
       void tourMod().then((m) => { void m.maybeAutoStart(); m.visit(app.route); });
       void import('./Tour.svelte').then((m) => (Tour = m.default));
+      void import('./AssistChat.svelte').then((m) => (AssistChat = m.default));
       void import('../wellness/Wellness.svelte').then((m) => (Wellness = m.default));
     }, 1400);
     return () => clearTimeout(t);
@@ -82,7 +82,19 @@
   const dark = $derived(app.theme === 'dark' || (app.theme === 'system' && document.documentElement.dataset.theme === 'dark'));
   // «Быстрый доступ»: то, что открывают весь день, — без захода в раздел
   const quick = $derived.by(() => { const seen = new Set(hubs.flatMap((h) => h.items.map((i) => i.id))); return ITEMS.filter((i) => ['assist', 'kb', 'pay'].includes(i.id) && seen.has(i.id)); });
-  let meOpen = $state(false);   // «Выйти» и язык — под стрелкой у карточки профиля
+  // оператору колл-центра помощник нужен на каждом звонке — он стоит первым пунктом меню, а не в «Быстром доступе»
+  const pinned = $derived(!adminMode && app.user?.dept_code === 'call' && ['operator', 'newbie'].includes(persona()) ? quick.find((i) => i.id === 'assist') : undefined);
+  const quickOn = $derived(!adminMode && quick.some((i) => i.id === active));   // открыт пункт «Быстрого доступа» — раздел сверху второй раз не подсвечиваем
+  // «Помощь», язык и «Выйти» — окошко над карточкой профиля: меню при этом не сжимается
+  let meOpen = $state(false), foot: HTMLElement | undefined = $state();
+  $effect(() => { void app.route; meOpen = false; });
+  let list: HTMLElement | undefined = $state(), below = $state(false);
+  const measure = () => { below = !!list && list.scrollHeight - list.clientHeight - list.scrollTop > 8; };
+  $effect(() => {
+    if (!list) return;
+    const ro = new ResizeObserver(measure); ro.observe(list); for (const c of list.children) ro.observe(c);
+    return () => ro.disconnect();
+  });
   const hubBadge = (h: { items: { badge?: number }[] }) => h.items.reduce((n, i) => n + (i.badge ?? 0), 0);
   const manageHref = $derived(adminHome());
   const onProfile = $derived(active === 'profile' || active === 'settings');
@@ -92,6 +104,7 @@
   const tabOn = $derived(activeTab(tabs.map((tb) => tb.id), active));
 </script>
 
+<svelte:window onclick={(e) => { if (meOpen && !foot?.contains(e.target as Node)) meOpen = false; }} onkeydown={(e) => { if (e.key === 'Escape') meOpen = false; }} />
 <div class="shell" class:app--admin={adminMode}>
   <aside class="side" class:collapsed>
     <div class="side-top">
@@ -101,11 +114,13 @@
       </button>
     </div>
     {#if adminMode}<div class="am-mode" title={wt('am_enter')}><Icon name="lock" /><span class="lbl">{wt('am_enter')}</span></div>{/if}
+    <div class="side-list" bind:this={list} onscroll={measure}>
     <nav class="nvs" aria-label="menu">
+      {#if pinned}<a class="nv pin" class:on={active === pinned.id} href={'#' + pinned.href} title={collapsed ? pinned.label() : undefined} aria-current={active === pinned.id ? 'page' : undefined}><i><Icon name={pinned.icon} /></i><span class="lbl">{pinned.label()}</span></a>{/if}
       <!-- в обычном режиме 7 разделов, в режиме «Управление» — его группы; внутри раздела вкладки наверху страницы -->
       {#each hubs as h (h.id)}
         {@const first = h.items[0]}
-        <a class="nv" class:on={curHub?.id === h.id} href={'#' + first.href} data-tour={'nav-hub-' + h.id} title={collapsed ? hubLabel(h.id) : undefined} aria-current={curHub?.id === h.id ? 'page' : undefined}>
+        <a class="nv" class:on={curHub?.id === h.id && !quickOn} href={'#' + first.href} data-tour={'nav-hub-' + h.id} title={collapsed ? hubLabel(h.id) : undefined} aria-current={curHub?.id === h.id ? 'page' : undefined}>
           <i><Icon name={h.icon} /></i><span class="lbl">{hubLabel(h.id)}</span>
           {#if hubBadge(h)}<em>{hubBadge(h) > 99 ? '99+' : hubBadge(h)}</em>{/if}
         </a>
@@ -117,10 +132,13 @@
     {#if !adminMode && quick.length}
       <nav class="nvs quick" aria-label={wt('ut_quick')}>
         <p class="lbl">{wt('ut_quick')}</p>
-        {#each quick as i (i.id)}<a class="nv" class:on={active === i.id} href={'#' + i.href} title={collapsed ? i.label() : undefined}><i><Icon name={i.icon} /></i><span class="lbl">{i.label()}</span></a>{/each}
+        {#each quick.filter((i) => i !== pinned) as i (i.id)}<a class="nv" class:on={active === i.id} href={'#' + i.href} title={collapsed ? i.label() : undefined}><i><Icon name={i.icon} /></i><span class="lbl">{i.label()}</span></a>{/each}
       </nav>
     {/if}
-    <div class="side-foot">
+    </div>
+    <!-- меню длиннее экрана: стрелка с затенением показывает, что ниже есть ещё пункты -->
+    {#if below}<button class="side-below" aria-label={wt('ut_below')} title={wt('ut_below')} onclick={() => list?.scrollBy({ top: list.clientHeight * .7, behavior: 'smooth' })}><Icon name="arrow-down" /></button>{/if}
+    <div class="side-foot" bind:this={foot}>
       {#if adminMode}
         <a class="nv am-back" href="#/home" title={collapsed ? wt('am_back') : undefined}><i><Icon name="back" /></i><span class="lbl">{wt('am_back')}</span></a>
       {/if}
@@ -130,14 +148,16 @@
       <a class="me-card" class:on={onProfile} href="#/profile" data-tour="me-card" title={app.user!.name} aria-current={onProfile ? 'page' : undefined}>
         <Avatar u={{ ...app.user!, bday: false }} size={44} />
         <div class="lbl me-text">
-          <div class="me-name clip1">{app.user!.name}</div>
+          <div class="me-name">{app.user!.name.split(' ').slice(0, 2).join(' ')}</div>
           <div class="muted xs clip1">{wt('ut_profile_settings')}</div>
         </div>
       </a>
       <button class="me-more lbl" aria-label={wt('ut_more')} title={wt('ut_more')} aria-expanded={meOpen} onclick={() => (meOpen = !meOpen)}><Icon name="chev" /></button>
-      <a class="nv" class:on={active === 'help'} href="#/help" data-tour="help" aria-label={wt('ut_help')} title={collapsed ? wt('ut_help') : undefined}><i><Icon name="help" /></i><span class="lbl">{wt('ut_help')}</span></a>
-      <!-- «Выйти» и язык интерфейса в одном ряду: RU | UZ переключается прямо здесь -->
-      <div class="nv-row" class:shut={!meOpen && !collapsed}><button class="nv" onclick={logout} title={wt('ut_logout')}><i><Icon name="logout" /></i><span class="lbl">{wt('ut_logout')}</span></button><LangSwitch compact={collapsed} /></div>
+      <div class="me-pop" class:shut={!meOpen && !collapsed}>
+        <a class="nv" class:on={active === 'help'} href="#/help" data-tour="help" aria-label={wt('ut_help')} title={collapsed ? wt('ut_help') : undefined}><i><Icon name="help" /></i><span class="lbl">{wt('ut_help')}</span></a>
+        <!-- «Выйти» и язык интерфейса в одном ряду: RU | UZ переключается прямо здесь -->
+        <div class="nv-row"><button class="nv" onclick={logout} title={wt('ut_logout')}><i><Icon name="logout" /></i><span class="lbl">{wt('ut_logout')}</span></button><LangSwitch compact={collapsed} /></div>
+      </div>
     </div>
   </aside>
 
@@ -151,6 +171,7 @@
     <div class="hdr-tools">
       <span class="tr-wrap" data-tour="search"><Search /></span>
       <span class="tr-wrap" data-tour="bell"><NotifyBell /></span>
+      <a class="tb-btn" href="#/help" aria-label={wt('ut_help')} title={wt('ut_help')}><Icon name="help" /></a>
       <button class="tb-btn" aria-label={t('profile_theme')} title={t('profile_theme')} onclick={toggleTheme}><Icon name={dark ? 'sun' : 'moon'} /></button>
     </div>
   </header>
@@ -171,7 +192,7 @@
     <!-- на главной «Пришёл» — большая кнопка в шапке страницы, вторая полоска там не нужна -->
     {#if head !== 'chat' && key !== 'home'}<CheckIn />{/if}
     <!-- «Главная» и «Входящие» рисуют свою шапку сами; у остальных — заголовок раздела, строка «для кого» и единственный ряд вкладок; у группы режима «Управление» подзаголовка нет; мессенджер занимает всю область и свой заголовок рисует сам -->
-    {#if curHub && curHub.id !== 'home' && key !== 'chat' && app.route.split('?')[0] !== '/team/hire'}<HubTabs items={curHub.items} active={active ?? undefined} art={!curHub.id.startsWith('m_')} title={curHub.id.startsWith('m_') && curItem ? curItem.label() : hubLabel(curHub.id)} sub={curHub.id.startsWith('m_') ? '' : wt('hs_' + curHub.id)} />{/if}
+    {#if curHub && curHub.id !== 'home' && key !== 'chat' && app.route.split('?')[0] !== '/team/hire'}<HubTabs items={curHub.items} active={active ?? undefined} bare={active === 'assist'} art={!curHub.id.startsWith('m_')} title={curHub.id.startsWith('m_') && curItem ? curItem.label() : hubLabel(curHub.id)} sub={curHub.id.startsWith('m_') ? '' : wt('hs_' + curHub.id)} />{/if}
     {@render children()}
   </main>
   </div>
