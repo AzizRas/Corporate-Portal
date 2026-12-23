@@ -226,7 +226,7 @@ export async function chatRoutes(app: FastifyInstance) {
     if (!['group', 'dm', 'company', 'dept', 'ext'].includes(channel.kind) || message.user_id !== u.id) return err(reply, 403, 'forbidden');
     const readers = (await q(`SELECT u.id AS user_id,u.name,u.avatar_v,r.read_at
       FROM chat_message_reads r JOIN users u ON u.id=r.user_id
-      WHERE r.message_id=$1 ORDER BY r.read_at,u.name`, [id])).rows;
+      WHERE r.message_id=$1 ORDER BY r.read_at DESC,u.name`, [id])).rows;
     return { readers };
   });
 

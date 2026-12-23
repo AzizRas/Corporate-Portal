@@ -7,7 +7,7 @@
   import { st } from '../lib/s18n';
   import { wt } from '../lib/w18n';
   import { notif, refreshNotify } from '../lib/notify.svelte';
-  import { fmtTime, fmtDate } from '../lib/format';
+  import { fmtTime, fmtDate, fmtDay } from '../lib/format';
   import { presenceText } from '../lib/presence';
   import Avatar from '../components/Avatar.svelte';
   import Icon from '../components/Icon.svelte';
@@ -489,7 +489,7 @@
     };
     const onDocumentClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
-      if (!target?.closest('.ch-context-menu')) { contextMessageId = null; moreReacts = false; }
+      if (!target?.closest('.ch-context-menu,.ch-seen-pop')) { contextMessageId = null; moreReacts = false; }
       if (clipMenu && !target?.closest('.ch-clipmenu,.ch-clip')) clipMenu = false;
       // в режиме выбора щелчок по сообщению отмечает его
       if ((sel.length || selMode) && !target?.closest('.ch-selbar,.ch-context-menu,.ch-dlg')) {
@@ -1098,7 +1098,7 @@
   function openMessageMenu(e: MouseEvent, m: any) {
     if (m.system || sel.length) { if (sel.length) e.preventDefault(); return; }
     e.preventDefault();
-    moreReacts = false;
+    moreReacts = false; keepSeen(); seenPos = null;
     contextMessageId = m.id;
     contextX = Math.max(8, Math.min(e.clientX, window.innerWidth - 290));
     contextY = Math.max(8, Math.min(e.clientY, window.innerHeight - 330));
@@ -1117,6 +1117,26 @@
   }
   const contextMessage = $derived(msgs.find((m) => m.id === contextMessageId));
   const readDateTime = (iso: string) => new Intl.DateTimeFormat(app.lang === 'uz' ? 'uz-UZ' : 'ru-RU', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+  // «сегодня в 14:27», «вчера в 07:51», «21 дек. в 20:57» — по Ташкенту
+  const readWhen = (iso: string) => {
+    const t = fmtTime(iso), d = fmtDate(iso);
+    if (d === fmtDate(new Date().toISOString())) return wt('ch_today_at', { t });
+    if (d === fmtDate(new Date(Date.now() - 86400000).toISOString())) return wt('ch_yesterday_at', { t });
+    return wt('ch_day_at', { d: fmtDay(iso), t });
+  };
+  // список просмотревших рядом с меню сообщения: слева, если есть место, иначе справа; на узком экране — над строкой
+  const SEEN_W = 270;
+  let seenPos: { left: number; bottom: number } | null = $state(null), seenTimer: ReturnType<typeof setTimeout> | undefined;
+  const keepSeen = () => clearTimeout(seenTimer);
+  const closeSeenSoon = () => { clearTimeout(seenTimer); seenTimer = setTimeout(() => (seenPos = null), 250); };
+  function openSeen(row: HTMLElement) {
+    keepSeen();
+    const r = row.getBoundingClientRect(), menu = row.closest('.ch-context-menu')!.getBoundingClientRect();
+    const left = menu.left - SEEN_W - 4, right = menu.right + 4;
+    if (left >= 8) seenPos = { left, bottom: window.innerHeight - menu.bottom };
+    else if (right + SEEN_W <= window.innerWidth - 8) seenPos = { left: right, bottom: window.innerHeight - menu.bottom };
+    else seenPos = { left: menu.left, bottom: window.innerHeight - r.top + 4 };
+  }
   // закреплённых может быть несколько: полоса показывает одно, щелчок ведёт к нему и переключает на следующее (старее)
   const pinned = $derived(pins.length ? pins[Math.min(pinIdx, pins.length - 1)] : null);
   async function pinClick() {
@@ -1322,7 +1342,7 @@
                           <div class="ch-read-title">{app.lang === 'uz' ? `Ko‘rganlar · ${popLoading ? readN(m) : popReaders.length}` : `Просмотрели · ${popLoading ? readN(m) : popReaders.length}`}<button type="button" aria-label={app.lang === 'uz' ? 'Yopish' : 'Закрыть'} onclick={(e) => { e.stopPropagation(); readInfoId = null; }}>×</button></div>
                           {#if popLoading}<p>{app.lang === 'uz' ? 'Yuklanmoqda…' : 'Загрузка…'}</p>
                           {:else if popReaders.length}
-                            {#each popReaders as r (r.user_id)}<div class="ch-read-person"><Avatar u={{ id: r.user_id, name: r.name, avatar_v: r.avatar_v }} size={28} /><span>{r.name}</span><small>{readDateTime(r.read_at)}</small></div>{/each}
+                            {#each popReaders as r (r.user_id)}{@render reader(r)}{/each}
                           {:else}<p>{app.lang === 'uz' ? 'Hozircha hech kim ko‘rmadi' : 'Пока никто не просмотрел'}</p>{/if}
                         </div>
                       {/if}
@@ -1371,27 +1391,35 @@
         {#if moreReacts}
           <div class="ch-react-grid">{#each REACTIONS as em}<button type="button" title={em} onclick={() => { react(contextMessage, em); contextMessageId = null; moreReacts = false; }}>{em}</button>{/each}</div>
         {:else}
+        {#if !archived && !peerGone && canPostHere}<button type="button" role="menuitem" onclick={() => { replyToMessage(contextMessage); contextMessageId = null; }}><Icon name="reply" /><span>{st('c_reply')}</span></button>{/if}
+        {#if mine(contextMessage) && !contextMessage.file && !contextMessage.sticker && !contextMessage.poll && !archived}<button type="button" role="menuitem" onclick={() => { startEdit(contextMessage); contextMessageId = null; }}><Icon name="pencil" /><span>{wt('ch_edit')}</span></button>{/if}
+        {#if canPin(contextMessage)}<button type="button" role="menuitem" onclick={() => pin(contextMessage)}><Icon name="pin" /><span>{contextMessage.pinned ? wt('ch_unpin') : wt('ch_pin')}</span></button>{/if}
+        <button type="button" role="menuitem" onclick={() => copyMessageText(contextMessage)}><Icon name="copy" /><span>{wt('ch_copy_text')}</span></button>
+        {#if cur?.kind !== 'dm' && cur?.kind !== 'saved'}<button type="button" role="menuitem" onclick={() => copyMessageLink(contextMessage)}><Icon name="link" /><span>{wt('ch_copy_link')}</span></button>{/if}
+        {#if forwardable(contextMessage)}<button type="button" role="menuitem" onclick={() => { fwdIds = [contextMessage.id]; contextMessageId = null; }}><Icon name="forward" /><span>{wt('ch_forward')}</span></button>{/if}
+        <button type="button" role="menuitem" onclick={() => { sel = [contextMessage.id]; contextMessageId = null; }}><Icon name="check" /><span>{wt('ch_select')}</span></button>
+        <button type="button" role="menuitem" class="danger" onclick={() => del(contextMessage)}><Icon name="trash" /><span>{wt('ch_delete')}</span></button>
         {#if cur?.kind === 'dm' && mine(contextMessage) && messageReaders.length}
-          <div class="ch-context-readers first"><div><span>{app.lang === 'uz' ? 'Ko‘rildi' : 'Просмотрено'}</span><time>{readDateTime(messageReaders[0].read_at)}</time></div></div>
+          <div class="ch-seen-row static"><Icon name="checks" /><span>{wt('ch_seen')}: {readWhen(messageReaders[0].read_at)}</span></div>
         {:else if multiRead && mine(contextMessage)}
-          <div class="ch-context-readers first">
-            <b>{app.lang === 'uz' ? 'Kim ko‘rdi' : 'Кто просмотрел'}</b>
-            {#if readersLoading}<small>{app.lang === 'uz' ? 'Yuklanmoqda…' : 'Загрузка…'}</small>
-            {:else if messageReaders.length}
-              {#each messageReaders as reader (reader.user_id)}<div><span>{reader.name}</span><time>{readDateTime(reader.read_at)}</time></div>{/each}
-            {:else}<small>{app.lang === 'uz' ? 'Hozircha hech kim ko‘rmadi' : 'Пока никто не просмотрел'}</small>{/if}
-          </div>
+          {#if messageReaders.length}
+            <!-- «Просмотрели: N», как в Telegram: список людей раскрывается сбоку при наведении -->
+            <button type="button" role="menuitem" class="ch-seen-row" aria-haspopup="dialog" aria-expanded={!!seenPos}
+              onpointerenter={(e) => { if (e.pointerType === 'mouse') openSeen(e.currentTarget); }} onpointerleave={(e) => { if (e.pointerType === 'mouse') closeSeenSoon(); }}
+              onclick={(e) => { if (seenPos && (e as unknown as PointerEvent).pointerType === 'touch') seenPos = null; else openSeen(e.currentTarget); }}>
+              <Icon name="checks" /><span>{wt('ch_seen_n', { n: messageReaders.length })}</span>
+              <span class="ch-seen-avas">{#each messageReaders.slice(0, 3) as r (r.user_id)}<Avatar u={{ id: r.user_id, name: r.name, avatar_v: r.avatar_v }} size={24} />{/each}</span>
+            </button>
+          {:else}<div class="ch-seen-row static"><Icon name="check" /><span>{readersLoading ? wt('ch_loading') : wt('ch_seen_none')}</span></div>{/if}
         {/if}
-        {#if !archived && !peerGone && canPostHere}<button type="button" role="menuitem" onclick={() => { replyToMessage(contextMessage); contextMessageId = null; }}>↩ <span>{st('c_reply')}</span></button>{/if}
-        {#if mine(contextMessage) && !contextMessage.file && !contextMessage.sticker && !contextMessage.poll && !archived}<button type="button" role="menuitem" onclick={() => { startEdit(contextMessage); contextMessageId = null; }}>✎ <span>{wt('ch_edit')}</span></button>{/if}
-        {#if canPin(contextMessage)}<button type="button" role="menuitem" onclick={() => pin(contextMessage)}>⚲ <span>{contextMessage.pinned ? wt('ch_unpin') : wt('ch_pin')}</span></button>{/if}
-        <button type="button" role="menuitem" onclick={() => copyMessageText(contextMessage)}>▢ <span>{wt('ch_copy_text')}</span></button>
-        {#if cur?.kind !== 'dm' && cur?.kind !== 'saved'}<button type="button" role="menuitem" onclick={() => copyMessageLink(contextMessage)}>↗ <span>{wt('ch_copy_link')}</span></button>{/if}
-        {#if forwardable(contextMessage)}<button type="button" role="menuitem" onclick={() => { fwdIds = [contextMessage.id]; contextMessageId = null; }}>➦ <span>{wt('ch_forward')}</span></button>{/if}
-        <button type="button" role="menuitem" onclick={() => { sel = [contextMessage.id]; contextMessageId = null; }}>☑ <span>{wt('ch_select')}</span></button>
-        <button type="button" role="menuitem" class="danger" onclick={() => del(contextMessage)}>▤ <span>{wt('ch_delete')}</span></button>
         {/if}
       </div>
+      {#if seenPos && messageReaders.length && !moreReacts}
+        <div class="ch-seen-pop" role="dialog" tabindex="-1" aria-label={wt('ch_seen_list')} style:left="{seenPos.left}px" style:bottom="{seenPos.bottom}px" use:fitMenu
+          onpointerenter={keepSeen} onpointerleave={(e) => { if (e.pointerType === 'mouse') closeSeenSoon(); }}>
+          {#each messageReaders as r (r.user_id)}{@render reader(r)}{/each}
+        </div>
+      {/if}
     {/if}
 
     <div class="ch-form">
@@ -1527,6 +1555,10 @@
   {/if}
 </dialog>
 {#if mediaTab && channel}<ChatMedia channel={channel} start={mediaTab} onclose={() => (mediaTab = null)} onjump={(id) => { mediaTab = null; showInfo = false; void jump(id); }} onphotos={(items, i) => openGallery(items, i)} />{/if}
+
+{#snippet reader(r: any)}
+  <div class="ch-read-person"><Avatar u={{ id: r.user_id, name: r.name, avatar_v: r.avatar_v }} size={34} /><span><b>{r.name}</b><small><Icon name="checks" inline />{readWhen(r.read_at)}</small></span></div>
+{/snippet}
 
 {#snippet richText(nodes: RichNode[])}{#each nodes as n}{#if n.t === 'text'}{n.s}{:else if n.t === 'url'}<a class="ch-link" href={n.href} target={internalRoute(n.href ?? n.s) ? undefined : '_blank'} rel="noopener noreferrer" onclick={(e) => openLink(e, n.href ?? n.s)}>{n.s}</a>{:else if n.t === 'mn'}{@const uid = mnId(n.s)}{#if uid}<a class="mn" href="#/people/{uid}?tab=profile" onclick={(e) => { e.preventDefault(); e.stopPropagation(); infoUser = uid; showInfo = true; }}>{n.s}</a>{:else}<span class="mn">{n.s}</span>{/if}{:else if n.t === 'code'}<code class="ch-code">{n.s}</code>{:else if n.t === 'pre'}<pre class="ch-pre">{n.s}</pre>{:else if n.t === 'b'}<b>{@render richText(n.c)}</b>{:else if n.t === 'i'}<i>{@render richText(n.c)}</i>{:else if n.t === 's'}<s>{@render richText(n.c)}</s>{:else if n.t === 'spoiler'}<span class="ch-spoiler" role="button" tabindex="0" title={wt('ch_fmt_spoiler')} onclick={(e) => e.currentTarget.classList.add('open')} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.currentTarget.classList.add('open'); }}>{@render richText(n.c)}</span>{/if}{/each}{/snippet}
 
