@@ -298,6 +298,18 @@ test('Помощник оператора: данные выпуска для п
   assert.equal(rep.misses[0].query, 'морозилка пищит');
   assert.equal(rep.misses[0].n, 2);
   assert.ok(rep.top.some((t: any) => t.query === 'e6'));
+  // причины звонка: пока выборов мало — обычный порядок, дальше по частоте; неизвестная причина отклоняется
+  assert.equal((await send(op, 'POST', '/api/assist/reasons', { reason: 'нет такой' })).statusCode, 400);
+  assert.equal((await send(op, 'POST', '/api/assist/reasons', { reason: 'sc' })).statusCode, 200);
+  assert.deepEqual((await get(op, '/api/assist/reasons')).json().order, []);
+  await pool.query(`INSERT INTO assist_reason_log(reason) SELECT CASE WHEN g <= 70 THEN 'buy' ELSE 'start' END FROM generate_series(1,110) g`);
+  const order = (await get(op, '/api/assist/reasons')).json().order;
+  assert.deepEqual(order, ['buy', 'start', 'sc']);
+  assert.deepEqual((await get(ed, '/api/admin/assist/search-report')).json().reasons[0], { reason: 'buy', n: 70 });
+  const { sortReasons, ROUTER } = await import('../../web/src/assist/logic.ts');
+  const ids = sortReasons(order).map((r) => r.id);
+  assert.deepEqual(ids.slice(0, 4), ['start', 'buy', 'sc', 'status'], '«Сломалась техника» всегда первая');
+  assert.equal(ids.length, ROUTER.length);
 });
 
 /* ======================= Развитие сотрудников (логика Qadam) ======================= */

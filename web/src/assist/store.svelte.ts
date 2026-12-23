@@ -26,6 +26,8 @@ export const A = $state({
   /** выбор в справочнике кодов: таблица, модель, код */
   z: { t: '', m: '', c: '' },
   q: '',
+  /** причины звонка по частоте (пусто — данных пока мало) */
+  reasons: [] as string[],
   tree: null as TreeState | null,
   toast: '',
 });
@@ -42,6 +44,7 @@ export async function loadAssist(force = false) {
     index = new SearchIndex(r.data);
     if (!A.data!.BRANDS.some((b: any) => b.id === A.brandId)) A.brandId = A.data!.BRANDS[0].id;
     A.status = 'ready';
+    api.get('/api/assist/reasons').then((x) => (A.reasons = x.order)).catch(() => {});
   } catch (e: any) {
     A.status = 'error'; A.error = e?.code || 'error';
   }

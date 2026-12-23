@@ -7,6 +7,11 @@ import { config } from '../config.js';
 import { COOKIE, audit, loadUser, requireAuth, requireRole } from '../auth.js';
 
 type Kind = 'array' | 'map' | 'value';
+/** Причины звонка на стартовом экране (web/src/assist/logic.ts → ROUTER). */
+const REASONS = ['start', 'status', 'repeat', 'buy', 'phone', 'parts', 'brand', 'sc', 'return', 'wrong'];
+const REASONS_MIN = 100;   // меньше выборов — порядок случаен, не переставляем
+const reasonCounts = async (days: number): Promise<{ reason: string; n: number }[]> =>
+  (await q(`SELECT reason, count(*)::int AS n FROM assist_reason_log WHERE created_at > now() - make_interval(days => $1) GROUP BY 1 ORDER BY n DESC, reason`, [days])).rows;
 const MARK = '/*@@ASSIST_DATA@@*/{}';
 
 /* ---------- сборка данных из рабочей копии ---------- */
@@ -131,6 +136,18 @@ export async function assistRoutes(app: FastifyInstance) {
     await q('INSERT INTO assist_search_log(user_id,query,hits,picked) VALUES($1,$2,$3,$4)',
       [req.user!.id, query, Math.max(0, Math.min(999, Number(b.hits) || 0)), b.picked ? String(b.picked).slice(0, 120) : null]);
     return { ok: true };
+  });
+
+  // причины звонка: каждый выбор пишется в журнал; порядок на стартовом экране — по частоте за 30 дней, а пока данных мало — обычный (order пустой)
+  app.post('/api/assist/reasons', { preHandler: requireAuth }, async (req, reply) => {
+    const reason = String((req.body as any)?.reason ?? '');
+    if (!REASONS.includes(reason)) return reply.code(400).send({ error: 'invalid' });
+    await q('INSERT INTO assist_reason_log(user_id,reason) VALUES($1,$2)', [req.user!.id, reason]);
+    return { ok: true };
+  });
+  app.get('/api/assist/reasons', { preHandler: requireAuth }, async () => {
+    const rows = await reasonCounts(30);
+    return { order: rows.reduce((n, r) => n + r.n, 0) >= REASONS_MIN ? rows.map((r) => r.reason) : [] };
   });
 
   const ed = { preHandler: requireRole('editor') };
@@ -264,7 +281,7 @@ export async function assistRoutes(app: FastifyInstance) {
     const top = (await q(`SELECT lower(query) AS query, count(*)::int AS n, mode() WITHIN GROUP (ORDER BY picked) AS picked
                             FROM assist_search_log WHERE hits>0 AND created_at > now() - interval '60 days'
                            GROUP BY 1 ORDER BY n DESC LIMIT 30`)).rows;
-    return { misses, top };
+    return { misses, top, reasons: await reasonCounts(60) };
   });
 
   // ---- выпуски

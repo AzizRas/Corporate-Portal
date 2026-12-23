@@ -6,16 +6,17 @@
   // Страницы внутри раздела своих рядов вкладок не рисуют; допускается только переключатель-фильтр Segmented (ТЗ №4, A6).
   // Если в разделе одна вкладка, ряд не рисуется, а заголовок и подзаголовок остаются.
   // art — полоса с горами; в «Управлении» её нет, там обычный заголовок, а вкладки на компьютере показывает боковая колонка.
-  let { items, active, title, sub, art = true }: { items: HubItem[]; active?: string; title: string; sub: string; art?: boolean } = $props();
+  // bare — рабочий инструмент (помощник оператора): полосы с заголовком нет, чтобы содержимое было на первом экране.
+  let { items, active, title, sub, art = true, bare = false }: { items: HubItem[]; active?: string; title: string; sub: string; art?: boolean; bare?: boolean } = $props();
 </script>
 
-<div class:pk-strip={art} class:plain={!art}>
+{#if !bare}<div class:pk-strip={art} class:plain={!art}>
 <header class="hub-head">
   <h2>{title}</h2>
   {#if sub}<p class="muted small">{sub}</p>{/if}
 </header>
 {#if art && strip.run}<button class="btn grad" onclick={strip.run}>+ {strip.label}</button>{/if}
-</div>
+</div>{/if}
 {#if items.length > 1}
   <nav class="tabs hub-tabs" aria-label={title}>
     {#each items as i (i.id)}

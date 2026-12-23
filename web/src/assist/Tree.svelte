@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { A, openTree } from './store.svelte';
   import { go } from '../lib/state.svelte';
-  import { at } from './i18n';
+  import { at, appLabel } from './i18n';
   import { hashFor } from './logic';
   import Outcome from './Outcome.svelte';
 
@@ -72,7 +72,7 @@
   <div class="box gap">{at('not_found')} <a href="#/assist">{at('new_call')}</a></div>
 {:else if t}
   <div class="as-crumbs">
-    {#if kind === 'dev'}<a href="#/assist/safety">{at('rt_start')}</a> / <a href="#/assist/app/{app.id}">{app.name}</a> / {at('crumb_sym')}
+    {#if kind === 'dev'}<a href="#/assist/safety">{at('rt_start')}</a> / <a href="#/assist/app/{app.id}">{appLabel(app)}</a> / {at('crumb_sym')}
     {:else if kind === 'safe'}<a href="#/assist/safety">{at('rt_start')}</a> / {at('crumb_safe')}
     {:else}<a href="#/assist">{at('new_call')}</a> / {crumbs}{/if}
   </div>

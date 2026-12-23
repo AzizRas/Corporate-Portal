@@ -124,7 +124,8 @@ export async function dismissCleanup(userId: number) {
   for (const m of marks) await fs.rm(path.join(config.uploadDir, m.photo_path), { force: true }).catch(() => {});
   await q(`UPDATE attendance_marks SET photo_deleted_at=now() WHERE user_id=$1 AND photo_path IS NOT NULL AND photo_deleted_at IS NULL`, [userId]);
   await q('DELETE FROM user_avatars WHERE user_id=$1', [userId]);
-  await q('UPDATE users SET avatar_v=0 WHERE id=$1', [userId]);
+  await q('DELETE FROM user_covers WHERE user_id=$1', [userId]);
+  await q('UPDATE users SET avatar_v=0,cover_v=0 WHERE id=$1', [userId]);
   await q('UPDATE org_nodes SET head_user_id=NULL WHERE head_user_id=$1', [userId]);
   await q('UPDATE users SET manager_id=NULL WHERE manager_id=$1', [userId]);
   await q('UPDATE hire_vacancies SET owner_id=NULL WHERE owner_id=$1', [userId]);

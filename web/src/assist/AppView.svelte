@@ -1,6 +1,6 @@
 <script lang="ts">
   import { A, uz } from './store.svelte';
-  import { at } from './i18n';
+  import { at, appLabel } from './i18n';
   let { id }: { id: string } = $props();
   const D = $derived(A.data!);
   const app = $derived((D.DATA as any[]).find((d) => d.id === id));
@@ -10,8 +10,8 @@
 {#if !app}
   <div class="box gap">{at('not_found')} <a href="#/assist">{at('new_call')}</a></div>
 {:else}
-  <div class="as-crumbs"><a href="#/assist/safety">{at('rt_start')}</a> / {app.name}</div>
-  <h1 class="as-h1"><span aria-hidden="true">{app.g}</span> {app.name}</h1>
+  <div class="as-crumbs"><a href="#/assist/safety">{at('rt_start')}</a> / {appLabel(app)}</div>
+  <h1 class="as-h1"><span aria-hidden="true">{app.g}</span> {appLabel(app)}</h1>
   {#if app.crm}
     <div class="box ok">{at('app_crm')}: <code>{app.crm}</code> — {at('one_value')}.
       {#if app.crmAlt} {at('or')} <code>{app.crmAlt.v}</code> — {app.crmAlt.when}.{/if}{#if app.crmNote} {app.crmNote}{/if}</div>
