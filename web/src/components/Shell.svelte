@@ -85,9 +85,6 @@
   // оператору колл-центра помощник нужен на каждом звонке — он стоит первым пунктом меню, а не в «Быстром доступе»
   const pinned = $derived(!adminMode && app.user?.dept_code === 'call' && ['operator', 'newbie'].includes(persona()) ? quick.find((i) => i.id === 'assist') : undefined);
   const quickOn = $derived(!adminMode && quick.some((i) => i.id === active));   // открыт пункт «Быстрого доступа» — раздел сверху второй раз не подсвечиваем
-  // «Помощь», язык и «Выйти» — окошко над карточкой профиля: меню при этом не сжимается
-  let meOpen = $state(false), foot: HTMLElement | undefined = $state();
-  $effect(() => { void app.route; meOpen = false; });
   let list: HTMLElement | undefined = $state(), below = $state(false);
   const measure = () => { below = !!list && list.scrollHeight - list.clientHeight - list.scrollTop > 8; };
   $effect(() => {
@@ -104,7 +101,6 @@
   const tabOn = $derived(activeTab(tabs.map((tb) => tb.id), active));
 </script>
 
-<svelte:window onclick={(e) => { if (meOpen && !foot?.contains(e.target as Node)) meOpen = false; }} onkeydown={(e) => { if (e.key === 'Escape') meOpen = false; }} />
 <div class="shell" class:app--admin={adminMode}>
   <aside class="side" class:collapsed>
     <div class="side-top">
@@ -138,7 +134,7 @@
     </div>
     <!-- меню длиннее экрана: стрелка с затенением показывает, что ниже есть ещё пункты -->
     {#if below}<button class="side-below" aria-label={wt('ut_below')} title={wt('ut_below')} onclick={() => list?.scrollBy({ top: list.clientHeight * .7, behavior: 'smooth' })}><Icon name="arrow-down" /></button>{/if}
-    <div class="side-foot" bind:this={foot}>
+    <div class="side-foot">
       {#if adminMode}
         <a class="nv am-back" href="#/home" title={collapsed ? wt('am_back') : undefined}><i><Icon name="back" /></i><span class="lbl">{wt('am_back')}</span></a>
       {/if}
@@ -152,12 +148,9 @@
           <div class="muted xs clip1">{wt('ut_profile_settings')}</div>
         </div>
       </a>
-      <button class="me-more lbl" aria-label={wt('ut_more')} title={wt('ut_more')} aria-expanded={meOpen} onclick={() => (meOpen = !meOpen)}><Icon name="chev" /></button>
-      <div class="me-pop" class:shut={!meOpen && !collapsed}>
-        <a class="nv" class:on={active === 'help'} href="#/help" data-tour="help" aria-label={wt('ut_help')} title={collapsed ? wt('ut_help') : undefined}><i><Icon name="help" /></i><span class="lbl">{wt('ut_help')}</span></a>
-        <!-- «Выйти» и язык интерфейса в одном ряду: RU | UZ переключается прямо здесь -->
-        <div class="nv-row"><button class="nv" onclick={logout} title={wt('ut_logout')}><i><Icon name="logout" /></i><span class="lbl">{wt('ut_logout')}</span></button><LangSwitch compact={collapsed} /></div>
-      </div>
+      <a class="nv" class:on={active === 'help'} href="#/help" data-tour="help" aria-label={wt('ut_help')} title={collapsed ? wt('ut_help') : undefined}><i><Icon name="help" /></i><span class="lbl">{wt('ut_help')}</span></a>
+      <!-- «Выйти» и язык интерфейса в одном ряду: RU | UZ переключается прямо здесь -->
+      <div class="nv-row"><button class="nv" onclick={logout} title={wt('ut_logout')}><i><Icon name="logout" /></i><span class="lbl">{wt('ut_logout')}</span></button><LangSwitch compact={collapsed} /></div>
     </div>
   </aside>
 
@@ -171,7 +164,6 @@
     <div class="hdr-tools">
       <span class="tr-wrap" data-tour="search"><Search /></span>
       <span class="tr-wrap" data-tour="bell"><NotifyBell /></span>
-      <a class="tb-btn" href="#/help" aria-label={wt('ut_help')} title={wt('ut_help')}><Icon name="help" /></a>
       <button class="tb-btn" aria-label={t('profile_theme')} title={t('profile_theme')} onclick={toggleTheme}><Icon name={dark ? 'sun' : 'moon'} /></button>
     </div>
   </header>
