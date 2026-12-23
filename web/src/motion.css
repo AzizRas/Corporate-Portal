@@ -76,7 +76,7 @@ dialog[open]::backdrop { animation: backdrop-in var(--dur-2) var(--ease-out); }
 :where(.tp, .pp) { animation: panel-in var(--dur-3) var(--ease-out); }
 @keyframes panel-in { from { opacity: 0; translate: 32px 0; } }
 /* всплывающие подсказки и счётчики «прочитали» — как меню */
-:where(.ch-read-pop) { transform-origin: bottom right; animation: menu-in var(--dur-2) var(--ease-out); }
+:where(.ch-read-pop, .ch-seen-pop) { transform-origin: bottom right; animation: menu-in var(--dur-2) var(--ease-out); }
 
 /* ============ E. Чат ============ */
 /* новое сообщение в открытом чате: чужое всплывает снизу, своё «вылетает» из поля ввода — растёт от правого нижнего угла */

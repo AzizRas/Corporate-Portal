@@ -78,22 +78,24 @@
 .ch-read-pop { position: absolute; z-index: 8; right: 0; bottom: calc(100% + 9px); width: min(280px, 75vw); max-height: 300px; overflow: auto; padding: 10px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); color: var(--text); box-shadow: 0 10px 30px rgba(0,0,0,.28); text-align: left; }
 .ch-read-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 2px 8px; margin-bottom: 4px; border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 700; }
 .ch-read-title button { border: 0; padding: 0 4px; background: transparent; color: var(--muted); font-size: 20px; cursor: pointer; }
-.ch-read-person { display: flex; align-items: center; gap: 8px; padding: 6px 2px; font-size: 13px; }
-.ch-read-person span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ch-read-person small { color: var(--muted); font-size: 11px; }
+.ch-read-person { display: flex; align-items: center; gap: 12px; padding: 6px 4px; }
+.ch-read-person > span { flex: 1; min-width: 0; }
+.ch-read-person b { display: block; font-size: 14px; font-weight: 500; line-height: 1.25; overflow-wrap: anywhere; }
+.ch-read-person small { display: flex; align-items: center; gap: 4px; margin-top: 1px; color: var(--muted); font-size: 12px; }
 .ch-read-pop p { margin: 10px 2px 4px; color: var(--muted); font-size: 13px; }
 .ch-context-menu { position: fixed; z-index: 100; width: 276px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 6px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); color: var(--text); box-shadow: 0 12px 35px rgba(0,0,0,.35); }
 .ch-context-menu > button { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; border-radius: 8px; padding: 9px 10px; background: transparent; color: inherit; text-align: left; font-size: 14px; cursor: pointer; }
 .ch-context-menu > button:hover { background: var(--card-2); }
 .ch-context-menu > button > span { flex: 1; }
 .ch-context-menu > button.danger { color: var(--bad); }
+.ch-context-menu > button > svg, .ch-seen-row > svg { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ch-context-menu > .ch-seen-row { display: flex; align-items: center; gap: 12px; margin-top: 5px; padding: 9px 10px; border-top: 1px solid var(--border); border-radius: 0 0 8px 8px; font-size: 14px; }
+.ch-seen-row.static { color: var(--muted); font-size: 13px; }
+.ch-context-menu > .ch-seen-row > .ch-seen-avas { flex: none; display: flex; }
+.ch-seen-avas > * + * { margin-left: -8px; }
+.ch-seen-pop { position: fixed; z-index: 101; width: 270px; max-width: calc(100vw - 16px); max-height: min(380px, calc(100vh - 16px)); overflow-y: auto; padding: 6px 10px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); color: var(--text); box-shadow: 0 12px 35px rgba(0,0,0,.35); }
 .ch-context-reactions { display: flex; justify-content: space-between; gap: 2px; padding: 4px 2px 8px; margin-bottom: 3px; border-bottom: 1px solid var(--border); }
 .ch-context-reactions button { border: 0; padding: 4px; background: transparent; font-size: 18px; cursor: pointer; }
-.ch-context-readers { padding: 8px 10px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); font-size: 12px; }
-.ch-context-readers b { display: block; margin-bottom: 5px; color: var(--muted); }
-.ch-context-readers div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
-.ch-context-readers div span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ch-context-readers time,.ch-context-readers small { color: var(--muted); white-space: nowrap; }
 .ch-forward-pick { display: flex; gap: 6px; padding: 6px; }
 .ch-forward-pick select { flex: 1; min-width: 0; }
 .ch-forward-pick button { border: 0; border-radius: 8px; padding: 7px 10px; background: var(--accent); color: var(--accent-ink); cursor: pointer; }
@@ -386,7 +388,6 @@
 
 .ch-pickone { flex: 1; display: grid; place-items: center; }
 .ch-pickone span { padding: 6px 14px; border-radius: 14px; background: var(--card-2); color: var(--muted); font-size: 13.5px; }
-.ch-context-readers.first { border-top: 0; max-height: 150px; overflow-y: auto; margin-bottom: 2px; }
 .ch-undo { display: flex; align-items: center; gap: 14px; bottom: 140px; }
 .ch-undo button { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; padding: 0; text-transform: uppercase; font-size: 13px; }
 

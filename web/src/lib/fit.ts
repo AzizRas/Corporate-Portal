@@ -21,7 +21,11 @@ export function fitMenu(el: HTMLElement) {
   let frame = 0;
   const fit = () => {
     el.style.translate = '';
+    // меню появляется с анимацией scale: без этого размер снимался бы уменьшенным и низ меню оставался за краем окна
+    // (!important сильнее анимации и не перезапускает её)
+    el.style.setProperty('scale', '1', 'important');
     const r = el.getBoundingClientRect(), b = bounds(el);
+    el.style.removeProperty('scale');
     let dx = 0, dy = 0;
     if (r.right > b.right) dx = b.right - r.right;
     if (r.left + dx < b.left) dx = b.left - r.left;
