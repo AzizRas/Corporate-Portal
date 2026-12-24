@@ -2,7 +2,9 @@
   // Поиск одной заявки по номеру или телефону клиента: статус, срок и вопрос менеджеру. Телефон уходит в теле запроса и нигде не сохраняется.
   import { api } from '../lib/api';
   import Ask from './Ask.svelte';
-  import { dmy, errText, st, t } from './core.svelte';
+  import Copy from './Copy.svelte';
+  import EtaCard from './EtaCard.svelte';
+  import { dmy, errText, etaFromRow, st, t } from './core.svelte';
   let { changed }: { changed: () => void } = $props();
   let v = $state(''), rows: any[] | null = $state(null), total = $state(0), msg = $state(''), busy = $state(false);
   const digits = $derived(v.replace(/\D/g, ''));
@@ -23,12 +25,13 @@
   {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
   {#each rows ?? [] as r (r.id)}
     <div class="az-part">
-      <div class="row wrap"><b class="az-id">{r.id}</b><span class="az-pill">{r.status}</span>{#if r.p0}<span class="az-pill bad">P0</span>{/if}{#if r.overdue}<span class="az-pill bad">{t('Срок прошёл', 'Muddati o‘tgan')}</span>{/if}</div>
+      <div class="row wrap"><Copy text={r.id} /><span class="az-pill">{r.status}</span>{#if r.p0}<span class="az-pill bad">P0</span>{/if}{#if r.overdue}<span class="az-pill bad">{t('Срок прошёл', 'Muddati o‘tgan')}</span>{/if}</div>
       <p class="muted">{[r.brand, r.product].filter(Boolean).join(' · ')} — {r.filial}{#if r.region}, {r.region}{/if} · {t('принята', 'qabul qilingan')} {dmy(r.received)}{#if r.manager}{' · '}{t('менеджер', 'menejer')}: {r.manager}{/if}</p>
       {#if r.eta?.status === 'answered'}<p>{t('Менеджер обещал', 'Menejer va’da qilgan')}: <b>{dmy(r.eta.promisedDate)}</b>{#if r.eta.replyNote} — {r.eta.replyNote}{/if}</p>
       {:else if r.eta}<p>{t('Скажите клиенту: уточняем срок у регионального менеджера и сообщим, как только он ответит.', 'Mijozga ayting: region menejerdan muddatni aniqlayapmiz, javob kelishi bilan xabar beramiz.')}</p>
       {:else if r.open && !r.overdue && r.estimate}<p>{t('Ориентировочно до', 'Taxminan')} <b>{dmy(r.estimate.date)}</b>{t('', ' gacha')}</p>{/if}
-      {#if r.overdue && r.canAsk && r.eta?.status !== 'pending' && !st.cur!.readOnly}<Ask id={r.id} done={() => { void find(); changed(); }} />{/if}
+      {#if r.eta}<EtaCard r={etaFromRow(r)} changed={() => { void find(); changed(); }} />{/if}
+      {#if r.overdue && r.canAsk && (!r.eta || (r.eta.status === 'answered' && r.eta.promisedDate < st.cur!.today)) && !st.cur!.readOnly}<Ask id={r.id} done={() => { void find(); changed(); }} />{/if}
     </div>
   {/each}
   {#if rows && total > rows.length}<p class="muted small">{t('Показаны последние', 'Oxirgilari ko‘rsatildi')}: {rows.length} / {total}</p>{/if}

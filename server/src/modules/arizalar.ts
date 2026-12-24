@@ -116,16 +116,20 @@ export async function arizalarRoutes(app: FastifyInstance) {
     const u = who(req), manager = u.role === 'manager';
     // «Списание» отдаём вместе с открытыми: на экране оно показывается только по фильтру или поиску
     const { rows } = await openRequests(pool, today(), manager ? await ownRegions(pool, u) : null, null, false, true, await brandsOf(pool, u));
-    if (!CHIEF.includes(u.role)) return { rows };
+    if (manager) return { rows };
+    // кто отвечает за регион: у руководства список собран по менеджерам, телефон — чтобы сразу позвонить
+    const chief = CHIEF.includes(u.role), heads = new Map((await pool.query('SELECT r.id,u.id AS "managerId",u.name AS manager,u.phone FROM regions r JOIN public.users u ON u.id=r.user_id AND u.active WHERE r.active')).rows.map((r: any) => [r.id, r]));
+    for (const r of rows as any[]) { const m = heads.get(r.region_id); r.managerId = m?.managerId ?? null; r.manager = m?.manager ?? ''; if (chief) r.managerPhone = m?.phone ?? ''; }
+    if (!chief) return { rows };
     const etas = await latest(pool, rows.map((r: any) => r.id)), mark = await marker(u);
     return { rows: rows.map((r: any) => ({ ...r, eta: mark(etas.get(r.id), true) })) };
   }));
   app.get('/api/ariza/requests.xlsx', allow(...READERS), h(async (req, reply) => {
     const u = who(req), uz = req.user!.lang === 'uz', t = (ru: string, z: string) => (uz ? z : ru);
-    const { q, late, p0, parts, written, region } = req.query as Record<string, string | undefined>;
+    const { q, late, p0, parts, written, region, brandName, status, akt } = req.query as Record<string, string | undefined>;
     const own = u.role === 'manager' ? await ownRegions(pool, u) : null, asked = num(region);
     const all = (await openRequests(pool, today(), asked === null ? own : own ? own.filter((id: number) => id === asked) : [asked], null, false, true, await brandsOf(pool, u))).rows;
-    const rows = all.filter((r: any) => (!q || r.id.includes(q)) && (late !== '1' || r.late > 0) && (p0 !== '1' || r.p0) && (parts !== 'no' || !r.parts) && (q || r.written === (written === '1')));
+    const rows = all.filter((r: any) => (!q || r.id.includes(q)) && (late !== '1' || r.late > 0) && (p0 !== '1' || r.p0) && (parts !== 'no' || !r.parts) && (!brandName || r.brand === brandName) && (!status || r.status === status) && (akt !== 'no' || !r.akt) && (q || r.written === (written === '1')));
     const entry = (i: any) => (i.kind === 'firmware' ? [t('Прошивка', 'Proshivka'), i.url].filter(Boolean).join(': ') : `${i.name} × ${i.qty} (${[t(PART_RU[i.status], (PART_STATUS as any)[i.status]), i.reason].filter(Boolean).join(': ')})`);
     return send(reply, `requests-${today()}.xlsx`, [{ name: t('Заявки', 'Arizalar'),
       head: [['№', 6], [t('Заявка', 'Ariza ID'), 12], ['P0', 6], [t('Статус', 'Status'), 22], [t('Принята', 'Kelgan sana'), 14], [t('Опоздание, дней', 'Kechikdi (kun)'), 14], [t('Регион', 'Hudud'), 18], [t('Филиал', 'Filial'), 22], [t('Бренд', 'Brend'), 12], [t('Техника', 'Texnika turi'), 22], [t('Модель', 'Model'), 22], [t('Описание', 'Tavsif'), 50], [t('Запчасти', 'Zapchast'), 60]],
@@ -164,23 +168,25 @@ export async function arizalarRoutes(app: FastifyInstance) {
 
   /* ---------- АКТ: не найденные запчасти ---------- */
   const filter = async (req: FastifyRequest) => {
-    const q = req.query as Record<string, string | undefined>, u = who(req);
-    return { from: q.from, to: q.to, region: num(q.region), brand: num(q.brand), status: 'notfound', kind: '', product: q.product ?? '', noAkt: false, mark: q.mark, regions: u.role === 'manager' ? await ownRegions(pool, u) : null, brands: await brandsOf(pool, u) };
+    const q = req.query as Record<string, string | undefined>, u = who(req), rest = q.view === 'rest';   // rest — «Отчёт»: всё, кроме «Не найдена»
+    if (rest && !['admin', 'senior'].includes(u.role)) throw new UserError('Ruxsat yo‘q', 'Нет доступа');
+    return { from: q.from, to: q.to, region: num(q.region), brand: num(q.brand), status: rest ? q.status ?? '' : 'notfound', kind: rest ? q.kind ?? '' : '', product: q.product ?? '', noAkt: rest, mark: rest ? '' : q.mark, regions: u.role === 'manager' ? await ownRegions(pool, u) : null, brands: await brandsOf(pool, u) };
   };
   app.get('/api/ariza/akt', allow(...AKT), h(async (req) => report(pool, await filter(req))));
   app.get('/api/ariza/akt.xlsx', allow(...AKT), h(async (req, reply) => {
     const uz = req.user!.lang === 'uz', t = (ru: string, z: string) => (uz ? z : ru);
-    const { rows } = await report(pool, await filter(req));
+    const rest = (req.query as any).view === 'rest', { rows } = await report(pool, await filter(req));
     const host = (process.env.PUBLIC_URL || `${req.protocol}://${req.hostname}`).replace(/\/+$/, ''), slots = Array.from({ length: MAX_PHOTOS }, (_, k) => k);
     const region = (r: any) => (r.region_id ? r.region : t('Без региона', 'Hududsiz'));
     const sum = new Map<string, { region: string; name: string; qty: number; requests: Set<string> }>();
     for (const r of rows) {
+      if (r.status === 'cancelled' || r.kind === 'firmware') continue;
       const key = `${r.region_id}|${r.name.toLowerCase()}`, s = sum.get(key) ?? { region: region(r), name: r.name, qty: 0, requests: new Set<string>() };
       s.qty += r.qty; s.requests.add(r.request); sum.set(key, s);
     }
-    return send(reply, `akt-${today()}.xlsx`, [{ name: 'AKT',
-      head: [['№', 6], [t('Дата', 'Sana'), 12], [t('Заявка', 'Ariza ID'), 12], [t('Регион', 'Hudud'), 18], [t('Рег. менеджер', 'Region menejer'), 26], [t('Бренд', 'Brend'), 12], [t('Техника', 'Texnika turi'), 18], [t('Модель', 'Model'), 22], [t('Филиал', 'Filial'), 22], [t('Запчасть', 'Zapchast'), 34], [t('Кол-во', 'Soni'), 8], [t('Комментарий', 'Izoh'), 36], [t('Причина', 'Sabab'), 36], ...slots.map((k): [string, number] => [`${t('Фото', 'Rasm')} ${k + 1}`, 16]), [t('Статус АКТ', 'AKT holati'), 16], [t('Причина отмены', 'Bekor sababi'), 36]],
-      rows: rows.map((r: any, i: number) => [i + 1, dmy(r.day), r.request, region(r), r.manager, r.brand, r.product, r.model, r.filial, r.name, r.qty, r.note, r.reason, ...slots.map((k) => (r.photos[k] ? { text: t('Открыть', 'Ochish'), hyperlink: `${host}/api/ariza/foto/${r.photos[k]}` } : '')), r.aktStatus ? t(AKT_RU[r.aktStatus], (AKT_STATUS as any)[r.aktStatus]) : '', r.aktReason]) },
+    return send(reply, `${rest ? 'report' : 'akt'}-${today()}.xlsx`, [{ name: rest ? t('Отчёт', 'Hisobot') : 'AKT',
+      head: [['№', 6], [t('Дата', 'Sana'), 12], [t('Заявка', 'Ariza ID'), 12], [t('Регион', 'Hudud'), 18], [t('Рег. менеджер', 'Region menejer'), 26], [t('Бренд', 'Brend'), 12], [t('Техника', 'Texnika turi'), 18], [t('Модель', 'Model'), 22], [t('Филиал', 'Filial'), 22], [t('Запчасть', 'Zapchast'), 34], [t('Кол-во', 'Soni'), 8], [t('Комментарий', 'Izoh'), 36], [t('Причина', 'Sabab'), 36], ...slots.map((k): [string, number] => [`${t('Фото', 'Rasm')} ${k + 1}`, 16]), [t('Статус АКТ', 'AKT holati'), 16], [t('Причина отмены', 'Bekor sababi'), 36], [t('Статус', 'Holat'), 18], [t('Дата статуса', 'Holat sanasi'), 14], [t('Внёс', 'Kiritgan'), 24], [t('Ссылка на прошивку', 'Proshivka havolasi'), 40]],
+      rows: rows.map((r: any, i: number) => [i + 1, dmy(r.day), r.request, region(r), r.manager, r.brand, r.product, r.model, r.filial, r.name, r.kind === 'firmware' ? '' : r.qty, r.note, r.reason, ...slots.map((k) => (r.photos[k] ? { text: t('Открыть', 'Ochish'), hyperlink: `${host}/api/ariza/foto/${r.photos[k]}` } : '')), r.aktStatus ? t(AKT_RU[r.aktStatus], (AKT_STATUS as any)[r.aktStatus]) : '', r.aktReason, r.kind === 'firmware' ? '' : t(PART_RU[r.status], (PART_STATUS as any)[r.status]), r.kind === 'firmware' ? '' : dmy(r.statusDay), r.createdBy, r.url && /^https?:\/\//.test(r.url) ? { text: r.url, hyperlink: r.url } : r.url]) },
       { name: t('Итого', 'Jamlama'), head: [[t('Регион', 'Hudud'), 22], [t('Запчасть', 'Zapchast'), 36], [t('Кол-во', 'Soni'), 10], [t('Заявок', 'Arizalar'), 10]],
         rows: [...sum.values()].sort((a, b) => a.region.localeCompare(b.region) || b.qty - a.qty).map((s) => [s.region, s.name, s.qty, s.requests.size]) }]);
   }));

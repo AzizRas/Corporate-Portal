@@ -97,6 +97,30 @@ test('АКТ: статус ставит администратор заявок;
   assert.match((await call('rm1', 'PUT', `/api/ariza/parts/${pid}`, { status: 'cancelled', reason: 'x' })).body.message, /уже отметил/);
 });
 
+test('как в дашборде: менеджер региона в списке, отчёт об остальных запчастях, фильтры Excel', async () => {
+  await pool.query(`UPDATE users SET phone='+998901112233' WHERE id=$1`, [id.rm1]);
+  const rows = async (who: string) => (await call(who, 'GET', '/api/ariza/requests')).body.rows as any[];
+  const mine = (await rows('chief')).find((r) => r.id === '102') ?? (await rows('chief')).find((r) => r.region_id === 1);
+  assert.deepEqual([mine.managerId, mine.manager, mine.managerPhone], [id.rm1, 'Имя rm1', '+998901112233']);
+  const seen = (await rows('bm'))[0]; assert.equal(seen.manager, 'Имя ' + (seen.region_id === 1 ? 'rm1' : 'rm2')); assert.ok(!('managerPhone' in seen), 'телефон — только руководству');
+  assert.ok((await rows('rm1')).every((r) => !('manager' in r)));
+
+  const add = await call('rm1', 'PUT', '/api/ariza/requests/104/parts', { items: [part({ name: 'Насос', status: 'cancelled', reason: 'не нужен' }), { kind: 'firmware', name: '', qty: 1, note: '', url: 'https://t.me/fw', status: '', reason: '' }] });
+  assert.equal(add.status, 200, JSON.stringify(add.body));
+  const rest = async (who: string, o = '') => call(who, 'GET', `/api/ariza/akt?view=rest${o}`);
+  const at104 = async (o = '') => (await rest('chief', o)).body.rows.filter((r: any) => r.request === '104'), total = (await rest('chief')).body.rows.length;
+  const all = await at104(); assert.deepEqual(all.map((r: any) => r.kind).sort(), ['firmware', 'part']); assert.ok(all.every((r: any) => r.brand_id === 2 && r.status !== 'notfound'));
+  assert.equal((await at104('&kind=firmware')).length, 1); assert.equal((await at104('&status=cancelled')).length, 1); assert.equal((await rest('chief', '&to=2020-01-01')).body.rows.length, 0);
+  for (const who of ['rm1', 'bm']) assert.equal((await rest(who)).status, 400, who);
+  assert.equal((await rest('sup')).status, 403);
+  const ExcelJS = (await import('exceljs')).default;
+  const sheet = async (url: string) => { const b = new ExcelJS.Workbook(); await b.xlsx.load((await call('chief', 'GET', url)).raw as any); return b.worksheets[0]; };
+  const book = await sheet('/api/ariza/akt.xlsx?view=rest'); assert.equal(book.rowCount, total + 1); assert.match(JSON.stringify(book.getSheetValues()), /t\.me\/fw/);
+  const n = async (o: string) => (await sheet('/api/ariza/requests.xlsx?' + o)).rowCount - 1, open = (await rows('chief')).filter((r) => !r.written);
+  assert.deepEqual([await n(''), await n('akt=no'), await n('status=' + encodeURIComponent('Создано')), await n('brandName=' + encodeURIComponent(mine.brand))],
+    [open.length, open.filter((r) => !r.akt).length, open.filter((r) => r.status === 'Создано').length, open.filter((r) => r.brand === mine.brand).length]);
+});
+
 test('запрос срока: оператор спрашивает, менеджер отвечает, комментарии доходят до нужных людей', async () => {
   const events: any[] = []; live.on('ariza', (e: any) => events.push(e));
   const ask = (who: string, rid: number, b: any) => call(who, 'POST', `/api/ariza/requests/${rid}/eta`, b);

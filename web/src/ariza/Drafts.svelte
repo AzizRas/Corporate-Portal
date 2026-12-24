@@ -5,6 +5,7 @@
   import ErrorState from '../components/ErrorState.svelte';
   import EmptyState from '../components/EmptyState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
+  import Copy from './Copy.svelte';
   import { dmy, errText, t } from './core.svelte';
 
   type Row = { id: string; createdAt: string; clientType: string; group: string; brand: string; model: string; kind: string; status: string; amoProfile: string; amoLead: string; registered: string | null; sold: string | null; converted: boolean; requestId: string | null; closedAt: string | null; cancelled: boolean; description: string; cancelReason: string; comments: { at: string | null; by: string; text: string }[]; client: { name: string; code: string; phones: string[]; address: string } | null };
@@ -66,7 +67,7 @@
           <td><div>{r.group || '—'}<span class="az-sub">{[r.brand, r.model].filter(Boolean).join(' · ')}</span>{#if r.sold}<span class="az-sub">{t('продан', 'sotilgan')} {dmy(r.sold)}</span>{/if}{#if r.registered}<span class="az-sub">{t('зарегистрирован', 'ro‘yxatdan o‘tgan')} {dmy(r.registered)}</span>{/if}</div></td>
           <td><div>{r.description || '—'}{#if r.kind}<span class="az-sub">{r.kind}</span>{/if}</div></td>
           <td><div>{r.status || '—'}
-            {#if r.converted}<span class="az-sub"><span class="az-pill good">{t('Стал заявкой', 'Arizaga aylangan')}</span></span><span class="az-sub">{[r.requestId, r.closedAt && fmtDateTime(r.closedAt)].filter(Boolean).join(' · ')}</span>{/if}
+            {#if r.converted}<span class="az-sub"><span class="az-pill good">{t('Стал заявкой', 'Arizaga aylangan')}</span></span>{#if r.requestId}<span class="az-sub"><Copy text={r.requestId} /></span>{/if}{#if r.closedAt}<span class="az-sub">{fmtDateTime(r.closedAt)}</span>{/if}{/if}
             {#if r.cancelled}<span class="az-sub"><span class="az-pill bad">{t('Отменён', 'Bekor qilingan')}</span></span><span class="az-sub">{r.cancelReason}</span>{/if}</div></td>
           <td><div>{#each r.comments as c, i (i)}<div>{c.text}<span class="az-sub">{[c.by, c.at && fmtDateTime(c.at)].filter(Boolean).join(', ')}</span></div>{:else}<span class="muted">—</span>{/each}</div></td>
         </tr>{/each}</tbody>

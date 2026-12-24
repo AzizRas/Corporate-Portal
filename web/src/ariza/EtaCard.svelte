@@ -1,7 +1,8 @@
 <script lang="ts">
   import { api } from '../lib/api';
   import { fmtDayTime } from '../lib/format';
-  import { addDays, canAsk, catName, dmy, errText, isManager, regionName, roleShort, st, t } from './core.svelte';
+  import Copy from './Copy.svelte';
+  import { addDays, canAsk, catName, dmy, errText, isManager, regionName, roleShort, st, t, waited } from './core.svelte';
   let { r, changed }: { r: any; changed: () => void } = $props();
 
   const MAX_AHEAD = 7, REASON_AFTER = 3;   // те же пределы проверяет сервер
@@ -17,12 +18,14 @@
 
 <article class="card stack az-card" class:unread={r.unread}>
   <div class="row wrap">
-    <b class="az-id">{r.request}</b><span class="az-pill">{r.requestStatus}</span><span class="az-pill" class:bad={r.category === 'urgent'} class:warn={r.category === 'repeat' || r.category === 'overdue'}>{catName(r.category)}</span>
+    <Copy text={r.request} /><span class="az-pill">{r.requestStatus}</span><span class="az-pill" class:bad={r.category === 'urgent'} class:warn={r.category === 'repeat' || r.category === 'overdue'}>{catName(r.category)}</span>
     {#if r.turn === 'reply'}<span class="az-pill bad">{t('Ждут вашего ответа', 'Sizdan javob kutilyapti')}</span>{:else if r.turn === 'wait'}<span class="az-pill warn">{t('Ждём менеджера', 'Menejer javobi kutilmoqda')}</span>{/if}
     {#if r.moved}<span class="az-pill bad">{t('Срок переносили', 'Muddat surilgan')}: {r.moved}</span>{/if}
+    {#if r.status === 'pending' && r.open}<span class="az-pill" class:bad={Date.now() - Date.parse(r.requestedAt) >= 864e5}>{t('ждёт', 'kutmoqda')}: {waited(r.requestedAt)}</span>{/if}
     <span class="muted small az-end">{t('открыта', 'ochiq')} {r.age} {t('дн.', 'kun')}</span>
   </div>
-  <p class="muted">{[r.brand, r.product, r.model].filter(Boolean).join(' · ')} — {r.filial}, {regionName(r)}</p>
+  <p class="muted">{[r.brand, r.product, r.model].filter(Boolean).join(' · ')} — {r.filial}, {regionName(r)}{#if r.received}{' · '}{t('принята', 'qabul qilingan')} {dmy(r.received)}{/if}</p>
+  {#if r.description}<p>{r.description}</p>{/if}
   <p class="az-quote"><span class="az-sub">{r.requestedBy}{#if r.requesterRole}{' · '}{roleShort(r.requesterRole)}{/if} · {fmtDayTime(r.requestedAt)}</span>{r.note || t('Когда будет готово?', 'Qachon tayyor bo‘ladi?')}</p>
   {#if r.status === 'answered'}
     <p class="az-quote"><span class="az-sub">{r.manager} · {fmtDayTime(r.answeredAt)}</span><b>{dmy(r.promisedDate)}</b>&nbsp;
@@ -44,6 +47,6 @@
   {#if !ro}<div class="row wrap">
     {#if r.turn === 'reply' && r.status === 'answered'}<button class="btn sm" disabled={busy} onclick={() => run(() => api.post(`/api/ariza/eta/${r.id}/no-reply`))}>{t('Ответ не нужен', 'Javob shart emas')}</button>{/if}
     {#if r.unread}<button class="btn sm" disabled={busy} onclick={() => run(() => api.post(`/api/ariza/eta/${r.id}/seen`))}>{t('Прочитано', 'O‘qildi')}</button>{/if}
-    {#if canAsk() && r.status === 'pending' && r.open}<button class="btn sm" disabled={busy || reminded} onclick={() => run(() => api.post(`/api/ariza/eta/${r.id}/remind`))}>{reminded ? t('Напоминание отправлено', 'Eslatma yuborilgan') : t('Напомнить менеджеру', 'Menejerga eslatish')}</button>{/if}
+    {#if canAsk() && r.status === 'pending' && r.open}<button class="btn sm" disabled={busy || reminded} onclick={() => run(() => api.post(`/api/ariza/eta/${r.id}/remind`))}>{reminded ? `${t('Напомнили', 'Eslatildi')}: ${waited(r.remindedAt)} ${t('назад', 'oldin')}` : t('Напомнить менеджеру', 'Menejerga eslatish')}</button>{/if}
   </div>{/if}
 </article>

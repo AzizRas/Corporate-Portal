@@ -39,3 +39,14 @@
   .az-drafts td { vertical-align: top; }
   .az-drafts th:nth-child(4), .az-drafts th:nth-child(6) { width: 24%; }
 }
+/* номер заявки: нажатие копирует */
+.az-copy { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border: 1px solid var(--border); border-radius: var(--r-2); background: var(--surface-2); color: var(--text); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; white-space: nowrap; }
+.az-copy:hover, .az-copy.ok { border-color: var(--accent); }
+.az-copy svg { width: 14px; height: 14px; flex: none; color: var(--accent); }
+.az-copy.ok svg { color: var(--success); }
+.az-group { margin: var(--sp-3) 0 0; }
+.az-link { display: inline; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-align: left; cursor: pointer; }
+.az-link:hover { text-decoration: underline; }
+.az-part.drop { outline: 2px dashed var(--accent); }
+.az-bar .az-date { width: auto; }
+.az-desc { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

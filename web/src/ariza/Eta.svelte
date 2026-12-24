@@ -7,27 +7,40 @@
   import EmptyState from '../components/EmptyState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import EtaCard from './EtaCard.svelte';
+  import Copy from './Copy.svelte';
   import Find from './Find.svelte';
   import { isManager, regionName, t } from './core.svelte';
 
-  let data: Record<string, any[]> | null = $state(null), error: unknown = $state(null), tab = $state('pending'), q = $state(''), region = $state(''), shown = $state(30);
-  const load = () => api.get('/api/ariza/eta').then((r) => { data = r; error = null; }).catch((e) => { if (!data) error = e; });
+  let data: Record<string, any[]> | null = $state(null), error: unknown = $state(null), tab = $state(''), q = $state(''), region = $state(''), filial = $state(''), brand = $state(''), status = $state(''), urgent = $state(false), sort = $state('cat'), shown = $state(30);
+  const load = () => api.get('/api/ariza/eta').then((r) => { data = r; tab ||= TABS.slice(0, 3).find(([k]) => rowsOf(k).length)?.[0] ?? 'done'; error = null; }).catch((e) => { if (!data) error = e; });
   load();
   useLive('ariza', (ev) => { if (ev.type !== 'akt') void load(); });
   const changed = () => { void load(); void refreshAriza(); };
-  const TABS = $derived([['pending', t('Ждут ответа', 'Javob kutmoqda')], ['fresh', t('Новые сообщения', 'Yangi xabarlar')], ['answered', t('Отвечено', 'Javob berilgan')], ['closed', t('Заявка закрыта', 'Ariza yopilgan')]]);
-  const all = $derived(Object.values(data ?? {}).flat());
+  // вкладки — по тому, чей сейчас ход (turn считает сервер). При открытии — первая непустая, дальше сама не переключается
+  const TABS = $derived([['reply', t('Ждут вашего ответа', 'Sizdan javob')], ['new', t('Новые ответы', 'Yangi javoblar')], ['wait', t('Ждём менеджера', 'Menejerdan kutilmoqda')], ['done', t('Отвечено', 'Javob berilgan')], ['closed', t('Заявка закрыта', 'Yopilgan arizalar')]].filter(([k]) => k !== 'wait' || !isManager()));
+  const rowsOf = (k: string): any[] => (!data ? [] : k === 'new' ? data.fresh : k === 'closed' ? data.closed : [...data.pending, ...data.answered].filter((r) => r.turn === k));
+  const all = $derived(rowsOf(tab));
+  const values = (key: string) => { const m = new Map<string, number>(); for (const r of all) m.set(r[key], (m.get(r[key]) ?? 0) + 1); return [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])); };
+  const active = $derived(!!(q || region || filial || brand || status || urgent));
+  const clear = () => { q = region = filial = brand = status = ''; urgent = false; };
   const regions = $derived([...new Map(all.map((r) => [String(r.regionId ?? 0), regionName(r)]))].sort((a, b) => a[1].localeCompare(b[1])));
-  const list = $derived((data?.[tab] ?? []).filter((r) => (!region || String(r.regionId ?? 0) === region) && (!q.trim() || [r.request, r.model, r.filial].some((x) => String(x ?? '').toLowerCase().includes(q.trim().toLowerCase())))));
+  const list = $derived(all.filter((r) => (!filial || r.filial === filial) && (!brand || r.brand === brand) && (!status || r.requestStatus === status) && (!urgent || r.category === 'urgent') && (!region || String(r.regionId ?? 0) === region) && (!q.trim() || [r.request, r.model, r.product, r.description, r.filial].some((x) => String(x ?? '').toLowerCase().includes(q.trim().toLowerCase())))).sort((a, b) => (sort === 'wait' ? Date.parse(a.requestedAt) - Date.parse(b.requestedAt) : sort === 'age' ? b.age - a.age : 0)))
 </script>
 
 {#if !isManager()}<Find {changed} />{/if}
 {#if error}<ErrorState {error} retry={load} />
 {:else if !data}<Skeleton card rows={6} />
 {:else}
-  <div class="tabs">{#each TABS as [k, n] (k)}<button class:on={tab === k} onclick={() => { tab = k; shown = 30; }}>{n} · {data[k].length}</button>{/each}</div>
-  {#if all.length}<div class="az-bar mb-4"><input type="search" bind:value={q} placeholder={t('Заявка, модель или филиал', 'Ariza, model yoki filial')} aria-label={t('Поиск', 'Qidiruv')} />
-    {#if regions.length > 1}<select bind:value={region} aria-label={t('Регион', 'Hudud')}><option value="">{t('Все регионы', 'Barcha hududlar')}</option>{#each regions as [id, n] (id)}<option value={id}>{n}</option>{/each}</select>{/if}</div>{/if}
+  <div class="tabs">{#each TABS as [k, n] (k)}<button class:on={tab === k} onclick={() => { tab = k; shown = 30; }}>{n}{#if rowsOf(k).length}{' · '}{rowsOf(k).length}{/if}</button>{/each}</div>
+  {#if all.length || active}<div class="az-bar mb-4"><input type="search" bind:value={q} placeholder={t('Заявка, модель, описание', 'Ariza, model yoki tavsif')} aria-label={t('Поиск', 'Qidiruv')} />
+    {#if regions.length > 1}<select bind:value={region} aria-label={t('Регион', 'Hudud')}><option value="">{t('Все регионы', 'Barcha hududlar')}</option>{#each regions as [id, n] (id)}<option value={id}>{n}</option>{/each}</select>{/if}
+    <select bind:value={filial} aria-label={t('Филиал', 'Filial')}><option value="">{t('Все филиалы', 'Barcha filiallar')}</option>{#each values('filial') as [v, n] (v)}<option value={v}>{v} ({n})</option>{/each}</select>
+    <select bind:value={brand} aria-label={t('Бренд', 'Brend')}><option value="">{t('Все бренды', 'Barcha brendlar')}</option>{#each values('brand') as [v, n] (v)}<option value={v}>{v} ({n})</option>{/each}</select>
+    <select bind:value={status} aria-label={t('Статус заявки', 'Ariza holati')}><option value="">{t('Все статусы', 'Barcha holatlar')}</option>{#each values('requestStatus') as [v, n] (v)}<option value={v}>{v} ({n})</option>{/each}</select>
+    <select bind:value={sort} aria-label={t('Порядок', 'Tartib')}><option value="cat">{t('Сначала срочные', 'Muhimlik bo‘yicha')}</option><option value="wait">{t('Дольше всех ждут', 'Eng uzoq kutayotgan')}</option><option value="age">{t('Самые старые заявки', 'Eng eski ariza')}</option></select>
+    <button class="chip" class:on={urgent} aria-pressed={urgent} onclick={() => (urgent = !urgent)}>{t('Только срочные', 'Faqat zarur')}&nbsp;· {all.filter((r) => r.category === 'urgent').length}</button>
+    {#if active}<button class="btn sm" onclick={clear}>{t('Сбросить', 'Tozalash')}</button>{/if}
+    <Copy text={list.map((r) => r.request).join('\n')} label={t('Скопировать ID', 'ID larni nusxalash')} title={t('Номера всех заявок в списке', 'Ro‘yxatdagi hamma ariza raqamlari')} /></div>{/if}
   <div class="stack">
     {#each list.slice(0, shown) as r (r.id)}<EtaCard {r} {changed} />
     {:else}<section class="card"><EmptyState title={t('Здесь пусто', 'Bu yer bo‘sh')} hint={isManager() ? t('Запросы операторов появятся сразу, без обновления страницы.', 'Operatorlarning so‘rovlari sahifani yangilamasdan darhol ko‘rinadi.') : t('Найдите заявку выше и спросите срок у регионального менеджера.', 'Yuqorida arizani topib, region menejerdan muddatni so‘rang.')} /></section>{/each}
