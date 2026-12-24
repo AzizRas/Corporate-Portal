@@ -18,6 +18,10 @@ export const errText = (e: unknown): string => (e instanceof ApiError
 export const dmy = (d: string) => d.split('-').reverse().join('.');
 export const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 export const regionName = (r: { region_id?: number; regionId?: number | null; region: string }) => ((r.region_id ?? r.regionId) ? r.region : t('Без региона', 'Hududsiz'));
+/** Сколько ждут ответа. */
+export const waited = (iso: string) => { const h = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 36e5)); return h < 1 ? t('меньше часа', '1 soatdan kam') : h < 48 ? `${h} ${t('ч', 'soat')}` : `${Math.round(h / 24)} ${t('дн.', 'kun')}`; };
+/** Строка заявки → карточка переписки о сроке (EtaCard). */
+export const etaFromRow = (r: any) => ({ ...r.eta, request: r.id, requestStatus: r.status, open: r.open ?? true, age: Math.round((Date.parse(st.cur!.today) - Date.parse(r.received)) / 864e5), brand: r.brand, product: r.product, model: r.model, filial: r.filial, region: r.region, region_id: r.region_id ?? r.eta.regionId, received: r.received, description: r.description });
 export const photoUrl = (file: string) => `/api/ariza/foto/${file}`;
 
 export const CHOICES = ['notfound', 'cancelled'];
