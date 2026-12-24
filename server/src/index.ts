@@ -3,7 +3,7 @@ import { purgeApplicantTrash } from './hire-trash.js';
 import { buildApp } from './app.js';
 import { config } from './config.js';
 import { migrate } from './migrate.js';
-import { pool } from './db.js';
+import { pool, waitForDb } from './db.js';
 import { ensureBase } from './seed.js';
 import { seedHireTemplates } from './hire-templates.js';
 import { cleanupPhotos } from './modules/attendance.js';
@@ -29,6 +29,7 @@ async function main() {
     console.error('[portal] Не задана DATABASE_URL.\nRailway: сервис портала → Variables → New Variable → Add Reference → Postgres → DATABASE_URL.\nЕсли PostgreSQL ещё нет: + New → Database → Add PostgreSQL.');
     process.exit(1);
   }
+  await waitForDb();
   await migrate();
   await ensureBase();
   await seedHireTemplates().then((n) => n && console.log(`[portal] добавлено шаблонов найма: ${n}`)).catch((e) => console.error('[hire-templates]', e));

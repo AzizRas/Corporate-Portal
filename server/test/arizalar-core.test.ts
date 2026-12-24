@@ -11,7 +11,7 @@ process.env.DATABASE_URL = `${base}/portal_test_ariza_core`;
 process.env.PHONE_KEY = 'test-key';
 const SOURCE = `${base}/portal_test_ariza_src`;
 
-let pool: pg.Pool, src: pg.Client, main: pg.Pool, core: any, copy: typeof import('../src/arizalar/copy.js').copyFromDashboard;
+let spaceNeeded: typeof import('../src/arizalar/copy.js').spaceNeeded, pool: pg.Pool, src: pg.Client, main: pg.Pool, core: any, copy: typeof import('../src/arizalar/copy.js').copyFromDashboard;
 before(async () => {
   const c = new pg.Client({ connectionString: `${base}/postgres` });
   await c.connect();
@@ -21,7 +21,7 @@ before(async () => {
   main = (await import('../src/db.js')).pool;
   pool = (await import('../src/arizalar/pool.js')).createArizaPool();
   core = await import('../src/arizalar/data.js');
-  copy = (await import('../src/arizalar/copy.js')).copyFromDashboard;
+  ({ copyFromDashboard: copy, spaceNeeded } = await import('../src/arizalar/copy.js'));
   src = new pg.Client({ connectionString: SOURCE });
   await src.connect();
   await src.query(readFileSync(new URL('./fixtures/arizalar-source.sql', import.meta.url), 'utf8'));
@@ -94,6 +94,28 @@ test('перенос: бренды и регионы сходятся по на�
   await copy({ source: SOURCE, apply: true });
   assert.equal((await pool.query('SELECT user_id FROM request_parts')).rows[0].user_id, me);
   assert.deepEqual((await src.query('SELECT (SELECT count(*)::int FROM history) AS h,(SELECT count(*)::int FROM users) AS u')).rows[0], { h: 2, u: 1 });
+});
+
+test('перенос звонков: повтор пишет только разницу, проба ничего не меняет, место считается по источнику', async () => {
+  const calls = async () => (await pool.query(`SELECT uuid,talk,xmin::text AS x FROM calls ORDER BY uuid`)).rows;
+  await src.query(`INSERT INTO calls(brand,uuid,ext,started,talk,outbound) SELECT 'ziffler','u'||g,'10',timestamptz '2026-12-01 10:00+05',g,false FROM generate_series(1,3) g`);
+  await copy({ source: SOURCE, apply: true });
+  const first = await calls();
+  assert.deepEqual(first.map((r) => [r.uuid, r.talk]), [['u1', 1], ['u2', 2], ['u3', 3]]);
+
+  await src.query(`DELETE FROM calls WHERE uuid='u1'; UPDATE calls SET talk=20 WHERE uuid='u2'; INSERT INTO calls VALUES ('ziffler','u4','10',now(),4,true)`);
+  assert.equal((await copy({ source: SOURCE })).rows.calls, 3);
+  assert.deepEqual(await calls(), first, 'проба звонки не трогает');
+  await copy({ source: SOURCE, apply: true });
+  const second = await calls();
+  assert.deepEqual(second.map((r) => [r.uuid, r.talk]), [['u2', 20], ['u3', 3], ['u4', 4]]);
+  assert.equal(second[1].x, first[2].x, 'неизменённая строка не переписана');
+
+  const before = await spaceNeeded(SOURCE);
+  await src.query(`INSERT INTO calls SELECT 'ziffler','big'||g,'10',now(),1,false FROM generate_series(1,20000) g`);
+  const after = await spaceNeeded(SOURCE);
+  assert.ok(before >= 256 && after > before + 5, `${before} → ${after}`);
+  await src.query(`DELETE FROM calls WHERE uuid LIKE 'big%'`);
 });
 
 test('перенос останавливается, если дашборд изменился, и после последней копии', async () => {
