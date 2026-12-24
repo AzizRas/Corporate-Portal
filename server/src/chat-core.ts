@@ -1,13 +1,15 @@
 // Чат: какие переписки доступны сотруднику. Общий канал, отделы и внешние подразделения «виртуальные» (состав берётся из дерева —
 // переводы и увольнения обновляют его сами), личные чаты и группы хранятся в chats / chat_members.
+import { arizaChatsOf } from './arizalar-access.js';
 import { q } from './db.js';
 import { externalRootOf, orgNodes } from './org-core.js';
 
-export type ChatKind = 'company' | 'dept' | 'ext' | 'dm' | 'group' | 'channel' | 'saved';
+export type ChatKind = 'company' | 'dept' | 'ext' | 'region' | 'dm' | 'group' | 'channel' | 'saved';
 export interface Channel {
   id: string; kind: ChatKind; name_ru: string; name_uz: string; archived: boolean;
   role?: 'owner' | 'admin' | 'member'; peer?: { /** null — аккаунт удалён */ id: number | null; name: string; avatar_v: number; active: boolean }; muted: boolean; muted_until?: string | null;
   perms?: ChatPerms; slow_mode?: number; sign_posts?: boolean; comments?: boolean; reactions?: boolean; photo_v?: number;
+  own?: boolean;   // чат заявок (region): свой — всегда в списке, остальные — с первым сообщением
 }
 /** Права участников группы (как в Telegram); администраторы и владелец могут всё */
 export interface ChatPerms { send_messages: boolean; send_media: boolean; send_stickers: boolean; send_polls: boolean; add_members: boolean; pin_messages: boolean; change_info: boolean }
@@ -41,6 +43,7 @@ export async function channelsFor(u: ChatUser): Promise<Channel[]> {
     push({ id: 'general', kind: 'company', name_ru: 'Общий', name_uz: 'Umumiy', archived: false });
     for (const d of (await q('SELECT id,code,name_ru,name_uz FROM departments ORDER BY id')).rows)
       if (staff || d.id === u.dept_id) push({ id: `dept:${d.code}`, kind: 'dept', name_ru: d.name_ru, name_uz: d.name_uz, archived: false });
+    for (const c of await arizaChatsOf(u.id, staff)) push({ ...c, kind: 'region', archived: false });
   }
   const all = await orgNodes();
   if (u.external) {

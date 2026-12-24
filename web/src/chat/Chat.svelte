@@ -178,7 +178,7 @@
   // меню целиком в окне: если снизу не помещается — поднимаем (как в Telegram, пункты не обрезаются)
   const isChan = $derived(cur?.kind === 'channel');
   // «Просмотрели» со списком читателей — в группах и общих чатах (Общий, отделы, внешние подразделения)
-  const multiRead = $derived(cur?.kind === 'group' || cur?.kind === 'company' || cur?.kind === 'dept' || cur?.kind === 'ext');
+  const multiRead = $derived(cur?.kind === 'group' || cur?.kind === 'company' || cur?.kind === 'dept' || cur?.kind === 'ext' || cur?.kind === 'region');
   // «Избранное» как в Telegram: пересланное лежит слева, от имени и с аватаром исходного автора
   const sf = (m: any) => cur?.kind === 'saved' && !!m.fwd_from;
   // фильтр «Избранного» по источнику (из сведений): только свои заметки или сохранённое от одного человека
@@ -197,7 +197,7 @@
   const dmPeer = $derived(members.find((m) => m.id !== app.user?.id));
   const onlineMembers = $derived(members.filter((m) => m.online).length);
   const presenceLabel = (m: any) => m?.online ? wt('ch_online') : presenceText(m?.last_active_at, !!m?.recently, app.lang);
-  const common = $derived(channels.filter((c) => ['company', 'dept', 'ext'].includes(c.kind)));
+  const common = $derived(channels.filter((c) => ['company', 'dept', 'ext', 'region'].includes(c.kind)));
   const groups = $derived(channels.filter((c) => c.kind === 'group' && !c.archived));
   const dms = $derived(channels.filter((c) => c.kind === 'dm'));
   const arch = $derived(channels.filter((c) => c.kind === 'group' && c.archived));
@@ -1090,7 +1090,7 @@
   const closeReadersSoon = () => { if (popTimer) clearTimeout(popTimer); popTimer = setTimeout(() => { readInfoId = null; popTimer = null; }, 250); };
   function replyToMessage(m: any) { if (archived || peerGone) return; replyTo = m; readInfoId = null; ta?.focus(); }
   function onMessageDoubleClick(e: MouseEvent, m: any) {
-    if (!['dm', 'group', 'channel', 'company', 'dept', 'ext'].includes(cur?.kind) || !canPostHere || m.system) return;
+    if (!['dm', 'group', 'channel', 'company', 'dept', 'ext', 'region'].includes(cur?.kind) || !canPostHere || m.system) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('a,button,input,textarea,select,[contenteditable="true"]')) return;
     replyToMessage(m);

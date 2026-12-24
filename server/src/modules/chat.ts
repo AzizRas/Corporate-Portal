@@ -22,6 +22,7 @@ const IMAGE = /^image\/(jpeg|png|gif|webp)$/;
 const MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf', txt: 'text/plain', csv: 'text/csv', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', mp4: 'video/mp4', zip: 'application/zip', webm: 'audio/webm', m4a: 'audio/mp4' };
 
 import { EventEmitter } from 'node:events';
+import { RM_CHAT, arizaChatMembers } from '../arizalar-access.js';
 export const chatBus = new EventEmitter();
 let dispatchScheduledRef: (() => Promise<void>) | null = null;
 /** Отправить созревшие отложенные сообщения сейчас (для тестов и ручного запуска). */
@@ -135,7 +136,7 @@ export async function chatRoutes(app: FastifyInstance) {
   };
   const isStaff = (u: AuthUser) => hasRole(u, 'admin');
   /** Закреплять и удалять чужое: владелец/админ группы; в общих каналах — руководители, HR и админ. */
-  const canModerate = (u: AuthUser, c: Channel) => (isRoom(c) ? c.role === 'owner' || c.role === 'admin' : c.kind === 'saved' ? true : c.kind === 'dm' ? false : hasRole(u, 'manager', 'head', 'editor'));
+  const canModerate = (u: AuthUser, c: Channel) => (isRoom(c) ? c.role === 'owner' || c.role === 'admin' : c.kind === 'saved' ? true : c.kind === 'dm' ? false : c.kind === 'region' ? hasRole(u, 'admin') || u.arizalar_role === 'admin' || u.arizalar_role === 'senior' : hasRole(u, 'manager', 'head', 'editor'));
   /** Писать в ленту: в канале — только владелец и администраторы (как в Telegram), подписчики пишут комментарии */
   const canPost = (u: AuthUser, c: Channel) => c.kind !== 'channel' || canModerate(u, c);
   /** Право участника группы: админам и владельцу — всё, остальным — по настройкам группы */
@@ -196,7 +197,7 @@ export async function chatRoutes(app: FastifyInstance) {
     if (!after && !before) await q('UPDATE chat_reads SET marked=false WHERE user_id=$1 AND channel=$2 AND marked', [u.id, ch]);
     // «прочитано»: в личных чатах и группах видно, до какого сообщения дочитал каждый участник
     let readers: { user_id: number; last_id: number }[] = [];
-    if (c.kind === 'company' || c.kind === 'dept' || c.kind === 'ext')
+    if (c.kind === 'company' || c.kind === 'dept' || c.kind === 'ext' || c.kind === 'region')
       // в общих чатах участников нет в chat_members — читатели это те, кто открывал чат (есть запись chat_reads)
       readers = (await q(`SELECT r.user_id, r.last_id FROM chat_reads r JOIN users x ON x.id=r.user_id AND x.active WHERE r.channel=$1 AND r.user_id<>$2`, [ch, u.id])).rows;
     else if (c.kind === 'dm' || c.kind === 'group')
@@ -223,7 +224,7 @@ export async function chatRoutes(app: FastifyInstance) {
     if (!message || message.system) return err(reply, 404, 'not_found');
     const channel = await chatAccess(u, message.channel);
     if (!channel) return err(reply, 404, 'not_found');
-    if (!['group', 'dm', 'company', 'dept', 'ext'].includes(channel.kind) || message.user_id !== u.id) return err(reply, 403, 'forbidden');
+    if (!['group', 'dm', 'company', 'dept', 'ext', 'region'].includes(channel.kind) || message.user_id !== u.id) return err(reply, 403, 'forbidden');
     const readers = (await q(`SELECT u.id AS user_id,u.name,u.avatar_v,r.read_at
       FROM chat_message_reads r JOIN users u ON u.id=r.user_id
       WHERE r.message_id=$1 ORDER BY r.read_at DESC,u.name`, [id])).rows;
@@ -293,6 +294,10 @@ export async function chatRoutes(app: FastifyInstance) {
       const mem = new Set((await q('SELECT user_id FROM chat_members WHERE channel=$1 AND left_at IS NULL', [ch])).rows.map((r) => r.user_id as number));
       mentions = mentions.filter((id) => mem.has(id));
     }
+    // упоминание несёт текст сообщения, поэтому в чатах заявок — только участникам
+    const region = c.kind === 'region' ? await arizaChatMembers(ch) : [];
+    if (c.kind === 'region') mentions = mentions.filter((id) => region.some((m) => m.id === id));
+    if (c.kind === 'region' && !region.some((m) => m.id === replyOwner)) replyOwner = null;   // автор уже не в чате (регион передан) — ответ ему не уходит
     // служебный текст — только у стикера (для поиска и старых клиентов); файл без подписи остаётся без текста
     const finalBody = body || (!sticker ? '' : fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : '🎨 [Стикер]');
     const silent = !!fields.silent;
@@ -314,6 +319,12 @@ export async function chatRoutes(app: FastifyInstance) {
     if ((c.kind === 'group' || c.kind === 'channel') && !threadId) {
       const skip = new Set<number>([u.id, ...mentions, ...(replyOwner ? [replyOwner] : [])]);
       const to = (await q('SELECT user_id FROM chat_members WHERE channel=$1 AND left_at IS NULL', [ch])).rows.map((r) => r.user_id as number).filter((x) => !skip.has(x));
+      void pushTo(to, { title: `${c.name_ru} · ${u.name}`, body: preview, url: `/${link}`, silent, reply: { channel: ch, id } }, { kind: 'chat', channel: ch });
+    }
+    // чаты заявок: в чате региона push — его менеджеру, в общем чате — всем участникам; остальным хватает счётчика
+    if (c.kind === 'region' && !threadId) {
+      const skip = new Set<number>([u.id, ...mentions, ...(replyOwner ? [replyOwner] : [])]);
+      const to = region.filter((m) => (m.own || ch === RM_CHAT) && !skip.has(m.id)).map((m) => m.id);
       void pushTo(to, { title: `${c.name_ru} · ${u.name}`, body: preview, url: `/${link}`, silent, reply: { channel: ch, id } }, { kind: 'chat', channel: ch });
     }
     // ответ на чужой комментарий попадает в его «Ответы», как в Telegram
@@ -792,7 +803,7 @@ export async function chatRoutes(app: FastifyInstance) {
 
   // чужое удаляют владелец/админ группы; в общих каналах — только HR и админ (руководитель лишь закрепляет)
   const canDeleteAll = (u: AuthUser, m: { user_id: number | null }, c: Channel | null) =>
-    !!c && (m.user_id === u.id || c.kind === 'dm' || (isRoom(c) && canModerate(u, c)) || (isStaff(u) && (c.kind === 'company' || c.kind === 'dept' || c.kind === 'ext')));
+    !!c && (m.user_id === u.id || c.kind === 'dm' || (isRoom(c) && canModerate(u, c)) || (isStaff(u) && (c.kind === 'company' || c.kind === 'dept' || c.kind === 'ext' || c.kind === 'region')));
   async function removeMessages(req: any, ids: number[]) {
     const files = (await q(`SELECT DISTINCT path FROM chat_files WHERE message_id = ANY($1::bigint[])`, [ids])).rows.map((r) => r.path as string);
     const gone = (await q(`DELETE FROM chat_messages WHERE id = ANY($1::bigint[]) RETURNING id,channel`, [ids])).rows;
@@ -1249,6 +1260,7 @@ export async function chatRoutes(app: FastifyInstance) {
     let count: number;
     if (c.kind === 'company') count = (await q(`SELECT count(*)::int n FROM users WHERE active AND node_id NOT IN (SELECT id FROM org_nodes WHERE kind='external')`)).rows[0].n;
     else if (c.kind === 'dept') count = (await q(`SELECT count(*)::int n FROM users u JOIN departments d ON d.id=u.dept_id WHERE u.active AND 'dept:'||d.code=$1`, [ch])).rows[0].n;
+    else if (c.kind === 'region') count = (await arizaChatMembers(ch)).length;
     else { const all = await orgNodes(); count = (await q(`SELECT count(*)::int n FROM users WHERE active AND node_id = ANY($1::int[])`, [subtreeIds(all, Number(ch.split(':')[1]))])).rows[0].n; }
     return { virtual: true, count, members: [] };
   });

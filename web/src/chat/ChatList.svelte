@@ -36,7 +36,7 @@
   let folderId = $state(Number(localStorage.getItem('chat-folder') ?? 0) || 0);
   $effect(() => { try { localStorage.setItem('chat-folder', String(folderId)); } catch { /* приватный режим */ } });
   const folder = $derived(folders.find((f) => f.id === folderId) ?? null);
-  const kindOf = (c: any) => (c.kind === 'dept' || c.kind === 'ext' ? 'company' : c.kind === 'saved' ? 'dm' : c.kind);
+  const kindOf = (c: any) => (c.kind === 'dept' || c.kind === 'ext' || c.kind === 'region' ? 'company' : c.kind === 'saved' ? 'dm' : c.kind);
   const inFolder = (f: any, c: any) => {
     if (!f) return true;
     if (f.exclude_muted && c.muted) return false;
@@ -99,7 +99,8 @@
   // закреплённые — сверху в своём порядке, остальные по последней активности
   // личный чат без единого сообщения показываем, только пока он открыт или в нём есть черновик (как в Telegram)
   const hasDraft = (c: any) => !!drafts[c.id]?.trim();
-  const listed = (c: any) => c.kind !== 'dm' || !!c.last_at || c.id === channel || hasDraft(c) || c.pinned_pos != null;
+  // чужие регионы (старший, супервайзер, оператор видят все 14) — тоже с первого сообщения; пустой открывается через поиск
+  const listed = (c: any) => (c.kind !== 'dm' && (c.kind !== 'region' || c.own)) || !!c.last_at || c.id === channel || hasDraft(c) || c.pinned_pos != null;
   const ts2 = (c: any) => ts(c) || (hasDraft(c) ? Date.now() : 0);
   // «Ответы», как в Telegram: ряд появляется с первым ответом на ваш комментарий и стоит среди чатов по времени
   const repliesChat = $derived(replies?.last ? { id: 'replies', kind: 'replies', last_at: replies.last.created_at } : null);
