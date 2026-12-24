@@ -34,3 +34,8 @@
 .az-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--sp-3); margin: 0; }
 .az-figures dt { color: var(--text-muted); font-size: var(--fs-1); }
 .az-figures dd { margin: 0; font-size: var(--fs-4); font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (min-width: 721px) {
+  .az-drafts { min-width: 980px; }
+  .az-drafts td { vertical-align: top; }
+  .az-drafts th:nth-child(4), .az-drafts th:nth-child(6) { width: 24%; }
+}

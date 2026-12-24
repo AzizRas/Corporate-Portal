@@ -126,3 +126,42 @@ test('DCRM: отклонённый вход не повторяется, неп�
   } finally { delete process.env.DCRM_LOGIN; }
   assert.equal(dcrm.dcrmJob(), null); assert.equal(await count('imports'), before);
 });
+
+test('запросы в работе: права, файл, данные клиента только в памяти, поиск, фильтры', async () => {
+  const drafts = await import('../src/arizalar/drafts.js'), H = ['ID', 'Yaratilgan vaqt', 'Mijoz', 'Telefon (mijoz)', 'Manzil', 'Brend', 'Muammo tavsifi', 'So‘rovga aylantirilgan', "So'rov ID", 'Yopilgan vaqt', 'Bekor qilingan'];
+  const send = async (who: string, buf: Buffer) => { const b = 'xx', r = await app.inject({ method: 'POST', url: '/api/ariza/drafts/import', cookies: ck[who], headers: { 'content-type': `multipart/form-data; boundary=${b}` }, payload: Buffer.concat([Buffer.from(`--${b}\r\ncontent-disposition: form-data; name="file"; filename="a.ods"\r\ncontent-type: application/octet-stream\r\n\r\n`), buf, Buffer.from(`\r\n--${b}--\r\n`)]) }); return { status: r.statusCode, body: JSON.parse(r.body) }; };
+  const file = ods([[1, '20-12-2026 10-00-00', 'Тайный Клиент', '+998907776655', 'Самарканд, Ургут', 'ZIFFLER', 'не холодит +998907776655', "Yo'q", '', '', "Yo'q"], [2, '21-12-2026 23-30-00', 'Другой', '+998901234567', '', 'IMMER', 'не работает', 'Ha', '1', '22-12-2026 10-00-00', "Yo'q"]], H);
+  const list = (body: object = {}, who = 'chief') => call(who, 'POST', '/api/ariza/drafts/list', body);
+  for (const who of ['rm1', 'oper', 'sup']) assert.deepEqual([(await list({}, who)).status, (await send(who, file)).status], [403, 403], who);
+  await pool.query('UPDATE arizalar.copy_runs SET final=false');
+  assert.deepEqual([(await send('chief', file)).body.error, (await list()).body.canImport, await dcrm.runDrafts(() => { throw new Error('не должен спрашивать'); })], ['ariza_import_closed', false, null]);
+  await pool.query('UPDATE arizalar.copy_runs SET final=true');
+  assert.match((await send('chief', ods([row(1, 'Создано')]))).body.message, /нет столбцов|ustun yetishmayapti/);
+  assert.deepEqual((await send('chief', file)).body, { total: 2 });
+  const { rows } = (await list()).body;
+  assert.deepEqual(rows.map((r: any) => [r.id, r.converted, r.requestId, r.createdAt]), [['2', true, '1', '2026-12-21T18:30:00.000Z'], ['1', false, null, '2026-12-20T05:00:00.000Z']]);
+  assert.deepEqual([rows[1].client, rows[1].description], [{ name: 'Тайный Клиент', code: '', phones: ['+998907776655'], address: 'Самарканд, Ургут' }, 'не холодит +998907776655']);
+  const ids = async (b: object) => (await list(b)).body.rows.map((r: any) => r.id);
+  assert.deepEqual([await ids({ q: '90 777-66-55' }), await ids({ q: 'тайный' }), await ids({ converted: 'no' }), await ids({ brand: 'IMMER' }), await ids({ cancelled: 'yes' }), await ids({ page: 9 })], [['1'], ['1'], ['1'], ['2'], [], ['2', '1']]);
+  assert.equal((await list({ converted: 'x' })).status, 400); assert.equal((await list({ q: 5 })).status, 400);
+  const stored = JSON.stringify([(await pool.query('SELECT * FROM arizalar.drafts')).rows, (await pool.query('SELECT * FROM arizalar.audit')).rows, (await pool.query('SELECT * FROM settings')).rows]);
+  for (const s of ['Тайный', '7776655', 'Ургут']) assert.ok(!stored.includes(s), s);
+  drafts.secrets.clear();   // перезапуск
+  const again = (await list()).body.rows[1]; assert.deepEqual([again.client, again.description], [null, 'не холодит']);
+});
+
+test('запросы в работе из DCRM: полный список удаляет пропавшее, принятый не возвращается, ошибка своя', async () => {
+  const d = (id: number, o: object = {}) => ({ id, createdTime: '2026-12-22T09:00:00', clientCardName: 'Тайный', clientPhoneNumber: '+998907776655', isConverted: false, isCanceled: false, requestDraftStatus: { name: 'Yangi' }, comments: [{ comment: 'звонил +998907776655', firstName: 'Али', postTime: '22-12-2026 10-00-00' }], ...o });
+  let answer: any = { data: [d(2), d(3)], totalCount: 2 };
+  const client = make(async (url: string) => (new URL(url).pathname === '/api/request-drafts' ? json(200, answer) : json(200, { data: [item(900001, 'Готов')], totalCount: 1 }, 'access=1')));
+  const status = async () => (await call('chief', 'POST', '/api/ariza/drafts/list', {})).body, have = async () => (await pool.query('SELECT id::int,converted,status,comments FROM arizalar.drafts ORDER BY id')).rows;
+  assert.deepEqual(await dcrm.runDrafts(() => client), { total: 2 });
+  assert.deepEqual((await have()).map((r) => [r.id, r.converted, r.status, r.comments[0].text]), [[2, true, 'Yangi', 'звонил'], [3, false, 'Yangi', 'звонил']]);
+  const ok = await status(); assert.equal(ok.rows[0].comments[0].text, 'звонил +998907776655'); assert.ok(ok.sync.at && !ok.sync.error);
+  for (const [bad, re] of [[{ data: [] }, /нет запросов/], [{ data: [d(3)], totalCount: 5 }, /неполный/], [{ data: [{ id: 7 }] }, /время создания/], [{ x: 1 }, /незнакомом/]] as const) {
+    answer = bad; assert.equal(await dcrm.runDrafts(() => client), null);
+    assert.match((await status()).sync.error.ru, re); assert.equal((await have()).length, 2, 'прежний список цел');
+  }
+  assert.equal((await call('chief', 'GET', '/api/ariza/state')).body.sync.error, null, 'заявки обновляются независимо');
+  answer = [d(3)]; await dcrm.runDrafts(() => client); assert.deepEqual((await have()).map((r) => r.id), [3]);
+});

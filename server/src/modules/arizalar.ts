@@ -8,7 +8,8 @@ import { liveBus } from '../live.js';
 import { arizaPool, closeArizaPool } from '../arizalar/pool.js';
 import { UserError } from '../arizalar/errors.js';
 import { audit as arizaLog, estimate, estimateByPhone, importFile, openRequests, today } from '../arizalar/data.js';
-import { announce, canImport, syncStatus } from '../arizalar/dcrm.js';
+import { announce, canImport, draftStatus, syncStatus } from '../arizalar/dcrm.js';
+import { fromSheet, listDrafts, saveDrafts } from '../arizalar/drafts.js';
 import { tx } from '../arizalar/db.js';
 import { AKT_STATUS, PART_STATUS, addPhoto, aktNews, aktSeen, brandsOf, listParts, ownRegions, partNames, removePhoto, report, saveParts, setAktStatus, setPartStatus } from '../arizalar/parts.js';
 import { answerEta, commentEta, etaLists, getEta, isOverdue, latest, pendingCount, remindEta, requestEta, seeEta, skipEta } from '../arizalar/eta.js';
@@ -73,14 +74,29 @@ export async function arizalarRoutes(app: FastifyInstance) {
     return { canImport: await canImport(), sync: await syncStatus(), rows: rows.rows, filials: filials.rows, regions: regions.rows };
   }));
   // без apply=1 — предпросмотр: загрузка выполняется целиком и отменяется, поэтому числа те же
-  app.post('/api/ariza/import', allow(...CHIEF), h(async (req, reply) => {
-    if (!(await canImport())) return reply.code(409).send({ error: 'ariza_import_closed' });
+  const fileOf = async (req: FastifyRequest): Promise<Buffer> => {
     const file = await (req as any).file({ limits: { fileSize: FILE_MB * 1024 * 1024 } }).catch(() => undefined);
     const buf: Buffer | null = await file?.toBuffer().catch(() => null) ?? null;
     if (!buf) throw new UserError(`Fayl yuboring (${FILE_MB} MB gacha)`, `Приложите файл (до ${FILE_MB} МБ)`);
+    return buf;
+  };
+  app.post('/api/ariza/import', allow(...CHIEF), h(async (req, reply) => {
+    if (!(await canImport())) return reply.code(409).send({ error: 'ariza_import_closed' });
+    const buf = await fileOf(req);
     const apply = (req.query as any).apply === '1', r = await importFile(pool, who(req).login, buf, { apply });
     if (apply) announce(r);
     return r;
+  }));
+  /* ---------- запросы в работе: ещё не заявки ---------- */
+  const flag = (v: unknown) => { const s = str(v, 3); if (!['', 'yes', 'no'].includes(s)) throw new UserError('Filtr noto‘g‘ri', 'Неверный фильтр'); return s; };
+  // POST: имя или телефон из поиска не должны попасть в адрес и журналы
+  app.post('/api/ariza/drafts/list', allow('admin', 'senior'), h(async (req) => {
+    const b = (req.body ?? {}) as any, page = Number.isSafeInteger(b.page) && b.page > 0 ? b.page : 0;
+    return { ...(await listDrafts(pool, { status: str(b.status, 200), group: str(b.group, 200), brand: str(b.brand, 200), q: str(b.q, 200), converted: flag(b.converted), cancelled: flag(b.cancelled), page })), canImport: await canImport(), sync: await draftStatus() };
+  }));
+  app.post('/api/ariza/drafts/import', allow('admin', 'senior'), h(async (req, reply) => {
+    if (!(await canImport())) return reply.code(409).send({ error: 'ariza_import_closed' });
+    return saveDrafts(pool, fromSheet(await fileOf(req)), { user: who(req).login });
   }));
   // новый филиал приходит из DCRM без региона: пока его не выбрали, заявки филиала не видит ни один менеджер
   app.put('/api/ariza/filials', write('admin'), h(async (req) => {

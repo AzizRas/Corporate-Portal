@@ -176,8 +176,8 @@ test('файлы фото: скачиваются по имени, чужое с
 
 test('меню: пункты заявок — по роли в заявках', async () => {
   const nav = await import(new URL('../../web/src/lib/nav-core.ts', import.meta.url).href);
-  const seen = (r: string | null) => ['z_list', 'z_akt', 'z_eta', 'z_import'].filter((i) => nav.itemVisible(i, nav.visCtxOf({ id: 1, roles: ['employee'], external: null, arizalar_role: r }, () => true)));
-  assert.deepEqual([seen(null), seen('operator'), seen('brand'), seen('manager').length, seen('supervisor')], [[], ['z_eta'], ['z_list', 'z_akt'], 3, ['z_list', 'z_eta', 'z_import']]);
+  const seen = (r: string | null) => ['z_list', 'z_akt', 'z_eta', 'z_drafts', 'z_import'].filter((i) => nav.itemVisible(i, nav.visCtxOf({ id: 1, roles: ['employee'], external: null, arizalar_role: r }, () => true)));
+  assert.deepEqual([seen(null), seen('operator'), seen('brand'), seen('manager').length, seen('supervisor'), seen('senior').length], [[], ['z_eta'], ['z_list', 'z_akt'], 3, ['z_list', 'z_eta', 'z_import'], 5]);
   assert.deepEqual(nav.mobileTabs('operator', () => true, true), ['home', 'chat', 'ariza', 'schedule', 'more']);
   assert.ok(readFileSync(new URL('../../web/src/lib/w18n.ts', import.meta.url), 'utf8').includes('mt_ariza'));
 });
