@@ -1,7 +1,8 @@
 // Перенос данных дашборда заявок в схему arizalar. Дашборд только читается: он продолжает работать, а копию можно снимать сколько угодно раз.
-//   ARIZALAR_SOURCE_URL=postgres://… npm run arizalar:copy -w server                 — проба: всё копируется, сверяется и отменяется
-//   ARIZALAR_SOURCE_URL=postgres://… npm run arizalar:copy -w server -- --apply      — записать
-//   … -- --apply --final                                                            — последняя копия: дальше основной портал, повторный запуск запрещён
+//   ARIZALAR_SOURCE_URL=postgres://… npm run arizalar:copy -w server                 — только показывает, сколько места на диске базы портала нужно
+//   … -- --free=4000                                                                — проба: всё копируется, сверяется и отменяется; 4000 — свободно МБ на диске
+//   … -- --free=4000 --apply                                                        — записать
+//   … -- --free=4000 --apply --final                                                       — последняя копия: дальше основной портал, повторный запуск запрещён
 // Копия заменяет прежнюю целиком и одной транзакцией; не сошлись числа — не меняется ничего.
 import pg from 'pg';
 import { config } from '../config.js';
@@ -49,6 +50,21 @@ const CHECKS: Record<string, string> = {
   'бренды': `SELECT name || '|' || active AS x FROM brands`,
 };
 
+/** Звонки — самая большая таблица, и меняется в ней только хвост: сравниваются с прежней копией, а не пишутся заново. */
+const BY_DIFF = 'calls';
+
+/** Свободное место на диске сервера Postgres из запроса не видно, а нехватка останавливает базу вместе с порталом. Поэтому место спрашивается у человека.
+ *  Запас: новые строки рядом со старыми, временная таблица и журнал базы — вместе до четырёх размеров источника. */
+export async function spaceNeeded(source: string): Promise<number> {
+  const c = new pg.Client({ connectionString: source, ssl: sslFor(source), options: '-c default_transaction_read_only=on' });
+  c.on('error', () => {});
+  await c.connect();
+  try {
+    const { rows } = await c.query(`SELECT COALESCE(sum(pg_total_relation_size(c.oid)),0)::text AS n FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relname = ANY($1)`, [[...TABLES.map((t) => t.name), ...BY_HAND]]);
+    return Math.ceil(Number(rows[0].n) * 4 / 1048576) + 256;
+  } finally { await c.end().catch(() => {}); }
+}
+
 export interface CopyResult { day: string | null; rows: Record<string, number>; missing: string[]; unmatched: { managers: string[]; users: string[] }; applied: boolean }
 export interface CopyOptions { source: string; target?: string; apply?: boolean; final?: boolean; /** источник старой версии: каких таблиц в нём может не быть */ allowMissing?: boolean; log?: (s: string) => void }
 
@@ -56,6 +72,7 @@ export async function copyFromDashboard({ source, target = config.databaseUrl, a
   if (final && !apply) throw new Error('--final работает только вместе с --apply');
   const pool = createArizaPool(target);
   const src = new pg.Client({ connectionString: source, ssl: sslFor(source), options: '-c default_transaction_read_only=on' });
+  src.on('error', () => {});   // о разрыве сообщит сам запрос
   await src.connect();
   const dst = await pool.connect();
   try {
@@ -101,7 +118,7 @@ export async function copyFromDashboard({ source, target = config.databaseUrl, a
       ids.user.set(String(u.id), r.rows[0].user_id);
     }
 
-    await dst.query(`TRUNCATE ${TABLES.map((t) => t.name).join(',')} RESTART IDENTITY`);
+    await dst.query(`TRUNCATE ${TABLES.filter((t) => t.name !== BY_DIFF).map((t) => t.name).join(',')} RESTART IDENTITY`);
     const rows: Record<string, number> = {};
     for (const t of TABLES) {
       if (missing.includes(t.name)) continue;
@@ -109,7 +126,9 @@ export async function copyFromDashboard({ source, target = config.databaseUrl, a
       const remap = t.cols.map((c) => (typeof c === 'string' ? null : ids[c[2]]));
       const type = new Map<string, string>((await dst.query(`SELECT attname AS c, format_type(atttypid,atttypmod) AS t FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0`, [t.name])).rows.map((r) => [r.c, r.t]));
       // значения идут текстом и приводятся к типу колонки: так одинаково точно переносятся даты, время, bytea и jsonb
-      const insert = `INSERT INTO ${t.name}(${to.join(',')}) SELECT ${to.map((c, i) => `x.c${i}::${type.get(c)}`).join(',')} FROM unnest(${to.map((_, i) => `$${i + 1}::text[]`).join(',')}) AS x(${to.map((_, i) => `c${i}`).join(',')})`;
+      const diff = t.name === BY_DIFF, into = diff ? 'pg_temp.fresh' : t.name;   // временная таблица не попадает в журнал базы
+      if (diff) await dst.query(`CREATE TEMP TABLE fresh (LIKE ${t.name} INCLUDING INDEXES) ON COMMIT DROP`);
+      const insert = `INSERT INTO ${into}(${to.join(',')}) SELECT ${to.map((c, i) => `x.c${i}::${type.get(c)}`).join(',')} FROM unnest(${to.map((_, i) => `$${i + 1}::text[]`).join(',')}) AS x(${to.map((_, i) => `c${i}`).join(',')})`;
       await src.query(`DECLARE cur NO SCROLL CURSOR FOR SELECT ${from.map((c, i) => `${c}::text AS c${i}`).join(',')} FROM public.${t.name}`);
       let n = 0;
       for (;;) {
@@ -124,7 +143,12 @@ export async function copyFromDashboard({ source, target = config.databaseUrl, a
         n += part.length;
       }
       await src.query('CLOSE cur');
-      const kept = Number((await dst.query(`SELECT count(*) AS n FROM ${t.name}`)).rows[0].n);
+      if (diff && apply) {   // проба до основной таблицы не доходит: строки уже проверены типами и ключом временной
+        await dst.query('ANALYZE pg_temp.fresh');
+        await dst.query(`DELETE FROM ${t.name} o WHERE NOT EXISTS (SELECT 1 FROM pg_temp.fresh f WHERE f.brand=o.brand AND f.uuid=o.uuid AND f IS NOT DISTINCT FROM o)`);
+        await dst.query(`INSERT INTO ${t.name}(${to.join(',')}) SELECT ${to.join(',')} FROM pg_temp.fresh ON CONFLICT DO NOTHING`);
+      }
+      const kept = Number((await dst.query(`SELECT count(*) AS n FROM ${diff && !apply ? into : t.name}`)).rows[0].n);
       if (kept !== n) throw new Error(`${t.name}: прочитано ${n}, записано ${kept}`);
       if (to.includes('id') && (await dst.query('SELECT pg_get_serial_sequence($1,$2) AS s', [t.name, 'id'])).rows[0].s)
         await dst.query(`SELECT setval(pg_get_serial_sequence('${t.name}','id'), GREATEST((SELECT max(id) FROM ${t.name}),1), (SELECT count(*)>0 FROM ${t.name}))`);
@@ -188,6 +212,12 @@ if (process.argv[1] && /arizalar[\\/]copy\.(ts|js)$/.test(process.argv[1])) {
     process.exit(r.failed.length ? 1 : 0);
   }
   if (!source) { console.error('Задайте ARIZALAR_SOURCE_URL — адрес базы дашборда (она только читается)'); process.exit(1); }
+  const need = await spaceNeeded(source).catch((e) => { console.error('База дашборда недоступна:', e.message); process.exit(1); });
+  const free = Number(process.argv.find((a) => a.startsWith('--free='))?.slice(7));
+  if (!(free >= need)) {
+    console.error(`Копии нужно около ${need} МБ свободного места на диске базы портала${free ? `, а указано ${free}` : ''}. Ничего не записано.\nПосмотрите свободное место (Railway → Postgres портала → Volume) и укажите его в мегабайтах: --free=…`);
+    process.exit(1);
+  }
   copyFromDashboard({ source, apply: has('--apply'), final: has('--final'), allowMissing: has('--allow-missing'), log })
     .then((r) => {
       console.log(`Данные на ${r.day ?? '—'}. ${r.applied ? 'Записано.' : 'Проба: ничего не записано, для записи добавьте --apply.'}`);
