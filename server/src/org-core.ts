@@ -1,5 +1,6 @@
 // Ядро структуры компании: дерево узлов (кэш), ветка руководителя, внешние подразделения, отпуска, переводы, увольнение.
 // Здесь нет маршрутов (их импортирует auth.ts), поэтому нет циклических зависимостей.
+import { closeArizaAccess } from './arizalar-access.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { q } from './db.js';
@@ -116,7 +117,7 @@ export const leaveSql = (userCol: string, dateExpr: string) =>
   `EXISTS(SELECT 1 FROM user_leaves lv WHERE lv.user_id=${userCol} AND ${dateExpr}::date BETWEEN lv.from_date AND lv.to_date)`;
 
 /** Увольнение: доступ закрыт, сессии завершены, фото (отметки прихода и профиля) удалены, руководство узлами снято. */
-export async function dismissCleanup(userId: number) {
+export async function dismissCleanup(userId: number, regionsTo: number | null = null) {
   await q('DELETE FROM sessions WHERE user_id=$1', [userId]);
   // повторное обучение уволенного закрывается без результата
   await q(`UPDATE retrainings SET status='no_result', closed_at=now(), result_note=CASE WHEN result_note='' THEN 'уволен' ELSE result_note END WHERE user_id=$1 AND status='active'`, [userId]);
@@ -130,6 +131,7 @@ export async function dismissCleanup(userId: number) {
   await q('UPDATE users SET manager_id=NULL WHERE manager_id=$1', [userId]);
   await q('UPDATE hire_vacancies SET owner_id=NULL WHERE owner_id=$1', [userId]);
   await q('DELETE FROM delegations WHERE from_user_id=$1 OR to_user_id=$1', [userId]);
+  await closeArizaAccess(userId, regionsTo);
   invalidateOrg();
   await membershipChanged(userId);
 }

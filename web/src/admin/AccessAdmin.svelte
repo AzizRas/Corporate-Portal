@@ -4,7 +4,7 @@
 
   // Какие разделы видит каждое подразделение. Помощник оператора, тренажёр и готовность к линии закрываются и на сервере; остальные скрываются в меню.
   const SEC: Record<string, string> = { home: 'Главная', news: 'Новости', path: 'Карьера', tasks: 'Входящие и задачи', growth: 'Рост', plan: 'Курсы и «Мой старт»', trainer: 'Тренажёр', ready: 'Интервью готовности', tests: 'Проверка знаний', library: 'Библиотека', kb: 'База знаний', assist: 'Помощник оператора', help: 'Помощь', chat: 'Чаты', team: 'Моя команда', structure: 'Люди и структура', schedule: 'График', pay: 'Зарплата и KPI' };
-  const PROF: Record<string, string> = { call: 'Колл-центр', service: 'Сервис-центр', warehouse: 'Склад', hr: 'HR', recruiter: 'Рекрутер', accounting: 'Бухгалтерия' };
+  const PROF: Record<string, string> = { call: 'Колл-центр', service: 'Сервис-центр', warehouse: 'Склад', hr: 'HR', recruiter: 'Рекрутер', accounting: 'Бухгалтерия', region: 'Рег. менеджер' };
   const LOCKED = ['library', 'tests'];
   let d: any = $state(null), matrix: Record<string, string[]> = $state({}), msg = $state(''), bad = $state(false), busy = $state(false);
 
@@ -24,7 +24,7 @@
   <section class="card stack">
     <div>
       <h3 class="card-title">Доступ к разделам по подразделениям</h3>
-      <p class="muted small">Профиль определяется ролью (бухгалтерия, HR, рекрутер), иначе подразделением сотрудника. Админ видит всё. Найм открыт ролям HR, рекрутер, супервайзер и руководитель отдела независимо от этой таблицы.</p>
+      <p class="muted small">Профиль определяется ролью (бухгалтерия, HR, рекрутер, региональный менеджер в заявках), иначе подразделением сотрудника. Админ видит всё. Найм открыт ролям HR, рекрутер, супервайзер и руководитель отдела независимо от этой таблицы.</p>
     </div>
     <div class="u-0ddf068">
       <table class="table">

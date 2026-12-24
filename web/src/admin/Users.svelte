@@ -14,6 +14,8 @@
   import Onboard from '../hire/Onboard.svelte';
   import PassportFields from '../components/PassportFields.svelte';
   import { passportError } from '../lib/passport';
+  import ArizaFields from './ArizaFields.svelte';
+  import { arizaError, withTakeover, type ArizaAccess } from '../lib/arizalar';
   const amAdmin = $derived(!!app.user?.roles.includes('admin'));
   const uz = $derived(app.lang === 'uz');
 
@@ -57,7 +59,17 @@
       passport = { number: '', pinfl: '', ...r.passport }; passportWas = JSON.stringify(passport);
     } catch { if (edit?.id === id) msg = t('Не удалось загрузить паспортные данные', 'Pasport maʼlumotlarini yuklab bo‘lmadi'); }
   }
-  function open(u: any | null, system = false) { passport = null; isNew = !u; svc = u ? !!u.is_system : system; edit = u ? { ...u, roles: [...u.roles], shift_start: u.shift_start?.slice(0, 5), shift_end: u.shift_end?.slice(0, 5) } : system ? { name: '', login: '', lang: 'ru', is_system: true, roles: [] } : blank(); msg = ''; tempPw = ''; if (u && !u.is_system) loadPassport(u.id); }
+  // доступ к заявкам — так же: отдельным запросом, сохраняется только если загружен и изменён
+  let ariza: ArizaAccess | null = $state(null), arizaWas = '';
+  let regionManagers: { id: number; name: string }[] = $state([]);
+  async function loadAriza(id: number) {
+    try {
+      const r = await api.get(`/api/admin/users/${id}/arizalar`);
+      if (edit?.id !== id) return;
+      ariza = r.access; arizaWas = JSON.stringify(ariza);
+    } catch { if (edit?.id === id) msg = t('Не удалось загрузить доступ к заявкам', 'Arizalarga kirish huquqini yuklab bo‘lmadi'); }
+  }
+  function open(u: any | null, system = false) { passport = null; ariza = null; isNew = !u; svc = u ? !!u.is_system : system; edit = u ? { ...u, roles: [...u.roles], shift_start: u.shift_start?.slice(0, 5), shift_end: u.shift_end?.slice(0, 5) } : system ? { name: '', login: '', lang: 'ru', is_system: true, roles: [] } : blank(); msg = ''; tempPw = ''; if (u && !u.is_system) { loadPassport(u.id); if (amAdmin && u.active) loadAriza(u.id); } }
   // служебная учётная запись — не сотрудник: только название, логин, язык и роли доступа; структуры, должности, смены и ролей сотрудника нет
   let svc = $state(false);   // фиксируется при открытии: галочка в карточке сотрудника не меняет форму на лету
   const SVC_ROLES = ['admin', 'editor', 'accountant', 'recruiter', 'hr'];
@@ -72,14 +84,14 @@
   const names = $derived(countNames(users.filter((u) => u.active)));
   const posIndex = $derived(positionIndex(names, positions));
   let action: null | 'transfer' | 'staff' | 'dismiss' | 'restore' = $state(null), af: any = $state({}), busy = $state(false);
-  function act(a: typeof action) { action = a; af = {}; msg = ''; }
+  function act(a: typeof action) { action = a; af = {}; msg = ''; if (a === 'dismiss' && edit?.arizalar?.regions.length) api.get('/api/admin/arizalar/options').then((r) => (regionManagers = r.managers)).catch(() => {}); }
   async function runAct() {
     busy = true; msg = '';
     const id = edit.id;
     try {
       if (action === 'transfer') await api.post(`/api/org/users/${id}/transfer`, { node_id: Number(af.node), date: af.date || undefined });
       if (action === 'staff') await api.post(`/api/org/users/${id}/to-staff`);
-      if (action === 'dismiss') await api.post(`/api/org/users/${id}/dismiss`, { reason: af.reason, date: af.date || undefined, exit: { q1: af.q1, q2: af.q2, q3: af.q3, q4: af.q4 } });
+      if (action === 'dismiss') await api.post(`/api/org/users/${id}/dismiss`, { reason: af.reason, date: af.date || undefined, regions_to: af.regions_to || undefined, exit: { q1: af.q1, q2: af.q2, q3: af.q3, q4: af.q4 } });
       if (action === 'restore') tempPw = (await api.post(`/api/org/users/${id}/restore`)).password;
       action = null;
       await load();
@@ -109,10 +121,11 @@
       else {
         // паспорт первым: при ошибке в нём карточка остаётся открытой и ничего не сохранено наполовину
         if (!svc && passport && JSON.stringify(passport) !== passportWas) { await api.put(`/api/admin/users/${edit.id}/passport`, passport); passportWas = JSON.stringify(passport); }
+        if (!svc && ariza && JSON.stringify(ariza) !== arizaWas) { const a = ariza; await withTakeover(uz, (takeover) => api.put(`/api/admin/users/${edit.id}/arizalar`, { ...a, takeover })); arizaWas = JSON.stringify(a); }
         await api.patch(`/api/admin/users/${edit.id}`, body); edit = null;
       }
       await load();
-    } catch (e) { msg = e instanceof ApiError ? passportError(e.code, uz) ?? saveError(e.code) : t('Ошибка', 'Xatolik'); }
+    } catch (e) { msg = e instanceof ApiError ? passportError(e.code, uz) ?? arizaError(e.code, uz) ?? saveError(e.code) : t('Ошибка', 'Xatolik'); }
   }
   // удалить насовсем можно только уволенного или служебную запись, и только введя имя руками (сервер проверяет то же самое)
   function askDelete(u: any) { edit = null; deleteTarget = u; confirmName = ''; delError = ''; }
@@ -247,6 +260,7 @@
             <b>{t('Уволить', 'Bo‘shatish')}: {edit.name}</b>
             <label class="f">{wt('o_reason')}<textarea bind:value={af.reason} maxlength="300" rows="2"></textarea></label>
             <label class="f">{t('Дата (пусто — сегодня)', 'Sana (bo‘sh — bugun)')}<input type="date" bind:value={af.date} /></label>
+            {#if edit.arizalar?.regions.length}<label class="f">{t('Кому передать регионы', 'Hududlar kimga o‘tadi')}: {edit.arizalar.regions.join(', ')}<select bind:value={af.regions_to}><option value={undefined}>{t('Пока никому', 'Hozircha hech kimga')}</option>{#each regionManagers.filter((m) => m.id !== edit.id) as m (m.id)}<option value={m.id}>{m.name}</option>{/each}</select></label>{/if}
             <details class="o-exit"><summary>{wt('o_exit_t')}</summary><p class="muted xs">{wt('o_exit_hint')}</p>
               {#each ['q1', 'q2', 'q3', 'q4'] as k}<label class="f">{wt(`o_exit_${k}`)}<textarea bind:value={af[k]} maxlength="1000" rows="2"></textarea></label>{/each}</details>
             <p class="muted xs">{wt('o_dismiss_warn')}</p>
@@ -257,6 +271,11 @@
           <div class="row"><span class="sp"></span><button class="btn" disabled={busy} onclick={() => (action = null)}>{t('Отмена', 'Bekor qilish')}</button>
             <button class="btn {action === 'dismiss' ? 'danger' : 'grad'}" disabled={busy || (action === 'transfer' && !af.node) || (action === 'dismiss' && !af.reason?.trim())} onclick={runAct}>{t('Подтвердить', 'Tasdiqlash')}</button></div>
         </div>
+      {/if}
+
+      {#if ariza}
+        <h3 class="uc-h">{t('Заявки', 'Arizalar')}</h3>
+        <div class="stack"><ArizaFields bind:a={ariza} code={edit.position_code} userId={edit.id} /></div>
       {/if}
 
       <h3 class="uc-h">{t('Доступ', 'Kirish')}</h3>

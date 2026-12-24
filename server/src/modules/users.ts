@@ -70,6 +70,7 @@ export async function usersRoutes(app: FastifyInstance) {
               u.hired_at,u.shift_start,u.shift_end,u.phone,u.locked_until,u.avatar_v,u.days_off,to_char(u.birthday,'YYYY-MM-DD') AS birthday,u.dismissed_at,u.dismiss_reason,
               COALESCE((SELECT array_agg(role) FROM user_roles WHERE user_id=u.id),'{}') AS roles,
               (SELECT json_build_object('ends_on',to_char(p.ends_on,'YYYY-MM-DD'),'status',p.status) FROM probations p WHERE p.user_id=u.id) AS probation,
+              (SELECT json_build_object('role',a.role,'regions',ARRAY(SELECT name FROM arizalar.regions r WHERE r.user_id=u.id ORDER BY r.id)) FROM arizalar.access a WHERE a.user_id=u.id) AS arizalar,
               (SELECT m.name FROM active_internships ai JOIN enrollments e ON e.id=ai.id JOIN users m ON m.id=e.mentor_id WHERE ai.user_id=u.id LIMIT 1) AS mentor_name
          FROM users u ORDER BY u.name`,
     );
