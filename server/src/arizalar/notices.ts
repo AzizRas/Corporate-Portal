@@ -8,7 +8,7 @@ import { arizaPool } from './pool.js';
 
 export type Text = (t: (ru: string, uz: string) => string) => { title: string; body: string };
 /** Событие без содержимого: вкладка сама перечитает то, что человеку доступно. */
-export interface ArizaEvent { kind: 'eta' | 'akt'; manager: number | null; to: number[] }
+export interface ArizaEvent { kind: 'eta' | 'akt' | 'data'; manager: number | null; to: number[] }
 export const ETA_URL = '/#/ariza/eta', AKT_URL = '/#/ariza/akt';
 
 export async function regionManagers(regionIds: number[]): Promise<{ regionId: number; userId: number }[]> {

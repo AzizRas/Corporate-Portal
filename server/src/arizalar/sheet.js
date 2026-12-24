@@ -13,13 +13,13 @@ function unzip(buf, wanted) {
       filter: (f) => {
         if (!wanted.test(f.name)) return false;
         size += f.originalSize;
-        if (size > LIMIT) throw new UserError('Fayl juda katta');
+        if (size > LIMIT) throw new UserError('Fayl juda katta', 'Файл слишком большой');
         return true;
       },
     });
   } catch (e) {
     if (e instanceof UserError) throw e;
-    throw new UserError('Faylni ochib bo‘lmadi. .ods yoki .xlsx fayl yuklang');
+    throw new UserError('Faylni ochib bo‘lmadi. .ods yoki .xlsx fayl yuklang', 'Файл не открывается. Загрузите .ods или .xlsx');
   }
 }
 
@@ -34,7 +34,7 @@ function xml(bytes, { open, close, text }) {
     p.write(strFromU8(bytes)).close();
   } catch (e) {
     if (e instanceof UserError) throw e;
-    throw new UserError('Fayl buzilgan');
+    throw new UserError('Fayl buzilgan', 'Файл повреждён');
   }
 }
 
@@ -114,7 +114,7 @@ export function readSheet(buf) {
   const files = unzip(buf, /^(content\.xml|xl\/sharedStrings\.xml|xl\/worksheets\/[^/]+\.xml)$/);
   if (files['content.xml']) return ods(files['content.xml']);
   if (Object.keys(files).some((n) => n.startsWith('xl/worksheets/'))) return xlsx(files);
-  throw new UserError('Faylni ochib bo‘lmadi. .ods yoki .xlsx fayl yuklang');
+  throw new UserError('Faylni ochib bo‘lmadi. .ods yoki .xlsx fayl yuklang', 'Файл не открывается. Загрузите .ods или .xlsx');
 }
 
 /** DCRM'dagi xodim nomi: ichiga yozilgan telefon olib tashlanadi, «Оператор 5 - operator Ism» → «Оператор 5 · Ism». */
@@ -140,8 +140,8 @@ export function readRequests(buf) {
   const find = (ru, uzbek) => { const i = names.indexOf(ru); return i >= 0 ? i : names.indexOf(uzbek); };
   const col = Object.fromEntries(Object.entries(need).map(([k, n]) => [k, find(n.toLowerCase(), uz[k])]));
   const missing = Object.keys(need).filter((k) => col[k] < 0).map((k) => need[k]);
-  if (missing.length) throw new UserError(`Faylda ustun yetishmayapti: ${missing.join(', ')}`);
-  if (!rows.length) throw new UserError('Faylda ariza yo‘q');
+  if (missing.length) throw new UserError(`Faylda ustun yetishmayapti: ${missing.join(', ')}`, `В файле не хватает столбцов: ${missing.join(', ')}`);
+  if (!rows.length) throw new UserError('Faylda ariza yo‘q', 'В файле нет заявок');
 
   // operator, yopilgan sana va telefon ustunlari ixtiyoriy
   const phone = find('номер телефона клиента', 'mijoz telefon raqami');
@@ -149,7 +149,7 @@ export function readRequests(buf) {
   const creator = find('создатель', 'yaratgan');
   // texnika turi («Товар»), model va tavsif («Подробности») ustunlari ixtiyoriy
   const extra = { product: find('товар', 'mahsulot'), model: find('модель', 'model'), description: find('подробности', 'batafsil') };
-  return checkRequests(rows.map((r) => ({ ...Object.fromEntries(Object.keys(need).map((k) => [k, r[col[k]]])), creator: r[creator], closed: r[closed], phone: r[phone], ...Object.fromEntries(Object.entries(extra).map(([k, i]) => [k, r[i]])) })), (n) => `${n + 2}-qator`);
+  return checkRequests(rows.map((r) => ({ ...Object.fromEntries(Object.keys(need).map((k) => [k, r[col[k]]])), creator: r[creator], closed: r[closed], phone: r[phone], ...Object.fromEntries(Object.entries(extra).map(([k, i]) => [k, r[i]])) })), (n) => [`${n + 2}-qator`, `Строка ${n + 2}`]);
 }
 
 /** Fayldan ham, DCRM API'dan ham kelgan arizalar shu yerda tekshiriladi. */
@@ -159,7 +159,7 @@ export function checkRequests(items, where) {
   let repeated = 0;
   for (const [n, r] of items.entries()) {
     const get = (k) => String(r[k] ?? '').replace(/\s+/g, ' ').trim();
-    const bad = (what) => new UserError(`${where(n)}: ${what} noto‘g‘ri`);
+    const bad = (what) => { const [uz, ru] = where(n); return new UserError(`${uz}: ${what} noto‘g‘ri`, `${ru}: неверно указано «${what}»`); };
     const id = get('id').replace(/\.0+$/, '');
     if (!/^\d{1,15}$/.test(id)) throw bad('ID');
     const req = { id, kind: get('kind'), status: get('status'), filial: get('filial'), brand: get('brand'), creator: cleanName(String(r.creator ?? '')) };
