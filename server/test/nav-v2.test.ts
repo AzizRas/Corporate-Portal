@@ -53,8 +53,8 @@ const navSrc = web('lib/nav.ts');
 const registry = [...navSrc.matchAll(/\{ id: '(\w+)', hub: '(\w+)', href: '([^']+)', icon: '([\w-]+)', label: \(\) => wt\('(\w+)'\)/g)].map((m) => ({ id: m[1], hub: m[2], href: m[3], icon: m[4], key: m[5] }));
 
 /* ================= A1. Реестр пунктов и разделы ================= */
-test('A1 «Реестр»: 7 разделов в фиксированном порядке, 7 групп «Управления», три утилиты; навигационных групп старого меню нет нигде', () => {
-  assert.deepEqual(nav.HUBS.map((h: any) => h.id), ['home', 'chat', 'team', 'work', 'learn', 'grow', 'company']);
+test('A1 «Реестр»: 8 разделов в фиксированном порядке, 7 групп «Управления», три утилиты; навигационных групп старого меню нет нигде', () => {
+  assert.deepEqual(nav.HUBS.map((h: any) => h.id), ['home', 'chat', 'ariza', 'team', 'work', 'learn', 'grow', 'company']);
   assert.deepEqual(nav.ADMIN_HUBS.map((h: any) => h.id), ['m_staff', 'm_hire', 'm_talent', 'm_learn', 'm_content', 'm_pay', 'm_system']);
   assert.deepEqual(nav.UTIL, ['profile', 'settings', 'help']);
   assert.deepEqual(nav.HUBS.find((h: any) => h.id === 'learn').items, ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school', 'dept_courses']);
@@ -630,6 +630,7 @@ test('A6 «Segmented»: пара «выбранный вариант» прох�
 /* ================= A7. «Управление»: вкладки по группам ================= */
 /** Подписи вкладок режима «Управление» по таблице ТЗ №4 §3.5: id → [ru, uz] */
 const ADMIN_LABELS: Record<string, [string, string]> = {
+  a_ariza: ['Люди из дашборда заявок', 'Arizalar dashboardidagi odamlar'],
   a_users: ['Учёт сотрудников', 'Xodimlar hisobi'], a_org: ['Структура', 'Tuzilma'], a_onboarding: ['Адаптация', 'Moslashuv'], a_leaves: ['Отпуска и календарь', 'Ta’tillar va kalendar'],
   a_attendance: ['Учёт прихода', 'Kelish hisobi'], a_offboarding: ['Увольнения', 'Ishdan bo‘shash'], a_analytics: ['Аналитика', 'Tahlil'],
   h_vac: ['Вакансии', 'Vakansiyalar'], h_people: ['Кандидаты', 'Nomzodlar'], h_req: ['Заявки на подбор', 'Xodim so‘rovlari'], h_cal: ['Собеседования', 'Suhbatlar'],
@@ -659,7 +660,7 @@ test('A7 «Управление»: у Admin.svelte нет своих вклад�
   const w = web('lib/w18n.ts'), at = w.indexOf('const uz'), ru = w.slice(0, at), uz = w.slice(at);
   const val = (blk: string, key: string) => new RegExp(`\\b${key}: '([^']*)'`).exec(blk)?.[1];
   const all = nav.ADMIN_HUBS.flatMap((h: any) => h.items);
-  assert.equal(all.length, 33); assert.deepEqual([...all].sort(), Object.keys(ADMIN_LABELS).sort(), 'таблица ТЗ и реестр описывают одни и те же пункты');
+  assert.equal(all.length, 34); assert.deepEqual([...all].sort(), Object.keys(ADMIN_LABELS).sort(), 'таблица ТЗ и реестр описывают одни и те же пункты');
   for (const [id, [r, u]] of Object.entries(ADMIN_LABELS)) { assert.equal(val(ru, 'ai_' + id), r, `ai_${id} ru`); assert.equal(val(uz, 'ai_' + id), u, `ai_${id} uz`); }
   for (const [id, [r, u]] of Object.entries(GROUP_LABELS)) { assert.equal(val(ru, id), r, `${id} ru`); assert.equal(val(uz, id), u, `${id} uz`); }
   // пункт реестра берёт подпись из словаря по ключу ai_<id>
@@ -907,7 +908,7 @@ test('G1 «Телефон»: оболочка строит панель из mob
   const want: Record<string, [string, string]> = {
     mt_home: ['Главная', 'Bosh sahifa'], mt_chat: ['Чаты', 'Chatlar'], mt_schedule: ['График', 'Jadval'], mt_learn: ['Обучение', 'O‘qish'], mt_start: ['Мой старт', 'Moslashuv'],
     mt_team: ['Команда', 'Jamoa'], mt_inbox: ['Входящие', 'Kiruvchi'], mt_people: ['Люди', 'Xodimlar'], mt_manage: ['Управление', 'Boshqaruv'], mt_news: ['Новости', 'Yangiliklar'],
-    mt_kb: ['База знаний', 'Bilimlar bazasi'], mt_help: ['Помощь', 'Yordam'], mt_more: ['Ещё', 'Yana'],
+    mt_kb: ['База знаний', 'Bilimlar bazasi'], mt_help: ['Помощь', 'Yordam'], mt_more: ['Ещё', 'Yana'], mt_ariza: ['Заявки', 'Arizalar'],
   };
   for (const [k, [r, u]] of Object.entries(want)) { assert.equal(d.ru[k], r, `${k} ru`); assert.equal(d.uz[k], u, `${k} uz`); }
   for (const tab of [...Object.keys(nav.TAB_ITEMS), 'more']) assert.ok(`mt_${tab}` in want, `для вкладки ${tab} нет подписи`);
@@ -976,7 +977,7 @@ test('E1 «Словари»: у каждого раздела, вкладки, �
   for (const u of nav.UTIL) keys.push(`i2_${u}`);
   for (const t of [...Object.keys(nav.TAB_ITEMS), 'more']) keys.push(`mt_${t}`);
   keys.push('am_enter', 'am_back', 'ut_profile_settings', 'ut_help', 'ut_logout', 'na_title', 'na_text', 'na_home', 'no_node');
-  assert.equal(keys.length, 110, 'разделы (7 × 2) + вкладки (31) + группы «Управления» (7) + их вкладки (33) + утилиты (3) + панель телефона (13) + 9 общих ключей');
+  assert.equal(keys.length, 117, 'разделы (8 × 2) + вкладки (34) + группы «Управления» (7) + их вкладки (34) + утилиты (3) + панель телефона (14) + 9 общих ключей');
   assert.deepEqual(keys.filter((k) => !d.ru[k] || !d.uz[k]), [], 'нет ключа в блоке ru или uz');
   assert.deepEqual(keys.filter((k) => /[А-Яа-яЁё]/.test(d.uz[k])), [], 'узбекский — латиница, без кириллицы');
   assert.deepEqual(keys.filter((k) => /[A-Za-z]/.test(d.ru[k].replace(/KPI|9-box|Jev|HR/g, ''))), [], 'русские подписи без латиницы (кроме KPI, 9-box, Jev, HR)');
@@ -1000,7 +1001,7 @@ test('E1 «Словари»: у каждого раздела, вкладки, �
 test('E1 «Словари»: запрещённые слова не называют ни раздел, ни вкладку, ни группу, ни вкладку нижней панели; «O‘qitish» нигде в словарях меню', () => {
   const src = web('lib/w18n.ts'), d = dictOf(src);
   const family = (blk: Record<string, string>) => Object.keys(blk).filter(menuKey);
-  assert.equal(family(d.ru).length, 101, 'n2_ 7 + hs_ 7 + i2_ 34 + ai_ 33 + m_ 7 + mt_ 13'); assert.equal(family(d.uz).length, 101);
+  assert.equal(family(d.ru).length, 108, 'n2_ 8 + hs_ 8 + i2_ 37 + ai_ 34 + m_ 7 + mt_ 14'); assert.equal(family(d.uz).length, 108);
   assert.deepEqual(family(d.ru).filter((k) => RETIRED_RU.includes(d.ru[k])), [], 'ru: старое название среди подписей меню');
   assert.deepEqual(family(d.uz).filter((k) => RETIRED_UZ.includes(d.uz[k])), [], 'uz: старое название среди подписей меню');
   assert.deepEqual(family(d.ru).filter((k) => /ЧАВО|Админк|ИИ-наставник|Очередь вопросов|Помощник руководителя|Развити|Сводк/.test(d.ru[k])), [], 'ru: старое название внутри подписи');
@@ -1432,7 +1433,7 @@ test('региональный менеджер (роль в заявках): б
   const { DEFAULT_MATRIX } = await import('../src/access.js');
   const can = (x: string) => (DEFAULT_MATRIX.region as string[]).includes(x);
   const rm = (o: object = {}) => visibleIds({ ...user(['employee']), arizalar_role: 'manager', ...o } as U, can).sort();
-  const base = ['chat', 'help', 'inbox', 'kb', 'library', 'news', 'pay', 'people', 'profile', 'requests', 'schedule', 'settings', 'surveys', 'tests', 'today'];
+  const base = ['chat', 'help', 'inbox', 'kb', 'library', 'news', 'pay', 'people', 'profile', 'requests', 'schedule', 'settings', 'surveys', 'tests', 'today', 'z_akt', 'z_eta', 'z_list'];
   assert.deepEqual(rm(), base);
   assert.deepEqual(rm({ in_review: true }), [...base, 'reviews'].sort());
   assert.ok(rm({ team_nodes: 1 }).includes('team'));

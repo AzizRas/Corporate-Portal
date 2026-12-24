@@ -21,6 +21,7 @@ import { lintKb, reindexStale } from './kb-rag.js';
 import { getSetting } from './settings.js';
 import { recomputeHireDue } from './hire-flow.js';
 import { hireSlaDigest } from './modules/hire-workflow.js';
+import { remind as arizaReminders } from './arizalar/notices.js';
 
 async function main() {
   if (config.isProd && !(process.env.DATABASE_URL || process.env.POSTGRES_URL)) {
@@ -46,6 +47,8 @@ async function main() {
   // просроченные этапы найма (раз в сутки — повтор ничего не делает) и напоминания об испытательном сроке
   every('interview_reminders', 60_000, () => interviewReminders().then(log('suhbat eslatmalari')), 5_000);
   // «База кандидатов»: the trash keeps a candidate 30 days, then they go for good
+  // заявки: менеджеру — о запросах срока без ответа и об обещанном на сегодня
+  every('ariza_reminders', 30_000, () => arizaReminders(), 25_000);
   every('hire_trash', 3600_000, () => purgeApplicantTrash().then(log('удалено из корзины кандидатов')), 40_000);
   // утром: HR — просроченные шаги подбора, руководителю — ждущие решения, администратору — ждущие оформления
   every('hire_sla', 900_000, () => hireSlaDigest().then(log('напоминаний о сроках подбора')), 35_000);

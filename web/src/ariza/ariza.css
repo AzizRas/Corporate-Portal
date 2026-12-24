@@ -1,0 +1,33 @@
+/* «Заявки клиентов»: общие мелочи трёх страниц, только токены Qadam */
+.az-bar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.az-bar input[type='search'] { flex: 1 1 200px; max-width: 320px; }
+.az-bar select { width: auto; max-width: 220px; }
+.az-count { font-size: var(--fs-4); font-weight: 600; margin-right: var(--sp-2); }
+.az-end { margin-left: auto; }
+.az-pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: var(--fs-1); font-weight: 700; background: var(--chip); color: var(--text); white-space: nowrap; }
+.az-pill.bad { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.az-pill.warn { color: var(--warning); background: color-mix(in srgb, var(--warning) 14%, transparent); }
+.az-pill.good { color: var(--success); background: color-mix(in srgb, var(--success) 14%, transparent); }
+.az-id { font-weight: 700; font-variant-numeric: tabular-nums; }
+.az-sub { display: block; color: var(--text-muted); font-size: var(--fs-1); }
+.az-table td { overflow-wrap: anywhere; }
+.az-table .btn { white-space: nowrap; }
+.az-shots { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.az-shot { position: relative; width: 64px; height: 64px; }
+.az-shot img { width: 100%; height: 100%; object-fit: cover; border-radius: var(--r-2); border: 1px solid var(--border); display: block; }
+.az-shot button { position: absolute; top: -8px; right: -8px; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--border); background: var(--card); color: var(--danger); cursor: pointer; line-height: 1; }
+.az-part { border: 1px solid var(--border); border-radius: var(--r-3); padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+.az-part.locked { background: var(--surface-2); }
+.az-fields { display: grid; grid-template-columns: 1fr 110px; gap: var(--sp-3); }
+.az-fields .wide { grid-column: 1 / -1; }
+.az-quote { margin: 0; padding: var(--sp-2) var(--sp-3); border-left: 3px solid var(--border); overflow-wrap: anywhere; }
+.az-quote.new { border-left-color: var(--accent); }
+.az-card.unread { border-color: var(--accent); }
+.az-line { display: flex; gap: var(--sp-2); }
+.az-line input { flex: 1; min-width: 0; }
+@media (max-width: 700px) {
+  .az-bar input[type='search'] { max-width: none; flex-basis: 100%; }
+  .az-bar select { flex: 1; max-width: none; }
+  .az-end { margin-left: 0; }
+  .az-line { flex-wrap: wrap; }
+}

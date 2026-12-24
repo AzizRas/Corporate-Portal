@@ -1,0 +1,39 @@
+// Общее для страниц «Заявки клиентов»: слова, ошибки, подписи статусов, сжатие фото.
+import { api, ApiError } from '../lib/api';
+import { app } from '../lib/state.svelte';
+
+export const t = (ru: string, uz: string) => (app.lang === 'uz' ? uz : ru);
+export const role = () => app.user?.arizalar_role ?? '';
+export const isManager = () => role() === 'manager';
+export const canAsk = () => ['admin', 'senior', 'supervisor', 'operator'].includes(role());
+
+export interface ArizaState { role: string; readOnly: boolean; phone: boolean; day: string | null; today: string; regions: number | null }
+export const st = $state({ cur: null as ArizaState | null });
+export const loadState = async () => { st.cur = await api.get<ArizaState>('/api/ariza/state'); };
+
+export const errText = (e: unknown): string => (e instanceof ApiError
+  ? e.body?.message ?? (e.code === 'ariza_read_only' ? t('Пока изменения вносятся в дашборде заявок', 'Hozircha o‘zgarishlar arizalar dashboardida kiritiladi') : t('Не получилось. Попробуйте ещё раз.', 'Bajarib bo‘lmadi. Qayta urinib ko‘ring.'))
+  : t('Нет связи с сервером', 'Server bilan aloqa yo‘q'));
+
+export const dmy = (d: string) => d.split('-').reverse().join('.');
+export const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+export const regionName = (r: { region_id?: number; regionId?: number | null; region: string }) => ((r.region_id ?? r.regionId) ? r.region : t('Без региона', 'Hududsiz'));
+export const photoUrl = (file: string) => `/api/ariza/foto/${file}`;
+
+export const CHOICES = ['notfound', 'cancelled'];
+export const partStatus = (s: string) => ({ asked: t('Запрошена', 'So‘ralgan'), notfound: t('Не найдена', 'Topilmadi'), ordered: t('Заказана', 'Buyurtma berilgan'), arrived: t('Пришла', 'Keldi'), given: t('Передана мастеру', 'Ustaga berilgan'), cancelled: t('Отмена', 'Bekor') } as Record<string, string>)[s] ?? s;
+export const aktStatus = (s: string) => ({ accepted: t('Принято', 'Qabul qilindi'), ready: t('Готово', 'Tayyor'), cancelled: t('Отменено', 'Bekor qilindi') } as Record<string, string>)[s] ?? s;
+export const partTitle = (i: { kind: string; name: string; qty: number }) => (i.kind === 'firmware' ? t('Прошивка', 'Proshivka') : `${i.name} × ${i.qty}`);
+export const CATS = ['urgent', 'repeat', 'overdue', 'info', 'other'];
+export const catName = (c: string) => ({ urgent: t('Срочно', 'Juda zarur'), repeat: t('Клиент спрашивает снова', 'Mijoz qayta so‘radi'), overdue: t('Срок прошёл', 'Muddat o‘tdi'), info: t('Просто уточнить', 'Shunchaki aniqlashtirish'), other: t('Другое', 'Boshqa') } as Record<string, string>)[c] ?? c;
+export const roleShort = (r: string | null) => ({ admin: t('администратор', 'admin'), senior: t('старший рег. менеджер', 'katta region menejer'), supervisor: t('супервайзер', 'supervayzer'), operator: t('оператор', 'operator'), manager: t('рег. менеджер', 'region menejer') } as Record<string, string>)[r ?? ''] ?? '';
+
+/** Фото уменьшается в браузере (длинная сторона 1600 px, JPEG): 5 МБ с телефона становятся ~300 КБ, координаты съёмки пропадают. */
+export async function toJpeg(file: Blob): Promise<Blob> {
+  const img = await createImageBitmap(file).catch(() => { throw new Error(t('Этот файл не открывается как фото', 'Bu faylni rasm sifatida ochib bo‘lmadi')); });
+  const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+  const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * k), height: Math.round(img.height * k) }), x = c.getContext('2d')!;
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+  for (const quality of [0.8, 0.65, 0.5]) { const b = await new Promise<Blob | null>((done) => c.toBlob(done, 'image/jpeg', quality)); if (b && b.size <= 1.4 * 1024 * 1024) return b; }
+  throw new Error(t('Фото слишком большое', 'Rasm juda katta'));
+}

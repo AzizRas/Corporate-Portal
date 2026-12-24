@@ -4,7 +4,7 @@ import { app } from './state.svelte';
 import { st } from './s18n';
 import { live, onLive, startLive } from './live.svelte';
 
-export const notif = $state({ prefs: null as null | { quiet_from: string | null; quiet_to: string | null }, chat: {} as Record<string, { n: number; mentions: number; muted?: boolean; marked?: boolean }>, chat_total: 0, inbox_todo: 0, items: [] as any[], unread: 0, toasts: [] as { id: number; title: string; body: string; link: string | null }[] });
+export const notif = $state({ prefs: null as null | { quiet_from: string | null; quiet_to: string | null }, chat: {} as Record<string, { n: number; mentions: number; muted?: boolean; marked?: boolean }>, chat_total: 0, inbox_todo: 0, ariza: { eta: 0, akt: 0 }, items: [] as any[], unread: 0, toasts: [] as { id: number; title: string; body: string; link: string | null }[] });
 let seen = 0, started = false, timer: ReturnType<typeof setInterval> | undefined, baseTitle = document.title;
 
 // тихие часы: без всплывающих и браузерных уведомлений (счётчики остаются)
@@ -46,10 +46,17 @@ async function tick() {
 let soon: ReturnType<typeof setTimeout> | undefined;
 function tickSoon(ms = 350) { clearTimeout(soon); soon = setTimeout(() => { void tick(); }, ms); }
 const meId = () => app.user?.id;
+/** Счётчики «Заявок клиентов»: только у тех, у кого есть роль в заявках. */
+export async function refreshAriza() {
+  if (!app.user?.arizalar_role || app.user.arizalar_role === 'brand') return;
+  try { notif.ariza = await api.get('/api/ariza/count'); } catch { /* временно нет связи */ }
+}
 export function startNotify() {
   if (timer) return;
   startLive();
   tick();
+  void refreshAriza();
+  onLive('ariza', () => { void refreshAriza(); });
   onLive('notify', () => tickSoon(0));
   onLive('chat', (ev) => {
     if (ev.type === 'resync') { tickSoon(0); return; }

@@ -75,3 +75,29 @@ export async function closeArizaAccess(userId: number, regionsTo: number | null 
   await q('UPDATE arizalar.regions SET user_id=$2 WHERE user_id=$1', [userId, regionsTo]);
   await q('DELETE FROM arizalar.access WHERE user_id=$1', [userId]);
 }
+
+/* ---------- Чаты заявок ----------
+ * Состав не хранится: он вычисляется из ролей и регионов, поэтому передача региона сама меняет участников.
+ * rm:all — региональные менеджеры и старший; reg:<id> — менеджер региона, старший, супервайзеры и операторы (вопрос клиента приносят они). */
+export const RM_CHAT = 'rm:all';
+export interface ArizaChat { id: string; name_ru: string; name_uz: string; /** свой чат — всегда в списке; остальные появляются с первым сообщением */ own: boolean }
+
+export async function arizaChatsOf(userId: number, portalAdmin: boolean): Promise<ArizaChat[]> {
+  const role = (await q('SELECT role FROM arizalar.access WHERE user_id=$1', [userId])).rows[0]?.role as ArizaRole | undefined;
+  const boss = portalAdmin || role === 'admin' || role === 'senior', everywhere = boss || role === 'supervisor' || role === 'operator';
+  if (!everywhere && role !== 'manager') return [];
+  const rows = (await q(`SELECT id,name,COALESCE(user_id=$1,false) AS own FROM arizalar.regions WHERE active AND ($2 OR user_id=$1) ORDER BY id`, [userId, everywhere])).rows;
+  return [
+    ...(boss || role === 'manager' ? [{ id: RM_CHAT, name_ru: 'Региональные менеджеры', name_uz: 'Hududiy menejerlar', own: role === 'manager' || role === 'senior' }] : []),
+    ...rows.map((r) => ({ id: `reg:${r.id}`, name_ru: r.name, name_uz: r.name, own: role === 'manager' && r.own })),
+  ];
+}
+
+/** Участники чата заявок. Администратор портала сюда не входит: он может читать, но в составе не числится. */
+export async function arizaChatMembers(ch: string): Promise<{ id: number; own: boolean }[]> {
+  const region = ch === RM_CHAT ? null : Number(ch.slice(4));
+  return (await q(
+    `SELECT u.id, (a.role='manager') AS own FROM arizalar.access a JOIN users u ON u.id=a.user_id AND u.active
+      WHERE a.role IN ('admin','senior') OR ($1::int IS NOT NULL AND a.role IN ('supervisor','operator'))
+         OR (a.role='manager' AND ($1::int IS NULL OR EXISTS (SELECT 1 FROM arizalar.regions r WHERE r.id=$1 AND r.user_id=u.id)))`, [region])).rows;
+}

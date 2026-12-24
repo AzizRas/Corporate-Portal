@@ -6,6 +6,7 @@ import { hasRole, isLead, requireAuth } from '../auth.js';
 import { channelsFor, chatAccess } from '../chat-core.js';
 import { hireBus, liveBus } from '../live.js';
 import { chatBus } from './chat.js';
+import type { ArizaEvent } from '../arizalar/notices.js';
 
 export async function liveRoutes(app: FastifyInstance) {
   app.get('/api/live', { preHandler: requireAuth }, async (req, reply) => {
@@ -38,14 +39,17 @@ export async function liveRoutes(app: FastifyInstance) {
     let ht: ReturnType<typeof setTimeout> | undefined;
     const onHire = () => { if (!hireOk || ht) return; ht = setTimeout(() => { ht = undefined; send({ scope: 'hire' }); }, 150); };
     chatBus.on('chat:*', onChat); chatBus.on('change', onChange); chatBus.on('replies', onReplies);
-    liveBus.on('notify', onNotify); hireBus.on('change', onHire);
+    // заявки: только признак «изменилось» — тем, кто эти данные видит; сами данные вкладка запрашивает с проверкой прав
+    const ar = u.arizalar_role, wide = { eta: ['admin', 'senior', 'supervisor', 'operator'], akt: ['admin', 'senior', 'brand'] };
+    const onAriza = (ev: ArizaEvent) => { if (ar && (wide[ev.kind].includes(ar) || ev.manager === u.id || ev.to.includes(u.id))) send({ scope: 'ariza', type: ev.kind }); };
+    liveBus.on('notify', onNotify); liveBus.on('ariza', onAriza); hireBus.on('change', onHire);
     // состав чатов меняется (исключили, вышел) — кэш доступа освежаем раз в минуту
     const refresh = setInterval(() => { void channelsFor(u).then((l) => { allowed = new Set(l.map((c) => c.id)); denied.clear(); }).catch(() => {}); }, 60_000);
     const beat = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 25_000);
     res.on('close', () => {
       clearInterval(refresh); clearInterval(beat); clearTimeout(ht);
       chatBus.off('chat:*', onChat); chatBus.off('change', onChange); chatBus.off('replies', onReplies);
-      liveBus.off('notify', onNotify); hireBus.off('change', onHire);
+      liveBus.off('notify', onNotify); liveBus.off('ariza', onAriza); hireBus.off('change', onHire);
     });
   });
 }

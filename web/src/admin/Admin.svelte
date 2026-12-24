@@ -12,6 +12,7 @@
   import '../growth/growth.css';
   import Requests from './Requests.svelte';
   import Audit from './Audit.svelte';
+  import ArizaPeople from './ArizaPeople.svelte';
   import AiAdmin from './AiAdmin.svelte';
   import TourStats from './TourStats.svelte';
   import AccessAdmin from './AccessAdmin.svelte';
@@ -44,6 +45,7 @@
 {:else if cur === 'wellness'}<WellnessAdmin />
 {:else if cur === 'assist'}<AssistAdmin collection={parts[1] ?? null} />
 {:else if cur === 'requests'}<Requests />
+{:else if cur === 'ariza'}<ArizaPeople />
 {:else if cur === 'access'}<AccessAdmin />
 {:else if cur === 'usage'}<div class="stack"><UsageAdmin /><TourStats /></div>
 {:else if cur === 'ai'}<AiAdmin />
