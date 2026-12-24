@@ -1,5 +1,5 @@
 <script lang="ts">
-  // «Заявки клиентов»: открытые заявки, АКТ запчастей и запросы срока. Права и подсчёт — на сервере (server/src/modules/arizalar.ts).
+  // «Заявки клиентов»: открытые заявки, АКТ запчастей, запросы срока и запросы в работе. Права и подсчёт — на сервере (server/src/modules/arizalar.ts).
   import './ariza.css';
   import ErrorState from '../components/ErrorState.svelte';
   import EmptyState from '../components/EmptyState.svelte';
@@ -7,6 +7,7 @@
   import List from './List.svelte';
   import Akt from './Akt.svelte';
   import Eta from './Eta.svelte';
+  import Drafts from './Drafts.svelte';
   import Load from './Load.svelte';
   import { dmy, loadState, st, t } from './core.svelte';
 
@@ -27,8 +28,8 @@
   {#if st.cur.readOnly}
     <div class="alert info mb-4" role="note">{t(`Только просмотр: это копия дашборда заявок на ${dmy(st.cur.day)}. Запчасти, ответы и статусы пока вносите в дашборде.`, `Faqat ko‘rish: bu arizalar dashboardining ${dmy(st.cur.day)} holatidagi nusxasi. Zapchast, javob va holatlarni hozircha dashboardda kiriting.`)}</div>
   {/if}
-  {#if !st.cur.readOnly && st.cur.sync?.on && st.cur.sync.error}
+  {#if page !== 'drafts' && !st.cur.readOnly && st.cur.sync?.on && st.cur.sync.error}
     <div class="alert mb-4" role="alert">{t(`Заявки не обновляются. ${st.cur.sync.error.ru}`, `Arizalar yangilanmayapti. ${st.cur.sync.error.uz}`)}</div>
   {/if}
-  {#if page === 'akt'}<Akt />{:else if page === 'eta'}<Eta />{:else}<List />{/if}
+  {#if page === 'akt'}<Akt />{:else if page === 'eta'}<Eta />{:else if page === 'drafts'}<Drafts />{:else}<List />{/if}
 {/if}

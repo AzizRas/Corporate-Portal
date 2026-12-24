@@ -12,7 +12,7 @@ export const st = $state({ cur: null as ArizaState | null });
 export const loadState = async () => { st.cur = await api.get<ArizaState>('/api/ariza/state'); };
 
 export const errText = (e: unknown): string => (e instanceof ApiError
-  ? e.body?.message ?? (e.code === 'ariza_read_only' ? t('Пока изменения вносятся в дашборде заявок', 'Hozircha o‘zgarishlar arizalar dashboardida kiritiladi') : t('Не получилось. Попробуйте ещё раз.', 'Bajarib bo‘lmadi. Qayta urinib ko‘ring.'))
+  ? e.body?.message ?? (e.code === 'ariza_import_closed' ? t('Загрузка откроется после последней копии дашборда', 'Yuklash dashboarddan yakuniy ko‘chirishdan keyin ochiladi') : e.code === 'ariza_read_only' ? t('Пока изменения вносятся в дашборде заявок', 'Hozircha o‘zgarishlar arizalar dashboardida kiritiladi') : t('Не получилось. Попробуйте ещё раз.', 'Bajarib bo‘lmadi. Qayta urinib ko‘ring.'))
   : t('Нет связи с сервером', 'Server bilan aloqa yo‘q'));
 
 export const dmy = (d: string) => d.split('-').reverse().join('.');

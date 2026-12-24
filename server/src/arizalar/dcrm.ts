@@ -1,9 +1,10 @@
 // Заявки из DCRM. Официального API нет: те же запросы, что делает сайт dcrm.uz (вход по cookie).
-// Имя клиента из ответа не читается, телефон превращается в код для поиска (phone.js).
+// Имя клиента из ответа о заявках не читается (о запросах в работе — см. drafts.ts), телефон превращается в код для поиска (phone.js).
 import { createHash } from 'node:crypto';
 import { liveBus } from '../live.js';
 import { getSetting, setSetting } from '../settings.js';
 import { importRequests, today } from './data.js';
+import { type Draft, fromApi, saveDrafts } from './drafts.js';
 import { UserError } from './errors.js';
 import type { ArizaEvent } from './notices.js';
 import { arizaPool } from './pool.js';
@@ -64,6 +65,15 @@ export function dcrmClient({ url, login, password, from, fetch: send = globalThi
   };
 
   return {
+    /** «Jarayondagi so‘rovlar»: все запросы, включая принятые и отменённые. */
+    async drafts(): Promise<Draft[]> {
+      const body = await get(`request-drafts?${new URLSearchParams({ Skip: '0', PageSize: String(PAGE) })}`), data = Array.isArray(body) ? body : body?.data;
+      if (!Array.isArray(data)) throw new UserError('DCRM javobi kutilgan shaklda emas', 'DCRM ответил в незнакомом виде');
+      const total = body.totalCount ?? body.count ?? 0;
+      if (total > data.length) throw new UserError(`DCRM javobi to‘liq emas: ${data.length} / ${total}`, `Ответ DCRM неполный: ${data.length} из ${total}`);
+      if (!data.length) throw new UserError('DCRM’da jarayondagi so‘rov yo‘q', 'В DCRM нет запросов в работе');   // иначе пустой ответ стёр бы весь список
+      return fromApi(data);
+    },
     async requests(day = today()) {
       const { data, totalCount } = await get(`requests?${new URLSearchParams({ StartDate: from, EndDate: day, export: 'true', PageSize: String(PAGE) })}`);
       if (!Array.isArray(data)) throw new UserError('DCRM javobi kutilgan shaklda emas', 'DCRM ответил в незнакомом виде');
@@ -89,9 +99,11 @@ export const syncOnce = async (client: ReturnType<typeof dcrmClient>): Promise<R
 
 /** at — последнее удачное обновление. Хранится в settings: при нескольких экземплярах DCRM опрашивает один, а показать нужно всем. */
 export interface SyncStatus { at: string | null; error: { ru: string; uz: string } | null }
-const KEY = 'ariza_dcrm';
+const KEY = 'ariza_dcrm', DRAFTS = 'ariza_dcrm_drafts';
 export const syncOn = (env = process.env) => Boolean(env.DCRM_LOGIN);
-export const syncStatus = async () => ({ on: syncOn(), ...(await getSetting<SyncStatus>(KEY, { at: null, error: null })) });
+const statusOf = async (key: string) => ({ on: syncOn(), ...(await getSetting<SyncStatus>(key, { at: null, error: null })) });
+export const syncStatus = () => statusOf(KEY);
+export const draftStatus = () => statusOf(DRAFTS);
 
 /** Настройки из переменных; null — опрос выключен. Ошибка в них не мешает порталу запуститься. */
 export function dcrmConfig(env = process.env): (DcrmOptions & { every: number }) | null {
@@ -103,29 +115,37 @@ export function dcrmConfig(env = process.env): (DcrmOptions & { every: number })
   return { url, login: env.DCRM_LOGIN!, password: env.DCRM_PASSWORD, from, every: Math.max(1, Number(env.DCRM_INTERVAL) || 5) * 60_000 };
 }
 
-/** Один проход опроса. Ошибка не бросается, а запоминается: её видят на странице «Загрузка». */
-export async function runSync(client: () => ReturnType<typeof dcrmClient>): Promise<Report | null> {
+/** Один проход: после последней копии выполняет work. Ошибка не бросается, а запоминается под своим ключом: её видят на странице. */
+async function pass<T>(key: string, work: () => Promise<T>): Promise<T | null> {
   if (!(await canImport())) return null;
   try {
-    const r = await syncOnce(client());
-    await setSetting(KEY, { at: new Date().toISOString(), error: null } satisfies SyncStatus);
-    announce(r);
+    const r = await work();
+    await setSetting(key, { at: new Date().toISOString(), error: null } satisfies SyncStatus);
     return r;
   } catch (e) {
     const known = e instanceof UserError ? (e as UserError & { ru: string }) : null;
-    console.error('[ariza_dcrm]', known ? known.ru : e);
-    const { at } = await getSetting<SyncStatus>(KEY, { at: null, error: null });
-    await setSetting(KEY, { at, error: known ? { ru: known.ru, uz: known.message } : { ru: 'Нет связи с DCRM', uz: 'DCRM bilan aloqa yo‘q' } } satisfies SyncStatus);
+    console.error(`[${key}]`, known ? known.ru : e);
+    const { at } = await getSetting<SyncStatus>(key, { at: null, error: null });
+    await setSetting(key, { at, error: known ? { ru: known.ru, uz: known.message } : { ru: 'Нет связи с DCRM', uz: 'DCRM bilan aloqa yo‘q' } } satisfies SyncStatus);
     return null;
   }
 }
 
+type Client = () => ReturnType<typeof dcrmClient>;
+export async function runSync(client: Client): Promise<Report | null> {
+  const r = await pass(KEY, () => syncOnce(client()));
+  if (r) announce(r);
+  return r;
+}
+/** Отдельно от заявок: если запросы в работе не пришли, заявки всё равно обновляются. */
+export const runDrafts = (client: Client) => pass(DRAFTS, async () => saveDrafts(arizaPool(), await client().drafts(), { full: true }));
+
 /** Для планировщика: как часто опрашивать и что делать; null — выключено. Клиент один на процесс: он помнит сеанс и отклонённый вход. */
-export function dcrmJob(): { every: number; run: () => Promise<Report | null> } | null {
+export function dcrmJob(): { every: number; run: () => Promise<unknown> } | null {
   if (!syncOn()) return null;
   let client: ReturnType<typeof dcrmClient> | null = null;
   const make = () => (client ??= dcrmClient(dcrmConfig()!));
   let every = 300_000;
   try { every = dcrmConfig()!.every; } catch { /* причину покажет runSync */ }
-  return { every, run: () => runSync(make) };
+  return { every, run: async () => { await runSync(make); await runDrafts(make); } };
 }
