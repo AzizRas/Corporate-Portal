@@ -96,6 +96,31 @@ test('новый сотрудник сразу с регионами; при з�
   assert.equal(await holder(3), ok.body.user_id); assert.equal(await holder(4), ok.body.user_id);
 });
 
+test('чаты заявок: состав из карточек, упоминание — только участнику, при передаче региона доступ уходит', async () => {
+  await put('rm1', { role: 'manager', regions: [1] }); await put('rm2', { role: 'manager', regions: [2] }); await put('oper', { role: 'operator' });
+  const chats = async (c: any) => (await call(c, 'GET', '/api/chat/channels')).body.channels.filter((x: any) => x.kind === 'region');
+  const rm1 = await login('rm1'), rm2 = await login('rm2'), oper = await login('oper'), other = await login('op3');
+  assert.deepEqual((await chats(rm1)).map((x: any) => [x.id, x.own]), [['rm:all', true], ['reg:1', true]]);
+  const mine = await chats(oper);
+  assert.equal(mine.length, 14); assert.ok(mine.every((x: any) => x.id !== 'rm:all' && !x.own));
+  assert.deepEqual(await chats(other), [], 'без роли в заявках чатов нет');
+  for (const c of [rm2, other]) assert.equal((await call(c, 'GET', '/api/chat/reg:1')).status, 403);
+  assert.equal((await call(oper, 'POST', '/api/chat/rm:all', { body: 'привет' })).status, 403);
+
+  assert.equal((await call(oper, 'POST', '/api/chat/reg:1', { body: 'клиент ждёт', mentions: [id.rm1, id.rm2] })).status, 200);
+  const told = (await pool.query(`SELECT user_id FROM notifications WHERE kind='mention' AND body LIKE '%клиент ждёт%'`)).rows.map((r) => r.user_id);
+  assert.deepEqual(told, [id.rm1]);
+  assert.equal((await call(rm1, 'GET', '/api/chat/reg:1/members')).body.count, 2);
+
+  await put('rm2', { role: 'manager', regions: [1, 2], takeover: true });
+  assert.equal((await call(rm1, 'GET', '/api/chat/reg:1')).status, 403); assert.equal((await call(rm2, 'GET', '/api/chat/reg:1')).status, 200);
+  // бывшему менеджеру не уходит и ответ на его старое сообщение
+  const old = (await pool.query(`INSERT INTO chat_messages(channel,user_id,body) VALUES('reg:1',$1,'старое') RETURNING id`, [id.rm1])).rows[0].id;
+  assert.equal((await call(rm2, 'POST', '/api/chat/reg:1', { body: 'секрет', reply_to: Number(old) })).status, 200);
+  assert.equal((await pool.query(`SELECT 1 FROM notifications WHERE body LIKE '%секрет%'`)).rowCount, 0);
+  await put('rm1', { role: 'manager', regions: [1], takeover: true });
+});
+
 test('увольнение: регионы преемнику или никому, доступ закрыт', async () => {
   const fire = (who: string, regions_to?: number) => call(admin, 'POST', `/api/org/users/${id[who]}/dismiss`, { reason: 'тест', regions_to });
   assert.equal((await fire('rm1', id.oper)).status, 400, 'преемник должен быть региональным менеджером');

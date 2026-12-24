@@ -11,11 +11,11 @@
 
 {#if chan.kind === 'dm' && chan.peer}<Avatar u={{ id: chan.peer.id, name: chan.peer.name ?? label, avatar_v: chan.peer.avatar_v }} {size} />
 {:else}
-  <span class="ca" class:saved={chan.kind === 'saved'} class:chan={['company', 'dept', 'ext'].includes(chan.kind)} style:--s="{size}px" style:--h={hue}>
+  <span class="ca" class:saved={chan.kind === 'saved'} class:chan={['company', 'dept', 'ext', 'region'].includes(chan.kind)} style:--s="{size}px" style:--h={hue}>
     {#if chan.kind === 'saved'}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z" /></svg>
     {:else if (chan.kind === 'group' || chan.kind === 'channel') && chan.photo_v}<img src="/api/chat/{encodeURIComponent(chan.id)}/photo?v={chan.photo_v}" alt="" />
     {:else if chan.kind === 'group' || chan.kind === 'channel'}{initials(label)}
-    {:else}<Icon name={chan.kind === 'company' ? 'megaphone' : chan.kind === 'ext' ? 'link' : 'building'} inline />{/if}
+    {:else}<Icon name={chan.kind === 'company' ? 'megaphone' : chan.kind === 'ext' ? 'link' : chan.kind === 'region' ? 'users' : 'building'} inline />{/if}
   </span>
 {/if}
 
