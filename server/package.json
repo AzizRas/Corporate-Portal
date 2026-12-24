@@ -10,6 +10,7 @@
     "seed": "tsx src/seed.ts",
     "assist:load": "tsx src/assist-load.ts",
     "storage:migrate": "tsx src/storage-migrate.ts",
+    "arizalar:copy": "tsx src/arizalar/copy.ts",
     "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
@@ -20,9 +21,11 @@
     "dejavu-fonts-ttf": "^2.37.3",
     "exceljs": "^4.4.0",
     "fastify": "^5.0.0",
+    "fflate": "^0.8.4",
     "pdfkit": "^0.20.2",
     "pg": "^8.13.0",
     "qrcode": "^1.5.4",
+    "saxes": "^6.0.0",
     "unpdf": "^1.4.0",
     "web-push": "^3.6.7",
     "word-extractor": "^1.0.4"
