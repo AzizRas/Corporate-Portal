@@ -1,0 +1,77 @@
+<script lang="ts">
+  // АКТ: запчасти со статусом «Не найдена» по открытым заявкам. Статус ставит администратор заявок, менеджер правит отменённые.
+  import { api } from '../lib/api';
+  import { promptBox } from '../lib/dialog.svelte';
+  import { useLive } from '../lib/live.svelte';
+  import { refreshAriza } from '../lib/notify.svelte';
+  import ErrorState from '../components/ErrorState.svelte';
+  import EmptyState from '../components/EmptyState.svelte';
+  import Skeleton from '../components/Skeleton.svelte';
+  import Parts from './Parts.svelte';
+  import { aktStatus, dmy, errText, isManager, photoUrl, regionName, role, st, t } from './core.svelte';
+
+  let rows: any[] | null = $state(null), error: unknown = $state(null), msg = $state(''), busy = $state(false);
+  let q = $state(''), region = $state(''), brand = $state(''), mark = $state(''), picked: number[] = $state([]), open: any = $state(null), shown = $state(100);
+  const load = () => api.get('/api/ariza/akt').then((r) => { rows = r.rows; error = null; const ids = new Set(r.rows.map((x: any) => x.id)); picked = picked.filter((id) => ids.has(id)); }).catch((e) => { if (!rows) error = e; });
+  // подсветка новых отмен остаётся до следующего открытия страницы, а счётчик в меню гаснет сразу
+  load().then(() => { if (isManager() && rows?.some((r) => r.aktNew)) api.post('/api/ariza/akt/seen').then(refreshAriza).catch(() => {}); });
+  useLive('ariza', (ev) => { if (ev.type !== 'eta') void load(); });
+
+  const admin = $derived(role() === 'admin' && !st.cur!.readOnly);
+  const list = $derived((rows ?? []).filter((r) => (!region || String(r.region_id) === region) && (!brand || r.brand === brand) && (!mark || (mark === 'none' ? !r.aktStatus : r.aktStatus === mark))
+    && (!q.trim() || [r.request, r.name, r.model].some((x) => x.toLowerCase().includes(q.trim().toLowerCase())))));
+  const names = (key: string, label: (r: any) => string) => [...new Map((rows ?? []).map((r) => [String(r[key]), label(r)]))].sort((a, b) => a[1].localeCompare(b[1]));
+  const MARKS = $derived([['none', t('Без статуса', 'Belgilanmagan')], ...['accepted', 'ready', 'cancelled'].map((s) => [s, aktStatus(s)])]);
+  // отмечать и менять можно только то, что сейчас видно на экране
+  const chosen = $derived(list.filter((r) => picked.includes(r.id)));
+  const excel = $derived('/api/ariza/akt.xlsx?' + new URLSearchParams({ region, mark }));
+  const flip = (id: number) => (picked = picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
+  async function set(status: string) {
+    const ids = chosen.map((r) => r.id);
+    const reason = status === 'cancelled' ? await promptBox(t(`Причина отмены (запчастей: ${ids.length})`, `Bekor qilish sababi (${ids.length} ta zapchast)`), { ok: t('Отменить запчасти', 'Bekor qilish') }) : '';
+    if (reason === null) return;
+    busy = true; msg = '';
+    try { await api.put('/api/ariza/akt', { ids, status, reason }); picked = []; await load(); } catch (e) { msg = errText(e); } finally { busy = false; }
+  }
+  const openRow = (r: any) => (open = { id: r.request, status: r.request_status, brand: r.brand, product: r.product, model: r.model, filial: r.filial, region: r.region, region_id: r.region_id });
+</script>
+
+{#if error}<ErrorState {error} retry={load} />
+{:else if !rows}<Skeleton card rows={8} />
+{:else}
+  <section class="card stack">
+    <div class="az-bar"><span class="az-count">{list.length}</span>
+      {#each MARKS as [k, n] (k)}<button class="chip" class:on={mark === k} aria-pressed={mark === k} onclick={() => (mark = mark === k ? '' : k)}>{n}&nbsp;· {rows.filter((r) => (k === 'none' ? !r.aktStatus : r.aktStatus === k)).length}</button>{/each}
+      {#if !brand && !q.trim()}<a class="btn sm az-end" href={excel} download>Excel</a>{/if}</div>
+    <div class="az-bar">
+      <input type="search" bind:value={q} placeholder={t('Заявка, запчасть или модель', 'Ariza, zapchast yoki model')} aria-label={t('Поиск', 'Qidiruv')} />
+      <select bind:value={region} aria-label={t('Регион', 'Hudud')}><option value="">{t('Все регионы', 'Barcha hududlar')}</option>{#each names('region_id', regionName) as [id, n] (id)}<option value={id}>{n}</option>{/each}</select>
+      <select bind:value={brand} aria-label={t('Бренд', 'Brend')}><option value="">{t('Все бренды', 'Barcha brendlar')}</option>{#each names('brand', (r) => r.brand) as [id, n] (id)}<option value={id}>{n}</option>{/each}</select>
+    </div>
+    {#if admin && chosen.length}<div class="az-bar" role="toolbar" aria-label={t('Действия с выбранными', 'Tanlanganlar bilan amallar')}><b>{t('Выбрано', 'Tanlandi')}: {chosen.length}</b>
+      <button class="btn sm" disabled={busy} onclick={() => set('accepted')}>{aktStatus('accepted')}</button><button class="btn sm" disabled={busy} onclick={() => set('ready')}>{aktStatus('ready')}</button>
+      <button class="btn sm danger" disabled={busy} onclick={() => set('cancelled')}>{t('Отменить…', 'Bekor qilish…')}</button><button class="btn sm" disabled={busy} onclick={() => set('')}>{t('Снять статус', 'Belgini olish')}</button></div>{/if}
+    {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
+    {#if !list.length}<EmptyState title={t('В АКТе пусто', 'AKT bo‘sh')} hint={t('Сюда попадают запчасти со статусом «Не найдена» по открытым заявкам.', 'Bu yerga ochiq arizalardagi «Topilmadi» holatidagi zapchastlar tushadi.')} />
+    {:else}
+      <div class="scroll-x"><table class="table az-table">
+        <thead><tr>{#if admin}<th><input type="checkbox" aria-label={t('Выбрать все', 'Hammasini tanlash')} checked={chosen.length === list.length} onchange={(e) => (picked = e.currentTarget.checked ? list.map((r) => r.id) : [])} /></th>{/if}<th>{t('Заявка', 'Ariza')}</th><th>{t('Запчасть', 'Zapchast')}</th><th>{t('Техника', 'Texnika')}</th><th>{t('Филиал', 'Filial')}</th><th>{t('Фото', 'Rasm')}</th><th>{t('Статус', 'Holat')}</th></tr></thead>
+        <tbody>{#each list.slice(0, shown) as r (r.id)}<tr>
+          {#if admin}<td><input type="checkbox" aria-label={`${r.request} ${r.name}`} checked={picked.includes(r.id)} onchange={() => flip(r.id)} /></td>{/if}
+          <td><div><span class="az-id">{r.request}</span><span class="az-sub">{dmy(r.day)}</span></div></td>
+          <td><div><b>{r.name} × {r.qty}</b><span class="az-sub">{[r.reason, r.note].filter(Boolean).join(' · ')}</span></div></td>
+          <td><div>{r.product}<span class="az-sub">{[r.brand, r.model].filter(Boolean).join(' · ')}</span></div></td>
+          <td><div>{r.filial}<span class="az-sub">{regionName(r)}{#if !isManager()}{' · '}{r.manager}{/if}</span></div></td>
+          <td>{#if r.photos.length}<span class="az-shots">{#each r.photos as f (f)}<a class="az-shot" href={photoUrl(f)} target="_blank" rel="noopener"><img src={photoUrl(f)} alt={t('Фото запчасти', 'Zapchast rasmi')} loading="lazy" /></a>{/each}</span>{:else}—{/if}</td>
+          <td><div>{#if r.aktStatus}<span class="az-pill" class:good={r.aktStatus !== 'cancelled'} class:bad={r.aktStatus === 'cancelled'}>{aktStatus(r.aktStatus)}</span>{:else if r.aktReason}<span class="az-pill warn">{t('Исправлено', 'Tuzatildi')}</span>{:else}<span class="muted">—</span>{/if}
+            {#if r.aktReason}<span class="az-sub">{r.aktStatus ? '' : t('Раньше отменено: ', 'Oldin bekor qilingan: ')}{r.aktReason}</span>{/if}
+            {#if isManager() && r.aktNew}<span class="az-pill bad">{t('Новое', 'Yangi')}</span>{/if}
+            {#if isManager() && !['accepted', 'ready'].includes(r.aktStatus)}<button class="btn sm mt-2" onclick={() => openRow(r)}>{st.cur!.readOnly ? t('Открыть', 'Ochish') : t('Исправить', 'Tuzatish')}</button>{/if}</div></td>
+        </tr>{/each}</tbody>
+      </table></div>
+      {#if list.length > shown}<div><button class="btn" onclick={() => (shown += 100)}>{t('Показать ещё', 'Yana ko‘rsatish')} · {list.length - shown}</button></div>{/if}
+    {/if}
+  </section>
+{/if}
+
+{#if open}{#key open.id}<Parts request={open} onclose={(saved) => { open = null; if (saved) load(); }} />{/key}{/if}

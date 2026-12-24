@@ -1,0 +1,213 @@
+// Заявки клиентов: открытые заявки, запчасти и АКТ, запросы срока. Правила — в ../arizalar (перенесены из дашборда), здесь доступ, ответы и уведомления.
+// Роль в заявках (arizalar.access) отдельная от ролей портала: администратор портала без неё заявок не видит.
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import ExcelJS from 'exceljs';
+import type { ArizaRole } from '../arizalar-access.js';
+import { audit } from '../auth.js';
+import { arizaPool, closeArizaPool } from '../arizalar/pool.js';
+import { UserError } from '../arizalar/errors.js';
+import { estimate, estimateByPhone, openRequests, today } from '../arizalar/data.js';
+import { AKT_STATUS, PART_STATUS, addPhoto, aktNews, aktSeen, brandsOf, listParts, ownRegions, partNames, removePhoto, report, saveParts, setAktStatus, setPartStatus } from '../arizalar/parts.js';
+import { answerEta, commentEta, etaLists, getEta, isOverdue, latest, pendingCount, remindEta, requestEta, seeEta, skipEta } from '../arizalar/eta.js';
+import { MAX_BYTES, MAX_PHOTOS, photos } from '../arizalar/photos.js';
+import { AKT_URL, ETA_URL, changed, chiefs, readOnly, tell } from '../arizalar/notices.js';
+import { phoneSearch } from '../arizalar/phone.js';
+
+type Who = { id: number; login: string; name: string; role: ArizaRole };
+const who = (req: FastifyRequest): Who => ({ id: req.user!.id, login: `#${req.user!.id}`, name: req.user!.name, role: req.user!.arizalar_role as ArizaRole });
+const CHIEF: ArizaRole[] = ['admin', 'senior', 'supervisor'];
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const PART_RU: Record<string, string> = { asked: 'Запрошена', notfound: 'Не найдена', ordered: 'Заказана', arrived: 'Пришла', given: 'Передана мастеру', cancelled: 'Отмена' };
+const AKT_RU: Record<string, string> = { accepted: 'Принято', ready: 'Готово', cancelled: 'Отменено' };
+
+const num = (v: unknown) => (typeof v === 'string' && /^\d{1,9}$/.test(v) ? Number(v) : null);
+const str = (v: unknown, max: number) => { if (v != null && typeof v !== 'string') throw new UserError('Ma’lumot noto‘g‘ri', 'Неверные данные'); if ((v ?? '').length > max) throw new UserError(`Matn ${max} belgidan oshmasin`, `Текст не длиннее ${max} символов`); return (v ?? '') as string; };
+const reqId = (req: FastifyRequest) => { const v = String((req.params as any).id); if (!/^\d{1,15}$/.test(v)) throw new UserError('Ariza topilmadi', 'Заявка не найдена'); return v; };
+const intId = (req: FastifyRequest) => { const n = num((req.params as any).id); if (!n || n > 2147483647) throw new UserError('Topilmadi', 'Не найдено'); return n; };
+const dmy = (d: string) => d.split('-').reverse().join('.');
+
+export async function arizalarRoutes(app: FastifyInstance) {
+  const pool = arizaPool();
+  app.addHook('onClose', closeArizaPool);
+  // ошибки правил — словами на языке сотрудника; остальные уходят в общий обработчик портала
+  const h = (fn: (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>) => async (req: FastifyRequest, reply: FastifyReply) => {
+    try { return await fn(req, reply); }
+    catch (e) {
+      if (!(e instanceof UserError)) throw e;
+      return reply.code(400).send({ error: 'ariza', message: req.user?.lang === 'uz' ? e.message : (e as any).ru });
+    }
+  };
+  const allow = (...roles: ArizaRole[]) => ({ preHandler: async (req: FastifyRequest, reply: FastifyReply) => {
+    if (!req.user) return reply.code(401).send({ error: 'auth' });
+    if (!req.user.arizalar_role || !(roles as string[]).includes(req.user.arizalar_role)) { await audit(req, 'access_denied', req.url); return reply.code(403).send({ error: 'forbidden' }); }
+  } });
+  /** Те же роли, но для записи: пока основной — дашборд, портал данные только показывает. */
+  const write = (...roles: ArizaRole[]) => ({ preHandler: [allow(...roles).preHandler, async (_req: FastifyRequest, reply: FastifyReply) => {
+    if (await readOnly()) return reply.code(409).send({ error: 'ariza_read_only' });
+  }] });
+  const READERS: ArizaRole[] = ['admin', 'senior', 'supervisor', 'manager', 'brand'], AKT: ArizaRole[] = ['admin', 'senior', 'manager', 'brand'], ETA: ArizaRole[] = ['admin', 'senior', 'supervisor', 'operator', 'manager'];
+  const ASK: ArizaRole[] = ['admin', 'senior', 'supervisor', 'operator'];
+
+  app.get('/api/ariza/state', allow(...ETA, 'brand'), h(async (req) => ({
+    role: who(req).role, readOnly: await readOnly(), phone: phoneSearch(), today: today(),
+    day: (await pool.query('SELECT max(day) AS day FROM imports')).rows[0].day,
+    regions: who(req).role === 'manager' ? (await ownRegions(pool, who(req))).length : null,
+  })));
+  app.get('/api/ariza/count', allow(...ETA), h(async (req) => {
+    const u = who(req), eta = await pendingCount(pool, await scope(req));
+    return { eta: Math.max(eta.reply, eta.fresh), akt: u.role === 'manager' ? (await aktNews(pool, u)).count : 0 };
+  }));
+
+  /* ---------- открытые заявки ---------- */
+  app.get('/api/ariza/requests', allow(...READERS), h(async (req) => {
+    const u = who(req), manager = u.role === 'manager';
+    // «Списание» отдаём вместе с открытыми: на экране оно показывается только по фильтру или поиску
+    const { rows } = await openRequests(pool, today(), manager ? await ownRegions(pool, u) : null, null, false, true, await brandsOf(pool, u));
+    if (!CHIEF.includes(u.role)) return { rows };
+    const etas = await latest(pool, rows.map((r: any) => r.id)), mark = await marker(u);
+    return { rows: rows.map((r: any) => ({ ...r, eta: mark(etas.get(r.id), true) })) };
+  }));
+  app.get('/api/ariza/requests.xlsx', allow(...READERS), h(async (req, reply) => {
+    const u = who(req), uz = req.user!.lang === 'uz', t = (ru: string, z: string) => (uz ? z : ru);
+    const { q, late, p0, parts, written, region } = req.query as Record<string, string | undefined>;
+    const own = u.role === 'manager' ? await ownRegions(pool, u) : null, asked = num(region);
+    const all = (await openRequests(pool, today(), asked === null ? own : own ? own.filter((id: number) => id === asked) : [asked], null, false, true, await brandsOf(pool, u))).rows;
+    const rows = all.filter((r: any) => (!q || r.id.includes(q)) && (late !== '1' || r.late > 0) && (p0 !== '1' || r.p0) && (parts !== 'no' || !r.parts) && (q || r.written === (written === '1')));
+    const entry = (i: any) => (i.kind === 'firmware' ? [t('Прошивка', 'Proshivka'), i.url].filter(Boolean).join(': ') : `${i.name} × ${i.qty} (${[t(PART_RU[i.status], (PART_STATUS as any)[i.status]), i.reason].filter(Boolean).join(': ')})`);
+    return send(reply, `requests-${today()}.xlsx`, [{ name: t('Заявки', 'Arizalar'),
+      head: [['№', 6], [t('Заявка', 'Ariza ID'), 12], ['P0', 6], [t('Статус', 'Status'), 22], [t('Принята', 'Kelgan sana'), 14], [t('Опоздание, дней', 'Kechikdi (kun)'), 14], [t('Регион', 'Hudud'), 18], [t('Филиал', 'Filial'), 22], [t('Бренд', 'Brend'), 12], [t('Техника', 'Texnika turi'), 22], [t('Модель', 'Model'), 22], [t('Описание', 'Tavsif'), 50], [t('Запчасти', 'Zapchast'), 60]],
+      rows: rows.map((r: any, i: number) => [i + 1, r.id, r.p0 ? 'P0' : '', r.status, dmy(r.received), Math.max(r.late, 0), r.region_id ? r.region : t('Без региона', 'Hududsiz'), r.filial, r.brand, r.product, r.model, r.description, r.items.map(entry).join('; ')]) }]);
+  }));
+
+  /* ---------- запчасти ---------- */
+  app.get('/api/ariza/requests/:id/parts', allow('admin', 'senior', 'manager'), h(async (req) => listParts(pool, who(req), reqId(req))));
+  app.put('/api/ariza/requests/:id/parts', write('manager'), h(async (req) => {
+    const raw = (req.body as any)?.items;
+    if (!Array.isArray(raw) || raw.length > 30) throw new UserError('Ma’lumot noto‘g‘ri', 'Неверные данные');
+    const items = raw.map((i: any) => {
+      if (!i || typeof i !== 'object' || !['part', 'firmware'].includes(i.kind) || !Number.isInteger(i.qty) || i.qty < 1 || i.qty > 999 || (i.id != null && !Number.isInteger(i.id))) throw new UserError('Ma’lumot noto‘g‘ri', 'Неверные данные');
+      return { ...(i.id != null ? { id: i.id } : {}), kind: i.kind, qty: i.qty, name: str(i.name, 80), note: str(i.note, 200), url: str(i.url, 500), reason: str(i.reason, 200), status: str(i.status, 20) };
+    });
+    const { ids, resent } = await saveParts(pool, photos, who(req), reqId(req), items);
+    await fixed(resent);
+    return { ids };
+  }));
+  app.post('/api/ariza/parts/:id/photos', write('manager'), h(async (req) => {
+    const file = await (req as any).file({ limits: { fileSize: MAX_BYTES + 1 } }).catch(() => undefined);
+    const buf = await file?.toBuffer().catch(() => null);
+    if (!buf) throw new UserError('Rasm yuboring (1,5 MB gacha)', 'Приложите фото (до 1,5 МБ)');
+    const { resent, ...photo } = await addPhoto(pool, photos, who(req), intId(req), buf);
+    await fixed(resent);
+    return photo;
+  }));
+  app.delete('/api/ariza/photos/:id', write('manager'), h(async (req) => { await fixed((await removePhoto(pool, photos, who(req), intId(req))).resent); return { ok: true }; }));
+  // без входа: ссылку из Excel открывает мастер. Защита — случайное имя (128 бит), списка и поиска нет
+  app.get('/api/ariza/foto/:name', async (req, reply) => {
+    const buf = await photos.read(String((req.params as any).name));
+    if (!buf) return reply.code(404).send({ error: 'not_found' });
+    return reply.type('image/jpeg').header('cache-control', 'public, max-age=31536000, immutable').header('x-robots-tag', 'noindex').header('x-content-type-options', 'nosniff').send(buf);
+  });
+  app.get('/api/ariza/part-names', allow('manager'), h(async () => ({ names: await partNames(pool) })));
+
+  /* ---------- АКТ: не найденные запчасти ---------- */
+  const filter = async (req: FastifyRequest) => {
+    const q = req.query as Record<string, string | undefined>, u = who(req);
+    return { from: q.from, to: q.to, region: num(q.region), brand: num(q.brand), status: 'notfound', kind: '', product: q.product ?? '', noAkt: false, mark: q.mark, regions: u.role === 'manager' ? await ownRegions(pool, u) : null, brands: await brandsOf(pool, u) };
+  };
+  app.get('/api/ariza/akt', allow(...AKT), h(async (req) => report(pool, await filter(req))));
+  app.get('/api/ariza/akt.xlsx', allow(...AKT), h(async (req, reply) => {
+    const uz = req.user!.lang === 'uz', t = (ru: string, z: string) => (uz ? z : ru);
+    const { rows } = await report(pool, await filter(req));
+    const host = (process.env.PUBLIC_URL || `${req.protocol}://${req.hostname}`).replace(/\/+$/, ''), slots = Array.from({ length: MAX_PHOTOS }, (_, k) => k);
+    const region = (r: any) => (r.region_id ? r.region : t('Без региона', 'Hududsiz'));
+    const sum = new Map<string, { region: string; name: string; qty: number; requests: Set<string> }>();
+    for (const r of rows) {
+      const key = `${r.region_id}|${r.name.toLowerCase()}`, s = sum.get(key) ?? { region: region(r), name: r.name, qty: 0, requests: new Set<string>() };
+      s.qty += r.qty; s.requests.add(r.request); sum.set(key, s);
+    }
+    return send(reply, `akt-${today()}.xlsx`, [{ name: 'AKT',
+      head: [['№', 6], [t('Дата', 'Sana'), 12], [t('Заявка', 'Ariza ID'), 12], [t('Регион', 'Hudud'), 18], [t('Рег. менеджер', 'Region menejer'), 26], [t('Бренд', 'Brend'), 12], [t('Техника', 'Texnika turi'), 18], [t('Модель', 'Model'), 22], [t('Филиал', 'Filial'), 22], [t('Запчасть', 'Zapchast'), 34], [t('Кол-во', 'Soni'), 8], [t('Комментарий', 'Izoh'), 36], [t('Причина', 'Sabab'), 36], ...slots.map((k): [string, number] => [`${t('Фото', 'Rasm')} ${k + 1}`, 16]), [t('Статус АКТ', 'AKT holati'), 16], [t('Причина отмены', 'Bekor sababi'), 36]],
+      rows: rows.map((r: any, i: number) => [i + 1, dmy(r.day), r.request, region(r), r.manager, r.brand, r.product, r.model, r.filial, r.name, r.qty, r.note, r.reason, ...slots.map((k) => (r.photos[k] ? { text: t('Открыть', 'Ochish'), hyperlink: `${host}/api/ariza/foto/${r.photos[k]}` } : '')), r.aktStatus ? t(AKT_RU[r.aktStatus], (AKT_STATUS as any)[r.aktStatus]) : '', r.aktReason]) },
+      { name: t('Итого', 'Jamlama'), head: [[t('Регион', 'Hudud'), 22], [t('Запчасть', 'Zapchast'), 36], [t('Кол-во', 'Soni'), 10], [t('Заявок', 'Arizalar'), 10]],
+        rows: [...sum.values()].sort((a, b) => a.region.localeCompare(b.region) || b.qty - a.qty).map((s) => [s.region, s.name, s.qty, s.requests.size]) }]);
+  }));
+  app.put('/api/ariza/akt', write('admin'), h(async (req) => {
+    const b = (req.body ?? {}) as any;
+    if (!Array.isArray(b.ids) || !b.ids.length || b.ids.length > 500 || !b.ids.every((x: unknown) => Number.isInteger(x))) throw new UserError('Zapchastni tanlang', 'Выберите запчасти');
+    const done = await setAktStatus(pool, who(req), b.ids, str(b.status, 20), str(b.reason, 200)) as any[];
+    // менеджеру сообщаем только об отмене (по региону — одним сообщением), остальное таблица обновляет молча
+    for (const regionId of new Set<number>(done.filter((c) => c.regionId).map((c) => c.regionId))) {
+      const all = done.filter((c) => c.regionId === regionId), manager = await changed('akt', regionId), rows = all.filter((c: any) => c.status === 'cancelled');
+      if (manager && rows.length) await tell([manager], AKT_URL, (t) => (rows.length === 1
+        ? { title: t(`Заявка ${rows[0].request}: запчасть отменена`, `Ariza ${rows[0].request}: zapchast bekor qilindi`), body: `${rows[0].name} · ${rows[0].reason}` }
+        : { title: t(`АКТ: отменено запчастей — ${rows.length}`, `AKT: ${rows.length} ta zapchast bekor qilindi`), body: `${rows.slice(0, 5).map((r: any) => r.request).join(', ')}${rows.length > 5 ? ' …' : ''} · ${rows[0].reason}` }));
+    }
+    return { changed: done.length };
+  }));
+  app.post('/api/ariza/akt/seen', allow('manager'), h(async (req) => { if (!(await readOnly())) await aktSeen(pool, who(req)); return { ok: true }; }));
+  app.put('/api/ariza/parts/:id', write('manager'), h(async (req) => { const b = (req.body ?? {}) as any; await fixed((await setPartStatus(pool, who(req), intId(req), str(b.status, 20), str(b.reason, 200))).resent); return { ok: true }; }));
+  /** Отменённую запчасть исправили: администраторы заявок смотрят её заново. */
+  const fixed = async (r: any) => {
+    if (!r) return;
+    await changed('akt', r.regionId);
+    await tell(await chiefs('admin'), AKT_URL, (t) => ({ title: t(`Заявка ${r.request}: запчасть исправлена`, `Ariza ${r.request}: zapchast tuzatildi`), body: `${r.name} · ${t('посмотрите ещё раз', 'qayta ko‘rib chiqing')}` }));
+  };
+
+  /* ---------- запросы срока ---------- */
+  const scope = async (req: FastifyRequest) => { const u = who(req); return { regions: u.role === 'manager' ? await ownRegions(pool, u) : null, by: u.role === 'operator' ? u.id : null, me: u.id, everyone: u.role === 'manager' } as any; };
+  const marker = async (u: Who) => {
+    const own = u.role === 'manager' ? await ownRegions(pool, u) : null;
+    return (eta: any, open: boolean) => (eta ? { ...eta, canComment: open && (u.role !== 'operator' || eta.requesterId === u.id) && (!own || own.includes(eta.regionId)) } : null);
+  };
+  const withEta = async (u: Who, rows: any[]) => {
+    const etas = await latest(pool, rows.filter((r) => r.open).map((r) => r.id)), mark = await marker(u);
+    return rows.map((r) => ({ ...r, overdue: r.open && isOverdue(r.received), canAsk: ASK.includes(u.role), eta: mark(etas.get(r.id), r.open) }));
+  };
+  app.get('/api/ariza/requests/:id', allow(...ETA), h(async (req) => (await withEta(who(req), [await estimate(pool, reqId(req))]))[0]));
+  // POST: номер телефона не должен попасть в адрес и журналы
+  app.post('/api/ariza/by-phone', allow(...ETA), h(async (req) => { const r = await estimateByPhone(pool, str((req.body as any)?.phone, 40)); return { ...r, rows: await withEta(who(req), r.rows) }; }));
+
+  app.get('/api/ariza/eta', allow(...ETA), h(async (req) => {
+    const mark = await marker(who(req)), lists = await etaLists(pool, await scope(req));
+    return Object.fromEntries(Object.entries(lists).map(([k, rows]) => [k, (rows as any[]).map((r) => mark(r, r.open))]));
+  }));
+  app.get('/api/ariza/eta/:id', allow(...ETA), h(async (req) => { const r = await getEta(pool, intId(req), await scope(req)); return (await marker(who(req)))(r, r.open); }));
+  app.post('/api/ariza/eta/:id/seen', allow(...ETA), h(async (req) => { if (!(await readOnly())) await seeEta(pool, who(req), intId(req), await scope(req)); return { ok: true }; }));
+  app.post('/api/ariza/requests/:id/eta', write(...ASK), h(async (req) => {
+    const u = who(req), id = reqId(req), b = (req.body ?? {}) as any, category = str(b.category, 20);
+    const made = await requestEta(pool, u, id, category, str(b.note, 200));
+    const manager = await changed('eta', made.regionId);
+    if (manager) await tell([manager], ETA_URL, (t) => ({ title: `${category === 'urgent' ? t('СРОЧНО! ', 'ZARUR! ') : ''}${t(`Новый запрос срока: заявка ${id}`, `Yangi muddat so‘rovi: ariza ${id}`)}`, body: `${made.filial} · ${t('спрашивает', 'so‘radi')}: ${u.name}` }));
+    return { id: made.id };
+  }));
+  app.put('/api/ariza/eta/:id', write('manager'), h(async (req) => {
+    const b = (req.body ?? {}) as any, note = str(b.note, 200), date = str(b.date, 10), done = await answerEta(pool, who(req), intId(req), date, note);
+    await changed('eta', done.regionId, done.to);
+    await tell(done.to, ETA_URL, (t) => ({ title: t(`Заявка ${done.request}: срок ${dmy(date)}`, `Ariza ${done.request}: muddat ${dmy(date)}`), body: `${done.filial}${note.trim() ? ` · ${note.trim()}` : ''}` }));
+    return { ok: true };
+  }));
+  app.post('/api/ariza/eta/:id/comments', write(...ETA), h(async (req) => {
+    const u = who(req), done = await commentEta(pool, u, intId(req), str((req.body as any)?.text, 200));
+    const manager = await changed('eta', done.regionId, done.to);
+    await tell(u.role === 'manager' ? done.to : manager ? [manager] : [], ETA_URL, (t) => ({ title: t(`Заявка ${done.request}: новый комментарий`, `Ariza ${done.request}: yangi izoh`), body: `${done.filial} · ${done.author}: ${done.text}` }));
+    return { ok: true };
+  }));
+  app.post('/api/ariza/eta/:id/remind', write(...ASK), h(async (req) => {
+    const done = await remindEta(pool, who(req), intId(req)), manager = await changed('eta', done.regionId);
+    if (manager) await tell([manager], ETA_URL, (t) => ({ title: t(`Напоминание: заявка ${done.request}`, `Eslatma: ariza ${done.request}`), body: `${done.filial} · ${t('ждут ответа о сроке', 'muddat javobi kutilmoqda')}` }));
+    return { ok: true };
+  }));
+  app.post('/api/ariza/eta/:id/no-reply', write(...ETA), h(async (req) => { const done = await skipEta(pool, who(req), intId(req), await scope(req)); await changed('eta', done.regionId, [who(req).id]); return { ok: true }; }));
+}
+
+type Sheet = { name: string; head: [string, number][]; rows: unknown[][] };
+async function send(reply: FastifyReply, file: string, sheets: Sheet[]) {
+  const wb = new ExcelJS.Workbook();
+  for (const s of sheets) {
+    const ws = wb.addWorksheet(s.name, { views: [{ state: 'frozen', ySplit: 1 }] });
+    ws.columns = s.head.map(([header, width]) => ({ header, width }));
+    ws.getRow(1).font = { bold: true };
+    for (const r of s.rows) ws.addRow(r);
+  }
+  return reply.type(XLSX).header('content-disposition', `attachment; filename="${file}"`).send(Buffer.from(await wb.xlsx.writeBuffer()));
+}

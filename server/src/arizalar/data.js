@@ -35,7 +35,7 @@ export const audit = (c, user, action, details) =>
 
 export function checkDay(day) {
   const d = new Date(`${day}T00:00:00Z`);
-  if (!/^\d{4}-\d\d-\d\d$/.test(day ?? '') || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== day) throw new UserError('Sana noto‘g‘ri');
+  if (!/^\d{4}-\d\d-\d\d$/.test(day ?? '') || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== day) throw new UserError('Sana noto‘g‘ri', 'Неверная дата');
   return day;
 }
 
@@ -66,7 +66,7 @@ export async function importRequests(pool, user, { requests, repeated }, { apply
   try {
     await c.query('BEGIN');
     await c.query('SELECT pg_advisory_xact_lock(2)');
-    if ((await c.query('SELECT 1 FROM imports WHERE day > $1', [day])).rowCount) throw new UserError('Bundan yangiroq fayl allaqachon yuklangan');
+    if ((await c.query('SELECT 1 FROM imports WHERE day > $1', [day])).rowCount) throw new UserError('Bundan yangiroq fayl allaqachon yuklangan', 'Уже загружен более новый файл');
     const baseline = !(await c.query('SELECT 1 FROM imports WHERE day < $1 LIMIT 1', [day])).rowCount;
 
     const state = async (where) => new Map(
@@ -271,7 +271,7 @@ export async function estimate(pool, id) {
      WHERE h.request_id = $1 AND h.day <= $2 ORDER BY h.day DESC LIMIT 1`,
     [id, day, now],
   )).rows[0];
-  if (!r) throw new UserError('Bunday ID li ariza topilmadi');
+  if (!r) throw new UserError('Bunday ID li ariza topilmadi', 'Заявка с таким номером не найдена');
   const open = isOpen(r.status);
   const out = { ...r, open, target: addDays(r.received, TARGET), estimate: null };
   if (!open) return out;
@@ -282,9 +282,9 @@ export async function estimate(pool, id) {
 
 /** Mijoz raqami bo'yicha arizalar: avval ochiqlari, keyin yangiroqlari; har biri ID qidiruvidagi ko'rinishda. */
 export async function estimateByPhone(pool, phone) {
-  if (!phoneSearch()) throw new UserError('Telefon bo‘yicha qidiruv sozlanmagan (PHONE_KEY)');
+  if (!phoneSearch()) throw new UserError('Telefon bo‘yicha qidiruv sozlanmagan (PHONE_KEY)', 'Поиск по телефону не настроен (PHONE_KEY)');
   const [number] = phones(phone);
-  if (!number) throw new UserError('Telefon raqamini to‘liq yozing');
+  if (!number) throw new UserError('Telefon raqamini to‘liq yozing', 'Введите номер телефона полностью');
   const { rows } = await pool.query(
     `SELECT id, count(*) OVER ()::int AS total FROM (
        SELECT DISTINCT ON (h.request_id) h.request_id::text AS id, h.status, h.received
@@ -293,7 +293,7 @@ export async function estimateByPhone(pool, phone) {
      ) x ORDER BY status = ANY($3), received DESC, id DESC LIMIT 10`,
     [phoneHash(number), today(), NOT_OPEN],
   );
-  if (!rows.length) throw new UserError('Bu raqam bo‘yicha ariza topilmadi');
+  if (!rows.length) throw new UserError('Bu raqam bo‘yicha ariza topilmadi', 'По этому номеру заявок нет');
   const found = [];
   for (const { id } of rows) found.push(await estimate(pool, id));
   return { total: rows[0].total, rows: found };

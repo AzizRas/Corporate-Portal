@@ -68,6 +68,7 @@
   const kbLoader = () => import('./pages/Kb.svelte');
   const profileLoader = () => import('./pages/Profile.svelte');
   const moreLoader = () => import('./pages/More.svelte');
+  const arizaLoader = () => import('./ariza/Ariza.svelte');
   const chatLoader = () => import('./chat/Chat.svelte');
   const newsLoader = () => import('./news/News.svelte');
   const scheduleLoader = () => import('./pages/Schedule.svelte');
@@ -90,6 +91,7 @@
     {:else if head === 'home'}<Home />
     {:else if head === 'inbox'}<Lazy load={inboxLoader} title="inbox" />
     {:else if head === 'requests'}<Lazy load={requestsLoader} />
+    {:else if head === 'ariza'}<Lazy load={arizaLoader} page={parts[1] ?? 'list'} />
     {:else if head === 'news'}<Lazy load={newsLoader} />
     {:else if head === 'schedule'}<Lazy load={scheduleLoader} />
     {:else if head === 'training' && parts[1] === 'lead'}<Lazy load={assistantLoader} />

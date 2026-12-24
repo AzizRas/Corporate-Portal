@@ -20,6 +20,10 @@ export const ITEMS: NavItemDef[] = [
   { id: 'inbox', hub: 'home', href: '/inbox', icon: 'inbox', label: () => wt('i2_inbox'), visible: vis('inbox'), badge: () => notif.inbox_todo },
   // Чаты
   { id: 'chat', hub: 'chat', href: '/chat', icon: 'chat', label: () => wt('i2_chat'), visible: vis('chat'), badge: () => notif.chat_total },
+  // Заявки клиентов
+  { id: 'z_list', hub: 'ariza', href: '/ariza/list', icon: 'file', label: () => wt('i2_z_list'), visible: vis('z_list') },
+  { id: 'z_akt', hub: 'ariza', href: '/ariza/akt', icon: 'tool', label: () => wt('i2_z_akt'), visible: vis('z_akt'), badge: () => notif.ariza.akt },
+  { id: 'z_eta', hub: 'ariza', href: '/ariza/eta', icon: 'schedule', label: () => wt('i2_z_eta'), visible: vis('z_eta'), badge: () => notif.ariza.eta },
   // Моя команда
   { id: 'team', hub: 'team', href: '/team', icon: 'team', label: () => wt('i2_team'), visible: vis('team') },
   { id: 'team_schedule', hub: 'team', href: '/team/schedule', icon: 'schedule', label: () => wt('i2_team_schedule'), visible: vis('team_schedule') },
@@ -65,6 +69,7 @@ export const ITEMS: NavItemDef[] = [
   { id: 'a_attendance', hub: 'm_staff', href: '/admin/attendance', icon: 'att', label: () => wt('ai_a_attendance'), visible: vis('a_attendance') },
   { id: 'a_offboarding', hub: 'm_staff', href: '/admin/offboarding', icon: 'logout', label: () => wt('ai_a_offboarding'), visible: vis('a_offboarding') },
   { id: 'a_analytics', hub: 'm_staff', href: '/admin/analytics', icon: 'path', label: () => wt('ai_a_analytics'), visible: vis('a_analytics') },
+  { id: 'a_ariza', hub: 'm_staff', href: '/admin/ariza', icon: 'link', label: () => wt('ai_a_ariza'), visible: vis('a_ariza') },
   // Управление → Найм
   { id: 'h_vac', hub: 'm_hire', href: '/hire', icon: 'briefcase', label: () => wt('ai_h_vac'), visible: vis('h_vac') },
   { id: 'h_people', hub: 'm_hire', href: '/hire/people', icon: 'users', label: () => wt('ai_h_people'), visible: vis('h_people') },
@@ -135,20 +140,20 @@ export const adminHome = (): string | null => manageHubs()[0]?.items[0]?.href ??
 /* ---------- Нижняя панель телефона и «Ещё» (ТЗ №4, G1 и G2) ---------- */
 export interface TabDef { id: string; href: string; icon: string; label: string; badge: number }
 /** Значок вкладки-раздела; у вкладки-пункта берётся значок самого пункта. */
-const TAB_ICON: Record<string, string> = { home: 'home', learn: 'training', team: 'team', manage: 'gear', more: 'more' };
+const TAB_ICON: Record<string, string> = { ariza: 'tool', home: 'home', learn: 'training', team: 'team', manage: 'gear', more: 'more' };
 /** id вкладок панели этого человека: четыре по персоне (закрытые заменяет следующий кандидат) и «Ещё». */
 export const mobileTabIds = (): string[] => {
   const ids = new Set(visibleItems().map((i) => i.id));
-  return mobileTabs(persona(), (id) => ids.has(id));
+  return mobileTabs(persona(), (id) => ids.has(id), !!visCtx().ariza);
 };
 /** Вкладки панели с адресом, значком, подписью (mt_<id>) и бейджем. Адрес вкладки-раздела — первый видимый пункт раздела (tabHref); «Ещё» — #/more.
  *  Бейдж «Входящих» стоит на своей вкладке, а если её нет — на «Главной». */
 export function mobileTabDefs(): TabDef[] {
   const items = visibleItems(), seen = new Set(items.map((i) => i.id));
-  const ids = mobileTabs(persona(), (id) => seen.has(id));
+  const ids = mobileTabs(persona(), (id) => seen.has(id), !!visCtx().ariza);
   return ids.map((id) => {
     const firstId = (TAB_ITEMS[id] ?? []).find((x) => seen.has(x));
-    const badge = id === 'chat' ? notif.chat_total : id === 'inbox' || (id === 'home' && !ids.includes('inbox')) ? notif.inbox_todo : 0;
+    const badge = id === 'chat' ? notif.chat_total : id === 'ariza' ? notif.ariza.eta + notif.ariza.akt : id === 'inbox' || (id === 'home' && !ids.includes('inbox')) ? notif.inbox_todo : 0;
     return { id, href: '#' + tabHref(id, items), icon: TAB_ICON[id] ?? items.find((i) => i.id === firstId)?.icon ?? 'more', label: wt('mt_' + id), badge };
   });
 }

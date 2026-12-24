@@ -1,0 +1,183 @@
+// Страницы заявок: доступ по роли, запчасти и АКТ, запросы срока, соответствие людей дашборда сотрудникам портала, режим «только просмотр».
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import ExcelJS from 'exceljs';
+import pg from 'pg';
+import { createDb } from './helpers.js';
+
+const base = process.env.TEST_DATABASE_URL || 'postgres://portal:portal@localhost:5432';
+process.env.DATABASE_URL = `${base}/portal_test_ariza_pages`;
+process.env.ADMIN_PASSWORD = 'admin-test-1';
+process.env.UPLOAD_DIR = '/tmp/portal-test-uploads-ariza-pages';
+process.env.PHONE_KEY = 'test-key';
+
+let app: any, pool: pg.Pool, core: any, setPush: any, live: any;
+const id: Record<string, number> = {}, ck: Record<string, any> = {};
+const PEOPLE: Record<string, any> = { rm1: { role: 'manager', regions: [1] }, rm2: { role: 'manager', regions: [2] }, oper: { role: 'operator' }, oper2: { role: 'operator' }, chief: { role: 'admin' }, sup: { role: 'supervisor' }, bm: { role: 'brand', brands: [2] }, nobody: null };
+
+before(async () => {
+  const c = new pg.Client({ connectionString: `${base}/postgres` });
+  await c.connect(); await c.query('DROP DATABASE IF EXISTS portal_test_ariza_pages WITH (FORCE)'); await createDb(c, 'portal_test_ariza_pages'); await c.end();
+  await (await import('../src/migrate.js')).migrate(false);
+  const seed = await import('../src/seed.js');
+  await seed.ensureBase(); await seed.seedDemo();
+  app = await (await import('../src/app.js')).buildApp();
+  pool = (await import('../src/db.js')).pool; core = await import('../src/arizalar/data.js');
+  setPush = (await import('../src/push.js')).setPushSender; live = (await import('../src/live.js')).liveBus;
+  for (const l of Object.keys(PEOPLE)) await seed.createUser({ login: l, name: `Имя ${l}`, roles: ['employee'], password: 'demo12345', position: 'Сотрудник', code: 'op', dept: 'call' } as any);
+  await pool.query('UPDATE users SET must_change_password=false');
+  ck.admin = await login('admin', 'admin-test-1');
+  for (const [l, a] of Object.entries(PEOPLE)) {
+    id[l] = (await pool.query('SELECT id FROM users WHERE login=$1', [l])).rows[0].id;
+    if (a) assert.equal((await call('admin', 'PUT', `/api/admin/users/${id[l]}/arizalar`, a)).status, 200, l);
+    ck[l] = await login(l);
+  }
+  const day = (n: number) => core.today() && new Date(Date.parse(core.today()) - n * 864e5).toISOString().slice(0, 10);
+  await pool.query(`INSERT INTO arizalar.filials VALUES ('F1',1),('F2',2)`);
+  for (const [rid, status, filial, brand, age] of [[101, 'Создано', 'F1', 1, 10], [102, 'Готов', 'F1', 1, 10], [103, 'Списание', 'F1', 1, 10], [104, 'Создано', 'F1', 2, 1], [201, 'В Ремонте', 'F2', 2, 8]])
+    await pool.query(`INSERT INTO arizalar.history(request_id,day,received,deadline,kind,status,filial,brand_id,product,model) VALUES($1,$2,$3,$4,'G1',$5,$6,$7,'TV','M1')`, [rid, day(0), day(age as number), day((age as number) - 3), status, filial, brand]);
+  await pool.query(`INSERT INTO arizalar.imports(day,user_login,total,incoming,closed,open) VALUES($1,'x',5,0,0,3)`, [day(0)]);
+});
+after(async () => { await app.close(); await pool.end(); });
+
+async function login(l: string, p = 'demo12345') { const r = await app.inject({ method: 'POST', url: '/api/login', payload: { login: l, password: p } }); assert.equal(r.statusCode, 200, `вход ${l}: ${r.body}`); return { [r.cookies[0].name]: r.cookies[0].value }; }
+const call = async (who: string, method: string, url: string, payload?: any) => { const r = await app.inject({ method, url, cookies: ck[who], payload }); let body: any = null; try { body = JSON.parse(r.body); } catch { /* файл */ } return { status: r.statusCode, body, raw: r.rawPayload as Buffer }; };
+const part = (o: any = {}) => ({ kind: 'part', name: 'Экран', qty: 1, note: '', url: '', status: 'notfound', reason: 'нет на складе', ...o });
+const bell = async (who: string) => (await pool.query(`SELECT title FROM notifications WHERE user_id=$1 AND kind='ariza' ORDER BY id`, [id[who]])).rows.map((r) => r.title as string);
+const etas = async (who: string) => (await call(who, 'GET', '/api/ariza/eta')).body;
+
+test('доступ: без роли в заявках закрыто даже администратору портала; у каждого — только своё', async () => {
+  for (const who of ['nobody', 'admin']) for (const u of ['requests', 'akt', 'eta', 'state', 'requests/101']) assert.equal((await call(who, 'GET', `/api/ariza/${u}`)).status, 403, `${who} ${u}`);
+  const seen = async (who: string) => (await call(who, 'GET', '/api/ariza/requests')).body.rows.map((r: any) => r.id).sort();
+  assert.deepEqual(await seen('rm1'), ['101', '103', '104']); assert.deepEqual(await seen('rm2'), ['201']);
+  assert.deepEqual(await seen('chief'), ['101', '103', '104', '201']); assert.deepEqual(await seen('bm'), ['104', '201'], 'бренд-менеджер — только свой бренд');
+  assert.equal((await call('oper', 'GET', '/api/ariza/requests')).status, 403, 'оператор ищет по одной заявке');
+  assert.equal((await call('oper', 'GET', '/api/ariza/requests/101')).body.overdue, true);
+  for (const [who, u] of [['bm', 'eta'], ['oper', 'akt'], ['sup', 'akt'], ['bm', 'requests/101/parts']]) assert.equal((await call(who, 'GET', `/api/ariza/${u}`)).status, 403, `${who} ${u}`);
+});
+
+test('запчасти: вводит только менеджер своего региона, причина обязательна, телефон не принимается', async () => {
+  const put = (who: string, rid: number, items: any[]) => call(who, 'PUT', `/api/ariza/requests/${rid}/parts`, { items });
+  assert.equal((await put('rm2', 101, [part()])).status, 400); assert.equal((await put('chief', 101, [part()])).status, 403);
+  assert.match((await put('rm1', 101, [part({ reason: '' })])).body.message, /причину/i); assert.match((await put('rm1', 101, [part({ note: '+998 90 123 45 67' })])).body.message, /телефон/);
+  assert.match((await put('rm1', 102, [part()])).body.message, /закрыта/, 'закрытая заявка');
+  assert.equal((await put('rm1', 103, [part({ status: 'cancelled' })])).status, 200, '«Списание» — можно');
+  const r = await put('rm1', 101, [part(), part({ name: 'Плата', status: 'cancelled' })]);
+  assert.equal(r.body.ids.length, 2);
+  const rows = (await call('chief', 'GET', '/api/ariza/requests/101/parts')).body.rows;
+  assert.deepEqual(rows.map((x: any) => [x.name, x.createdBy]), [['Экран', 'Имя rm1'], ['Плата', 'Имя rm1']], 'автор показан именем');
+  assert.deepEqual((await call('rm1', 'GET', '/api/ariza/akt')).body.rows.map((x: any) => x.name), ['Экран']); assert.deepEqual((await call('rm2', 'GET', '/api/ariza/akt')).body.rows, []);
+});
+
+test('фото: только JPEG, доступно по случайному имени без входа, удаляется вместе с файлом', async () => {
+  const pid = (await call('rm1', 'GET', '/api/ariza/requests/101/parts')).body.rows[0].id;
+  const up = async (who: string, buf: Buffer) => { const b = 'xx'; const r = await app.inject({ method: 'POST', url: `/api/ariza/parts/${pid}/photos`, cookies: ck[who], headers: { 'content-type': `multipart/form-data; boundary=${b}` }, payload: Buffer.concat([Buffer.from(`--${b}\r\ncontent-disposition: form-data; name="file"; filename="a.jpg"\r\ncontent-type: image/jpeg\r\n\r\n`), buf, Buffer.from(`\r\n--${b}--\r\n`)]) }); return { status: r.statusCode, body: JSON.parse(r.body) }; };
+  assert.match((await up('rm1', Buffer.from('<svg onload=1>'))).body.message, /JPEG/); assert.equal((await up('rm2', Buffer.from([0xff, 0xd8, 0xff, 1]))).status, 400);
+  assert.match((await up('rm1', Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(1.6 * 1024 * 1024)]))).body.message, /1,5 МБ/);
+  const { body: p } = await up('rm1', Buffer.from([0xff, 0xd8, 0xff, 1]));
+  const open = () => app.inject({ method: 'GET', url: `/api/ariza/foto/${p.file}` });
+  assert.equal((await open()).statusCode, 200); assert.equal((await open()).headers['content-type'], 'image/jpeg');
+  assert.equal((await app.inject({ method: 'GET', url: '/api/ariza/foto/..%2f..%2fetc%2fpasswd' })).statusCode, 404);
+  const wb = new ExcelJS.Workbook(); await wb.xlsx.load((await call('rm1', 'GET', '/api/ariza/akt.xlsx')).raw as any);
+  assert.ok(JSON.stringify(wb.worksheets[0].getRow(2).values).includes(p.file), 'ссылка на фото в Excel');
+  assert.equal((await call('rm1', 'DELETE', `/api/ariza/photos/${p.id}`)).status, 200); assert.equal((await open()).statusCode, 404);
+});
+
+test('АКТ: статус ставит администратор заявок; отмена доходит до менеджера, исправление — обратно', async () => {
+  const row = async () => (await call('chief', 'GET', '/api/ariza/akt')).body.rows[0], pid = (await row()).id;
+  assert.equal((await call('sup', 'PUT', '/api/ariza/akt', { ids: [pid], status: 'accepted' })).status, 403);
+  assert.match((await call('chief', 'PUT', '/api/ariza/akt', { ids: [pid], status: 'cancelled' })).body.message, /причину/i);
+  assert.equal((await call('chief', 'PUT', '/api/ariza/akt', { ids: [pid], status: 'cancelled', reason: 'уточните модель' })).body.changed, 1);
+  assert.equal((await call('rm1', 'GET', '/api/ariza/count')).body.akt, 1); assert.match((await bell('rm1')).at(-1)!, /101: запчасть отменена/); assert.deepEqual(await bell('rm2'), []);
+  await call('rm1', 'POST', '/api/ariza/akt/seen'); assert.equal((await call('rm1', 'GET', '/api/ariza/count')).body.akt, 0);
+  assert.equal((await call('rm1', 'PUT', `/api/ariza/parts/${pid}`, { status: 'notfound', reason: 'модель X1' })).status, 200);
+  assert.equal((await row()).aktStatus, ''); assert.match((await bell('chief')).at(-1)!, /исправлена/);
+  await call('chief', 'PUT', '/api/ariza/akt', { ids: [pid], status: 'accepted' });
+  assert.match((await call('rm1', 'PUT', `/api/ariza/parts/${pid}`, { status: 'cancelled', reason: 'x' })).body.message, /уже отметил/);
+});
+
+test('запрос срока: оператор спрашивает, менеджер отвечает, комментарии доходят до нужных людей', async () => {
+  const events: any[] = []; live.on('ariza', (e: any) => events.push(e));
+  const ask = (who: string, rid: number, b: any) => call(who, 'POST', `/api/ariza/requests/${rid}/eta`, b);
+  assert.match((await ask('oper', 104, { category: 'info' })).body.message, /не прошёл/); assert.match((await ask('oper', 101, { category: 'other' })).body.message, /комментарий/); assert.equal((await ask('rm1', 101, { category: 'info' })).status, 403);
+  const eid = (await ask('oper', 101, { category: 'urgent', note: 'клиент ждёт' })).body.id;
+  assert.ok(eid); assert.match((await ask('oper2', 101, { category: 'info' })).body.message, /уже отправлен/);
+  assert.deepEqual(events[0], { kind: 'eta', manager: id.rm1, to: [] }); assert.match((await bell('rm1')).at(-1)!, /^СРОЧНО! Новый запрос срока: заявка 101/);
+  assert.equal((await etas('rm1')).pending[0].turn, 'reply'); assert.equal((await etas('rm1')).pending[0].requestedBy, 'Имя oper'); assert.equal((await call('rm1', 'GET', '/api/ariza/count')).body.eta, 1);
+  assert.deepEqual((await etas('rm2')).pending, []); assert.deepEqual((await etas('oper2')).pending, [], 'чужие запросы оператору не видны'); assert.equal((await etas('sup')).pending.length, 1);
+
+  const answer = (who: string, date: string, note = '') => call(who, 'PUT', `/api/ariza/eta/${eid}`, { date, note }), plus = (n: number) => new Date(Date.parse(core.today()) + n * 864e5).toISOString().slice(0, 10);
+  assert.equal((await answer('rm2', plus(1))).status, 400); assert.match((await answer('rm1', plus(-1))).body.message, /Прошедшую/); assert.match((await answer('rm1', plus(5))).body.message, /причину/); assert.match((await answer('rm1', plus(9), 'x')).body.message, /не больше/);
+  assert.equal((await answer('rm1', plus(2))).status, 200);
+  assert.match((await bell('oper')).at(-1)!, /заявка 101: срок/i); assert.deepEqual(await bell('oper2'), []);
+  assert.equal((await etas('oper')).fresh.length, 1); await call('oper', 'POST', `/api/ariza/eta/${eid}/seen`); assert.equal((await etas('oper')).fresh.length, 0);
+
+  assert.equal((await call('oper2', 'POST', `/api/ariza/eta/${eid}/comments`, { text: 'можно?' })).status, 400, 'чужой запрос');
+  await call('sup', 'POST', `/api/ariza/eta/${eid}/comments`, { text: 'точно успеете?' });
+  assert.equal((await etas('rm1')).answered[0].turn, 'reply'); assert.equal((await etas('rm1')).answered[0].comments[0].author, 'Имя sup');
+  await call('rm1', 'POST', `/api/ariza/eta/${eid}/comments`, { text: 'да' });
+  assert.match((await bell('sup')).at(-1)!, /новый комментарий/); assert.match((await bell('oper')).at(-1)!, /новый комментарий/, 'оператор передаёт ответ клиенту');
+  assert.equal((await etas('sup')).answered[0].turn, 'reply'); await call('sup', 'POST', `/api/ariza/eta/${eid}/no-reply`); assert.equal((await etas('sup')).answered[0].turn, 'done');
+});
+
+test('узбекский интерфейс получает ошибки по-узбекски', async () => {
+  await pool.query(`UPDATE users SET lang='uz' WHERE id=$1`, [id.rm2]);
+  assert.match((await call('rm2', 'PUT', '/api/ariza/requests/101/parts', { items: [part()] })).body.message, /hududingizga/);
+});
+
+test('напоминания: каждые 5 минут в рабочее время, ночью и в воскресенье — нет', async () => {
+  await call('oper', 'POST', '/api/ariza/requests/201/eta', { category: 'info' });
+  await pool.query(`INSERT INTO user_push_subs(user_id,endpoint,keys) VALUES($1,'https://push.test/1','{"p256dh":"a","auth":"b"}')`, [id.rm2]);
+  const sent: string[] = []; setPush(async (_s: any, p: string) => { sent.push(JSON.parse(p).title); });
+  const { remind } = await import('../src/arizalar/notices.js');
+  await pool.query(`UPDATE arizalar.eta_requests SET requested_at='2026-01-01'`);
+  const at = (s: string) => remind(new Date(`${s}+05:00`));
+  await at('2026-12-23T20:00:00'); await at('2026-12-27T11:00:00'); assert.deepEqual(sent, [], 'ночь и воскресенье');
+  await at('2026-12-23T11:00:00'); await at('2026-12-23T11:02:00'); assert.equal(sent.length, 1); await at('2026-12-23T11:05:00'); assert.equal(sent.length, 2); assert.match(sent[0], /Javob kutilmoqda: 1/);
+  setPush(null);
+});
+
+test('копия дашборда: только просмотр; подтверждённый человек получает свои записи и права', async () => {
+  await pool.query(`INSERT INTO arizalar.copy_runs(rows) VALUES('{}')`);
+  assert.equal((await call('rm1', 'GET', '/api/ariza/state')).body.readOnly, true);
+  for (const [who, m, u, b] of [['rm1', 'PUT', 'requests/104/parts', { items: [part()] }], ['oper', 'POST', 'requests/101/eta', { category: 'info' }], ['chief', 'PUT', 'akt', { ids: [1], status: '' }]] as const) assert.equal((await call(who, m, `/api/ariza/${u}`, b)).status, 409, u);
+  assert.equal((await call('rm1', 'GET', '/api/ariza/requests')).status, 200);
+
+  await pool.query(`INSERT INTO arizalar.source_managers(name,phone,active,regions) VALUES('Имя Nobody Старый','',true,'{Andijon}');
+    INSERT INTO arizalar.source_users(login,role,active,manager) VALUES('old.oper','operator',true,NULL),('old.rm','manager',true,'Имя Nobody Старый');
+    INSERT INTO arizalar.eta_requests(request_id,requested_by,category) VALUES(104,'old.oper','info')`);
+  const people = (await call('admin', 'GET', '/api/admin/arizalar/people')).body.people; assert.equal(people.length, 2, 'менеджер с логином — одна строка');
+  assert.equal(people.find((p: any) => p.login === 'old.rm').suggest, id.nobody);
+  assert.equal((await call('chief', 'GET', '/api/admin/arizalar/people')).status, 403, 'администратор заявок — не администратор портала');
+  assert.equal((await etas('oper2')).pending.length, 0);
+  assert.equal((await call('admin', 'PUT', '/api/admin/arizalar/people', { login: 'old.oper', user_id: id.oper2, grant: false })).status, 200);
+  const mine = (await etas('oper2')).pending; assert.deepEqual([mine.length, mine[0].requestedBy], [1, 'Имя oper2'], 'прежний запрос стал его запросом');
+
+  const region = (await pool.query(`SELECT id FROM arizalar.regions WHERE name='Andijon'`)).rows[0].id, free = !(await pool.query('SELECT user_id FROM arizalar.regions WHERE id=$1', [region])).rows[0].user_id;
+  const body = { login: 'old.rm', user_id: id.nobody, grant: true }, first = await call('admin', 'PUT', '/api/admin/arizalar/people', body);
+  if (!free) { assert.equal(first.body.error, 'region_taken'); assert.equal((await pool.query(`SELECT user_id FROM arizalar.source_users WHERE login='old.rm'`)).rows[0].user_id, null, 'без подтверждения не меняется ничего'); assert.equal((await call('admin', 'PUT', '/api/admin/arizalar/people', { ...body, takeover: true })).status, 200); }
+  assert.deepEqual((await pool.query('SELECT user_id FROM arizalar.regions WHERE id=$1', [region])).rows[0].user_id, id.nobody);
+  assert.equal((await pool.query('SELECT user_id FROM arizalar.source_managers')).rows[0].user_id, id.nobody);
+
+  await pool.query(`INSERT INTO arizalar.copy_runs(rows,final) VALUES('{}',true)`);
+  assert.equal((await call('rm1', 'GET', '/api/ariza/state')).body.readOnly, false, 'после последней копии портал — основной');
+});
+
+test('файлы фото: скачиваются по имени, чужое содержимое не сохраняется, повтор докачивает', async () => {
+  const { copyPhotos } = await import('../src/arizalar/copy.js'), pid = (await pool.query('SELECT id FROM arizalar.request_parts LIMIT 1')).rows[0].id;
+  const a = `${'a'.repeat(32)}.jpg`, b = `${'b'.repeat(32)}.jpg`;
+  await pool.query(`INSERT INTO arizalar.part_photos(part_id,file,created_by) VALUES($1,$2,'x'),($1,$3,'x')`, [pid, a, b]);
+  await (await import('../src/storage.js')).deleteFile(`arizalar/${a}`);
+  const urls: string[] = [], get = (async (u: URL) => { urls.push(u.pathname); return new Response(u.pathname.includes('aaa') ? Buffer.from([0xff, 0xd8, 0xff, 9]) : '<html>'); }) as any;
+  assert.deepEqual(await copyPhotos({ from: 'https://dash.test', get }), { saved: 1, kept: 0, failed: [b] }); assert.deepEqual(urls.sort(), [`/foto/${a}`, `/foto/${b}`]);
+  assert.deepEqual(await copyPhotos({ from: 'https://dash.test', get }), { saved: 0, kept: 1, failed: [b] });
+});
+
+test('меню: пункты заявок — по роли в заявках', async () => {
+  const nav = await import(new URL('../../web/src/lib/nav-core.ts', import.meta.url).href);
+  const seen = (r: string | null) => ['z_list', 'z_akt', 'z_eta'].filter((i) => nav.itemVisible(i, nav.visCtxOf({ id: 1, roles: ['employee'], external: null, arizalar_role: r }, () => true)));
+  assert.deepEqual([seen(null), seen('operator'), seen('brand'), seen('manager').length, seen('supervisor')], [[], ['z_eta'], ['z_list', 'z_akt'], 3, ['z_list', 'z_eta']]);
+  assert.deepEqual(nav.mobileTabs('operator', () => true, true), ['home', 'chat', 'ariza', 'schedule', 'more']);
+  assert.ok(readFileSync(new URL('../../web/src/lib/w18n.ts', import.meta.url), 'utf8').includes('mt_ariza'));
+});

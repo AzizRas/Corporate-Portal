@@ -12,3 +12,4 @@ export const createArizaPool = (url = config.databaseUrl) => new pg.Pool({ conne
 
 let shared: pg.Pool | null = null;
 export const arizaPool = () => (shared ??= createArizaPool());
+export const closeArizaPool = async () => { const p = shared; shared = null; await p?.end(); };

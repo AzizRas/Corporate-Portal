@@ -5,6 +5,7 @@
 // Копия заменяет прежнюю целиком и одной транзакцией; не сошлись числа — не меняется ничего.
 import pg from 'pg';
 import { config } from '../config.js';
+import { MAX_BYTES, NAME, isJpeg, photos } from './photos.js';
 import { createArizaPool, sslFor } from './pool.js';
 
 type Remap = 'brand' | 'region' | 'manager' | 'user';
@@ -158,10 +159,36 @@ export async function copyFromDashboard({ source, target = config.databaseUrl, a
   }
 }
 
+/** Файлы фото запчастей: дашборд отдаёт их по случайному имени без входа, поэтому достаточно его адреса. Уже скачанные пропускаются, повторный запуск докачивает остальное. */
+export async function copyPhotos({ from, target = config.databaseUrl, get = fetch, log = () => {} }: { from: string; target?: string; get?: typeof fetch; log?: (s: string) => void }): Promise<{ saved: number; kept: number; failed: string[] }> {
+  const pool = createArizaPool(target), out = { saved: 0, kept: 0, failed: [] as string[] };
+  try {
+    const names = (await pool.query('SELECT file FROM part_photos ORDER BY id')).rows.map((r) => r.file as string).filter((n) => NAME.test(n));
+    const one = async (name: string) => {
+      if (await photos.read(name)) { out.kept++; return; }
+      try {
+        const r = await get(new URL(`/foto/${name}`, from), { signal: AbortSignal.timeout(20_000), redirect: 'error' });
+        const buf = r.ok ? Buffer.from(await r.arrayBuffer()) : null;
+        if (!buf || buf.length > MAX_BYTES || !isJpeg(buf)) throw new Error(String(r.status));
+        await photos.restore(name, buf); out.saved++;
+      } catch { out.failed.push(name); }
+    };
+    const queue = [...names];
+    await Promise.all(Array.from({ length: 4 }, async () => { for (let n = queue.shift(); n; n = queue.shift()) await one(n); }));
+    log(`фото: скачано ${out.saved}, уже были ${out.kept}, не удалось ${out.failed.length}`);
+    return out;
+  } finally { await pool.end(); }
+}
+
 if (process.argv[1] && /arizalar[\\/]copy\.(ts|js)$/.test(process.argv[1])) {
-  const source = process.env.ARIZALAR_SOURCE_URL, has = (f: string) => process.argv.includes(f);
+  const source = process.env.ARIZALAR_SOURCE_URL, site = process.env.ARIZALAR_PHOTOS_URL, has = (f: string) => process.argv.includes(f), log = (s: string) => console.log('[копия]', s);
+  if (has('--photos')) {   // только файлы фото, база не меняется
+    if (!site) { console.error('Задайте ARIZALAR_PHOTOS_URL — адрес сайта дашборда'); process.exit(1); }
+    const r = await copyPhotos({ from: site, log }).catch((e) => { console.error('Фото не скопированы:', e.message); process.exit(1); });
+    process.exit(r.failed.length ? 1 : 0);
+  }
   if (!source) { console.error('Задайте ARIZALAR_SOURCE_URL — адрес базы дашборда (она только читается)'); process.exit(1); }
-  copyFromDashboard({ source, apply: has('--apply'), final: has('--final'), allowMissing: has('--allow-missing'), log: (s) => console.log('[копия]', s) })
+  copyFromDashboard({ source, apply: has('--apply'), final: has('--final'), allowMissing: has('--allow-missing'), log })
     .then((r) => {
       console.log(`Данные на ${r.day ?? '—'}. ${r.applied ? 'Записано.' : 'Проба: ничего не записано, для записи добавьте --apply.'}`);
       console.log(`Не сопоставлены с портальными сотрудниками: менеджеры ${r.unmatched.managers.length}, логины ${r.unmatched.users.length}`);

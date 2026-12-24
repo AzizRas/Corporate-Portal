@@ -24,10 +24,11 @@ export function normPath(route: string, landing: string): string {
  */
 export type Persona = 'external' | 'admin' | 'hr' | 'lead' | 'office' | 'newbie' | 'operator';
 export interface HubDef { id: string; icon: string; items: string[] }
-/** 7 постоянных разделов; порядок фиксирован. Раздел виден, если в нём есть хотя бы одна видимая вкладка. */
+/** Постоянные разделы; порядок фиксирован. «Заявки клиентов» (ariza) видят только те, у кого есть роль в заявках. Раздел виден, если в нём есть хотя бы одна видимая вкладка. */
 export const HUBS: HubDef[] = [
   { id: 'home', icon: 'home', items: ['today', 'inbox'] },
   { id: 'chat', icon: 'chat', items: ['chat'] },
+  { id: 'ariza', icon: 'tool', items: ['z_list', 'z_akt', 'z_eta'] },
   { id: 'team', icon: 'team', items: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire'] },
   { id: 'work', icon: 'briefcase', items: ['schedule', 'requests', 'pay'] },
   { id: 'learn', icon: 'training', items: ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school', 'dept_courses'] },
@@ -36,7 +37,7 @@ export const HUBS: HubDef[] = [
 ];
 /** Режим «Управление»: отдельная колонка с группами настройки портала и кадровых процессов. */
 export const ADMIN_HUBS: HubDef[] = [
-  { id: 'm_staff', icon: 'id-card', items: ['a_users', 'a_org', 'a_onboarding', 'a_leaves', 'a_attendance', 'a_offboarding', 'a_analytics'] },
+  { id: 'm_staff', icon: 'id-card', items: ['a_users', 'a_org', 'a_onboarding', 'a_leaves', 'a_attendance', 'a_offboarding', 'a_analytics', 'a_ariza'] },
   { id: 'm_hire', icon: 'user-plus', items: ['h_vac', 'h_people', 'h_req', 'h_cal', 'h_rep', 'h_cfg'] },
   { id: 'm_talent', icon: 'target', items: ['a_reviews', 'a_reserve', 'a_growth'] },
   { id: 'm_learn', icon: 'training', items: ['a_training', 'a_tests'] },
@@ -67,7 +68,7 @@ export const hubOfActive = (hubs: Hub[], itemId: string | null | undefined): Hub
 /** Вкладка панели → пункты меню, которые она покрывает (и подсвечивается на них, и не повторяется в «Ещё»). */
 export const TAB_ITEMS: Record<string, string[]> = {
   home: ['today', 'inbox'], chat: ['chat'], schedule: ['schedule'], start: ['start'], inbox: ['inbox'], people: ['people'],
-  news: ['news'], kb: ['kb'], help: ['help'],
+  news: ['news'], kb: ['kb'], help: ['help'], ariza: ['z_list', 'z_akt', 'z_eta'],
   learn: ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school', 'dept_courses'],
   team: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire'],
   manage: ADMIN_HUBS.flatMap((h) => h.items),
@@ -81,10 +82,12 @@ const PRIMARY: Record<Persona, string[]> = {
 };
 /** Если основная вкладка закрыта (раздел отключён подразделению или нет роли), на её место встаёт следующий кандидат. Внешним замен нет. */
 const FALLBACK = ['people', 'news', 'kb', 'help'];
-/** id вкладок нижней панели: 4 видимых + 'more' (у внешних — сколько есть + 'more'). visible(itemId) — виден ли пункт меню. */
-export function mobileTabs(p: Persona, visible: (itemId: string) => boolean): string[] {
+/** id вкладок нижней панели: 4 видимых + 'more' (у внешних — сколько есть + 'more'). visible(itemId) — виден ли пункт меню.
+ *  ariza — у человека есть роль в заявках: «Заявки» встают сразу после «Чатов» (кроме администратора портала: ему нужнее «Управление»). */
+export function mobileTabs(p: Persona, visible: (itemId: string) => boolean, ariza = false): string[] {
   const ok = (t: string) => TAB_ITEMS[t].some(visible);
   const list = [...PRIMARY[p], ...(p === 'external' ? [] : FALLBACK)];
+  if (ariza && p !== 'external' && p !== 'admin') list.splice(2, 0, 'ariza');
   const out: string[] = [];
   for (const t of list) if (out.length < 4 && !out.includes(t) && ok(t)) out.push(t);
   return [...out, 'more'];
@@ -134,6 +137,7 @@ export function personaOf(u: PersonaUser): Persona {
 export interface VisCtx {
   can: (section: string) => boolean; own: (...roles: string[]) => boolean; any: (...roles: string[]) => boolean;
   hasTeam: boolean; onboarding: boolean; external: string[] | null; intern: boolean; staff: boolean;
+  ariza?: string | null;   // роль в заявках клиентов
   region?: boolean; inReview?: boolean;   // региональный менеджер (роль в заявках) и его участие в цикле 360°
   deptHead?: boolean;   // руководитель отдела (по структуре или роли head)
 }
@@ -143,7 +147,7 @@ export function visCtxOf(u: CtxUser, can: (section: string) => boolean): VisCtx 
   return {
     can, own, any: (...r) => u.roles.includes('admin') || own(...r),
     hasTeam: (u.team_nodes ?? 0) > 0, onboarding: !!u.onboarding?.active, external: u.external, deptHead: !!u.dept_head,
-    region: u.arizalar_role === 'manager', inReview: !!u.in_review,
+    ariza: u.arizalar_role, region: u.arizalar_role === 'manager', inReview: !!u.in_review,
     intern: u.employment === 'intern',
     // «Моя работа», «Обучение», «Рост» видит каждый, кто не служебная учётная запись (users.is_system). Роль employee для этого не нужна: владелец заходит администратором,
     // и стажёр с одной ролью newbie тоже в штате. Право на заявки и справки на сервере считается тем же признаком (server/src/auth.ts → isStaffUser).
@@ -153,7 +157,7 @@ export function visCtxOf(u: CtxUser, can: (section: string) => boolean): VisCtx 
 
 /** Роли, которым открыт пункт режима «Управление» (§3.5). Админ проходит любую проверку, поэтому у пунктов «только админ» список пуст. */
 export const ADMIN_ROLES: Record<string, string[]> = {
-  a_users: [], a_org: [], a_onboarding: [], a_leaves: [], a_attendance: [], a_offboarding: [], a_analytics: [],
+  a_users: [], a_org: [], a_onboarding: [], a_leaves: [], a_attendance: [], a_offboarding: [], a_analytics: [], a_ariza: [],
   h_vac: ['recruiter'], h_people: ['recruiter'], h_req: ['recruiter'], h_cal: ['recruiter'], h_rep: ['recruiter'], h_cfg: [],
   a_reviews: [], a_reserve: [], a_growth: [],
   a_training: ['editor'], a_tests: ['editor'],
@@ -181,7 +185,11 @@ const ext = (c: VisCtx, section: string) => !c.external || c.external.includes(s
 const inner = (c: VisCtx) => !c.external;
 // Раздел «растущего» сотрудника: «Рост» открыт всем штатным, кроме новичков до допуска на линию
 const grower = (c: VisCtx) => c.staff && !c.onboarding && inner(c);
+const ariza = (c: VisCtx, ...roles: string[]) => inner(c) && !!c.ariza && roles.includes(c.ariza);   // те же роли проверяет сервер (modules/arizalar.ts)
 const RULES: Record<string, (c: VisCtx) => boolean> = {
+  z_list: (c) => ariza(c, 'admin', 'senior', 'supervisor', 'manager', 'brand'),
+  z_akt: (c) => ariza(c, 'admin', 'senior', 'manager', 'brand'),
+  z_eta: (c) => ariza(c, 'admin', 'senior', 'supervisor', 'operator', 'manager'),
   today: (c) => inner(c) && c.can('home'),
   inbox: (c) => inner(c),
   chat: (c) => c.can('chat') && ext(c, 'chat'),
@@ -233,7 +241,7 @@ export function pickActive(path: string, items: { id: string; href: string }[], 
   return best?.id ?? null;
 }
 /** Адреса, где доступ определяют роли: роутер сверяет их с видимостью пункта и при отказе показывает «Нет доступа». */
-export const GATED = ['/team', '/admin', '/hire', '/training/lead', '/inbox', '/requests'];
+export const GATED = ['/team', '/admin', '/hire', '/training/lead', '/inbox', '/requests', '/ariza'];
 export const isGated = (path: string): boolean => GATED.some((g) => path === g || path.startsWith(g + '/'));
 /** Открыт ли адрес этому человеку: пункт меню за адресом должен быть ему виден. items — все пункты реестра (id и адрес), а не только видимые. */
 export function pathOpen(path: string, items: { id: string; href: string }[], nav: NavCtx, vis: VisCtx): boolean {
