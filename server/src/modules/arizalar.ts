@@ -4,9 +4,12 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import ExcelJS from 'exceljs';
 import type { ArizaRole } from '../arizalar-access.js';
 import { audit } from '../auth.js';
+import { liveBus } from '../live.js';
 import { arizaPool, closeArizaPool } from '../arizalar/pool.js';
 import { UserError } from '../arizalar/errors.js';
-import { estimate, estimateByPhone, openRequests, today } from '../arizalar/data.js';
+import { audit as arizaLog, estimate, estimateByPhone, importFile, openRequests, today } from '../arizalar/data.js';
+import { announce, canImport, syncStatus } from '../arizalar/dcrm.js';
+import { tx } from '../arizalar/db.js';
 import { AKT_STATUS, PART_STATUS, addPhoto, aktNews, aktSeen, brandsOf, listParts, ownRegions, partNames, removePhoto, report, saveParts, setAktStatus, setPartStatus } from '../arizalar/parts.js';
 import { answerEta, commentEta, etaLists, getEta, isOverdue, latest, pendingCount, remindEta, requestEta, seeEta, skipEta } from '../arizalar/eta.js';
 import { MAX_BYTES, MAX_PHOTOS, photos } from '../arizalar/photos.js';
@@ -51,11 +54,45 @@ export async function arizalarRoutes(app: FastifyInstance) {
   app.get('/api/ariza/state', allow(...ETA, 'brand'), h(async (req) => ({
     role: who(req).role, readOnly: await readOnly(), phone: phoneSearch(), today: today(),
     day: (await pool.query('SELECT max(day) AS day FROM imports')).rows[0].day,
+    sync: CHIEF.includes(who(req).role) ? await syncStatus() : null,
     regions: who(req).role === 'manager' ? (await ownRegions(pool, who(req))).length : null,
   })));
   app.get('/api/ariza/count', allow(...ETA), h(async (req) => {
     const u = who(req), eta = await pendingCount(pool, await scope(req));
     return { eta: Math.max(eta.reply, eta.fresh), akt: u.role === 'manager' ? (await aktNews(pool, u)).count : 0 };
+  }));
+
+  /* ---------- загрузка: DCRM сам, файл — вручную ---------- */
+  const FILE_MB = 50;
+  app.get('/api/ariza/imports', allow(...CHIEF), h(async () => {
+    const [rows, filials, regions] = await Promise.all([
+      pool.query(`SELECT day,at,CASE WHEN user_login='DCRM' THEN 'DCRM' ELSE name_of(user_login) END AS by,total,incoming,closed,written,open FROM imports ORDER BY id DESC LIMIT 30`),
+      pool.query('SELECT name,region_id AS "regionId" FROM filials ORDER BY region_id NULLS FIRST,name'),
+      pool.query('SELECT id,name FROM regions WHERE active ORDER BY id'),
+    ]);
+    return { canImport: await canImport(), sync: await syncStatus(), rows: rows.rows, filials: filials.rows, regions: regions.rows };
+  }));
+  // без apply=1 — предпросмотр: загрузка выполняется целиком и отменяется, поэтому числа те же
+  app.post('/api/ariza/import', allow(...CHIEF), h(async (req, reply) => {
+    if (!(await canImport())) return reply.code(409).send({ error: 'ariza_import_closed' });
+    const file = await (req as any).file({ limits: { fileSize: FILE_MB * 1024 * 1024 } }).catch(() => undefined);
+    const buf: Buffer | null = await file?.toBuffer().catch(() => null) ?? null;
+    if (!buf) throw new UserError(`Fayl yuboring (${FILE_MB} MB gacha)`, `Приложите файл (до ${FILE_MB} МБ)`);
+    const apply = (req.query as any).apply === '1', r = await importFile(pool, who(req).login, buf, { apply });
+    if (apply) announce(r);
+    return r;
+  }));
+  // новый филиал приходит из DCRM без региона: пока его не выбрали, заявки филиала не видит ни один менеджер
+  app.put('/api/ariza/filials', write('admin'), h(async (req) => {
+    const b = (req.body ?? {}) as any, name = str(b.name, 100), region = b.regionId;
+    if (!Number.isInteger(region) || region < 1 || region > 2147483647) throw new UserError('Hududni tanlang', 'Выберите регион');
+    await tx(pool, async (c: any) => {
+      const r = (await c.query('UPDATE filials f SET region_id=r.id FROM regions r WHERE r.id=$1 AND r.active AND f.name=$2 RETURNING r.name', [region, name])).rows[0];
+      if (!r) throw new UserError('Topilmadi', 'Не найдено');
+      await arizaLog(c, who(req).login, 'Sozlama', `Filial ${name} → ${r.name}`);
+    });
+    liveBus.emit('ariza', { kind: 'data', manager: null, to: [] });
+    return { ok: true };
   }));
 
   /* ---------- открытые заявки ---------- */

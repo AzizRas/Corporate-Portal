@@ -31,3 +31,6 @@
   .az-end { margin-left: 0; }
   .az-line { flex-wrap: wrap; }
 }
+.az-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--sp-3); margin: 0; }
+.az-figures dt { color: var(--text-muted); font-size: var(--fs-1); }
+.az-figures dd { margin: 0; font-size: var(--fs-4); font-weight: 700; font-variant-numeric: tabular-nums; }

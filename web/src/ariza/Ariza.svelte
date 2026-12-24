@@ -7,6 +7,7 @@
   import List from './List.svelte';
   import Akt from './Akt.svelte';
   import Eta from './Eta.svelte';
+  import Load from './Load.svelte';
   import { dmy, loadState, st, t } from './core.svelte';
 
   let { page }: { page: string } = $props();
@@ -17,6 +18,7 @@
 
 {#if error}<ErrorState {error} retry={load} />
 {:else if !st.cur}<Skeleton card rows={6} />
+{:else if page === 'import'}<Load />
 {:else if !st.cur.day}
   <section class="card"><EmptyState title={t('Заявок пока нет', 'Hozircha arizalar yo‘q')} hint={t('Они появятся после переноса данных из дашборда заявок.', 'Arizalar dashboardidan ma’lumot ko‘chirilgach shu yerda ko‘rinadi.')} /></section>
 {:else if st.cur.regions === 0}
@@ -24,6 +26,9 @@
 {:else}
   {#if st.cur.readOnly}
     <div class="alert info mb-4" role="note">{t(`Только просмотр: это копия дашборда заявок на ${dmy(st.cur.day)}. Запчасти, ответы и статусы пока вносите в дашборде.`, `Faqat ko‘rish: bu arizalar dashboardining ${dmy(st.cur.day)} holatidagi nusxasi. Zapchast, javob va holatlarni hozircha dashboardda kiriting.`)}</div>
+  {/if}
+  {#if !st.cur.readOnly && st.cur.sync?.on && st.cur.sync.error}
+    <div class="alert mb-4" role="alert">{t(`Заявки не обновляются. ${st.cur.sync.error.ru}`, `Arizalar yangilanmayapti. ${st.cur.sync.error.uz}`)}</div>
   {/if}
   {#if page === 'akt'}<Akt />{:else if page === 'eta'}<Eta />{:else}<List />{/if}
 {/if}

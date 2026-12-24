@@ -22,6 +22,7 @@ import { getSetting } from './settings.js';
 import { recomputeHireDue } from './hire-flow.js';
 import { hireSlaDigest } from './modules/hire-workflow.js';
 import { remind as arizaReminders } from './arizalar/notices.js';
+import { dcrmJob } from './arizalar/dcrm.js';
 
 async function main() {
   if (config.isProd && !(process.env.DATABASE_URL || process.env.POSTGRES_URL)) {
@@ -49,6 +50,9 @@ async function main() {
   // «База кандидатов»: the trash keeps a candidate 30 days, then they go for good
   // заявки: менеджеру — о запросах срока без ответа и об обещанном на сегодня
   every('ariza_reminders', 30_000, () => arizaReminders(), 25_000);
+  // заявки из DCRM: начинаются только после последней копии дашборда
+  const dcrm = dcrmJob();
+  if (dcrm) every('ariza_dcrm', dcrm.every, dcrm.run, 12_000);
   every('hire_trash', 3600_000, () => purgeApplicantTrash().then(log('удалено из корзины кандидатов')), 40_000);
   // утром: HR — просроченные шаги подбора, руководителю — ждущие решения, администратору — ждущие оформления
   every('hire_sla', 900_000, () => hireSlaDigest().then(log('напоминаний о сроках подбора')), 35_000);
