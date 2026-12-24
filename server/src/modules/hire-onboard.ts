@@ -16,6 +16,8 @@ import { positionNames, tidyPosition } from '../positions.js';
 import { loginFrom, positionInfo, simplePassword } from './users.js';
 import { decide, decideAvailable } from '../ai-decide.js';
 import { internNode, supervisorGroups } from '../internship.js';
+import { parseArizaAccess, saveArizaAccess } from '../arizalar-access.js';
+import { sendArizaError } from './arizalar-admin.js';
 import { createEmployee, dayOffTask, type NewEmployee } from '../employee.js';
 import { parsePassport, pinflTaken } from '../passport.js';
 
@@ -207,13 +209,15 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
     const intern = b.employment === 'intern', position = tidyPosition(b.position) || POSITIONS[code].ru;
     const password = simplePassword();
     try {
+      const ariza = b.arizalar ? parseArizaAccess(b.arizalar) : null;
       const done = await createEmployee({
         login, password, name, position, position_code: code, node_id: intern ? await internNode(node.id) : node.id, employment: intern ? 'intern' : 'staff',
         // у админа роли выбираются в форме (как раньше, внизу); «Сотрудник» / «Новичок» — от типа (штат / стажёр)
         roles: Array.isArray(b.roles) ? [...new Set([intern ? 'newbie' : 'employee', ...b.roles.filter((r: string) => (ALL_ROLES as string[]).includes(r) && r !== 'employee' && r !== 'newbie')])]
           : onboardRoles(position, intern), lang: b.lang, phone: String(b.phone ?? '').slice(0, 40) || null, hired_at: start,
         birthday: isDay(b.birthday) ? b.birthday : null, probation_end: probEnd, salary, course_id: Number(b.course_id) || null, passport: passport.data,
-      }, { by: me.id, via: 'admin' });
+      }, { by: me.id, via: 'admin', inTx: async (c, id) => { if (ariza?.role) await saveArizaAccess(c, id, ariza, b.arizalar.takeover === true); } });
+      if (ariza?.role) await audit(req, 'arizalar_access', String(done.id), { after: ariza });
       await audit(req, 'user_create', String(done.id), { via: 'onboard', salary: salary !== null });
       const url = baseUrl(req), m = done.internship;
       return { user_id: done.id, login, password, url, name, qr: await QRCode.toDataURL(url, { margin: 1, width: 200 }),
@@ -221,7 +225,7 @@ export async function hireOnboardRoutes(app: FastifyInstance) {
     } catch (e: any) {
       if (pinflTaken(e)) return err(reply, 409, 'pinfl_taken');
       if (e.code === '23505') return err(reply, 409, 'login_taken');
-      throw e;
+      return sendArizaError(reply, e);
     }
   });
 

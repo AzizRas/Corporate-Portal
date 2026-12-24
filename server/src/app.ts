@@ -56,6 +56,7 @@ import { libraryRoutes } from './modules/library.js';
 import { libraryQuizRoutes } from './modules/library-quiz.js';
 import { wellnessRoutes } from './modules/wellness.js';
 import { hireRoutes } from './modules/hire.js';
+import { arizalarAdminRoutes } from './modules/arizalar-admin.js';
 import { accessAdminRoutes } from './modules/access-admin.js';
 import { usageRoutes } from './modules/usage.js';
 import { stickersRoutes } from './modules/stickers.js';
@@ -147,6 +148,7 @@ export async function buildApp() {
   await app.register(hireWorkflowRoutes);
   await app.register(hireApprovalRoutes);
   await app.register(accessAdminRoutes);
+  await app.register(arizalarAdminRoutes);
   await app.register(usageRoutes);
   await app.register(stickersRoutes);
   await app.register(jevAiRoutes);

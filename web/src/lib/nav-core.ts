@@ -134,14 +134,16 @@ export function personaOf(u: PersonaUser): Persona {
 export interface VisCtx {
   can: (section: string) => boolean; own: (...roles: string[]) => boolean; any: (...roles: string[]) => boolean;
   hasTeam: boolean; onboarding: boolean; external: string[] | null; intern: boolean; staff: boolean;
+  region?: boolean; inReview?: boolean;   // региональный менеджер (роль в заявках) и его участие в цикле 360°
   deptHead?: boolean;   // руководитель отдела (по структуре или роли head)
 }
-export interface CtxUser extends PersonaUser { employment?: string; is_system?: boolean; dept_head?: boolean }
+export interface CtxUser extends PersonaUser { employment?: string; is_system?: boolean; dept_head?: boolean; arizalar_role?: string | null; in_review?: boolean }
 export function visCtxOf(u: CtxUser, can: (section: string) => boolean): VisCtx {
   const own = (...r: string[]) => r.some((x) => u.roles.includes(x));
   return {
     can, own, any: (...r) => u.roles.includes('admin') || own(...r),
     hasTeam: (u.team_nodes ?? 0) > 0, onboarding: !!u.onboarding?.active, external: u.external, deptHead: !!u.dept_head,
+    region: u.arizalar_role === 'manager', inReview: !!u.in_review,
     intern: u.employment === 'intern',
     // «Моя работа», «Обучение», «Рост» видит каждый, кто не служебная учётная запись (users.is_system). Роль employee для этого не нужна: владелец заходит администратором,
     // и стажёр с одной ролью newbie тоже в штате. Право на заявки и справки на сервере считается тем же признаком (server/src/auth.ts → isStaffUser).
@@ -204,8 +206,8 @@ const RULES: Record<string, (c: VisCtx) => boolean> = {
   lead_school: (c) => c.hasTeam && c.staff && inner(c),
   path: (c) => (c.can('path') || c.can('growth')) && grower(c),
   talks: (c) => c.can('growth') && grower(c),
-  reviews: (c) => c.can('growth') && grower(c),
-  self: (c) => grower(c),
+  reviews: (c) => (c.can('growth') || (!!c.region && !!c.inReview)) && grower(c),
+  self: (c) => grower(c) && (!c.region || c.can('growth')),
   advisor: (c) => c.can('growth') && grower(c),
   news: (c) => c.can('news') && ext(c, 'news'),
   people: (c) => inner(c),

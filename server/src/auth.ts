@@ -4,7 +4,8 @@ import { q } from './db.js';
 import { config } from './config.js';
 import { randomToken, sha256 } from './security.js';
 import { orgContext } from './org-core.js';
-import { sectionsFor, urlAllowed } from './access.js';
+import { REGION_MANAGER, sectionsFor, urlAllowed } from './access.js';
+import type { ArizaRole } from './arizalar-access.js';
 
 // Иерархия операторов: employee (оператор) → senior (старший оператор) → manager (супервайзер) → head (руководитель отдела)
 export type Role = 'employee' | 'newbie' | 'senior' | 'mentor' | 'manager' | 'head' | 'hr' | 'recruiter' | 'accountant' | 'editor' | 'admin';
@@ -43,6 +44,7 @@ export interface AuthUser {
   dept_head?: boolean;               // руководитель отдела: возглавляет отдел/подотдел в структуре или имеет роль head
   external: string[] | null;         // для внешнего подразделения — разрешённые разделы
   dept_code: string | null;          // код подразделения: call | service | warehouse | hr
+  arizalar_role: ArizaRole | null;   // роль в заявках; с ролями портала не связана
   sections: string[];                // разделы, доступные по роли и подразделению (см. access.ts)
 }
 
@@ -99,7 +101,8 @@ async function loadUserWhere(from: string, param: unknown): Promise<AuthUser | n
             u.manager_id,u.node_id,u.employment,u.is_system,u.lang,u.theme,u.must_change_password,u.totp_enabled,u.status,to_char(u.birthday,'YYYY-MM-DD') AS birthday,u.avatar_v,u.cover_v,u.days_off,
             to_char(u.shift_start,'HH24:MI') AS shift_start,to_char(u.shift_end,'HH24:MI') AS shift_end,u.wellness,u.wellness_min,
             COALESCE((SELECT array_agg(role) FROM user_roles WHERE user_id=u.id),'{}') AS roles,
-            (SELECT code FROM departments d WHERE d.id=u.dept_id) AS dept_code
+            (SELECT code FROM departments d WHERE d.id=u.dept_id) AS dept_code,
+            (SELECT role FROM arizalar.access a WHERE a.user_id=u.id) AS arizalar_role
        ${from}`,
     [param],
   );
@@ -109,7 +112,8 @@ async function loadUserWhere(from: string, param: unknown): Promise<AuthUser | n
   u.branch_nodes = ctx.branch_nodes; u.acting_for = ctx.acting_for; u.external = ctx.external;
   u.dept_head = ctx.dept_head || u.roles.includes('head');
   for (const role of ctx.extra_roles) if (!u.roles.includes(role)) u.roles.push(role);   // замещающий получает права руководителя на срок
-  u.sections = await sectionsFor(u.roles, u.dept_code);
+  // стажёр сначала заканчивает обучение: меню регионального менеджера — после перевода в штат
+  u.sections = await sectionsFor(u.roles, u.dept_code, u.employment === 'intern' ? null : u.arizalar_role);
   return u;
 }
 
@@ -157,7 +161,7 @@ export function registerAuth(app: FastifyInstance) {
     if (req.user && totpEnforced() && !req.user.totp_enabled && totpRequired(req.user.roles) && !externalAllowed(req.url, []) && !req.url.startsWith('/api/admin/security')) return reply.code(403).send({ error: '2fa_required' });
     if (req.user?.external && !externalAllowed(req.url, req.user.external)) return reply.code(403).send({ error: 'external_forbidden' });
     // разделы, закрытые для подразделения: данные закрыты на сервере, а не только убраны из меню (см. GATES в access.ts)
-    if (req.user && !urlAllowed(req.url, req.user.sections, req.user.roles)) { await audit(req, 'access_denied', req.url); return reply.code(403).send({ error: 'section_forbidden' }); }
+    if (req.user && !urlAllowed(req.url, req.user.sections, req.user.arizalar_role === 'manager' ? [...req.user.roles, REGION_MANAGER] : req.user.roles)) { await audit(req, 'access_denied', req.url); return reply.code(403).send({ error: 'section_forbidden' }); }
   });
 }
 

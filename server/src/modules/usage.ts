@@ -56,13 +56,13 @@ const SNAP_KEY = 'usage_snapshots', AI_KEY = 'usage_ai';
 export async function usageTable(prev: Snapshot | null): Promise<{ rows: UsageRow[]; members: Record<string, number> }> {
   const matrix = await currentMatrix();
   const people = (await q(
-    `SELECT u.id, (SELECT code FROM departments d WHERE d.id=u.dept_id) AS dept_code, COALESCE((SELECT array_agg(role) FROM user_roles WHERE user_id=u.id),'{}') AS roles
-       FROM users u WHERE u.active AND u.employment<>'dismissed'`)).rows as { id: number; dept_code: string | null; roles: string[] }[];
+    `SELECT u.id, (SELECT code FROM departments d WHERE d.id=u.dept_id) AS dept_code, (SELECT role FROM arizalar.access a WHERE a.user_id=u.id AND u.employment<>'intern') AS arizalar_role, COALESCE((SELECT array_agg(role) FROM user_roles WHERE user_id=u.id),'{}') AS roles
+       FROM users u WHERE u.active AND u.employment<>'dismissed'`)).rows as { id: number; dept_code: string | null; arizalar_role: string | null; roles: string[] }[];
   const prof = new Map<number, Profile[]>();
   const members: Record<string, number> = {};
   for (const p of people) {
     if (p.roles.includes('admin')) continue;               // админ видит всё и в статистику профилей не входит
-    const ps = profilesOf(p.roles, p.dept_code);
+    const ps = profilesOf(p.roles, p.dept_code, p.arizalar_role);
     prof.set(p.id, ps);
     for (const x of ps) members[x] = (members[x] ?? 0) + 1;
   }
@@ -116,7 +116,7 @@ async function monthAgo(): Promise<Snapshot | null> {
   return [...snaps].reverse().find((s) => Date.parse(`${s.date}T00:00:00Z`) <= limit) ?? null;
 }
 
-const PROF_RU: Record<Profile, string> = { call: 'колл-центр', service: 'сервис-центр', warehouse: 'склад', hr: 'HR', recruiter: 'рекрутёр', accounting: 'бухгалтерия' };
+const PROF_RU: Record<Profile, string> = { call: 'колл-центр', service: 'сервис-центр', warehouse: 'склад', hr: 'HR', recruiter: 'рекрутёр', accounting: 'бухгалтерия', region: 'региональные менеджеры' };
 const SEC_RU: Record<Section, string> = { home: 'Сводка', news: 'Новости', path: 'Мой путь', tasks: 'Задачи', growth: 'Развитие', plan: 'План обучения', trainer: 'Тренажёр', ready: 'Готовность к линии', tests: 'Тесты', library: 'Библиотека', kb: 'ЧАВО', assist: 'Помощник оператора', help: 'Помощь', chat: 'Чат', team: 'Команда', structure: 'Структура', schedule: 'График', pay: 'ЗП и KPI' };
 
 /** Вывод правилами (без ИИ): что скрыть, что вынести в меню. */

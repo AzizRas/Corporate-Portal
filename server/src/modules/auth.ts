@@ -13,7 +13,7 @@ export const publicUser = (u: AuthUser) => ({
   position_code: u.position_code, dept_id: u.dept_id, lang: u.lang, theme: u.theme,
   must_change_password: u.must_change_password, totp_enabled: u.totp_enabled, must_setup_2fa: totpEnforced() && totpRequired(u.roles) && !u.totp_enabled, roles: u.roles, status: u.status, birthday: u.birthday, avatar_v: u.avatar_v, cover_v: u.cover_v,
   days_off: u.days_off, shift_start: u.shift_start, shift_end: u.shift_end, wellness: u.wellness, wellness_min: u.wellness_min,
-  node_id: u.node_id, is_lead: isLead(u), team_nodes: u.branch_nodes.length, dept_head: !!u.dept_head, employment: u.employment, is_system: u.is_system, external: u.external, acting: u.acting_for.length > 0, sections: u.sections, dept_code: u.dept_code,
+  arizalar_role: u.arizalar_role, node_id: u.node_id, is_lead: isLead(u), team_nodes: u.branch_nodes.length, dept_head: !!u.dept_head, employment: u.employment, is_system: u.is_system, external: u.external, acting: u.acting_for.length > 0, sections: u.sections, dept_code: u.dept_code,
 });
 
 export async function authRoutes(app: FastifyInstance) {
@@ -77,7 +77,9 @@ export async function authRoutes(app: FastifyInstance) {
     const u = req.user!;
     const consents = (await q('SELECT kind FROM consents WHERE user_id=$1', [u.id])).rows.map((x) => x.kind);
     // onboarding нужен меню и Главной (персона «новичок»); publicUser он не меняет — другие ответы его не получают
-    return { user: { ...publicUser(u), onboarding: await onboardingOf(u) }, consents };
+    // региональному менеджеру «Оценка» видна, только если его позвали в цикл
+    const in_review = u.arizalar_role === 'manager' && (await q('SELECT 1 FROM review_assignments WHERE rater_id=$1 OR target_id=$1 LIMIT 1', [u.id])).rows.length > 0;
+    return { user: { ...publicUser(u), onboarding: await onboardingOf(u), in_review }, consents };
   });
 
   app.patch('/api/me', { preHandler: requireAuth }, async (req, reply) => {

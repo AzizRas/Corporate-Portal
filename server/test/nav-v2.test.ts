@@ -1427,3 +1427,13 @@ test('E6 «Роли»: в Профиле роли словами в «Мои д�
   }
   assert.deepEqual(bad, []);
 });
+
+test('региональный менеджер (роль в заявках): без курсов, «Роста» и помощника; «Моя команда» — только с подчинёнными, «Оценка» — только в цикле', async () => {
+  const { DEFAULT_MATRIX } = await import('../src/access.js');
+  const can = (x: string) => (DEFAULT_MATRIX.region as string[]).includes(x);
+  const rm = (o: object = {}) => visibleIds({ ...user(['employee']), arizalar_role: 'manager', ...o } as U, can).sort();
+  const base = ['chat', 'help', 'inbox', 'kb', 'library', 'news', 'pay', 'people', 'profile', 'requests', 'schedule', 'settings', 'surveys', 'tests', 'today'];
+  assert.deepEqual(rm(), base);
+  assert.deepEqual(rm({ in_review: true }), [...base, 'reviews'].sort());
+  assert.ok(rm({ team_nodes: 1 }).includes('team'));
+});

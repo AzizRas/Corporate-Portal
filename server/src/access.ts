@@ -4,7 +4,7 @@ import { getSetting } from './settings.js';
 
 export const SECTIONS = ['home', 'news', 'path', 'tasks', 'growth', 'plan', 'trainer', 'ready', 'tests', 'library', 'kb', 'assist', 'help', 'chat', 'team', 'structure', 'schedule', 'pay'] as const;
 export type Section = (typeof SECTIONS)[number];
-export const PROFILES = ['call', 'service', 'warehouse', 'hr', 'recruiter', 'accounting'] as const;
+export const PROFILES = ['call', 'service', 'warehouse', 'hr', 'recruiter', 'accounting', 'region'] as const;
 export type Profile = (typeof PROFILES)[number];
 
 /** Библиотека и тесты открыты всем: через них сотрудники учатся и периодически сдают тесты. Админ их закрыть не может. */
@@ -20,11 +20,15 @@ export const DEFAULT_MATRIX: Record<Profile, Section[]> = {
   // Рекрутёр и бухгалтерия попадают в циклы оценки 360° (reviews.ts → targetsOf), поэтому им открыты «Рост» (growth) и «Карьера» (path)
   recruiter: ['home', 'news', 'chat', 'tasks', 'schedule', 'help', 'pay', 'growth', 'path', ...ALWAYS],
   accounting: ['home', 'news', 'chat', 'schedule', 'tasks', 'help', 'pay', 'growth', 'path', ...ALWAYS],
+  // Региональный менеджер (роль в заявках): без курсов, тренажёра, «Роста» и помощника оператора — это инструменты колл-центра
+  region: ['home', 'news', 'tasks', 'kb', 'help', 'chat', 'team', 'structure', 'schedule', 'pay', ...ALWAYS],
 };
 
 /** Какие API закрываются на сервере вместе с разделом. Раздел из набора подразделения скрывает пункт меню, а эти правила не дают открыть данные прямым запросом.
  *  any — достаточно любого из разделов; except — роли, для которых это рабочий инструмент (HR и редактор ведут базу знаний): они ходят по своим ролевым правам.
  *  Эндпоинты руководителя (`/api/path/user`, `/api/path/team`, `/api/growth/settings` и др.) здесь не перечислены: их закрывают проверки ролей. */
+/** Не роль портала, а признак для except: роль «региональный менеджер» в заявках. */
+export const REGION_MANAGER = 'arizalar:manager';
 interface Gate { prefix: string; any: Section[]; except?: string[] }
 const G = (prefix: string, any: Section[], except?: string[]): Gate => ({ prefix, any, except });
 const GATES: Gate[] = [
@@ -40,7 +44,8 @@ const GATES: Gate[] = [
   G('/api/growth/target', ['path', 'growth']), G('/api/growth/traits', ['path', 'growth']), G('/api/growth/personal', ['path', 'growth']),
   ...['mentor', 'survey', 'reserve', 'talks', 'recs', 'analysis', '360', 'goals', 'model', 'badges'].map((x) => G(`/api/growth/${x}`, ['growth'])),
   // циклы оценки 360° (анкеты, отчёты, калибровка) — часть раздела «Рост»
-  G('/api/reviews', ['growth']),
+  // регионального менеджера тоже могут позвать в цикл, хотя «Рост» ему закрыт: свою анкету он заполнить должен
+  G('/api/reviews', ['growth'], [REGION_MANAGER]),
   G('/api/kb', ['kb'], ['editor']),
 ];
 /** Разделы, чьи данные закрыты на сервере (см. GATES): интерфейс админки отмечает их в матрице доступа. */
@@ -72,20 +77,21 @@ export async function currentMatrix(): Promise<Record<Profile, Section[]>> {
   return Object.fromEntries(PROFILES.map((p) => [p, [...new Set([...(o[p] ?? DEFAULT_MATRIX[p]).filter((s) => (SECTIONS as readonly string[]).includes(s)), ...ALWAYS])]])) as Record<Profile, Section[]>;
 }
 
-/** Профили пользователя: по ролям (бухгалтерия, HR, рекрутер), иначе по подразделению. Нет профиля — доступны все разделы. */
-export function profilesOf(roles: string[], deptCode: string | null): Profile[] {
+/** Профили пользователя: по ролям (бухгалтерия, HR, рекрутер, региональный менеджер в заявках), иначе по подразделению. Нет профиля — доступны все разделы. */
+export function profilesOf(roles: string[], deptCode: string | null, arizaRole: string | null = null): Profile[] {
   const out: Profile[] = [];
   if (roles.includes('accountant')) out.push('accounting');
   if (roles.includes('hr')) out.push('hr');
   if (roles.includes('recruiter')) out.push('recruiter');
+  if (arizaRole === 'manager') out.push('region');
   if (out.length) return out;
   if (deptCode === 'hr') return ['hr'];
   if (deptCode === 'call' || deptCode === 'service' || deptCode === 'warehouse') return [deptCode];
   return [];
 }
-export async function sectionsFor(roles: string[], deptCode: string | null): Promise<Section[]> {
+export async function sectionsFor(roles: string[], deptCode: string | null, arizaRole: string | null = null): Promise<Section[]> {
   if (roles.includes('admin')) return [...SECTIONS];
-  const ps = profilesOf(roles, deptCode);
+  const ps = profilesOf(roles, deptCode, arizaRole);
   if (!ps.length) return [...SECTIONS];
   const m = await currentMatrix();
   return SECTIONS.filter((s) => ps.some((p) => m[p].includes(s)));

@@ -3,7 +3,7 @@
 
   // «Использование разделов»: кто из каждого подразделения открывал раздел за 30 дней. Правила подсказывают, что скрыть и что вынести в меню.
   const SEC: Record<string, string> = { home: 'Сводка', news: 'Новости', path: 'Мой путь', tasks: 'Задачи', growth: 'Развитие', plan: 'План обучения', trainer: 'Тренажёр', ready: 'Готовность к линии', tests: 'Тесты', library: 'Библиотека', kb: 'ЧАВО', assist: 'Помощник оператора', help: 'Помощь', chat: 'Чат', team: 'Команда', structure: 'Структура', schedule: 'График', pay: 'ЗП и KPI' };
-  const PROF: Record<string, string> = { call: 'Колл-центр', service: 'Сервис-центр', warehouse: 'Склад', hr: 'HR', recruiter: 'Рекрутёр', accounting: 'Бухгалтерия' };
+  const PROF: Record<string, string> = { call: 'Колл-центр', service: 'Сервис-центр', warehouse: 'Склад', hr: 'HR', recruiter: 'Рекрутёр', accounting: 'Бухгалтерия', region: 'Рег. менеджер' };
   let d: any = $state(null), err = $state(''), busy = $state(''), msg = $state(''), aiBusy = $state(false);
 
   async function load() { try { d = await api.get('/api/admin/usage'); } catch { err = 'Не удалось загрузить статистику'; } }

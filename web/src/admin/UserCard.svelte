@@ -7,6 +7,7 @@
   import { presenceText } from '../lib/presence';
   import { fmtDate } from '../lib/format';
   import { roleLabel } from '../lib/w18n';
+  import { arizaRoleLabel } from '../lib/arizalar';
   import Avatar from '../components/Avatar.svelte';
   import Icon from '../components/Icon.svelte';
 
@@ -61,6 +62,7 @@
     {#if u.tab_number}<div class="uc-row"><Icon name="id-card" /><span><b>{u.tab_number}</b><small>{T('Табельный №', 'Tabel raqami')}</small></span></div>{/if}
     {#if u.hired_at}<div class="uc-row"><Icon name="calendar-check" /><span><b>{fmtDate(u.hired_at)}</b><small>{T('Дата приёма', 'Ishga kirgan sana')}</small></span></div>{/if}
     {#if u.roles?.length}<div class="uc-row"><Icon name="lock" /><span><b>{u.roles.map(roleLabel).join(', ')}</b><small>{T('Роли', 'Rollar')}</small></span></div>{/if}
+    {#if u.arizalar}<div class="uc-row"><Icon name="briefcase" /><span><b>{arizaRoleLabel(u.arizalar.role, uz)}{#if u.arizalar.regions.length}: {u.arizalar.regions.join(', ')}{/if}</b><small>{T('Заявки', 'Arizalar')}</small></span></div>{/if}
   </div>
 
   {#if common.length}

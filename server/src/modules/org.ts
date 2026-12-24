@@ -1,3 +1,4 @@
+import { isRegionManager } from '../arizalar-access.js';
 import { catalogCode } from '../positions.js';
 // Структура компании и жизненный цикл сотрудника: дерево (админ правит), переводы, штат, отпуск/больничный, делегирование, увольнение, архив, удаление, Excel.
 import { startInternship } from '../internship.js';
@@ -403,13 +404,16 @@ export async function orgRoutes(app: FastifyInstance) {
     if (!reason) return reply.code(400).send({ error: 'reason_required' });
     const admins = (await q(`SELECT count(*)::int n FROM users u JOIN user_roles r ON r.user_id=u.id AND r.role='admin' WHERE u.active AND u.id<>$1`, [id])).rows[0].n;
     if ((await q(`SELECT 1 FROM user_roles WHERE user_id=$1 AND role='admin'`, [id])).rows.length && !admins) return reply.code(400).send({ error: 'last_admin' });
+    // регионы в заявках: преемник не обязателен, но если указан — это другой действующий региональный менеджер
+    const regionsTo = b.regions_to == null || b.regions_to === '' ? null : Number(b.regions_to);
+    if (regionsTo !== null && (regionsTo === id || !(await isRegionManager(regionsTo)))) return reply.code(400).send({ error: 'invalid' });
     await q(`UPDATE users SET active=false, employment='dismissed', dismissed_at=$2, dismiss_reason=$3 WHERE id=$1`, [id, isoDate(b.date) ? `${isoDate(b.date)}T00:00:00+05:00` : new Date().toISOString(), reason]);
-    await dismissCleanup(id);
+    await dismissCleanup(id, regionsTo);
     await logEmployment(id, 'dismiss', { reason }, req.user!.id);
     // выходное интервью — по желанию, в том же окне (ответы видит админ в архиве)
     const ex = b.exit && typeof b.exit === 'object' ? Object.fromEntries(['q1', 'q2', 'q3', 'q4'].map((k) => [k, String(b.exit[k] ?? '').trim().slice(0, 1000)]).filter(([, v]) => v)) : {};
     if (Object.keys(ex).length) await q('INSERT INTO exit_interviews(user_id,reason,answers,recorded_by) VALUES($1,$2,$3,$4)', [id, reason, ex, req.user!.id]);
-    await audit(req, 'emp_dismiss', String(id), { reason, name: u.name });
+    await audit(req, 'emp_dismiss', String(id), { reason, name: u.name, ...(regionsTo ? { regions_to: regionsTo } : {}) });
     return { ok: true };
   });
 
