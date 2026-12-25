@@ -15,12 +15,12 @@
   import Skeleton from '../components/Skeleton.svelte';
   import OperatorsEdit from './OperatorsEdit.svelte';
   import { clock, csvCell, exact, localTime, placeOps, QUICK, sortOps, widen, type OpPlaced, type OpRow } from './rating-core';
-  import { errText, role, st, t } from './core.svelte';
+  import { errText, role, t } from './core.svelte';
 
   type Data = { teams: { brand: string; name: string }[]; rows: OpRow[]; missed: Record<string, number>; errors: Record<string, { ru: string; uz: string }> };
   let data: Data | null = $state.raw(null), placed: OpPlaced[] = $state.raw([]), error: unknown = $state(null), msg = $state(''), pop = $state(false), edit = $state(false), stamp = $state('');
   let span: [number, number] = $state.raw([0, 0]), box: HTMLElement | undefined = $state(), from = $state(''), to = $state(''), seq = 0;
-  const admin = $derived(role() === 'admin' && !st.cur!.readOnly);
+  const admin = $derived(role() === 'admin');
   const range = (): [number, number] => (s.quick ? QUICK[s.quick]() : [s.from, s.to]);
 
   async function load() {

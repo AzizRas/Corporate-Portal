@@ -10,14 +10,14 @@
   import Copy from './Copy.svelte';
   import Icon from '../components/Icon.svelte';
   import Shots from './Shots.svelte';
-  import { CHOICES, aktStatus, dmy, errText, isManager, partStatus, partTitle, photoUrl, regionName, st, t, toJpeg, toast } from './core.svelte';
+  import { CHOICES, aktStatus, dmy, errText, isManager, partStatus, partTitle, photoUrl, regionName, st, t, toJpeg, toast, viewOnly } from './core.svelte';
 
   interface Shot { id: number | null; url: string; blob?: Blob }
   interface Item { key: number; id?: number; kind: 'part' | 'firmware'; name: string; qty: number; note: string; url: string; status: string; reason: string; aktStatus: string; aktReason: string; createdBy?: string; createdAt?: string; day?: string; next: string; why: string; photos: Shot[]; gone: number[] }
   let { request, onclose }: { request: any; onclose: (saved: boolean) => void } = $props();
 
   const MAX = 6;
-  const edit = $derived(isManager() && !st.cur!.readOnly);
+  const edit = $derived(isManager());
   let items: Item[] | null = $state(null), names: string[] = $state([]), msg = $state(''), busy = $state(false), saved = false, was = '', seq = 0;
   const locked = (i: Item) => !!i.id && (!['asked', ...CHOICES].includes(i.status) || ['accepted', 'ready'].includes(i.aktStatus));
   // строка со старым статусом (заказана, пришла…): её не правят, но можно перевести в «Не найдена» или «Отмена»
@@ -66,6 +66,7 @@
   function dropPhoto(i: Item, p: Shot) { if (p.id) i.gone.push(p.id); i.photos = i.photos.filter((x) => x !== p); }
 
   async function save() {
+    if (viewOnly()) return;
     msg = '';
     const list = items!, mine = list.filter((i) => i.kind === 'part' && !locked(i));
     if (mine.some((i) => !i.name.trim())) { msg = t('Введите название запчасти', 'Zapchast nomini yozing'); return; }

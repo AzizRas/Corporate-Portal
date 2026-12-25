@@ -9,7 +9,7 @@
   import Copy from './Copy.svelte';
   import Parts from './Parts.svelte';
   import Shots from './Shots.svelte';
-  import { CHOICES, aktStatus, dmy, errText, isManager, many, partStatus, partTitle, photoUrl, regionName, requests, role, since, st, t, toast } from './core.svelte';
+  import { CHOICES, aktStatus, dmy, errText, isManager, many, partStatus, partTitle, photoUrl, regionName, requests, role, since, t, toast, viewOnly } from './core.svelte';
 
   let rows: any[] | null = $state(null), error: unknown = $state(null), msg = $state(''), busy = $state(false);
   let { view }: { view: 'akt' | 'rest' } = $props();
@@ -21,7 +21,7 @@
   load().then(() => { if (isManager() && rows?.some((r) => r.aktNew)) api.post('/api/ariza/akt/seen').then(refreshAriza).catch(() => {}); });
   useLive('ariza', (ev) => { if (ev.type !== 'eta') void load(); });
 
-  const admin = $derived(role() === 'admin' && !st.cur!.readOnly && view === 'akt');
+  const admin = $derived(role() === 'admin' && view === 'akt');
   /** Менеджер и бренд-менеджер видят свой АКТ: строки собраны по заявкам. */
   const own = !['admin', 'senior'].includes(role());
   const AKT_SET = ['accepted', 'ready', 'cancelled'];
@@ -43,6 +43,7 @@
   const excel = $derived('/api/ariza/akt.xlsx?' + new URLSearchParams({ ...params(), region, brand, product, ...(view === 'rest' ? { status: mark } : { mark }) }));
   const flip = (id: number) => (picked = picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
   async function set(status: string, ids = chosen.map((r) => r.id)) {
+    if (viewOnly()) return;
     const reason = status === 'cancelled' ? await promptBox(t(`Причина отмены (запчастей: ${ids.length})`, `Bekor qilish sababi (${ids.length} ta zapchast)`), { ok: t('Сохранить', 'Saqlash'), placeholder: t('Почему отменено? Это прочитает региональный менеджер', 'Nega bekor qilindi? Region menejer shuni o‘qiydi') }) : '';
     if (reason === null) return;
     busy = true; msg = '';
@@ -54,6 +55,7 @@
   async function change(e: Event, r: any) {
     const el = e.currentTarget as HTMLSelectElement, status = el.value;
     el.value = r.status;
+    if (viewOnly()) return;
     const reason = await promptBox(`${partStatus(status)} · ${t('Заявка', 'Ariza')} ${r.request} · ${partTitle(r)}`, { ok: status === 'notfound' ? t('Отправить в АКТ', 'AKTga yuborish') : t('Сохранить', 'Saqlash'), placeholder: status === 'notfound' ? t('Почему не найдена? Например: нет на складе, снята с производства', 'Nega topilmadi? Masalan: omborda yo‘q, ishlab chiqarilmaydi') : t('Почему отменена?', 'Nega bekor qilindi?') });
     if (!reason?.trim()) return;
     busy = true; msg = '';
@@ -86,11 +88,11 @@
     {@render chips(MINE, rows)}
     {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
     <div class="scroll-x"><table class="table az-parts"><thead><tr><th>{t('Заявка', 'Ariza')}</th><th>{t('Бренд', 'Brend')}</th><th>{t('Техника', 'Texnika')}</th><th>{t('Модель', 'Model')}</th><th>{t('Запчасть', 'Zapchast')}</th><th class="n">{t('Кол-во', 'Soni')}</th><th>{t('Фото', 'Rasm')}</th><th>{t('Статус и причина', 'Holat va sabab')}</th><th>{t('Статус АКТа', 'Status')}</th></tr></thead>
-      <tbody>{#each groups as g (g[0].request)}{#each g as r, i (r.id)}<tr class:az-fresh={r.aktNew}>
-        {#if !i}<td rowspan={g.length}><div><Copy text={r.request} /><span class="az-sub">{r.filial}</span></div></td><td rowspan={g.length}>{r.brand}</td><td rowspan={g.length}>{r.product}</td><td rowspan={g.length}>{r.model}</td>{/if}
+      <tbody>{#each groups as g (g[0].request)}{#each g as r, i (r.id)}<tr class:az-fresh={r.aktNew} class:az-rep={i > 0} class:az-more={i < g.length - 1}>
+        <td><div><Copy text={r.request} /><span class="az-sub">{r.filial}</span></div></td><td><div>{r.brand}</div></td><td><div>{r.product}</div></td><td><div>{r.model}</div></td>
         {@render nameCells(r)}
-        <td><div>{#if !isManager() || st.cur!.readOnly || ['accepted', 'ready'].includes(r.aktStatus)}{@render pill(r.status)}{:else}<select class="az-st s-{r.status}" value={r.status} disabled={busy} aria-label={`${t('Статус, заявка', 'Holat, ariza')} ${r.request}`} onchange={(e) => change(e, r)}>{#each CHOICES as c (c)}<option value={c}>{partStatus(c)}</option>{/each}</select>{/if}<span class="az-sub">{since(r)}</span>{#if r.reason}<span class="az-sub az-late">{r.reason}</span>{/if}</div></td>
-        <td><div><span class="az-pill az-st s-{r.aktStatus}">{r.aktStatus ? aktStatus(r.aktStatus) : t('Ожидается', 'Kutilmoqda')}</span>{@render aktWho(r)}{#if isManager() && !st.cur!.readOnly && r.aktStatus === 'cancelled'}<button class="btn sm grad mt-2" onclick={() => openRow(r)}>{t('Изменить', 'Tahrirlash')}</button>{/if}</div></td>
+        <td><div>{#if !isManager() || ['accepted', 'ready'].includes(r.aktStatus)}{@render pill(r.status)}{:else}<select class="az-st s-{r.status}" value={r.status} disabled={busy} aria-label={`${t('Статус, заявка', 'Holat, ariza')} ${r.request}`} onchange={(e) => change(e, r)}>{#each CHOICES as c (c)}<option value={c}>{partStatus(c)}</option>{/each}</select>{/if}<span class="az-sub">{since(r)}</span>{#if r.reason}<span class="az-sub az-late">{r.reason}</span>{/if}</div></td>
+        <td><div><span class="az-pill az-st s-{r.aktStatus}">{r.aktStatus ? aktStatus(r.aktStatus) : t('Ожидается', 'Kutilmoqda')}</span>{@render aktWho(r)}{#if isManager() && r.aktStatus === 'cancelled'}<button class="btn sm grad mt-2" onclick={() => openRow(r)}>{t('Изменить', 'Tahrirlash')}</button>{/if}</div></td>
       </tr>{/each}{:else}<tr><td colspan="9" class="muted">{rows.length ? t('С таким статусом запчастей нет', 'Bu statusda zapchast yo‘q') : t('В АКТе пока пусто: сюда попадают запчасти со статусом «Не найдена»', 'AKTda hozircha hech narsa yo‘q: zapchast holati «Topilmadi» tanlansa, shu yerga tushadi')}</td></tr>{/each}</tbody></table></div>
   </section>
 {:else}
@@ -105,14 +107,14 @@
     </div>
     {@render chips(MARKS, base)}
     <p>{#if view === 'rest'}<b>{many(list.length, 'строка', 'строки', 'строк', 'ta qator')}</b>{:else}<b>{requests(new Set(list.map((r) => r.request)).size)}</b> · {lost(list.length)} · {units} {t('шт.', 'dona')}{/if}{#if rows.length >= 5000}&nbsp;· <span class="az-late">{t('показывается не более 5000', '5000 tadan ko‘pi ko‘rsatilmaydi')}</span>{/if}</p>
-    {#if admin && chosen.length}<div class="az-bar" role="toolbar" aria-label={t('Действия с выбранными', 'Tanlanganlar bilan amallar')}><b>{t(`Выбрано: ${chosen.length}`, `${chosen.length} ta belgilandi:`)}</b>
+    {#if admin && chosen.length}<div class="az-bar az-bulk" role="toolbar" aria-label={t('Действия с выбранными', 'Tanlanganlar bilan amallar')}><b>{t(`Выбрано: ${chosen.length}`, `${chosen.length} ta belgilandi:`)}</b>
       {#each AKT_SET as s (s)}<button class="btn sm" disabled={busy} onclick={() => set(s)}>{aktStatus(s)}</button>{/each}<button class="btn sm" disabled={busy} onclick={() => set('')}>{t('Снять отметку', 'Belgini olib tashlash')}</button></div>{/if}
     {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
     <div class="scroll-x"><table class="table az-parts">
-      <thead><tr>{#if admin}<th><input type="checkbox" aria-label={t('Выбрать все', 'Hammasini belgilash')} checked={!!list.length && chosen.length === list.length} onchange={(e) => (picked = e.currentTarget.checked ? list.map((r) => r.id) : [])} /></th>{/if}<th>{t('Дата', 'Sana')}</th><th>{t('Заявка', 'Ariza')}</th><th>{t('Регион', 'Hudud')}</th><th>{t('Менеджер', 'Menejer')}</th><th>{t('Бренд', 'Brend')}</th><th>{t('Техника', 'Texnika')}</th><th>{t('Модель', 'Model')}</th><th>{t('Запчасть', 'Zapchast')}</th><th class="n">{t('Кол-во', 'Soni')}</th><th>{t('Фото', 'Rasm')}</th>{#if view === 'rest'}<th>{t('Статус', 'Holat')}</th>{:else}<th>{t('Причина', 'Sabab')}</th><th>{t('Статус', 'Status')}</th>{/if}</tr></thead>
+      <thead><tr>{#if admin}<th><input type="checkbox" aria-label={t('Выбрать все', 'Hammasini belgilash')} checked={!!list.length && chosen.length === list.length} onchange={(e) => (picked = e.currentTarget.checked ? list.map((r) => r.id) : [])} /></th>{/if}<th>{t('Дата', 'Sana')}</th><th>{t('Заявка', 'Ariza')}</th><th>{t('Регион', 'Hudud')}</th><th class="az-wide">{t('Менеджер', 'Menejer')}</th><th>{t('Бренд', 'Brend')}</th><th>{t('Техника', 'Texnika')}</th><th class="az-wide">{t('Модель', 'Model')}</th><th>{t('Запчасть', 'Zapchast')}</th><th class="n">{t('Кол-во', 'Soni')}</th><th>{t('Фото', 'Rasm')}</th>{#if view === 'rest'}<th>{t('Статус', 'Holat')}</th>{:else}<th>{t('Причина', 'Sabab')}</th><th>{t('Статус', 'Status')}</th>{/if}</tr></thead>
       <tbody>{#each list.slice(0, shown) as r (r.id)}<tr>
         {#if admin}<td><input type="checkbox" aria-label={`${t('Выбрать', 'Belgilash')} ${r.request} ${r.name}`} checked={picked.includes(r.id)} onchange={() => flip(r.id)} /></td>{/if}
-        <td class="az-nowrap">{dmy(r.day)}</td><td><Copy text={r.request} /></td><td>{regionName(r)}</td><td>{r.manager}</td><td>{r.brand}</td><td>{r.product}</td><td>{r.model}</td>
+        <td class="az-nowrap">{dmy(r.day)}</td><td><Copy text={r.request} /></td><td><div>{regionName(r)}<span class="az-sub az-under">{r.manager}</span></div></td><td class="az-wide">{r.manager}</td><td>{r.brand}</td><td><div>{r.product}<span class="az-sub az-under">{r.model}</span></div></td><td class="az-wide">{r.model}</td>
         {@render nameCells(r)}
         {#if view === 'rest'}<td><div>{#if r.kind === 'firmware'}<span class="muted">—</span>{:else}{@render pill(r.status)}<span class="az-sub">{since(r)}</span>{#if r.reason}<span class="az-sub az-late">{r.reason}</span>{/if}{/if}</div></td>
         {:else}<td><div>{r.reason}<span class="az-sub">{since(r)}</span></div></td>

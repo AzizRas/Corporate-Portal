@@ -1,12 +1,13 @@
 <script lang="ts">
   // Филиал → регион: по нему заявка попадает к региональному менеджеру. Филиалы без региона — сверху и красным.
   import { api } from '../lib/api';
-  import { errText, t, toast } from './core.svelte';
+  import { errText, t, toast, viewOnly } from './core.svelte';
   type F = { name: string; regionId: number | null };
   let { filials, regions, canEdit, saved }: { filials: F[]; regions: { id: number; name: string }[]; canEdit: boolean; saved: () => Promise<unknown> } = $props();
   let picked: Record<string, string> = $state({}), saving = $state(''), msg = $state('');
   const value = (f: F) => picked[f.name] ?? String(f.regionId ?? '');
   async function save(f: F) {
+    if (viewOnly()) return;
     saving = f.name; msg = '';
     try { await api.put('/api/ariza/filials', { name: f.name, regionId: Number(value(f)) }); await saved(); delete picked[f.name]; toast(t('Сохранено', 'Saqlandi')); } catch (e) { msg = errText(e); } finally { saving = ''; }
   }

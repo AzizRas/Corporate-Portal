@@ -4,23 +4,23 @@
   import Icon from '../components/Icon.svelte';
   import Cat from './Cat.svelte';
   import Copy from './Copy.svelte';
-  import { addDays, canAsk, dmy, errText, isManager, longWait, regionName, reminded, roleShort, st, t, toast, waited, weekday, when } from './core.svelte';
+  import { addDays, canAsk, dmy, errText, isManager, longWait, regionName, reminded, roleShort, st, t, toast, viewOnly, waited, weekday, when } from './core.svelte';
   /** onread — карточка в общем списке: новый ответ читают по кнопке. Без него карточка уже открыта, и ответ прочитан.
    * bare — внутри результата поиска: заявка уже описана рядом, шапка не нужна. */
   let { r, changed, onread, bare = false }: { r: any; changed: () => void; onread?: () => void; bare?: boolean } = $props();
 
   const MAX_AHEAD = 7, REASON_AFTER = 3;   // те же пределы проверяет сервер
   let date = $state(''), note = $state(''), text = $state(''), msg = $state(''), busy = $state(false);
-  const today = $derived(st.cur!.today), ro = $derived(st.cur!.readOnly);
-  const answer = $derived(isManager() && !ro && r.status === 'pending' && r.open);
+  const today = $derived(st.cur!.today);
+  const answer = $derived(isManager() && r.status === 'pending' && r.open);
   const days = $derived(r.promisedDate ? Math.round((Date.parse(r.promisedDate) - Date.parse(today)) / 864e5) : 0);
   /** За сколько ответили. */
   const took = (from: string, to: string) => { const m = Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 6e4)); return m < 1 ? t('меньше минуты', '1 daqiqadan kam') : m < 60 ? t(`за ${m} мин`, `${m} daqiqada`) : m < 1440 ? t(`за ${Math.floor(m / 60)} ч`, `${Math.floor(m / 60)} soatda`) : t(`за ${Math.floor(m / 1440)} дн.`, `${Math.floor(m / 1440)} kunda`); };
-  async function run(f: () => Promise<unknown>) { busy = true; msg = ''; try { await f(); changed(); return true; } catch (e) { msg = errText(e); return false; } finally { busy = false; } }
+  async function run(f: () => Promise<unknown>) { if (viewOnly()) return false; busy = true; msg = ''; try { await f(); changed(); return true; } catch (e) { msg = errText(e); return false; } finally { busy = false; } }
   const send = async () => { if (await run(() => api.post(`/api/ariza/eta/${r.id}/comments`, { text }))) text = ''; };
   const last = $derived(r.comments[r.comments.length - 1]);
   /** «Ждут вас»: последнее сообщение стоит прямо над полем ответа. */
-  const turn = $derived(!ro && r.turn === 'reply' && r.canComment && !answer && !!last);
+  const turn = $derived(r.turn === 'reply' && r.canComment && !answer && !!last);
   async function save(d: string) {
     if (!d) { msg = t('Выберите дату', 'Sanani tanlang'); return; }
     if (d > addDays(today, REASON_AFTER) && !note.trim()) { msg = t('Дольше 3 дней: укажите причину', '3 kundan uzoq: sababini yozing'); return; }
@@ -45,7 +45,7 @@
     {:else}<li class="wait"><i>2</i><span>{t('Ответ регионального менеджера', 'Region menejer javobi')} <b>{t('ожидается', 'kutilmoqda')}</b></span></li>{/if}
   </ol>
   {#if r.note && (!bare || r.status === 'pending')}<p class="az-quote"><span class="az-sub">{t('Комментарий оператора', 'Operator izohi')}</span>{r.note}</p>{/if}
-  {#if !bare && !ro && canAsk() && r.status === 'pending' && r.open}<div><button class="btn sm" disabled={busy || reminded(r.remindedAt)} onclick={() => run(() => api.post(`/api/ariza/eta/${r.id}/remind`))}><Icon name="bell" inline /> {reminded(r.remindedAt) ? t(`Напомнили · ${waited(r.remindedAt)} назад`, `Eslatildi · ${waited(r.remindedAt)} oldin`) : t('Напомнить менеджеру', 'Menejerga eslatish')}</button></div>{/if}
+  {#if !bare && canAsk() && r.status === 'pending' && r.open}<div><button class="btn sm" disabled={busy || reminded(r.remindedAt)} onclick={() => run(() => api.post(`/api/ariza/eta/${r.id}/remind`))}><Icon name="bell" inline /> {reminded(r.remindedAt) ? t(`Напомнили · ${waited(r.remindedAt)} назад`, `Eslatildi · ${waited(r.remindedAt)} oldin`) : t('Напомнить менеджеру', 'Menejerga eslatish')}</button></div>{/if}
   {#if r.status === 'answered'}
     {#if bare && r.moved}<div><span class="az-pill bad">{t(`Срок переносили: ${r.moved}`, `Muddat ${r.moved} marta surildi`)}</span></div>{/if}
     <div class="az-due" class:late={r.open && days < 0} class:today={r.open && days === 0} class:done={!r.open}><span>{t('Срок', 'Muddat')}</span><b>{days === 0 ? t('Сегодня', 'Bugun') : days === 1 ? t('Завтра', 'Ertaga') : days > 1 ? t(`Через ${days} дн.`, `${days} kundan keyin`) : t(`Прошло ${-days} дн.`, `${-days} kun o‘tdi`)}</b><small>{dmy(r.promisedDate)}, {weekday(r.promisedDate)}</small></div>
@@ -61,7 +61,7 @@
   {/if}
   {#each r.comments as c (c.at + c.author)}<p class="az-quote" class:new={c.new}><span class="az-sub"><b>{c.author}</b>{#if c.role}{' · '}{roleShort(c.role)}{/if} · {when(c.at)}{#if c.new}&nbsp;<span class="az-pill new">{t('Новое', 'Yangi')}</span>{/if}</span>{c.text}</p>{/each}
   {#if turn}<div class="az-turn"><span><b>{last.author} {t('пишет:', 'yozdi:')}</b> {last.text}</span><button class="btn sm" disabled={busy} onclick={() => run(() => api.post(`/api/ariza/eta/${r.id}/no-reply`))}>{t('Ответ не нужен', 'Javob shart emas')}</button></div>{/if}
-  {#if r.canComment && !ro && !answer}<div class="az-line"><input bind:value={text} maxlength="200" placeholder={t('Напишите комментарий', 'Izoh yozing')} aria-label={t('Новый комментарий', 'Yangi izoh')} onkeydown={(e) => e.key === 'Enter' && text.trim() && !busy && send()} /><button class="btn" disabled={busy || !text.trim()} onclick={send}>{t('Отправить', 'Yuborish')}</button></div>{/if}
+  {#if r.canComment && !answer}<div class="az-line"><input bind:value={text} maxlength="200" placeholder={t('Напишите комментарий', 'Izoh yozing')} aria-label={t('Новый комментарий', 'Yangi izoh')} onkeydown={(e) => e.key === 'Enter' && text.trim() && !busy && send()} /><button class="btn" disabled={busy || !text.trim()} onclick={send}>{t('Отправить', 'Yuborish')}</button></div>{/if}
   {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
   {#if r.unread && onread}<div><button class="btn grad" onclick={onread}>{t('Открыть и прочитать', 'Ochib o‘qish')}</button></div>{/if}
 </article>

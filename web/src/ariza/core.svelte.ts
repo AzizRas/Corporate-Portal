@@ -66,3 +66,11 @@ export const reminded = (iso: string | null) => !!iso && Date.now() - Date.parse
 /** Скорость ответа менеджера за 90 дней: «5 ч · ответов: 12». */
 const hours = (h: number) => (h < 1 ? t('меньше часа', '1 soatdan kam') : h < 48 ? `${Math.round(h)} ${t('ч', 'soat')}` : `${Math.round(h / 24)} ${t('дн.', 'kun')}`);
 export const speedText = (speed: Map<string, any>, name: string) => { const v = speed.get(name.trim().toLowerCase()); return v ? `${hours(v.hours)} · ${t(`ответов: ${v.answered}`, `${v.answered} ta javob`)}` : '—'; };
+/** Пока раздел — копия дашборда, кнопки на своих местах, но вместо сохранения объясняем, где сейчас вносят. true — сохранять нельзя. */
+export function viewOnly(): boolean {
+  if (!st.cur!.readOnly) return false;
+  toast(t('Пока только просмотр: изменения вносятся в дашборде заявок', 'Hozircha faqat ko‘rish: o‘zgarishlar arizalar dashboardida kiritiladi'));
+  return true;
+}
+/** Окно поверх панели — прямо в body: внутри прокручиваемой панели нажатия уходили в таблицу под ним. */
+export const onTop = (n: HTMLElement) => { document.body.append(n); return { destroy: () => n.remove() }; };

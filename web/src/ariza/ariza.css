@@ -170,3 +170,33 @@
 .az-drafts td:nth-child(2), .az-drafts td:nth-child(9), .az-drafts td:nth-child(10) { white-space: nowrap; }
 .scroll-x:has(> .table) { position: relative; }
 .az-dot { display: inline-block; flex: none; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: var(--text-muted); } .az-dot.c-urgent { background: #dc2626; } .az-dot.c-repeat { background: #ea580c; } .az-dot.c-overdue { background: #ca8a04; } .az-dot.c-info { background: #2563eb; }
+/* широкие таблицы: прокрутка внутри экрана, шапка и главный столбец на месте — как в дашборде */
+@media (min-width: 881px) {
+  .main:has(> .az-head) { max-width: 1720px; padding: 20px 24px 84px; }
+  .main:has(> .az-head) > .card { padding: 16px; }
+  .scroll-x:has(> .az-parts), .scroll-x:has(> .az-drafts), .scroll-x:has(> .az-mine), .scroll-x:has(> .az-hist), .az-etabox { max-height: calc(100vh - 150px); overflow: auto; overscroll-behavior: auto; }
+  .az-parts th, .az-drafts th, .az-mine th, .az-hist thead th { position: sticky; top: 0; z-index: 3; background: var(--card); box-shadow: inset 0 -1px var(--border); }
+  .az-parts { font-size: 13px; } .az-parts th, .az-parts td { padding: 9px 4px; } .az-parts .az-copy { padding: 2px 6px; gap: 4px; } .az-parts .az-shots.small .az-shot { width: 36px; height: 36px; }
+  .az-parts select { min-width: 0; width: 122px; max-width: none; min-height: 0; padding: 6px 18px 6px 7px; font-size: 13px; }
+  .az-parts th:last-child, .az-parts td:last-child:not([colspan]) { position: sticky; right: 0; z-index: 2; background: var(--card); box-shadow: inset 1px 0 var(--border); } .az-parts th:last-child { z-index: 4; }
+  .az-drafts th:first-child, .az-drafts td:first-child:not([colspan]) { position: sticky; left: 0; z-index: 2; background: var(--card); box-shadow: inset -1px 0 var(--border); } .az-drafts th:first-child { z-index: 4; }
+  .az-parts td { white-space: normal !important; } .az-parts td.az-nowrap { white-space: nowrap !important; } .az-parts td > div { min-width: 0; }
+  .azp.wide .az-table td:nth-child(5) { white-space: nowrap; }
+  .azp.wide .az-grp, .azp.wide .scroll-x { overflow: visible; } .azp.wide .table th { position: sticky; top: var(--azh, 70px); z-index: 2; background: var(--card); box-shadow: inset 0 -1px var(--border); }
+  .az-bulk { position: sticky; top: 0; z-index: 6; padding: 8px 12px; border-radius: var(--r-2); background: var(--surface-2); }
+  .main:has(> .az-head) .az-head { margin-bottom: 12px; }
+  .main:has(> .az-head) .az-bar { gap: 6px; } .main:has(> .az-head) .az-bar :is(select, input:not([type='checkbox'])) { min-height: 38px; height: 38px; padding-block: 4px; padding-left: 10px; font-size: 14px; } .main:has(> .az-head) .az-bar .btn { min-height: 38px; padding-block: 6px; } .main:has(> .az-head) .az-bar select { max-width: 170px; }
+  .main:has(> .az-head) .az-bar input[type='date'] { flex: none; width: 132px; }
+}
+/* узкий экран: менеджер — под регионом, модель — под техникой, чтобы причина и статус были видны целиком */
+.az-under { display: none; }
+@media (min-width: 881px) {
+  .scroll-x:has(> .az-parts) { container: azparts / inline-size; }
+  @container azparts (max-width: 1240px) { .az-parts .az-wide { display: none; } .az-parts .az-under { display: block; } }
+  .az-parts .az-more td { border-bottom-color: transparent; } .az-parts .az-rep td:nth-child(-n+4) > div { visibility: hidden; height: 0; }
+}
+@media (max-width: 880px) {
+  .az-parts td .az-sub { white-space: normal; overflow-wrap: anywhere; }
+  .az-hist, .az-hist tbody { display: block; } .az-hist thead { display: none; } .az-hist th { display: block; }
+  .az-hist tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px 0; border-bottom: 1px solid var(--border); } .az-hist td { padding: 0; border: 0; } .az-hist tr > th { width: 100%; } .az-hist .az-wrap { flex: 1 0 100%; overflow-wrap: anywhere; }
+}

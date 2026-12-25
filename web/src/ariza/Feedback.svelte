@@ -11,11 +11,11 @@
   import ErrorState from '../components/ErrorState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import { matchHistory, sideScore, SIDES, TEAM_BRANDS, type Side } from './rating-core';
-  import { errText, role, st, t } from './core.svelte';
+  import { errText, role, t, viewOnly } from './core.svelte';
 
   let data: any = $state.raw(null), error: unknown = $state(null), msg = $state(''), ok = $state(''), busy = $state(false), seq = 0;
   let form = $state({ brand: '', points: 1, day: '', note: '' });
-  const edit = $derived(role() === 'admin' && !st.cur!.readOnly);
+  const edit = $derived(role() === 'admin');
   async function load() {
     const mine = ++seq;
     try { const d = await api.get(`/api/ariza/feedback?period=${pick.period}&brand=${pick.brand}`); if (mine !== seq) return; data = d; error = null; form.day ||= d.today; }
@@ -26,6 +26,7 @@
   onDestroy(() => { seq++; clearInterval(poll); });
 
   async function act(work: () => Promise<unknown>, done: string) {
+    if (viewOnly()) return false;
     busy = true; msg = ''; ok = '';
     try { await work(); ok = done; await load(); return true; } catch (e) { msg = errText(e); return false; } finally { busy = false; }
   }
@@ -34,6 +35,7 @@
     if (await act(() => api.post('/api/ariza/feedback', { ...form, points: Number(form.points) }), t('Балл добавлен', 'Ball qo‘shildi'))) form.note = '';
   }
   async function remove(id: number) {
+    if (viewOnly()) return;
     if (await confirmBox(t('Удалить этот балл? Вернуть его нельзя.', 'Bu ball o‘chirilsinmi? Qaytarib bo‘lmaydi.'))) await act(() => api.del(`/api/ariza/feedback/${id}`), t('Балл удалён', 'Ball o‘chirildi'));
   }
   const PERIODS = $derived([['month', t('Этот месяц', 'Shu oy')], ['prev', t('Прошлый месяц', 'O‘tgan oy')], ['all', t('Всё время', 'Hammasi')]] as const);

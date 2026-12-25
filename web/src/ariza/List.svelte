@@ -92,7 +92,7 @@
           <td><div class="az-nowrap"><Copy text={r.id} />{#if r.p0}&nbsp;<span class="az-pill p0">P0</span>{/if}</div></td>
           <td>{#if r.written}<span class="az-pill">Списание</span>{:else if r.late > 0}<span class="az-pill bad">{r.late} {t('дн.', 'kun')}</span>{:else}<span class="az-pill good">{t('В срок', 'Muddatida')}</span>{/if}</td>
           <td>{r.filial}</td><td><div><b>{r.product}</b><span class="az-sub">{[r.brand, r.model].filter(Boolean).join(' · ')}</span></div></td>
-          <td><button class="btn sm" class:az-has={r.parts} onclick={() => show(r)}>{r.parts ? `${t('Внесено', 'Kiritilgan')} · ${r.parts}` : st.cur!.readOnly ? t('Открыть', 'Ochish') : t('+ Внести', '+ Kiritish')}</button></td>
+          <td><button class="btn sm" class:az-has={r.parts} onclick={() => show(r)}>{r.parts ? `${t('Внесено', 'Kiritilgan')} · ${r.parts}` : t('+ Внести', '+ Kiritish')}</button></td>
         </tr>{:else}<tr><td colspan="5" class="muted">{t('Ничего не найдено', 'Hech narsa topilmadi')}</td></tr>{/each}</tbody>
       </table></div>
       {@render more()}
