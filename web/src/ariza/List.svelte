@@ -12,10 +12,10 @@
   import EtaCard from './EtaCard.svelte';
   import { canAsk, dmy, etaFromRow, isManager, partTitle, regionName, st, t, waited } from './core.svelte';
 
-  /** Список открыт из карты: только эти регионы и бренд, с включённым фильтром. */
-  let { preset }: { preset?: { regions: number[]; brand: string; late?: boolean; p0?: boolean } } = $props();
+  /** Список открыт из карты или «Итогов дня»: только эти регионы и бренд, с включённым фильтром; day — прошлый день. */
+  let { preset }: { preset?: { regions: number[]; brand: string; late?: boolean; p0?: boolean; day?: string } } = $props();
   let rows: any[] | null = $state(null), error: unknown = $state(null);
-  const load = () => api.get('/api/ariza/requests').then((r) => { rows = preset ? r.rows.filter((x: any) => preset.regions.includes(x.region_id)) : r.rows; error = null; }).catch((e) => { if (!rows) error = e; });
+  const load = () => api.get(`/api/ariza/requests${preset?.day ? `?day=${preset.day}` : ''}`).then((r) => { rows = preset ? r.rows.filter((x: any) => preset.regions.includes(x.region_id)) : r.rows; error = null; }).catch((e) => { if (!rows) error = e; });
   load();
   useLive('ariza', () => { void load(); });
 

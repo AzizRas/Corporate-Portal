@@ -57,3 +57,20 @@
 .brandbar button[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--surface-2); }
 .brandbar img { width: 68px; height: 34px; object-fit: contain; background: #fff; border-radius: var(--r-1); padding: 3px 5px; }
 .brandbar small { color: var(--text-muted); font-size: var(--fs-1); }
+
+/* итоги дня, справочники, история */
+.az-num { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--text); cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; text-align: start; }
+.az-num:hover { color: var(--accent); }
+.az-num.bad { color: var(--danger); }
+.azd tr.az-open { cursor: pointer; }
+.azd .n { text-align: end; font-variant-numeric: tabular-nums; }
+.azd tfoot td { font-weight: 700; }
+.az-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: var(--sp-3); margin: 0; }
+.az-sum dt { color: var(--text-muted); font-size: var(--fs-1); }
+.az-sum dd { margin: 0; font-size: var(--fs-4); font-weight: 700; font-variant-numeric: tabular-nums; }
+.az-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-4); align-items: start; }
+.az-bar input.az-ref { flex: 0 1 280px; }
+.az-logo { width: 80px; height: 40px; object-fit: contain; background: #fff; border: 1px solid var(--border); border-radius: var(--r-1); padding: 3px 5px; }
+.az-hist tbody th { text-align: start; background: var(--surface-2); }
+.az-wrap { white-space: normal; overflow-wrap: anywhere; min-width: 240px; }
+.az-bar input[type='date'] { flex: 0 1 180px; width: auto; }

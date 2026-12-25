@@ -10,6 +10,8 @@ export type Text = (t: (ru: string, uz: string) => string) => { title: string; b
 /** Событие без содержимого: вкладка сама перечитает то, что человеку доступно. */
 export interface ArizaEvent { kind: 'eta' | 'akt' | 'data' | 'calls'; manager: number | null; to: number[] }
 export const ETA_URL = '/#/ariza/eta', AKT_URL = '/#/ariza/akt';
+/** Уведомление открывает сам запрос, а в шторке телефона разные заявки не вытесняют друг друга: там сообщения различаются по ссылке. */
+export const etaUrl = (id: number) => `${ETA_URL}/${id}`;
 
 export async function regionManagers(regionIds: number[]): Promise<{ regionId: number; userId: number }[]> {
   return (await q('SELECT r.id AS "regionId",u.id AS "userId" FROM arizalar.regions r JOIN users u ON u.id=r.user_id AND u.active WHERE r.active AND r.id=ANY($1::int[])', [regionIds])).rows as any;
@@ -31,8 +33,8 @@ async function byLang(ids: number[], send: (ids: number[], m: { title: string; b
   }
 }
 /** Ошибка уведомления не отменяет уже сохранённое действие. */
-export const tell = (ids: number[], link: string, text: Text) =>
-  byLang(ids, (to, m) => notify(to, 'ariza', m.title, m.body, link), text).catch((e) => console.error('[ariza]', e));
+export const tell = (ids: number[], link: string, text: Text, sticky = false) =>
+  byLang(ids, (to, m) => notify(to, 'ariza', m.title, m.body, link, { sticky }), text).catch((e) => console.error('[ariza]', e));
 
 /* ---------- напоминания ---------- */
 export const REMIND_MINUTES = 5;
@@ -60,14 +62,14 @@ export async function remind(now = new Date()): Promise<number> {
   const d = new Date(now.getTime() + 5 * 3600_000), day = d.toISOString().slice(0, 10), hour = d.getUTCHours(), weekday = d.getUTCDay() || 7;
   const [from, to] = range(process.env.WORK_HOURS, [9, 18]), [first, last] = range(process.env.WORK_DAYS, [1, 6]);
   if (hour < from || hour >= to) return 0;
-  const pool = arizaPool(), push = (ids: number[], text: Text) => byLang(ids, (x, m) => pushTo(x, { ...m, url: ETA_URL }, { kind: 'ariza' }), text);
+  const pool = arizaPool(), push = (ids: number[], text: Text, what: 'today' | 'wait', sticky: boolean) => byLang(ids, (x, m) => pushTo(x, { ...m, url: `${ETA_URL}/${what}`, sticky }, { kind: 'ariza' }), text);
   const due = (await pool.query(
     `UPDATE eta_requests e SET due_notified_at = $1 FROM ${LATEST("status = 'answered'")}
      WHERE n.request_id = e.request_id AND n.status <> ALL($2) AND e.promised_date = $3 AND e.due_notified_at IS NULL
        AND (e.answered_at AT TIME ZONE 'Asia/Tashkent')::date < $3::date
        AND e.id IN (SELECT DISTINCT ON (request_id) id FROM eta_requests WHERE status = 'answered' ORDER BY request_id, id DESC)
      RETURNING e.request_id::text AS request, r.id AS "regionId"`, [now, NOT_OPEN, day])).rows as Row[];
-  for (const [id, rows] of await byManager(due)) await push([id], (t) => ({ title: t(`Срок сегодня, заявок: ${rows.length}`, `Bugun muddat: ${rows.length} ta ariza`), body: list(rows) }));
+  for (const [id, rows] of await byManager(due)) await push([id], (t) => ({ title: t(`Срок сегодня, заявок: ${rows.length}`, `Bugun muddat: ${rows.length} ta ariza`), body: list(rows) }), 'today', true);
   if (weekday < first || weekday > last) return due.length;
   const waiting = (await pool.query(
     `UPDATE eta_requests e SET auto_reminded_at = $1 FROM ${LATEST("status = 'pending'")}
@@ -75,7 +77,7 @@ export async function remind(now = new Date()): Promise<number> {
      RETURNING e.request_id::text AS request, r.id AS "regionId", e.category`, [now, NOT_OPEN, new Date(now.getTime() - REMIND_MINUTES * 60_000 + SLACK_MS)])).rows as Row[];
   for (const [id, rows] of await byManager(waiting)) {
     const urgent = rows.some((r) => r.category === 'urgent');
-    await push([id], (t) => ({ title: `${urgent ? t('СРОЧНО! ', 'ZARUR! ') : ''}${t(`Ждут ответа, запросов: ${rows.length}`, `Javob kutilmoqda: ${rows.length} ta so‘rov`)}`, body: list(rows) }));
+    await push([id], (t) => ({ title: `${urgent ? t('СРОЧНО! ', 'ZARUR! ') : ''}${t(`Ждут ответа, запросов: ${rows.length}`, `Javob kutilmoqda: ${rows.length} ta so‘rov`)}`, body: list(rows) }), 'wait', urgent);
   }
   return due.length + waiting.length;
 }

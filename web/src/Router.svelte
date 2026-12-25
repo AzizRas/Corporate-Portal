@@ -91,7 +91,7 @@
     {:else if head === 'home'}<Home />
     {:else if head === 'inbox'}<Lazy load={inboxLoader} title="inbox" />
     {:else if head === 'requests'}<Lazy load={requestsLoader} />
-    {:else if head === 'ariza'}<Lazy load={arizaLoader} page={parts[1] ?? 'list'} />
+    {:else if head === 'ariza'}<Lazy load={arizaLoader} page={parts[1] ?? 'list'} focus={parts[2] ?? ''} />
     {:else if head === 'news'}<Lazy load={newsLoader} />
     {:else if head === 'schedule'}<Lazy load={scheduleLoader} />
     {:else if head === 'training' && parts[1] === 'lead'}<Lazy load={assistantLoader} />
