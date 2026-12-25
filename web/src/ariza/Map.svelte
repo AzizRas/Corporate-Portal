@@ -10,6 +10,7 @@
   import BrandBar from './BrandBar.svelte';
   import EtaCard from './EtaCard.svelte';
   import Eta from './Eta.svelte';
+  import EtaInbox from './EtaInbox.svelte';
   import Find from './Find.svelte';
   import Panel from './Panel.svelte';
   import List from './List.svelte';
@@ -20,7 +21,7 @@
   import UzMap from './UzMap.svelte';
   import Lazy from '../components/Lazy.svelte';
   import { BANDS, brandCounts, brokenRows, firstMetric, fmt, isLate, LATE_HOURS, metricsFor, onlyRows, partsByRegion, PERIOD, QUIET, rankRows, regionStats, step, STEPS, sumOpen, text, value, WINDOW, type Metric, type Only, type Row } from './map-core';
-  import { canAsk, dmy, place, role, t } from './core.svelte';
+  import { canAsk, dmy, place, role, speedText, t } from './core.svelte';
 
   const metrics = metricsFor(role()), lead = ['admin', 'senior', 'supervisor'].includes(role()), seesEtas = canAsk(), seesParts = metrics.includes('parts');
   let metric: Metric = $state(firstMetric(role())), brand = $state(0), selected: number | null = $state(null), opened: number | null = $state(null), only: Only | null = $state(null);
@@ -73,6 +74,7 @@
   const bands = $derived(BANDS.map((to, i) => (i === 0 ? t(`до ${to}`, `${to} gacha`) : to === Infinity ? t(`больше ${BANDS[i - 1]}`, `${BANDS[i - 1]} dan ko‘p`) : BANDS[i - 1] + 1 === to ? String(to) : `${BANDS[i - 1] + 1}–${to}`)));
   const edge = (i: number) => fmt(Math.round((max * i) / STEPS));
   const region = $derived(regions.find((r) => r.id === opened));
+  const waiting = $derived(pending.filter((r) => !opened || r.regionId === opened).length);
 
   const setMetric = (m: Metric) => { metric = m; selected = opened = null; };
   const pick = (id: number) => {
@@ -83,7 +85,7 @@
 </script>
 
 {#snippet tabs()}
-  <div class="tabs">{#each metrics as m (m)}<button class:on={metric === m} aria-pressed={metric === m} onclick={() => setMetric(m)}>{NAMES[m]()}{#if m === 'etas' && pending.length}{' · '}{pending.length}{/if}</button>{/each}</div>
+  <div class="tabs">{#each metrics as m (m)}<button class:on={metric === m} aria-pressed={metric === m} onclick={() => setMetric(m)}>{NAMES[m]()}{#if m === 'etas' && pending.length}&nbsp;<em class="az-badge">{pending.length}</em>{/if}</button>{/each}</div>
 {/snippet}
 
 {#if error}<ErrorState {error} retry={load} />
@@ -94,9 +96,9 @@
     {:else if metric === 'leader'}<Lazy load={leaderLoader} {tabs} />
     {:else}
     <BrandBar brands={data.brands} {counts} bind:brand />
-    {@render tabs()}
-    {#if role() !== 'brand' && role() !== 'manager'}<div class="az-findend"><Find changed={load} /></div>{/if}
-    {#if metric === 'parts'}<p class="muted">{t('Ещё не выданные запчасти по открытым заявкам, без отменённых. Всего, штук:', 'Hali berilmagan zapchastlar (bekor qilinganlarsiz), faqat ochiq arizalar bo‘yicha. Jami, dona:')} <b>{fmt(sumOpen(rows).open)}</b></p>{/if}
+    {#if role() === 'brand'}{@render tabs()}{:else}<Find changed={load} lead={tabs} />{/if}
+    {#if metric === 'parts'}<p class="muted">{t('Ещё не выданные запчасти (без отменённых), только по открытым сейчас заявкам. Всего:', 'Hali berilmagan zapchastlar (bekor qilinganlarsiz), faqat hozir ochiq arizalar bo‘yicha. Jami:')} <b>{fmt(sumOpen(rows).open)}</b> {t('шт. Список — в разделах «АКТ» и «Отчёт»; статус меняет региональный менеджер.', 'dona. Ro‘yxat «AKT» va «Hisobot» bo‘limlarida; holatni region menejer o‘zgartiradi.')}</p>{/if}
+    {#if metric === 'etas' && lead && inbox.length}<EtaInbox {inbox} oncard={(r) => (card = r)} />{/if}
     <section class="card mapcard intro m-{metric}" class:hud={metric !== 'parts'}>
       <div class="mapgrid">
         <div class="mapmain">
@@ -107,7 +109,7 @@
         </div>
         {#if metric !== 'parts'}<aside class="maprank" aria-label={t('Рейтинг регионов', 'Hududlar reytingi')}>
           {#if metric === 'open'}{@const all = sumOpen([...rows, lost])}
-            <div class="leadsum"><h3><span>{brandName || t('Все бренды', 'Barcha brendlar')}</span><b>{t('Всего заявок', 'Jami arizalar')}: {fmt(all.open)}</b></h3><Split s={all} /></div>
+            <div class="leadsum"><h3><span>{brandName || t('Все бренды', 'Barcha brendlar')}</span><b>{t(`Всего: ${fmt(all.open)} заявок`, `Jami: ${fmt(all.open)} ta ariza`)}</b></h3><Split s={all} /></div>
           {:else}<h3><span>{NAMES[metric]()}</span><small>{metric === 'etas' ? t(`всего ждут: ${pending.length}, сверху самые просроченные`, `jami ${pending.length} ta kutmoqda, eng kechikkani tepada`) : t('сверху самые высокие', 'eng yuqorisi tepada')}</small></h3>{/if}
           {#each ranking as s, i (s.id)}
             <button type="button" aria-current={s.id === selected ? 'true' : undefined} onclick={() => pick(s.id)}><i>{quiet(s) ? '·' : i + 1}</i>
@@ -119,23 +121,23 @@
         </aside>{/if}
       </div>
     </section>
-    {#if lead}<MapLead {regions} {speed} {totals} {inbox} etas={metric === 'etas'} terms={data.terms} onregion={pick} ononly={(k) => { only = k; opened = 0; }} onlist={(ids) => (list = { regions: ids, late: true })} oncard={(r) => (card = r)} />{/if}
-    <p class="muted small">{t('Состояние на', 'Holat sanasi')}: {dmy(data.day)}</p>
+    {#if lead}<MapLead {regions} {speed} {totals} etas={metric === 'etas'} terms={data.terms} onregion={pick} ononly={(k) => { only = k; opened = 0; }} onlist={(ids) => (list = { regions: ids, late: true })} />{/if}
     {/if}
   </div>
 {/if}
 
 {#if opened !== null && data && !list}
-  <Modal wide onclose={close}>
+  {#if metric === 'etas'}<Panel wide title={region ? place(region.name) : t('Все регионы', 'Barcha hududlar')} sub={t(`ждут ответа: ${waiting}`, `${waiting} ta so‘rov javob kutmoqda`)} onclose={close}>
+    <div class="row wrap"><button class="btn sm" onclick={close}>← {t('Весь Узбекистан', 'Butun O‘zbekiston')}</button></div>
+    {#if region}<div class="az-group az-who"><b>{region.manager || t('Менеджер не назначен', 'Menejer biriktirilmagan')}</b>{#if region.manager}<span class="az-sub">{t('Скорость ответа на запросы', 'So‘rovga javob tezligi')}: {speedText(speed, region.manager)}</span>{/if}</div>{/if}
+    {#key `${opened}|${only}|${brand}`}<Eta preset={{ region: opened, brand, only }} />{/key}</Panel>
+  {:else if metric === 'parts' && region}<Panel wide title={`${t('Запчасти', 'Zapchastlar')} · ${place(region.name)}`} sub={`${brandName || t('Все бренды', 'Barchasi')} · ${t('открытые заявки и «Списание», где внесена запчасть или прошивка', 'zapchast yoki proshivka kiritilgan ochiq va «Списание» arizalar')}`} onclose={close}>{#key opened}<PartsRegion region={region.id} brand={brandName} />{/key}</Panel>
+  {:else}<Modal wide onclose={close}>
     <div class="azm">
       <div class="row wrap mb-4"><button class="btn sm" onclick={close}>← {t('Весь Узбекистан', 'Butun O‘zbekiston')}</button><button class="btn sm az-end" onclick={close}>{t('Закрыть', 'Yopish')}</button></div>
-      {#if metric === 'etas'}<h2>{region ? place(region.name) : t('Все регионы', 'Barcha hududlar')}</h2>
-        {#if region}<p class="muted mb-4">{region.manager || t('Менеджер не назначен', 'Menejer biriktirilmagan')}</p>{/if}
-        {#key `${opened}|${only}|${brand}`}<Eta preset={{ region: opened, brand, only }} />{/key}
-      {:else if region && metric === 'parts'}<h2>{t('Запчасти', 'Zapchastlar')} · {place(region.name)}</h2>{#key opened}<PartsRegion region={region.id} brand={brandName} />{/key}
-      {:else if region}<MapRegion {region} {regions} {cells} brands={data.brands} terms={data.terms} today={data.today} {lead} onlist={(f) => (list = { regions: [region.id], ...f })} />{/if}
+      {#if region}<MapRegion {region} {regions} {cells} brands={data.brands} terms={data.terms} today={data.today} {lead} onlist={(f) => (list = { regions: [region.id], ...f })} />{/if}
     </div>
-  </Modal>
+  </Modal>{/if}
 {/if}
 {#if list}<Panel wide title={t('Открытые заявки', 'Ochiq arizalar')} sub={`${brandName || t('Все бренды', 'Barchasi')} · ${dmy(data.day ?? data.today)}${t('', ' holati')}`} onclose={() => (list = null)}><List preset={{ ...list, brand: brandName }} /></Panel>{/if}
 {#if card}<Modal wide onclose={() => (card = null)}><EtaCard r={card} changed={async () => { await load(); card = [...etas.pending, ...etas.answered, ...etas.closed].find((r) => r.id === card?.id) ?? null; }} /></Modal>{/if}

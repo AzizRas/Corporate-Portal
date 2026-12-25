@@ -34,11 +34,6 @@
 .az-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--sp-3); margin: 0; }
 .az-figures dt { color: var(--text-muted); font-size: var(--fs-1); }
 .az-figures dd { margin: 0; font-size: var(--fs-4); font-weight: 700; font-variant-numeric: tabular-nums; }
-@media (min-width: 721px) {
-  .az-drafts { min-width: 980px; }
-  .az-drafts td { vertical-align: top; }
-  .az-drafts th:nth-child(4), .az-drafts th:nth-child(6) { width: 24%; }
-}
 /* номер заявки: нажатие копирует */
 .az-copy { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border: 1px solid var(--border); border-radius: var(--r-2); background: var(--surface-2); color: var(--text); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; white-space: nowrap; }
 .az-copy:hover, .az-copy.ok { border-color: var(--accent); }
@@ -130,3 +125,48 @@
 @media (max-width: 1099px) { .az-kpis { grid-template-columns: 1fr; gap: 4px; } .az-kpis > i { justify-self: center; } }
 @media (max-width: 760px) { .az-stages { font-size: 13px; } .az-steps li { flex-wrap: wrap; } }
 .az-manhead i { font-style: normal; } .az-pill.new { background: var(--accent); color: #fff; }
+/* 1:1 с дашбордом: статусы, просмотр фото, поиск, панель запчастей */
+.az-table td, .az-parts td, .az-etas td, .az-drafts td { vertical-align: top; }
+.az-parts select { width: auto; min-width: 130px; min-height: 0; padding-block: 6px; font-weight: 700; }
+.az-st.s-accepted, .az-st.s-arrived, select.az-st.s-accepted { color: var(--accent-ink); } .az-st.s-ready, .az-st.s-given { color: var(--success); } .az-st.s-cancelled, .az-st.s-notfound { color: var(--danger); }
+.chip.az-st.on { color: var(--chip-on-ink); }
+.az-fresh td { background: color-mix(in srgb, var(--danger) 6%, transparent); }
+.az-has { border-color: var(--success); color: var(--success); }
+.az-badge { display: inline-block; min-width: 20px; padding: 1px 7px; border-radius: 999px; background: var(--danger); color: #fff; font: 700 12px system-ui; text-align: center; }
+.az-pill.a1 { color: var(--accent-ink); } .az-pill.a4 { color: var(--text-muted); }
+.az-grp { border: 1px solid var(--border); border-radius: var(--r-3); overflow: hidden; } .az-grp .az-group { margin: 0; padding: 12px 16px; background: var(--surface-2); }
+.az-ans { display: flex; flex-direction: column; align-items: flex-start; color: var(--text); }
+.az-acts { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; } .az-acts .btn { white-space: nowrap; }
+.az-shots.small .az-shot { width: 44px; height: 44px; } .az-shots a { display: block; }
+.az-view { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: #000d; }
+.az-view img { max-width: 92vw; max-height: 88vh; object-fit: contain; }
+.az-view button { position: absolute; z-index: 1; width: 46px; height: 46px; border: 0; border-radius: 50%; background: #fff2; color: #fff; font-size: 26px; line-height: 1; cursor: pointer; }
+.az-view .x { top: 16px; right: 16px; } .az-view .l { left: 16px; top: calc(50% - 23px); } .az-view .r { right: 16px; top: calc(50% - 23px); } .az-view span { position: absolute; bottom: 16px; color: #fff; }
+.az-drafts .w { min-width: 200px; max-width: 320px; overflow-wrap: anywhere; } .az-drafts th { white-space: nowrap; }
+.az-findbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); } .az-findbar .tabs { margin: 0; } .az-findbar form { flex: 1 1 340px; max-width: 560px; margin-left: auto; }
+.az-findbar.center { justify-content: center; } .az-findbar.center form { max-width: 720px; margin: 0; }
+.az-search { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; } .az-search svg { position: absolute; left: 12px; width: 18px; height: 18px; color: var(--text-muted); pointer-events: none; } .az-search input { width: 100%; padding-inline: 38px; }
+.az-search button { position: absolute; right: 6px; width: 30px; height: 30px; border: 0; background: none; color: var(--text-muted); font-size: 20px; cursor: pointer; }
+.az-found { position: relative; } .az-found.center { width: min(100%, 720px); margin-inline: auto; } .az-found > .x { position: absolute; top: 10px; right: 12px; z-index: 1; width: 34px; height: 34px; border: 0; background: none; color: var(--text-muted); font-size: 24px; cursor: pointer; }
+.az-est + .az-est { border-top: 1px solid var(--border); padding-top: var(--sp-4); } .az-big { font-size: var(--fs-4); }
+.az-state { padding: var(--sp-4); border-left: 4px solid var(--success); border-radius: var(--r-2); background: var(--surface-2); } .az-state.warn { border-color: var(--warning); } .az-state.bad { border-color: var(--danger); }
+.az-turn { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: 10px 14px; border-radius: var(--r-2); background: color-mix(in srgb, var(--warning) 12%, transparent); }
+.az-answer { padding: var(--sp-3); border-radius: var(--r-2); background: var(--surface-2); } .az-answer .az-date { width: auto; flex: none; }
+.az-kv { margin: 0; } .az-kv > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); } .az-kv dt { color: var(--text-muted); flex: none; } .az-kv dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; }
+.az-prow { display: grid; gap: var(--sp-3); } .az-prow + .az-prow { padding-top: var(--sp-3); border-top: 1px solid var(--border); } .az-prow.drop { outline: 2px dashed var(--accent); outline-offset: 4px; }
+.az-n { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff; font: 700 12px system-ui; } .az-kinds { display: inline-flex; gap: 4px; }
+.az-step { display: flex; max-width: 180px; } .az-step input { flex: 1; min-width: 0; text-align: center; appearance: textfield; } .az-step button { flex: none; width: 40px; border: 1px solid var(--border); background: var(--surface-2); color: var(--accent); font: 700 18px system-ui; cursor: pointer; }
+.az-photos { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px; border: 1.5px dashed var(--border); border-radius: 12px; }
+.az-foot { position: sticky; bottom: -18px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 0; background: var(--card); border-top: 1px solid var(--border); } .az-foot .grad { flex: 1; white-space: nowrap; } .az-foot span { flex-basis: 100%; }
+.az-pick { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; position: relative; } .btn.off { opacity: .5; cursor: default; } .az-drop.off { opacity: .6; cursor: default; }
+.az-refs td input:not([type='checkbox']), .az-refs td select { min-width: 180px; } .op-var { display: inline-flex; align-items: center; gap: 6px; } .op-var span { color: var(--text-muted); font-size: 13px; }
+.az-drop svg { width: 40px; height: 40px; color: var(--accent); } .chip.az-st { white-space: nowrap; border-radius: 999px; }
+.az-pick svg { color: var(--accent); }
+.az-steps time small { color: var(--accent); margin-left: 6px; } .az-due b { color: var(--success); } .az-due.late b { color: var(--danger); } .az-due.today b { color: var(--warning); } .az-due.done b { color: inherit; }
+.az-findbar form { flex-basis: 440px; } .az-state h3 { font-size: var(--fs-4); color: var(--text); } .az-state.bad h3 { color: var(--danger); } .az-who { margin: 0; padding: 12px 16px; border-radius: var(--r-3); background: var(--surface-2); }
+.az-parts td, .az-etas td { overflow-wrap: normal; word-break: normal; } .az-parts td:nth-child(n+6):nth-child(-n+8) { white-space: nowrap; }
+.az-etas td:nth-child(3) { min-width: 200px; }
+.az-copy { position: relative; } .az-etas .az-pill.turn { display: table; margin-top: 4px; }
+.az-drafts td:nth-child(2), .az-drafts td:nth-child(9), .az-drafts td:nth-child(10) { white-space: nowrap; }
+.scroll-x:has(> .table) { position: relative; }
+.az-dot { display: inline-block; flex: none; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: var(--text-muted); } .az-dot.c-urgent { background: #dc2626; } .az-dot.c-repeat { background: #ea580c; } .az-dot.c-overdue { background: #ca8a04; } .az-dot.c-info { background: #2563eb; }

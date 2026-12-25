@@ -9,6 +9,7 @@
   // Рейтинг операторов по звонкам колл-центра (OnlinePBX). Место — по числу звонков с разговором.
   import { onDestroy } from 'svelte';
   import { api } from '../lib/api';
+  import Icon from '../components/Icon.svelte';
   import { useLive } from '../lib/live.svelte';
   import ErrorState from '../components/ErrorState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
@@ -84,12 +85,17 @@
 {:else if !data}<Skeleton card rows={6} />
 {:else}
   <div class="stack ops" bind:this={box}>
+    <div class="az-bar op-tools">
+      {#if admin}<button type="button" class="btn sm" aria-pressed={edit} onclick={() => (edit = !edit)}>{t('Закрепить операторов', 'Operatorlarni biriktirish')}</button>{/if}
+      <button type="button" class="btn sm" onclick={csv}>{t('Скачать CSV', 'Yuklab olish (CSV)')}</button>
+      <button type="button" class="btn sm" onclick={screen}>{t('Во весь экран', 'To‘liq ekran')}</button>
+    </div>
     <div class="az-bar">
-      {#if data.teams.length > 1}<select bind:value={s.team} onchange={arrange} aria-label={t('Команда', 'Jamoa')}><option value="">{t('Все команды', 'Barcha jamoalar')}</option>{#each data.teams as x (x.brand)}<option value={x.brand}>{x.name}</option>{/each}</select>{/if}
-      <select bind:value={s.who} aria-label={t('Оператор', 'Operator')}><option value={0}>{t('Все операторы', 'Barcha operatorlar')}</option>{#each [...placed].sort((a, b) => a.name.localeCompare(b.name)) as r (r.id)}<option value={r.id}>{r.name} · {r.team}</option>{/each}</select>
+      <label class="op-var"><span>{t('команда', 'jamoa')}</span><select bind:value={s.team} onchange={arrange} aria-label={t('Команда', 'Jamoa')}><option value="">{t('Все команды', 'Barcha jamoalar')}</option>{#each data.teams as x (x.brand)}<option value={x.brand}>{x.name}</option>{/each}</select></label>
+      <label class="op-var"><span>{t('оператор', 'operator')}</span><select bind:value={s.who} aria-label={t('Оператор', 'Operator')}><option value={0}>{t('Все операторы', 'Barcha operatorlar')}</option>{#each [...placed].sort((a, b) => a.name.localeCompare(b.name)) as r (r.id)}<option value={r.id}>{r.name} · {r.team}</option>{/each}</select></label>
       <div class="op-time">
         <button type="button" class="btn sm" onclick={() => shift(-1)} aria-label={t('Предыдущий период', 'Oldingi davr')} title={t('Предыдущий период', 'Oldingi davr')}>‹</button>
-        <button type="button" class="btn sm" onclick={open} aria-expanded={pop} title={full}>{s.quick ? QN.find(([k]) => k === s.quick)![1] : full}</button>
+        <button type="button" class="btn sm" onclick={open} aria-expanded={pop} title={full}><Icon name="calendar" inline /> {s.quick ? QN.find(([k]) => k === s.quick)![1] : full}</button>
         <button type="button" class="btn sm" onclick={() => shift(1)} aria-label={t('Следующий период', 'Keyingi davr')} title={t('Следующий период', 'Keyingi davr')}>›</button>
         <button type="button" class="btn sm" onclick={() => set(...widen(range()))} aria-label={t('Расширить период', 'Davrni kengaytirish')} title={t('Расширить период', 'Davrni kengaytirish')}>⊖</button>
         {#if pop}<div class="op-pop card">
@@ -99,13 +105,8 @@
           <ul>{#each QN as [k, name] (k)}<li><button type="button" class:on={s.quick === k} onclick={() => set(0, 0, k)}>{name}</button></li>{/each}</ul>
         </div>{/if}
       </div>
-      <button type="button" class="btn sm" onclick={load}>{t('Обновить', 'Yangilash')}</button>
+      <button type="button" class="btn sm" onclick={load}>{t('↻ Обновить', '↻ Yangilash')}</button>
       <select bind:value={s.every} aria-label={t('Автообновление', 'Avtomatik yangilash')} title={t('Автообновление', 'Avtomatik yangilash')}>{#each EVERY as [v, n] (v)}<option value={v}>{n}</option>{/each}</select>
-      <span class="az-end op-tools">
-        {#if admin}<button type="button" class="btn sm" aria-pressed={edit} onclick={() => (edit = !edit)}>{t('Закрепить операторов', 'Operatorlarni biriktirish')}</button>{/if}
-        <button type="button" class="btn sm" onclick={csv}>{t('Скачать CSV', 'Yuklab olish (CSV)')}</button>
-        <button type="button" class="btn sm" onclick={screen}>{t('Во весь экран', 'To‘liq ekran')}</button>
-      </span>
     </div>
     {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
     {#if Object.keys(data.errors).length}<p class="alert" role="alert">{Object.entries(data.errors).map(([b, e]) => `${teamName(b)}: ${t(e.ru, e.uz)}`).join(' · ')}</p>{/if}

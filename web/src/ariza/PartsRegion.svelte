@@ -2,17 +2,21 @@
   // Запчасти региона из карты: открытые заявки и «Списание», где менеджер что-то записал.
   import { api } from '../lib/api';
   import ErrorState from '../components/ErrorState.svelte';
-  import EmptyState from '../components/EmptyState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import Copy from './Copy.svelte';
-  import { CHOICES, dmy, partStatus, partTitle, t } from './core.svelte';
+  import Group from './Group.svelte';
+  import Parts from './Parts.svelte';
+  import { CHOICES, partStatus, partTitle, regionName, requests, t } from './core.svelte';
   let { region, brand }: { region: number; brand: string } = $props();
   let rows: any[] | null = $state(null), error: unknown = $state(null), q = $state(''), kind = $state(''), status = $state(''), late = $state(false), p0 = $state(false);
   const load = () => api.get('/api/ariza/requests').then((r) => { rows = r.rows.filter((x: any) => x.region_id === region && x.items.length && (!brand || x.brand === brand)); error = null; }).catch((e) => (error = e));
   load();
   const words = $derived(q.trim().toLowerCase());
-  const list = $derived((rows ?? []).filter((r) => (!words || r.id.includes(words) || r.items.some((i: any) => i.name.toLowerCase().includes(words))) && (!late || r.late > 0) && (!p0 || r.p0)
-    && ((!kind && !status) || r.items.some((i: any) => (!kind || i.kind === kind) && (!status || (i.kind === 'part' && i.status === status))))));
+  const fits = (i: any) => (!kind || i.kind === kind) && (!status || (i.kind === 'part' && i.status === status));
+  // в столбце — только выбранные вид и статус; в окне заявки — всё
+  const list = $derived((rows ?? []).filter((r) => r.items.some(fits) && (!words || r.id.includes(words) || r.items.some((i: any) => partTitle(i).toLowerCase().includes(words))) && (!late || r.late > 0) && (!p0 || r.p0)).map((r) => ({ ...r, items: r.items.filter(fits) })));
+  const qty = $derived(list.flatMap((r) => r.items).filter((i: any) => i.kind === 'part' && i.status !== 'cancelled').reduce((n: number, i: any) => n + i.qty, 0));
+  let open: any = $state(null);
 </script>
 
 {#if error}<ErrorState {error} retry={load} />
@@ -23,13 +27,12 @@
       <input type="search" bind:value={q} placeholder={t('Заявка или запчасть', 'ID yoki zapchast nomi')} aria-label={t('Заявка или запчасть', 'ID yoki zapchast nomi')} />
       <select bind:value={kind} aria-label={t('Вид', 'Turi')}><option value="">{t('Запчасти и прошивка', 'Zapchast va proshivka')}</option><option value="part">{t('Только запчасти', 'Faqat zapchast')}</option><option value="firmware">{t('Только прошивка', 'Faqat proshivka')}</option></select>
       <select bind:value={status} aria-label={t('Статус', 'Holat')}><option value="">{t('Все статусы', 'Barcha holatlar')}</option>{#each CHOICES as c (c)}<option value={c}>{partStatus(c)}</option>{/each}</select>
-      <button class="chip" class:on={late} aria-pressed={late} onclick={() => (late = !late)}>{t('Срок прошёл', 'Muddati o‘tgan')}</button><button class="chip" class:on={p0} aria-pressed={p0} onclick={() => (p0 = !p0)}>P0</button>
+      <button class="chip" class:on={late} aria-pressed={late} onclick={() => (late = !late)}>{t('Просроченные', 'Muddati o‘tgan')}</button><button class="chip" class:on={p0} aria-pressed={p0} onclick={() => (p0 = !p0)}>P0</button>
       {#key list.length}<Copy text={list.map((r) => r.id).join('\n')} label={t('Скопировать ID', 'ID larni nusxalash')} />{/key}
     </div>
-    <p class="muted">{t('Заявок', 'Arizalar')}: {list.length}</p>
-    {#each list as r (r.id)}
-      <div class="az-part"><div class="row wrap"><Copy text={r.id} />{#if r.p0}<span class="az-pill bad">P0</span>{/if}<span class="az-pill">{r.status}</span>{#if r.late > 0 && !r.written}<span class="az-pill bad">{r.late} {t('дн.', 'kun')}</span>{/if}<span class="az-sub">{r.filial} · {[r.brand, r.product, r.model].filter(Boolean).join(' · ')} · {t('принята', 'qabul')} {dmy(r.received)}</span></div>
-        {#each r.items as i, n (n)}<div><b>{partTitle(i)}</b>{#if i.kind === 'part'}&nbsp;<span class="az-pill">{partStatus(i.status)}</span>{/if}{#if i.reason}<span class="az-sub">{i.reason}</span>{/if}{#if i.url}<a class="az-sub" href={i.url} target="_blank" rel="noopener noreferrer">{i.url}</a>{/if}</div>{/each}</div>
-    {:else}<EmptyState title={t('Ничего не найдено', 'Hech narsa topilmadi')} hint={t('Измените фильтры.', 'Filtrlarni o‘zgartiring.')} />{/each}
+    <p><b>{requests(list.length)} · {t(`запчастей: ${qty} шт.`, `${qty} dona zapchast`)}</b></p>
+    {#if list.length}<Group g={{ name: list[0].manager || t('Менеджер не назначен', 'Menejer biriktirilmagan'), phone: list[0].managerPhone ?? '', regions: regionName(list[0]), n: list.length, rows: list }} onshow={(r) => (open = rows!.find((x) => x.id === r.id))} changed={load} />
+    {:else}<p class="muted">{t('Ничего не найдено', 'Hech narsa topilmadi')}</p>{/if}
   </div>
 {/if}
+{#if open}{#key open.id}<Parts request={open} onclose={() => (open = null)} />{/key}{/if}

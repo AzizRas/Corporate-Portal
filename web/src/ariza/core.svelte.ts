@@ -1,6 +1,7 @@
 // Общее для страниц «Заявки клиентов»: слова, ошибки, подписи статусов, сжатие фото.
 import { api, ApiError } from '../lib/api';
 import { app } from '../lib/state.svelte';
+import { notif } from '../lib/notify.svelte';
 
 export const t = (ru: string, uz: string) => (app.lang === 'uz' ? uz : ru);
 export const role = () => app.user?.arizalar_role ?? '';
@@ -45,3 +46,23 @@ export async function toJpeg(file: Blob): Promise<Blob> {
   throw new Error(t('Фото слишком большое', 'Rasm juda katta'));
 }
 export const weekday = (d: string) => { const n = new Date(`${d}T00:00:00Z`).getUTCDay(); return t(['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'][n], ['yakshanba', 'dushanba', 'seshanba', 'chorshanba', 'payshanba', 'juma', 'shanba'][n]); };
+
+/** «1 заявка, 2 заявки, 5 заявок»: в узбекском форма одна. */
+export const many = (n: number, one: string, few: string, lots: string, uz: string) => { const a = n % 100, b = n % 10; return `${n} ${app.lang === 'uz' ? uz : a > 10 && a < 15 ? lots : b === 1 ? one : b > 1 && b < 5 ? few : lots}`; };
+export const requests = (n: number) => many(n, 'заявка', 'заявки', 'заявок', 'ta ariza');
+/** Короткое сообщение в углу экрана, как в дашборде. */
+let toastId = 0;
+export function toast(title: string) { const id = --toastId; notif.toasts.push({ id, title, body: '', link: null }); setTimeout(() => { notif.toasts = notif.toasts.filter((x) => x.id !== id); }, 4000); }
+/** С какого дня стоит статус; у незавершённых — и сколько дней. */
+export const since = (r: { statusDay: string; status: string; statusDays: number }) => `${dmy(r.statusDay)}${['given', 'cancelled'].includes(r.status) ? '' : ` · ${r.statusDays ? many(r.statusDays, 'день', 'дня', 'дней', 'kundan beri') : t('с сегодняшнего дня', 'bugundan')}`}`;
+const HOUR = 36e5;
+/** Время: сегодняшнее — только часы, иначе с датой. */
+export const when = (iso: string) => {
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }), clock = new Date(iso).toLocaleTimeString('ru-RU', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' });
+  const d = day.format(new Date(iso)); return d === day.format(new Date()) ? clock : `${dmy(d).slice(0, 5)} · ${clock}`;
+};
+export const longWait = (iso: string) => Date.now() - Date.parse(iso) >= 24 * HOUR;
+export const reminded = (iso: string | null) => !!iso && Date.now() - Date.parse(iso) < 3 * HOUR;   // тот же срок проверяет сервер
+/** Скорость ответа менеджера за 90 дней: «5 ч · ответов: 12». */
+const hours = (h: number) => (h < 1 ? t('меньше часа', '1 soatdan kam') : h < 48 ? `${Math.round(h)} ${t('ч', 'soat')}` : `${Math.round(h / 24)} ${t('дн.', 'kun')}`);
+export const speedText = (speed: Map<string, any>, name: string) => { const v = speed.get(name.trim().toLowerCase()); return v ? `${hours(v.hours)} · ${t(`ответов: ${v.answered}`, `${v.answered} ta javob`)}` : '—'; };

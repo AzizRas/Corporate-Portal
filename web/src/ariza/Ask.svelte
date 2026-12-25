@@ -1,7 +1,8 @@
 <script lang="ts">
   // Запрос срока региональному менеджеру: причина обязательна, для «Другое» обязателен и комментарий.
   import { api } from '../lib/api';
-  import { CATS, catName, errText, t } from './core.svelte';
+  import Cat from './Cat.svelte';
+  import { CATS, errText, t } from './core.svelte';
   let { id, done }: { id: string; done: () => void } = $props();
   let category = $state(''), note = $state(''), msg = $state(''), busy = $state(false);
   async function send() {
@@ -11,8 +12,8 @@
 </script>
 
 <div class="stack">
-  <div class="row wrap" role="radiogroup" aria-label={t('Причина запроса', 'So‘rov sababi')}>{#each CATS as c (c)}<button type="button" class="chip" class:on={category === c} role="radio" aria-checked={category === c} onclick={() => (category = c)}>{catName(c)}</button>{/each}</div>
-  <label class="f">{t('Комментарий', 'Izoh')}<input bind:value={note} maxlength="200" /></label>
+  <span class="muted small">{t('Причина запроса', 'So‘rov sababi')}</span>
+  <div class="row wrap" role="radiogroup" aria-label={t('Причина запроса', 'So‘rov sababi')}>{#each CATS as c (c)}<button type="button" class="chip" class:on={category === c} role="radio" aria-checked={category === c} onclick={() => (category = c)}><Cat c={c} /></button>{/each}</div>
+  <div class="az-line"><input bind:value={note} maxlength="200" placeholder={t('Комментарий (необязательно; для «Другое» обязательно)', 'Izoh (ixtiyoriy; «Boshqa»da majburiy)')} aria-label={t('Комментарий', 'Izoh')} /><button class="btn grad" disabled={busy || !category || (category === 'other' && !note.trim())} onclick={send}>{t('Запросить срок у регионального менеджера', 'Region menejerdan muddat so‘rash')}</button></div>
   {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
-  <div><button class="btn grad" disabled={busy || !category || (category === 'other' && !note.trim())} onclick={send}>{t('Спросить срок', 'Muddat so‘rash')}</button></div>
 </div>

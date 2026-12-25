@@ -8,7 +8,9 @@
   import Panel from './Panel.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import Copy from './Copy.svelte';
-  import { CHOICES, aktStatus, dmy, errText, isManager, partStatus, partTitle, photoUrl, regionName, st, t, toJpeg } from './core.svelte';
+  import Icon from '../components/Icon.svelte';
+  import Shots from './Shots.svelte';
+  import { CHOICES, aktStatus, dmy, errText, isManager, partStatus, partTitle, photoUrl, regionName, st, t, toJpeg, toast } from './core.svelte';
 
   interface Shot { id: number | null; url: string; blob?: Blob }
   interface Item { key: number; id?: number; kind: 'part' | 'firmware'; name: string; qty: number; note: string; url: string; status: string; reason: string; aktStatus: string; aktReason: string; createdBy?: string; createdAt?: string; day?: string; next: string; why: string; photos: Shot[]; gone: number[] }
@@ -59,23 +61,28 @@
       try { const blob = await toJpeg(f), url = URL.createObjectURL(blob); blobs.add(url); i.photos.push({ id: null, url, blob }); } catch (e) { msg = (e as Error).message; }
     }
   }
+  const WHY = (status: string) => (status === 'cancelled' ? t('Почему отменено?', 'Nega bekor qilindi?') : t('Причина: нет на складе, снято с производства…', 'Sababi: omborda yo‘q, ishlab chiqarilmaydi…'));
+  const step = (i: Item, n: number) => (i.qty = Math.min(999, Math.max(1, (Number(i.qty) || 1) + n)));
   function dropPhoto(i: Item, p: Shot) { if (p.id) i.gone.push(p.id); i.photos = i.photos.filter((x) => x !== p); }
 
   async function save() {
     msg = '';
-    if (items!.some((i) => i.next && !i.why.trim())) { msg = t('Укажите причину', 'Sababini yozing'); return; }
+    const list = items!, mine = list.filter((i) => i.kind === 'part' && !locked(i));
+    if (mine.some((i) => !i.name.trim())) { msg = t('Введите название запчасти', 'Zapchast nomini yozing'); return; }
+    if (mine.some((i) => !CHOICES.includes(i.status))) { msg = t('Выберите статус: «Не найдена» или «Отмена»', 'Holatni tanlang: Topilmadi yoki Bekor'); return; }
+    if (mine.some((i) => !i.reason.trim()) || list.some((i) => i.next && !i.why.trim())) { msg = t('Укажите причину', 'Sababini yozing'); return; }
+    const toAkt = sends, stuck = list.some((i) => i.aktStatus === 'cancelled') && snap() === was;
     busy = true;
-    // пустая новая строка — не ошибка: её просто не отправляем
-    const list = items!.filter((i) => i.id || i.kind === 'firmware' || i.name.trim() || i.note.trim() || i.status || i.photos.length);
     try {
       const { ids } = await api.put(`/api/ariza/requests/${request.id}/parts`, { items: list.map((i) => ({ ...(i.id ? { id: i.id } : {}), kind: i.kind, name: i.name || (i.kind === 'firmware' ? 'Прошивка' : ''), qty: Number(i.qty), note: i.note, url: i.url, status: i.status, reason: i.reason })) });
       saved = true;
       list.forEach((i, n) => { i.id = ids[n]; });   // повтор после сбоя фото не создаст строки второй раз
       for (const i of list) {
         for (const id of [...i.gone]) { await api.del(`/api/ariza/photos/${id}`); i.gone = i.gone.filter((x) => x !== id); }
-        for (const p of i.photos.filter((x) => x.blob)) { const fd = new FormData(); fd.append('file', p.blob!, 'photo.jpg'); p.id = (await api.upload(`/api/ariza/parts/${i.id}/photos`, fd)).id; p.blob = undefined; }
+        for (const p of i.kind === 'firmware' ? [] : i.photos.filter((x) => x.blob)) { const fd = new FormData(); fd.append('file', p.blob!, 'photo.jpg'); p.id = (await api.upload(`/api/ariza/parts/${i.id}/photos`, fd)).id; p.blob = undefined; }
       }
       for (const i of list) if (i.next) { await api.put(`/api/ariza/parts/${i.id}`, { status: i.next, reason: i.why }); i.status = i.next; i.next = ''; }
+      toast(stuck ? t('Изменений нет, строка осталась отменённой', 'O‘zgarish yo‘q, qator bekor holatida qoldi') : toAkt ? t('Сохранено и отправлено в АКТ', 'Saqlandi, AKTga yuborildi') : t('Запчасть сохранена', 'Zapchast saqlandi'));
       onclose(true);
     } catch (e) { msg = (saved ? t('Запчасти сохранены, но не всё готово. ', 'Zapchastlar saqlandi, lekin hammasi emas. ') : '') + errText(e); } finally { busy = false; }
   }
@@ -88,60 +95,76 @@
 </script>
 
 <svelte:window onpaste={paste} />
-{#snippet title()}{t('Заявка', 'Ariza')} <Copy text={request.id} />{#if request.p0}&nbsp;<span class="az-pill bad">P0</span>{/if}&nbsp;<span class="az-pill">{request.status}</span>{/snippet}
-{#snippet body()}
+{#snippet title()}{t('Заявка', 'Ariza')} <Copy text={request.id} />{#if request.p0}&nbsp;<span class="az-pill p0">P0</span>{/if}{#if isManager()}{#if request.written}&nbsp;<span class="az-pill">Списание</span>{:else if request.late > 0}&nbsp;<span class="az-pill bad">{request.late} {t('дн.', 'kun')}</span>{:else}&nbsp;<span class="az-pill good">{t('В срок', 'Muddatida')}</span>{/if}{:else}&nbsp;<span class="az-pill">{request.status}</span>{/if}{/snippet}
+{#snippet kv(name: string, value: string)}{#if value}<div><dt>{name}</dt><dd>{value}</dd></div>{/if}{/snippet}
+{#snippet picks(value: string, set: (c: string) => void)}<div class="row wrap" role="radiogroup" aria-label={t('Статус', 'Holat')}><span class="muted">{t('Статус', 'Holat')}</span>{#each CHOICES as c (c)}<button type="button" class="chip" class:on={value === c} role="radio" aria-checked={value === c} onclick={() => set(c)}>{partStatus(c)}</button>{/each}</div>{/snippet}
+
+{#snippet view()}
   <div class="stack">
     <p class="muted">{[request.brand, request.product, request.model].filter(Boolean).join(' · ')} — {request.filial}, {regionName(request)}</p>
     {#if request.description}<p class="az-quote">{request.description}</p>{/if}
-
     {#if !items && !msg}<Skeleton rows={3} />{/if}
     {#each items ?? [] as i (i.key)}
+      <div class="az-part">
+        <div class="row wrap"><b>{partTitle(i)}</b>{#if i.kind === 'part'}<span class="az-pill az-st s-{i.status}">{partStatus(i.status)}</span>{/if}{#if i.aktStatus}<span class="az-pill az-st s-{i.aktStatus}">{t('АКТ', 'AKT')}: {aktStatus(i.aktStatus)}</span>{/if}</div>
+        {#if i.reason}<p>{i.reason}</p>{/if}
+        {#if i.aktStatus === 'cancelled'}<p class="alert"><b>{t('Отменено админом:', 'Admin bekor qildi:')}</b> {i.aktReason}</p>{/if}
+        {#if i.note}<p class="muted">{i.note}</p>{/if}
+        {@render link(i)}
+        {#if i.photos.length}<Shots urls={i.photos.map((p) => p.url)} />{/if}
+        {#if i.createdBy}<span class="az-sub">{i.createdBy}{#if i.day}{' · '}{dmy(i.day)}{:else if i.createdAt}{' · '}{fmtDay(i.createdAt)}{/if}</span>{/if}
+      </div>
+    {:else}{#if items}<p class="muted">{t('Запчасти не добавлены.', 'Zapchast kiritilmagan.')}</p>{/if}{/each}
+    {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
+  </div>
+{/snippet}
+{#snippet link(i: Item)}{#if /^https?:\/\//.test(i.url)}<p class="row wrap"><Copy text={i.url} label={t('⧉ Копировать для мастера', '⧉ Ustaga nusxalash')} title={i.url} /><a class="btn sm" href={i.url} target="_blank" rel="noopener noreferrer">{t('Открыть', 'Ochish')}</a></p>{/if}{/snippet}
+
+{#snippet form()}
+  <div class="stack">
+    <dl class="az-kv">{@render kv(t('Техника', 'Texnika'), request.product)}{@render kv(t('Бренд и модель', 'Brend va model'), [request.brand, request.model].filter(Boolean).join(' · '))}{@render kv(t('Филиал', 'Filial'), request.filial)}{@render kv(t('Статус', 'Status'), request.status)}{@render kv(t('Описание', 'Tavsif'), request.description)}</dl>
+    <h3>{t('Запчасти', 'Zapchast')}</h3>
+    {#if !items && !msg}<Skeleton rows={3} />{/if}
+    {#each items ?? [] as i, n (i.key)}
       {@const ro = !edit || locked(i)}
-      {@const drops = !ro && i.kind === 'part'}
-      <div class="az-part" class:locked={ro} class:drop={over === i.key} data-item={i.key} role="group" ondragover={(e) => { if (drops) { e.preventDefault(); over = i.key; } }} ondragleave={() => (over = 0)} ondrop={(e) => { if (drops) drop(e, i); }}>
-        <div class="row wrap"><b>{ro ? partTitle(i) : i.kind === 'firmware' ? t('Прошивка', 'Proshivka') : t('Запчасть', 'Zapchast')}</b>
-          {#if i.aktStatus}<span class="az-pill" class:good={i.aktStatus !== 'cancelled'} class:bad={i.aktStatus === 'cancelled'}>{t('АКТ', 'AKT')}: {aktStatus(i.aktStatus)}</span>{/if}
-          {#if !ro}<button class="btn sm danger az-end" onclick={() => (items = items!.filter((x) => x !== i))}>{t('Удалить', 'O‘chirish')}</button>{/if}</div>
-        {#if i.aktStatus === 'cancelled'}<p class="alert">{t('Администратор отменил', 'Admin bekor qildi')}: {i.aktReason}</p>{/if}
-        {#if ro}
-          {#if i.kind === 'part'}<p>{partStatus(i.status)}{#if i.reason}{' — '}{i.reason}{/if}</p>{/if}
-          {#if i.note}<p class="muted">{i.note}</p>{/if}
-          {#if /^https?:\/\//.test(i.url)}<p class="row wrap"><a class="btn sm" href={i.url} target="_blank" rel="noopener noreferrer">{t('Открыть ссылку', 'Havolani ochish')}</a><Copy text={i.url} label={t('Скопировать ссылку', 'Havolani nusxalash')} title={i.url} /></p>{/if}
-          {#if i.createdBy}<span class="az-sub">{i.createdBy}{#if i.day}{' · '}{dmy(i.day)}{:else if i.createdAt}{' · '}{fmtDay(i.createdAt)}{/if}</span>{/if}
-          {#if legacy(i)}<div class="row wrap" role="radiogroup" aria-label={t('Новый статус', 'Yangi holat')}>{#each CHOICES as c (c)}<button type="button" class="chip" class:on={i.next === c} role="radio" aria-checked={i.next === c} onclick={() => (i.next = i.next === c ? '' : c)}>{partStatus(c)}</button>{/each}</div>
-            {#if i.next}<label class="f">{t('Причина', 'Sabab')}<input bind:value={i.why} maxlength="200" /></label>{/if}{/if}
+      <div class="az-prow" class:drop={over === i.key} data-item={i.key} role="group" aria-label={`${t('Запчасть', 'Zapchast')} ${n + 1}`} ondragover={(e) => { if (!ro) { e.preventDefault(); over = i.key; } }} ondragleave={() => (over = 0)} ondrop={(e) => { if (!ro) drop(e, i); }}>
+        <div class="row wrap">{#if items!.length > 1}<span class="az-n" aria-hidden="true">{n + 1}</span>{/if}
+          {#if i.id}<b>{i.kind === 'firmware' ? t('Прошивка', 'Proshivka') : t('Запчасть', 'Zapchast')}</b>
+          {:else}<span class="az-kinds" role="group" aria-label={t('Тип', 'Turi')}><button type="button" class="chip" class:on={i.kind === 'part'} aria-pressed={i.kind === 'part'} onclick={() => (i.kind = 'part')}>{t('Запчасть', 'Zapchast')}</button><button type="button" class="chip" class:on={i.kind === 'firmware'} aria-pressed={i.kind === 'firmware'} onclick={() => (i.kind = 'firmware')}>{t('Прошивка', 'Proshivka')}</button></span>{/if}
+          {#if i.aktStatus}<span class="az-pill az-st s-{i.aktStatus}">{t('АКТ', 'AKT')}: {aktStatus(i.aktStatus)}</span>{/if}
+          {#if ro}{#if i.kind === 'part'}<span class="az-pill az-st az-end s-{i.status}">{partStatus(i.status)}</span>{/if}{:else if items!.length > 1}<button type="button" class="az-link az-late az-end" onclick={() => (items = items!.filter((x) => x !== i))}>{t('Удалить', 'O‘chirish')}</button>{/if}</div>
+        {#if i.kind === 'part'}
+          <label class="f">{t('Название', 'Nomi')}<input bind:value={i.name} maxlength="80" list="az-names" readonly={ro} placeholder={t('Например: стекло экрана', 'Masalan: ekran oynasi')} /></label>
+          <div class="f"><span>{t('Кол-во', 'Soni')}</span><div class="az-step">{#if !ro}<button type="button" onclick={() => step(i, -1)} aria-label={t('Уменьшить', 'Kamaytirish')}>−</button>{/if}<input type="number" min="1" max="999" readonly={ro} bind:value={i.qty} aria-label={t('Кол-во', 'Soni')} />{#if !ro}<button type="button" onclick={() => step(i, 1)} aria-label={t('Увеличить', 'Ko‘paytirish')}>+</button>{/if}</div></div>
         {:else}
-          <div class="az-fields">
-            {#if i.kind === 'part'}
-              <label class="f">{t('Название', 'Nomi')}<input bind:value={i.name} maxlength="80" list="az-names" placeholder={t('Например: экран', 'Masalan: ekran oynasi')} /></label>
-              <label class="f">{t('Кол-во', 'Soni')}<input type="number" min="1" max="999" bind:value={i.qty} /></label>
-              <div class="wide row wrap" role="radiogroup" aria-label={t('Статус', 'Holat')}>{#each CHOICES as c (c)}<button type="button" class="chip" class:on={i.status === c} role="radio" aria-checked={i.status === c} onclick={() => (i.status = c)}>{partStatus(c)}</button>{/each}</div>
-              {#if i.status}<label class="f wide">{t('Причина', 'Sabab')}<input bind:value={i.reason} maxlength="200" placeholder={i.status === 'cancelled' ? t('Почему отменили?', 'Nega bekor qilindi?') : t('Нет на складе, не выпускается…', 'Omborda yo‘q, ishlab chiqarilmaydi…')} /></label>{/if}
-            {:else}<label class="f wide">{t('Ссылка на прошивку (необязательно)', 'Proshivka havolasi (ixtiyoriy)')}<input bind:value={i.url} maxlength="500" inputmode="url" /></label>{#if /^https?:\/\//.test(i.url)}<p class="wide row wrap"><Copy text={i.url} label={t('Скопировать для мастера', 'Ustaga nusxalash')} title={i.url} /><a class="btn sm" href={i.url} target="_blank" rel="noopener noreferrer">{t('Открыть ссылку', 'Havolani ochish')}</a></p>{/if}{/if}
-            <label class="f wide">{t('Комментарий (необязательно)', 'Izoh (ixtiyoriy)')}<input bind:value={i.note} maxlength="200" /></label>
-          </div>
+          <label class="f">{t('Ссылка на прошивку', 'Proshivka havolasi')}<input bind:value={i.url} maxlength="500" inputmode="url" autocomplete="off" readonly={ro} placeholder={t('Ссылка Telegram или Drive (необязательно)', 'Telegram yoki Drive havolasi (ixtiyoriy)')} /></label>
+          {@render link(i)}
+          <label class="f">{t('Комментарий', 'Izoh')}<input bind:value={i.note} maxlength="200" readonly={ro} placeholder={t('Необязательно: плата, код панели, проблема…', 'Ixtiyoriy: plata, panel kodi, muammo…')} /></label>
         {/if}
-        {#if i.photos.length}<div class="az-shots">{#each i.photos as p (p.url)}<span class="az-shot"><a href={p.url} target="_blank" rel="noopener"><img src={p.url} alt={t('Фото запчасти', 'Zapchast rasmi')} loading="lazy" /></a>{#if !ro}<button type="button" aria-label={t('Убрать фото', 'Rasmni olib tashlash')} onclick={() => dropPhoto(i, p)}>×</button>{/if}</span>{/each}</div>{/if}
-        {#if !ro && i.kind === 'part'}<label class="btn sm az-pick">{t('Добавить фото', 'Rasm qo‘shish')} · {i.photos.length}/{MAX}<input type="file" accept="image/*" multiple class="sr" disabled={i.photos.length >= MAX} onchange={(e) => { const el = e.currentTarget; void addPhotos(i, el.files!).then(() => (el.value = '')); }} /></label><span class="az-sub">{t('Можно перетащить фото или вставить через Ctrl+V', 'Rasmni sudrab tashlash yoki Ctrl+V bilan qo‘yish mumkin')}</span>{/if}
+        {#if i.aktStatus === 'cancelled'}<p class="alert"><b>{t('Отменено админом:', 'Admin bekor qildi:')}</b> {i.aktReason}</p>{/if}
+        {#if i.kind === 'part'}
+          {#if !ro}{@render picks(i.status, (c) => (i.status = c))}
+            {#if CHOICES.includes(i.status)}<label class="f">{t('Причина', 'Sabab')}<input bind:value={i.reason} maxlength="200" placeholder={WHY(i.status)} /></label>{/if}
+          {:else}{#if i.reason}<p class="muted">{i.reason}</p>{/if}
+            {#if legacy(i)}{@render picks(i.next, (c) => (i.next = i.next === c ? '' : c))}{#if i.next}<label class="f">{t('Причина', 'Sabab')}<input bind:value={i.why} maxlength="200" placeholder={WHY(i.next)} /></label>{/if}{/if}{/if}
+          {#if ro}{#if i.photos.length}<Shots urls={i.photos.map((p) => p.url)} />{/if}
+          {:else}<div class="az-photos">{#each i.photos as p (p.url)}<span class="az-shot"><Shots urls={[p.url]} /><button type="button" aria-label={t('Убрать фото', 'Rasmni olib tashlash')} onclick={() => dropPhoto(i, p)}>×</button></span>{/each}
+            {#if !i.photos.length}<span class="muted small">{t('Фото: перетащите или Ctrl+V', 'Rasm: sudrab tashlang yoki Ctrl+V')}</span>{/if}
+            <label class="btn sm az-pick" class:off={i.photos.length >= MAX}><Icon name="image" inline />{t('Выбрать фото', 'Rasm tanlash')} <small>{i.photos.length}/{MAX}</small><input type="file" accept="image/*" multiple class="sr" disabled={i.photos.length >= MAX} onchange={(e) => { const el = e.currentTarget; void addPhotos(i, el.files!).then(() => (el.value = '')); }} /></label></div>{/if}
+        {/if}
       </div>
     {:else}{#if items}<p class="muted">{t('Запчасти не добавлены.', 'Zapchast kiritilmagan.')}</p>{/if}{/each}
     <datalist id="az-names">{#each names as n (n)}<option value={n}></option>{/each}</datalist>
-
+    {#if edit && items}<p class="alert info small">{t('Ссылка на фото открывается без входа: на фото и в причине не должно быть имени и телефона клиента.', 'Rasm havolasi loginsiz ochiladi: rasmda va sababda mijoz ismi hamda telefon raqami bo‘lmasin.')}</p>{/if}
     {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
-    {#if edit && items}
-      <p class="muted small">{t('Фото открывается по ссылке без входа: на фото и в причине не должно быть имени и телефона клиента.', 'Rasm havolasi loginsiz ochiladi: rasmda va sababda mijoz ismi hamda telefon raqami bo‘lmasin.')}</p>
-      {#if inAkt}<p class="muted small">{t('Заявка в АКТе: можно править строки, но не добавлять новые.', 'Ariza AKTda: qatorlarni tuzatish mumkin, yangisini qo‘shib bo‘lmaydi.')}</p>{/if}
-      <div class="row wrap">
-        {#if !inAkt}<button class="btn" onclick={() => add('part')}>{t('+ Запчасть', '+ Zapchast')}</button><button class="btn" onclick={() => add('firmware')}>{t('+ Прошивка', '+ Proshivka')}</button>{/if}
-        <button class="btn grad az-end" disabled={busy} onclick={save}>{busy ? t('Сохраняем…', 'Saqlanmoqda…') : sends ? t('Сохранить и отправить в АКТ', 'Saqlash va AKTga yuborish') : t('Сохранить', 'Saqlash')}</button>
-      </div>
-    {/if}
+    {#if edit && items}<div class="az-foot">
+      {#if inAkt}<span class="muted small">{t('Не найдено: новые запчасти не добавляются', 'Topilmadi: yangi zapchast qo‘shilmaydi')}</span>{:else}<button type="button" class="btn" onclick={() => add('part')}>{t('+ Добавить ещё', '+ Yana qo‘shish')}</button>{/if}
+      <button class="btn grad" disabled={busy} onclick={save}>{busy ? t('Сохраняем…', 'Saqlanmoqda…') : sends ? t('Сохранить и отправить в АКТ', 'Saqlash va AKTga yuborish') : t('Сохранить', 'Saqlash')}</button></div>{/if}
   </div>
 {/snippet}
-{#if isManager()}<Panel dock {title} onclose={close}>{@render body()}</Panel>
-{:else}<Modal wide onclose={close}><div class="row wrap mb-4"><h2 class="az-h">{@render title()}</h2><button class="btn sm az-end" onclick={close}>{t('Закрыть', 'Yopish')}</button></div>{@render body()}</Modal>{/if}
+{#if isManager()}<Panel dock {title} onclose={close}>{@render form()}</Panel>
+{:else}<Modal wide onclose={close}><div class="row wrap mb-4"><h2 class="az-h">{@render title()}</h2><button class="btn sm az-end" onclick={close}>{t('Закрыть', 'Yopish')}</button></div>{@render view()}</Modal>{/if}
 
 <style>
   .az-h { margin: 0; }
-  .az-pick { align-self: flex-start; cursor: pointer; position: relative; }
 </style>
