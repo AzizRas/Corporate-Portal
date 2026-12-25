@@ -10,6 +10,7 @@
   import Parts from './Parts.svelte';
   import Shots from './Shots.svelte';
   import { CHOICES, aktStatus, dmy, errText, isManager, many, partStatus, partTitle, photoUrl, regionName, requests, role, since, t, toast, viewOnly } from './core.svelte';
+  import { enter } from './motion';
 
   let rows: any[] | null = $state(null), error: unknown = $state(null), msg = $state(''), busy = $state(false);
   let { view }: { view: 'akt' | 'rest' } = $props();
@@ -83,7 +84,7 @@
 {#if error}<ErrorState {error} retry={load} />
 {:else if !rows}<Skeleton card rows={8} />
 {:else if own}
-  <section class="card stack" class:az-beside={!!open}>
+  <section class="card stack" class:az-beside={!!open} use:enter>
     <div class="az-bar"><span><b>{requests(new Set(rows.map((r) => r.request)).size)}</b> · {lost(rows.length)}{#if rows.some((r) => r.aktNew)}&nbsp;<span class="az-pill new">{t('отменено', 'bekor qilindi')}: {rows.filter((r) => r.aktNew).length}</span>{/if}</span><a class="btn grad az-end" href="/api/ariza/akt.xlsx?view=akt" download>{t('Экспорт в Excel', 'Excel ga eksport')}</a></div>
     {@render chips(MINE, rows)}
     {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
@@ -96,7 +97,7 @@
       </tr>{/each}{:else}<tr><td colspan="9" class="muted">{rows.length ? t('С таким статусом запчастей нет', 'Bu statusda zapchast yo‘q') : t('В АКТе пока пусто: сюда попадают запчасти со статусом «Не найдена»', 'AKTda hozircha hech narsa yo‘q: zapchast holati «Topilmadi» tanlansa, shu yerga tushadi')}</td></tr>{/each}</tbody></table></div>
   </section>
 {:else}
-  <section class="card stack">
+  <section class="card stack" use:enter>
     <div class="az-bar">
       <label class="row">{t('С', 'Dan')}&nbsp;<input class="az-date" type="date" bind:value={from} max={to || undefined} onchange={load} /></label><label class="row">{t('По', 'Gacha')}&nbsp;<input class="az-date" type="date" bind:value={to} min={from || undefined} onchange={load} /></label>
       <select bind:value={region} aria-label={t('Регион', 'Hudud')}><option value="">{t('Все регионы', 'Barcha hududlar')}</option>{#each names('region_id', regionName) as [id, n] (id)}<option value={id}>{n}</option>{/each}</select>

@@ -80,7 +80,7 @@
 .modal-back.azp-back { display: block; padding: 0; }
 .azp { position: absolute; inset: 0 0 0 auto; width: min(620px, 100%); overflow: auto; background: var(--card); padding: 0 20px 24px; box-shadow: -12px 0 32px #0004; }
 .azp.wide { width: min(1480px, 100%); }
-.azp-head { position: sticky; top: 0; z-index: 3; display: flex; justify-content: space-between; align-items: flex-start; gap: var(--sp-3); background: var(--card); padding: 18px 0 12px; }
+.azp-head { position: sticky; top: 0; z-index: 6; display: flex; justify-content: space-between; align-items: flex-start; gap: var(--sp-3); background: var(--card); padding: 18px 0 12px; }
 .azp-head h2 { margin: 0; font-size: 20px; line-height: 1.35; }
 .azp-dock { position: fixed; z-index: 30; top: 98px; right: 24px; width: 400px; max-height: calc(100vh - 190px); overflow: auto; background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 0 18px 18px; box-shadow: 0 12px 32px #0003; }
 @media (min-width: 1100px) { .az-beside { margin-right: 400px; } }
@@ -185,7 +185,7 @@
   .az-drafts th:first-child, .az-drafts td:first-child:not([colspan]) { position: sticky; left: 0; z-index: 2; background: var(--card); box-shadow: inset -1px 0 var(--border); } .az-drafts th:first-child { z-index: 4; }
   .az-parts td { white-space: normal !important; } .az-parts td.az-nowrap { white-space: nowrap !important; } .az-parts td > div { min-width: 0; }
   .azp.wide .az-table td:nth-child(5) { white-space: nowrap; }
-  .azp.wide .az-grp, .azp.wide .scroll-x { overflow: visible; } .azp.wide .table th { position: sticky; top: var(--azh, 70px); z-index: 2; background: var(--card); box-shadow: inset 0 -1px var(--border); }
+  .azp.wide .scroll-x { overflow: visible; } .azp.wide .table th { position: sticky; top: calc(var(--azh, 70px) + var(--azg, 0px)); z-index: 2; background: var(--card); box-shadow: inset 0 -1px var(--border); }
   .az-bulk { position: sticky; top: 0; z-index: 6; padding: 8px 12px; border-radius: var(--r-2); background: var(--surface-2); }
   .main:has(> .az-head) .az-head { margin-bottom: 12px; }
   .main:has(> .az-head) .az-bar { gap: 6px; } .main:has(> .az-head) .az-bar :is(select, input:not([type='checkbox'])) { min-height: 38px; height: 38px; padding-block: 4px; padding-left: 10px; font-size: 14px; } .main:has(> .az-head) .az-bar .btn { min-height: 38px; padding-block: 6px; } .main:has(> .az-head) .az-bar select { max-width: 170px; }
@@ -203,3 +203,32 @@
   .az-hist, .az-hist tbody { display: block; } .az-hist thead { display: none; } .az-hist th { display: block; }
   .az-hist tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px 0; border-bottom: 1px solid var(--border); } .az-hist td { padding: 0; border: 0; } .az-hist tr > th { width: 100%; } .az-hist .az-wrap { flex: 1 0 100%; overflow-wrap: anywhere; }
 }
+/* длинный список в панели: имя регионального менеджера (в запросах — ещё вкладки и фильтры) остаётся под заголовком, ниже прилипает шапка таблицы */
+.azp.wide .az-grp { overflow: visible; }
+.azp.wide .az-grp .az-group { position: sticky; top: var(--azh, 70px); z-index: 4; border-radius: var(--r-3) var(--r-3) 0 0; background: linear-gradient(var(--surface-2), var(--surface-2)), var(--card); }
+@media (min-width: 881px) { .azp.wide .az-stick { position: sticky; top: var(--azh, 70px); z-index: 4; padding-bottom: 6px; background: var(--card); } }
+.az-stick { display: grid; gap: 10px; } .az-stick .tabs { margin: 0; }
+/* окно области: посередине экрана, выходит из карты */
+.azp-mid { inset: 0; margin: auto; width: min(960px, calc(100% - 32px)); height: fit-content; max-height: calc(100% - 48px); border: 1px solid var(--border); border-radius: 20px; box-shadow: 0 24px 64px #0007; }
+.azp-mid.wide { width: min(1480px, calc(100% - 32px)); height: calc(100% - 48px); }
+/* движение — как в дашборде заявок; классы на время ставит motion.ts */
+@media (prefers-reduced-motion: no-preference) {
+  .az-enter > *, .az-enter > .az-kpis > *, .az-enter > .tiles > *, .az-enter > .grid2 > * { animation: az-rise .45s cubic-bezier(.22, 1, .36, 1) backwards; }
+  .az-enter > .az-kpis, .az-enter > .tiles, .az-enter > .grid2 { animation: none; }
+  .az-enter > :nth-child(2) { animation-delay: .08s; } .az-enter > :nth-child(n+3) { animation-delay: .14s; }
+  .az-enter > .az-kpis > :nth-child(n+3), .az-enter > .tiles > :nth-child(2), .az-enter > .grid2 > :nth-child(2) { animation-delay: .05s; }
+  .az-enter > .az-kpis > :nth-child(n+5), .az-enter > .tiles > :nth-child(3), .az-enter > .grid2 > :nth-child(3) { animation-delay: .1s; }
+  .az-enter > .az-kpis > :nth-child(n+7), .az-enter > .tiles > :nth-child(4), .az-enter > .grid2 > :nth-child(n+4) { animation-delay: .15s; }
+  .azp.az-enter > *, .azp-dock.az-enter > * { animation-duration: .4s; animation-delay: .08s; } .azp-mid.az-enter > * { animation-delay: .45s; }
+  :is(.az-enter, .az-grow) .bars rect { transform-box: view-box; transform-origin: left; animation: az-growx .8s cubic-bezier(.22, 1, .36, 1) .15s backwards; }
+  :is(.az-enter, .az-grow) .flow .day path { transform-box: view-box; transform-origin: 0 238px; animation: az-growy .7s cubic-bezier(.22, 1, .36, 1) .15s backwards; }
+  .azs details[open] > :not(summary) { animation: az-rise .35s cubic-bezier(.22, 1, .36, 1); }
+  .az-kpi { transition: translate .25s cubic-bezier(.22, 1, .36, 1), box-shadow .25s; } .az-kpi:hover { translate: 0 -3px; box-shadow: 0 10px 24px #0000001a; }
+  .azp .az-group { animation: az-fade .3s ease; }
+}
+/* строка переезжает сама: общее появление строк при перестановке мигало бы */
+.main .az-board tbody > tr { animation: none; }
+@keyframes az-rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes az-fade { from { opacity: 0; } }
+@keyframes az-growx { from { transform: scaleX(0); } }
+@keyframes az-growy { from { transform: scaleY(0); } }

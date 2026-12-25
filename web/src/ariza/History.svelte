@@ -5,6 +5,7 @@
   import Skeleton from '../components/Skeleton.svelte';
   import Copy from './Copy.svelte';
   import { addDays, dmy, errText, t } from './core.svelte';
+  import { enter } from './motion';
   type Rec = { id: number; at: string; by: string; action: string; details: string };
   let rows: Rec[] = $state.raw([]), meta: { total: number; users: string[]; actions: string[]; today: string } | null = $state.raw(null), error: unknown = $state(null), msg = $state(''), busy = $state(false), seq = 0;
   let f = $state({ q: '', from: '', to: '', user: '', action: '' });
@@ -34,7 +35,7 @@
 {#if error}<ErrorState {error} retry={() => load()} />
 {:else if !meta}<Skeleton card rows={8} />
 {:else}
-  <section class="card stack">
+  <section class="card stack" use:enter>
     <div class="az-bar">
       <input type="search" maxlength="100" bind:value={f.q} oninput={typed} placeholder={t('Текст или ID заявки', 'Matn yoki ariza ID')} aria-label={t('Текст или ID заявки', 'Matn yoki ariza ID')} />
       {#each RANGES as [n, name] (n)}{@const on = f.from === back(n) && f.to === (n ? meta.today : '')}<button class="chip" class:on aria-pressed={on} onclick={() => pick(n)}>{name}</button>{/each}

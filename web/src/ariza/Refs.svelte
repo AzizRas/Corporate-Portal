@@ -5,6 +5,7 @@
   import Filials from './Filials.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import { errText, t, toast, viewOnly } from './core.svelte';
+  import { enter } from './motion';
   type Kind = 'regions' | 'brands';
   type Row = { id: number | null; name: string; active: boolean; logo?: number | null; saved: string };
   let rows: Record<Kind, Row[]> | null = $state(null), error: unknown = $state(null), msg = $state(''), busy = $state(false);
@@ -41,7 +42,7 @@
 {#if error}<ErrorState {error} retry={() => load()} />
 {:else if !rows}<Skeleton card rows={8} />
 {:else}
-  <div class="stack">
+  <div class="stack" use:enter>
     {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
     {#each ['regions', 'brands'] as const as kind (kind)}
       <section class="card stack"><h2>{TITLE[kind]()}</h2>

@@ -5,6 +5,7 @@
   import Ask from './Ask.svelte';
   import Copy from './Copy.svelte';
   import EtaCard from './EtaCard.svelte';
+  import { pin } from './motion';
   import { canAsk, dmy, etaFromRow, longWait, many, onTop, partTitle, requests, st, t, waited, when } from './core.svelte';
   let { g, onshow, changed }: { g: { name: string; phone: string; regions: string; n: number; rows: any[] }; onshow: (r: any) => void; changed: () => void } = $props();
   let ask: any = $state(null), talk = $state('');
@@ -15,7 +16,7 @@
 </script>
 
 <section class="az-grp">
-  <div class="az-group"><b>{g.name}</b>{#if g.phone}&nbsp;<a href="tel:{g.phone.replace(/[^\d+]/g, '')}">{g.phone}</a>{/if}<span class="az-sub">{g.regions} · {requests(g.n)}</span></div>
+  <div class="az-group" use:pin={'--azg'}><b>{g.name}</b>{#if g.phone}&nbsp;<a href="tel:{g.phone.replace(/[^\d+]/g, '')}">{g.phone}</a>{/if}<span class="az-sub">{g.regions} · {requests(g.n)}</span></div>
   <div class="scroll-x"><table class="table az-table">
     <thead><tr><th>ID</th><th>{t('Статус', 'Status')}</th><th class="n">{t('Просрочка', 'Kechikdi')}</th><th>{t('Филиал', 'Filial')}</th><th>{t('Бренд', 'Brend')}</th><th>{t('Тип техники', 'Texnika turi')}</th><th>{t('Модель', 'Model')}</th><th>{t('Описание', 'Tavsif')}</th><th>{t('Запчасти', 'Zapchast')}</th>{#if canAsk()}<th>{t('Ответ рег. менеджера', 'Region menejer javobi')}</th>{/if}<th>{t('Принята', 'Qabul qilingan')}</th></tr></thead>
     <tbody>{#each g.rows as r (r.id)}<tr>

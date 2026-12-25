@@ -7,6 +7,7 @@
   import ErrorState from '../components/ErrorState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import BrandBar from './BrandBar.svelte';
+  import { count, enter } from './motion';
   import Flow from './Flow.svelte';
   import { brandCounts, PERIOD } from './map-core';
   import { add, averageOf, avgLate, closedOf, curOf, managerRows, pct, pointsOf, split, trendOf, type Bucket } from './stats-core';
@@ -41,7 +42,7 @@
   const ofFlow = (n: number) => `${pct(n, flow.total)}% ${t('поступивших', 'kelganlardan')}`;
 </script>
 
-{#snippet tile(name: string, value: string | number, hint: string, bad = false)}<div class="card"><span class="muted small">{name}</span><b class:worse={bad}>{value}</b><small>{hint}</small></div>{/snippet}
+{#snippet tile(name: string, value: string | number, hint: string, bad = false)}<div class="card"><span class="muted small">{name}</span><b class:worse={bad} use:count={value}></b><small>{hint}</small></div>{/snippet}
 {#snippet bars(rows: { name: string; open: number; overdue: number }[], share: boolean)}
   {@const max = Math.max(1, ...rows.map((r) => r.open))}
   <div class="bars">{#each rows as r (r.name)}{@const late = (100 * r.overdue) / max}{@const rest = (100 * (r.open - r.overdue)) / max}
@@ -58,7 +59,7 @@
 {#if error}<ErrorState {error} retry={load} />
 {:else if !data}<Skeleton card rows={10} />
 {:else}
-  <div class="azs stack">
+  <div class="azs stack" use:enter={`${brand}|${region}|${data.bucket}|${points.length}`}>
     <BrandBar brands={data.brands} {counts} bind:brand />
     <div class="az-bar"><select bind:value={region} aria-label={t('Область', 'Viloyat')}><option value="">{t('Все области', 'Barcha viloyatlar')}</option>{#each data.regions as r (r.id)}<option value={String(r.id)}>{place(r.name)}</option>{/each}</select></div>
     <div class="tiles">

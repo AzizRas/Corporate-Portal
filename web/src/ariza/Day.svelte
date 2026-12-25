@@ -9,6 +9,9 @@
   import Head from './Head.svelte';
   import List from './List.svelte';
   import Panel from './Panel.svelte';
+  import { flip } from 'svelte/animate';
+  import { fade } from 'svelte/transition';
+  import { appear, count, enter, slide } from './motion';
   import { FLOW, group, sumCells, type Cell, type Sums } from './day-core';
   import { brandCounts } from './map-core';
   import { dmy, errText, place, role, t } from './core.svelte';
@@ -41,7 +44,7 @@
   const sub = $derived(!data ? '' : data.day ? `${t('На', '')} ${dmy(data.day)}${data.day === data.today ? t(' (сегодня)', ' (bugun)') : ''}${t(' · загружено: ', ' holati · yuklangan: ')}${fmtDayTime(data.updatedAt)}`.trim() : t('За этот день данных нет', 'Bu kun uchun ma’lumot yo‘q'));
 </script>
 
-{#snippet num(v: number, regions: number[], f: { late?: boolean; p0?: boolean } = {})}{#if v}<button type="button" class="az-num" class:bad={f.late} class:p0={f.p0} title={t('Открыть список заявок', 'Arizalar ro‘yxatini ochish')} onclick={(e) => { e.stopPropagation(); show(regions, f); }}>{v}&nbsp;›</button>{:else}<span class="muted">0</span>{/if}{/snippet}
+{#snippet num(v: number, regions: number[], f: { late?: boolean; p0?: boolean } = {}, run = false)}{#if v}<button type="button" class="az-num" class:bad={f.late} class:p0={f.p0} title={t('Открыть список заявок', 'Arizalar ro‘yxatini ochish')} onclick={(e) => { e.stopPropagation(); show(regions, f); }}>{#if run}<span use:count={v}></span>{:else}{v}{/if}&nbsp;›</button>{:else}<span class="muted">0</span>{/if}{/snippet}
 {#snippet flows(s: Sums)}{#each FLOW as k (k)}<td class="n">{flow(s[k])}</td>{/each}{/snippet}
 {#snippet simple(title: string, items: [string, number][])}<section><h3>{title}</h3><table class="table"><tbody>{#each items as [k, n] (k)}<tr><td>{k}</td><td class="n">{n}</td></tr>{/each}</tbody></table></section>{/snippet}
 {#snippet table(title: string, items: [any, Sums][], name: (k: any) => string)}
@@ -54,10 +57,10 @@
 {#if error}<ErrorState {error} retry={load} />
 {:else if !data}<Skeleton card rows={8} />
 {:else}
-  <div class="stack azd">
+  <div class="stack azd" use:enter>
     <div class="az-kpis">
-      {#each FLOW as k, i (k)}<div class="card az-kpi k{i}"><span>{KPI[i][0]}</span><b>{flow(all[k])}</b><small>{KPI[i][1]}</small></div><i aria-hidden="true">{['+', '−', '−', '='][i]}</i>{/each}
-      <div class="card az-kpi k4"><span>{t('Сейчас открыто', 'Hozir ochiq')}</span><b>{all.open}</b><small>{t('из них просрочено:', 'shundan muddati o‘tgan:')} {@render num(all.overdue, ids, { late: true })} · P0: {@render num(all.p0, ids, { p0: true })}</small></div>
+      {#each FLOW as k, i (k)}<div class="card az-kpi k{i}"><span>{KPI[i][0]}</span><b use:count={flow(all[k])}></b><small>{KPI[i][1]}</small></div><i aria-hidden="true">{['+', '−', '−', '='][i]}</i>{/each}
+      <div class="card az-kpi k4"><span>{t('Сейчас открыто', 'Hozir ochiq')}</span><b use:count={all.open}></b><small>{t('из них просрочено:', 'shundan muddati o‘tgan:')} {@render num(all.overdue, ids, { late: true }, true)} · P0: {@render num(all.p0, ids, { p0: true }, true)}</small></div>
     </div>
     {#if role() !== 'brand'}<Find center changed={() => {}} />{/if}
     {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
@@ -72,7 +75,7 @@
         <thead><tr><th>{t('Регион', 'Hudud')}</th><th>{t('Рег. менеджер', 'Region menejer')}</th>
           <th><select class="az-brandpick" class:on={!!brand} bind:value={brand} aria-label={t('Бренд', 'Brend')}><option value={0}>{t('Бренд: все', 'Brend: Barchasi')}</option>{#each data.brands as b (b.id)}<option value={b.id}>{b.name} ({counts.get(b.id) ?? 0})</option>{/each}</select></th>
           <th class="n">{t('Было', 'Kechagi ochiq')}</th><th class="n">{t('+ Поступило', '+ Yangi')}</th><th class="n">{t('− Закрыто', '− Yopilgan')}</th><th class="n">− Списание</th><th class="n">{t('= Открыто', '= Hozir ochiq')}</th><th class="n">{t('Просрочено', 'Muddati o‘tgan')}</th><th class="n">P0</th></tr></thead>
-        <tbody>{#each rows as { r, s } (r.id)}<tr class="az-open" tabindex="0" onclick={() => (open = r)} onkeydown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) open = r; }}><td><b>{nameOf(r)}</b></td><td><div><b>{r.manager || t('не назначен', 'biriktirilmagan')}</b>{#if r.phone}<span class="az-sub">{r.phone}</span>{/if}</div></td><td class="muted">{brandText}</td>{@render flows(s)}<td class="n big">{@render num(s.open, [r.id])}</td><td class="n">{@render num(s.overdue, [r.id], { late: true })}</td><td class="n">{@render num(s.p0, [r.id], { p0: true })}</td></tr>
+        <tbody>{#each rows as { r, s } (r.id)}<tr class="az-open" tabindex="0" animate:flip={slide()} in:fade={appear()} onclick={() => (open = r)} onkeydown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) open = r; }}><td><b>{nameOf(r)}</b></td><td><div><b>{r.manager || t('не назначен', 'biriktirilmagan')}</b>{#if r.phone}<span class="az-sub">{r.phone}</span>{/if}</div></td><td class="muted">{brandText}</td>{@render flows(s)}<td class="n big">{@render num(s.open, [r.id])}</td><td class="n">{@render num(s.overdue, [r.id], { late: true })}</td><td class="n">{@render num(s.p0, [r.id], { p0: true })}</td></tr>
         {:else}<tr><td colspan="10" class="muted">{t('Ничего не найдено', 'Hech narsa topilmadi')}</td></tr>{/each}</tbody>
         {#if rows.length}<tfoot><tr><td colspan="3">{t('Всего', 'Jami')}</td>{@render flows(total)}<td class="n">{total.open}</td><td class="n">{#if narrowed}{total.overdue}{:else}{@render num(total.overdue, ids, { late: true })}{/if}</td><td class="n">{#if narrowed}{total.p0}{:else}{@render num(total.p0, ids, { p0: true })}{/if}</td></tr></tfoot>{/if}
       </table></div>

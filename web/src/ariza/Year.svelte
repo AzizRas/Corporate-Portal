@@ -7,7 +7,8 @@
   import { api } from '../lib/api';
   import { confirmBox } from '../lib/dialog.svelte';
   import ErrorState from '../components/ErrorState.svelte';
-  import Modal from '../components/Modal.svelte';
+  import Panel from './Panel.svelte';
+  import { regionPoint } from './motion';
   import Skeleton from '../components/Skeleton.svelte';
   import BrandBar from './BrandBar.svelte';
   import FilePick from './FilePick.svelte';
@@ -41,10 +42,12 @@
   $effect.pre(() => { void brand; void selected; void data; untrack(stopRegions); });
 
   function pick(id: number) {
+    last = id;
     if (selected === id) { open = true; return; }
     selected = id;
     document.getElementById('uzmap')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
+  let last: number | null = null;   // окно уходит в область и после сброса выбора
   const home = () => { open = false; selected = null; };
   async function upload(file: File) {
     busy = true; msg = done = '';
@@ -85,4 +88,5 @@
   {/if}
 {/if}
 
-{#if open && region && data}<Modal wide onclose={home}><div class="azm yreport"><h2>{place(region.name)}<small>{t(`${rank}-е место из ${stats.length} по числу заявок`, `arizalar soni bo‘yicha ${stats.length} ta hududdan ${rank}-o‘rin`)}</small></h2><YearReport rows={mine} {data} /><p class="mt-4"><button class="btn" onclick={home}>← {t('Весь Узбекистан', 'Butun O‘zbekiston')}</button></p></div></Modal>{/if}
+{#snippet back()}<button class="btn sm" onclick={home}>← {t('Весь Узбекистан', 'Butun O‘zbekiston')}</button>{/snippet}
+{#if open && region && data}<Panel title={back} from={() => regionPoint(last)} onclose={home}><div class="azm yreport"><h2>{place(region.name)}<small>{t(`${rank}-е место из ${stats.length} по числу заявок`, `arizalar soni bo‘yicha ${stats.length} ta hududdan ${rank}-o‘rin`)}</small></h2><YearReport rows={mine} {data} /></div></Panel>{/if}

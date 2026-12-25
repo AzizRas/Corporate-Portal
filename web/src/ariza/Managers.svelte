@@ -6,6 +6,7 @@
   import Skeleton from '../components/Skeleton.svelte';
   import Head from './Head.svelte';
   import { errText, place, t, toast, viewOnly } from './core.svelte';
+  import { enter } from './motion';
   type M = { id: number; name: string; phone: string; regionIds: number[]; total: number; shares: { regionId: number; percent: number }[] };
   let d: { managers: M[]; regions: { id: number; name: string; managerId: number | null }[] } | null = $state.raw(null), error: unknown = $state(null), msg = $state(''), busy = $state(false), opened = $state(0), picked: number[] = $state([]);
   const load = async () => { try { d = await api.get('/api/ariza/managers'); error = null; } catch (e) { if (d) msg = errText(e); else error = e; } };
@@ -27,7 +28,7 @@
 {#if error}<ErrorState {error} retry={load} />
 {:else if !d}<Skeleton card rows={6} />
 {:else}
-  <div class="stack">
+  <div class="stack" use:enter>
     {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
     {#if free.length}<p class="alert info" role="note">{t('Без менеджера', 'Menejersiz')}: {free.map((r) => place(r.name)).join(', ')}</p>{/if}
     {#each d.managers as m (m.id)}

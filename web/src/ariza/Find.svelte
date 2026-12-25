@@ -7,6 +7,7 @@
   import Ask from './Ask.svelte';
   import Copy from './Copy.svelte';
   import EtaCard from './EtaCard.svelte';
+  import { enter } from './motion';
   import { dmy, errText, etaFromRow, place, st, t, weekday } from './core.svelte';
   /** lead — кнопки слева в той же строке (показатели карты). */
   let { changed, center = false, lead }: { changed: () => void; center?: boolean; lead?: Snippet } = $props();
@@ -42,7 +43,7 @@
     <button class="btn grad" disabled={busy || !digits}>{t('Дата закрытия', 'Yopilish sanasi')}</button></form>
 </div>
 {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
-{#if rows}<section class="card stack az-found" class:center>
+{#if rows}<section class="card stack az-found" class:center use:enter>
   <button type="button" class="x" onclick={clear} aria-label={t('Закрыть результат', 'Natijani yopish')} title={t('Закрыть (Esc)', 'Yopish (Esc)')}>×</button>
   {#if byPhone}<p><b>{t(`По этому номеру заявок: ${total}`, `Bu raqamda ${total} ta ariza`)}{total > rows.length ? t(`, показано: ${rows.length}`, `, ${rows.length} tasi ko‘rsatildi`) : ''}</b></p>{/if}
   {#each rows as r (r.id)}

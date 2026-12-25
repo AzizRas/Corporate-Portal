@@ -5,7 +5,7 @@
 .rt-title { text-align: center; } .rt-title p { margin: var(--sp-1) 0 0; color: var(--text-muted); font-size: var(--fs-2); }
 .rt-zones { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: center; } .rt-zones span::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; background: var(--zone); }
 .rt-list { display: grid; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
-.azr .rt-row { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-4); align-items: center; }
+.azr .rt-row { position: relative; display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-4); align-items: center; }
 .rt-row.p1 { --medal: #e5ac22; } .rt-row.p2 { --medal: #98a4b8; } .rt-row.p3 { --medal: #c07f4e; }
 .rt-row.top { border-color: color-mix(in srgb, var(--medal) 55%, var(--border)); background: linear-gradient(100deg, color-mix(in srgb, var(--medal) 18%, var(--card)), var(--card) 60%); }
 .rt-row .place { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; font-size: var(--fs-5); font-weight: 700; color: var(--text-muted); font-variant-numeric: tabular-nums; }
@@ -14,7 +14,7 @@
 .azr .rt-row.p1 { padding-top: 36px; } .rt-row .crown { position: absolute; left: 50%; bottom: calc(100% + 3px); width: 30px; height: 22px; translate: -50% 0; fill: #e5ac22; }
 .rt-row .who { flex: 1; min-width: 0; } .rt-row .who b { display: block; font-size: var(--fs-4); line-height: var(--lh-tight); } .rt-row.p1 .who b { font-size: var(--fs-5); }
 .rt-row .score { margin: 0; text-align: right; } .rt-row .score b { display: block; font-size: var(--fs-6); line-height: var(--lh-tight); color: var(--zone); font-variant-numeric: tabular-nums; }
-.rt-row .move { flex: none; min-width: 56px; padding: 4px 10px; border-radius: 20px; text-align: center; font-size: var(--fs-2); font-weight: 700; color: var(--text-muted); transition: opacity .4s ease .5s; }
+.rt-row .move { flex: none; min-width: 56px; padding: 4px 10px; border-radius: 20px; text-align: center; font-size: var(--fs-2); font-weight: 700; color: var(--text-muted); transition: opacity .4s ease 1.2s; }
 .rt-row .rise { color: var(--success); background: color-mix(in srgb, var(--success) 14%, transparent); } .rt-row .fall { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); } .rt-list.old .move { opacity: 0; transition: none; }
 .rt-row .figures { flex-basis: 100%; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-3) 0; margin: 0; padding-top: var(--sp-3); border-top: 1px solid var(--border); }
 .figures div { display: flex; flex-direction: column; justify-content: space-between; padding: 0 10px; border-left: 1px solid var(--border); } .figures div:first-child { padding-left: 0; border: 0; }

@@ -1,6 +1,6 @@
 <script lang="ts">
   // Запросы срока: оператор спрашивает, менеджер региона отвечает датой. Списки приходят одним запросом и обновляются по событиям.
-  import { tick, untrack } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import { api } from '../lib/api';
   import Icon from '../components/Icon.svelte';
   import Cat from './Cat.svelte';
@@ -11,11 +11,12 @@
   import Modal from '../components/Modal.svelte';
   import EtaCard from './EtaCard.svelte';
   import Copy from './Copy.svelte';
+  import { enter, pin } from './motion';
   import { LATE_HOURS, onlyRows, type Only } from './map-core';
   import { canAsk, dmy, errText, isManager, longWait, many, regionName, reminded, st, t, viewOnly, waited, when } from './core.svelte';
 
   /** Открыто из карты: запросы одного региона (0 — все) и бренда, only — по числу контроля. */
-  let { preset, focus = '' }: { focus?: string; preset?: { region: number; brand: number; only: Only | null } } = $props();
+  let { preset, focus = '', lead }: { focus?: string; lead?: Snippet; preset?: { region: number; brand: number; only: Only | null } } = $props();
   let only = $state(untrack(() => preset?.only ?? null));
   let data: Record<string, any[]> | null = $state(null), error: unknown = $state(null), tab = $state(''), q = $state(''), region = $state(''), filial = $state(''), brand = $state(''), status = $state(''), urgent = $state(false), sort = $state('cat'), dir = $state(1), reading = $state(0), msg = $state(''), shown = $state(untrack(() => (preset ? 100 : 50)));
   const load = () => api.get('/api/ariza/eta').then((r) => { data = preset ? Object.fromEntries(Object.entries(r as Record<string, any[]>).map(([k, v]) => [k, v.filter((x) => (!preset.region || x.regionId === preset.region) && (!preset.brand || x.brandId === preset.brand))])) : r; tab ||= TABS.filter(([k]) => !['done', 'closed'].includes(k)).find(([k]) => rowsOf(k).length)?.[0] ?? 'done'; error = null; }).catch((e) => { if (!data) error = e; });
@@ -67,14 +68,15 @@
 {#snippet onlyUrgent()}<button class="btn" class:grad={urgent} aria-pressed={urgent} onclick={() => (urgent = !urgent)}><i class="az-dot c-urgent"></i>{t('Только срочные', 'Faqat zarur')} ({urgents})</button>{/snippet}
 {#snippet more()}{#if list.length > shown}<div><button class="btn" onclick={() => (shown += preset ? 100 : 50)}>{t('Показать ещё', 'Yana ko‘rsatish')} ({list.length - shown})</button></div>{/if}{/snippet}
 
+{#snippet tabbar()}<div class="tabs az-tabs">{#each TABS as [k, n] (k)}<button class:on={!only && tab === k} aria-pressed={!only && tab === k} onclick={() => { only = null; tab = k; row = 0; shown = preset ? 100 : 50; }}>{n}{#if badge(k)}&nbsp;<em class="az-badge">{badge(k)}</em>{/if}</button>{/each}</div>{/snippet}
+
 {#if error}<ErrorState {error} retry={load} />
 {:else if !data}<Skeleton card rows={6} />
 {:else}
   {#if target}<Modal wide onclose={leave}><div class="row wrap mb-4"><h2 class="az-h">{t('Карточка запроса', 'So‘rov kartasi')}</h2><button class="btn sm az-end" onclick={leave}>{t('Закрыть', 'Yopish')}</button></div>{#key target.id}<EtaCard r={target} {changed} />{/key}</Modal>{:else if wanted && !reading}<p class="alert info" role="status">{t('Этого запроса в ваших списках уже нет.', 'Bu so‘rov ro‘yxatlaringizda endi yo‘q.')}</p>{/if}
-  <div class="tabs az-tabs">{#each TABS as [k, n] (k)}<button class:on={!only && tab === k} aria-pressed={!only && tab === k} onclick={() => { only = null; tab = k; row = 0; shown = preset ? 100 : 50; }}>{n}{#if badge(k)}&nbsp;<em class="az-badge">{badge(k)}</em>{/if}</button>{/each}</div>
   {#if preset}
     <div class="stack">
-      <div class="az-bar">{@render search()}{@render selFilial()}{@render selBrand()}{@render onlyUrgent()}{#key list.length}<Copy text={list.map((r) => r.request).join('\n')} label={t('Копировать ID', 'ID larni nusxalash')} title={t('Номера всех заявок в списке', 'Ro‘yxatdagi hamma ariza raqamlari')} />{/key}</div>
+      <div class="az-stick" use:pin={'--azg'}>{@render lead?.()}{@render tabbar()}<div class="az-bar">{@render search()}{@render selFilial()}{@render selBrand()}{@render onlyUrgent()}{#key list.length}<Copy text={list.map((r) => r.request).join('\n')} label={t('Копировать ID', 'ID larni nusxalash')} title={t('Номера всех заявок в списке', 'Ro‘yxatdagi hamma ariza raqamlari')} />{/key}</div></div>
       <h3>{title} <small class="muted">{many(list.length, 'запрос', 'запроса', 'запросов', 'ta so‘rov')}</small></h3>
       {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
       {#if table.length}<div class="scroll-x"><table class="table az-table az-etas"><thead><tr><th>ID</th><th>{t('Причина', 'Sabab')}</th><th>{t('Заявка', 'Ariza')}</th><th>{t('Филиал', 'Filial')}</th><th>{t('Запрос оператора', 'Operator so‘rovi')}</th><th>{t('Ответ рег. менеджера', 'Region menejer javobi')} <button type="button" class="az-link" aria-pressed={sort === 'wait'} onclick={sortWait}>{t('порядок', 'tartib')}{sort === 'wait' ? (dir > 0 ? ' ↓' : ' ↑') : ''}</button></th><th></th></tr></thead>
@@ -91,6 +93,7 @@
       {:else}<p class="muted">{only ? t('Запросов нет.', 'So‘rov yo‘q.') : NONE[tab]()}</p>{/if}
     </div>
   {:else}
+    {@render tabbar()}
     <div class="az-bar mb-4">{@render search()}
       {#if regions.length > 1 || region}<select bind:value={region} aria-label={t('Регион', 'Hudud')}><option value="">{t('Все регионы', 'Barcha hududlar')}</option>{#each regions as [id, n] (id)}<option value={id}>{n} ({all.filter((r) => String(r.regionId ?? 0) === id).length})</option>{/each}</select>{/if}
       {@render selFilial()}{@render selBrand()}
@@ -98,7 +101,7 @@
       {@render onlyUrgent()}
       <select bind:value={sort} aria-label={t('Порядок', 'Tartib')}><option value="cat">{t('По важности', 'Muhimlik bo‘yicha')}</option><option value="wait">{t('Дольше всех ждут', 'Eng uzoq kutayotgan')}</option><option value="age">{t('Самые старые заявки', 'Eng eski ariza')}</option></select>
       {#if active}<button class="btn" onclick={clear}>{t('Очистить', 'Tozalash')}</button>{/if}</div>
-    <div class="stack">
+    <div class="stack" use:enter>
       <h2>{title} <small class="muted">{list.length === all.length ? all.length : `${list.length} / ${all.length}`}</small></h2>
       {#each list.slice(0, shown) as r (r.id)}<EtaCard {r} {changed} onread={() => (reading = r.id)} />
       {:else}<p class="muted">{all.length ? t('Нет запросов по фильтру.', 'Filtrga mos so‘rov yo‘q.') : NONE[tab]()}</p>{/each}
