@@ -22,6 +22,10 @@
   const PAGE = 100;
   let q = $state(''), manager = $state(''), region = $state(''), brand = $state(untrack(() => preset?.brand ?? '')), status = $state(''), shown = $state(PAGE);
   let on = $state({ late: untrack(() => !!preset?.late), p0: untrack(() => !!preset?.p0), noparts: false, written: false, noanswer: false, broken: false });
+  let parts: { leave: () => Promise<boolean> } | undefined = $state();
+  /** Другая заявка открывается, не закрывая панель; несохранённое — после вопроса. */
+  const show = async (r: any) => { if (open?.id === r.id || (open && parts && !(await parts.leave()))) return; open = r; };
+  const rowClick = (e: MouseEvent, r: any) => { if (isManager() && !(e.target as Element).closest('button, a, input, select') && !getSelection()?.toString()) void show(r); };
   let open: any = $state(null), ask: any = $state(null), talk = $state('');
   type Flag = keyof typeof on;
   const FILTERS: { k: Flag; label: () => string; ok: (r: any) => boolean; ask?: boolean }[] = [
@@ -75,7 +79,7 @@
 {#if error}<ErrorState {error} retry={load} />
 {:else if !rows}<Skeleton card rows={8} />
 {:else}
-  <section class="card stack">
+  <section class="stack" class:card={!preset} class:az-beside={isManager() && !!open}>
     <div class="az-bar">
       <span class="az-count">{list.length}</span>
       {#if inAkt}<span class="muted">{t('ещё в АКТе', 'yana AKTda')}: {inAkt}</span>{/if}
@@ -95,17 +99,28 @@
       {#each groups as g (g.key)}
       {#if g.name}<div class="az-group"><b>{g.name}</b>{#if g.phone}&nbsp;<a href="tel:{g.phone.replace(/[^\d+]/g, '')}">{g.phone}</a>{/if}<span class="az-sub">{g.regions} · {t('заявок', 'ariza')}: {g.n}</span></div>{/if}
       <div class="scroll-x"><table class="table az-table">
-        <thead><tr><th>{t('Заявка', 'Ariza')}</th><th>{t('Опоздание', 'Kechikish')}</th><th>{t('Филиал', 'Filial')}</th><th>{t('Техника', 'Texnika')}</th><th>{t('Запчасти', 'Zapchast')}</th>{#if canAsk()}<th>{t('Ответ менеджера', 'Menejer javobi')}</th>{/if}</tr></thead>
-        <tbody>{#each g.rows as r (r.id)}<tr>
+        {#if isManager()}
+        <thead><tr><th>{t('Заявка', 'Ariza')}</th><th>{t('Опоздание', 'Kechikish')}</th><th>{t('Филиал', 'Filial')}</th><th>{t('Техника', 'Texnika')}</th><th>{t('Запчасти', 'Zapchast')}</th></tr></thead>
+        <tbody>{#each g.rows as r (r.id)}<tr class:az-open={isManager()} class:az-cur={open?.id === r.id} onclick={(e) => rowClick(e, r)}>
           <td><div><Copy text={r.id} />{#if r.p0}&nbsp;<span class="az-pill bad">P0</span>{/if}<span class="az-sub">{r.status}</span></div></td>
           <td>{#if r.written}<span class="az-pill">Списание</span>{:else if r.late > 0}<span class="az-pill bad">{r.late} {t('дн.', 'kun')}</span>{:else}<span class="az-pill good">{t('В срок', 'Muddatida')}</span>{/if}</td>
           <td><div>{r.filial}<span class="az-sub">{regionName(r)} · {t('принята', 'qabul')} {dmy(r.received)}</span></div></td>
           <td><div>{r.product}<span class="az-sub">{[r.brand, r.model].filter(Boolean).join(' · ')}</span>{#if r.description}<span class="az-sub az-desc">{r.description}</span>{/if}</div></td>
-          <td><div>{#each r.items as i, n (n)}<div><button class="az-link" onclick={() => (open = r)}>{partTitle(i)}</button></div>{/each}{#if !r.items.length || (isManager() && !st.cur!.readOnly)}<button class="btn sm" onclick={() => (open = r)}>{r.parts ? t('Изменить', 'O‘zgartirish') : isManager() && !st.cur!.readOnly ? t('+ Добавить', '+ Kiritish') : t('Открыть', 'Ochish')}</button>{/if}{#if r.akt}&nbsp;<span class="az-pill warn">{t('в АКТе', 'AKTda')}</span>{/if}</div></td>
+          <td><div>{#each r.items as i, n (n)}<div><button class="az-link" onclick={() => show(r)}>{partTitle(i)}</button></div>{/each}{#if !r.items.length || (isManager() && !st.cur!.readOnly)}<button class="btn sm" onclick={() => show(r)}>{r.parts ? t('Изменить', 'O‘zgartirish') : isManager() && !st.cur!.readOnly ? t('+ Добавить', '+ Kiritish') : t('Открыть', 'Ochish')}</button>{/if}{#if r.akt}&nbsp;<span class="az-pill warn">{t('в АКТе', 'AKTda')}</span>{/if}</div></td>
+        </tr>{/each}</tbody>
+        {:else}
+        <thead><tr><th>ID</th><th>{t('Статус', 'Status')}</th><th>{t('Опоздание', 'Kechikdi')}</th><th>{t('Филиал', 'Filial')}</th><th>{t('Бренд', 'Brend')}</th><th>{t('Вид техники', 'Texnika turi')}</th><th>{t('Модель', 'Model')}</th><th>{t('Описание', 'Tavsif')}</th><th>{t('Запчасти', 'Zapchast')}</th>{#if canAsk()}<th>{t('Ответ рег. менеджера', 'Region menejer javobi')}</th>{/if}<th>{t('Принята', 'Qabul qilingan')}</th></tr></thead>
+        <tbody>{#each g.rows as r (r.id)}<tr>
+          <td><div class="az-nowrap"><Copy text={r.id} />{#if r.p0}&nbsp;<span class="az-pill p0">P0</span>{/if}</div></td>
+          <td>{r.status}</td><td class="az-nowrap">{#if r.written}Списание{:else if r.late > 0}<span class="az-late">{r.late} {t('дн.', 'kun')}</span>{:else}<span class="muted">{t('в срок', 'muddatida')}</span>{/if}</td>
+          <td>{r.filial}</td><td>{r.brand}</td><td>{r.product}</td><td>{r.model}</td><td class="az-desc2">{r.description}</td>
+          <td><div>{#each r.items as i, n (n)}<div><button class="az-link" onclick={() => show(r)}>{partTitle(i)}</button></div>{:else}<span class="muted">—</span>{/each}</div></td>
           {#if canAsk()}<td><div>{#if r.eta}<button class="az-link" onclick={() => (talk = r.id)}>{#if r.eta.status === 'answered'}<b>{dmy(r.eta.promisedDate)}</b>{:else}{t('ждём ответа', 'javob kutilmoqda')} · {waited(r.eta.requestedAt)}{/if}</button>
               {#if r.eta.status === 'answered' && r.eta.promisedDate < st.cur!.today}<span class="az-pill bad">{t('срок прошёл', 'muddati o‘tdi')}</span>{/if}<span class="az-sub">{r.eta.status === 'answered' ? [r.eta.replyNote, r.eta.manager].filter(Boolean).join(' · ') : r.eta.note}</span>{#if r.eta.comments?.length}<span class="az-sub">{t('комментариев', 'izohlar')}: {r.eta.comments.length}</span>{/if}{/if}
-            {#if mayAsk(r)}<button class="btn sm" onclick={() => (ask = r)}>{t('Спросить срок', 'Muddat so‘rash')}</button>{/if}</div></td>{/if}
+            {#if mayAsk(r)}<button class="btn sm" onclick={() => (ask = r)}>{t('Отправить запрос', 'So‘rov yuborish')}</button>{/if}</div></td>{/if}
+          <td class="az-nowrap">{dmy(r.received)}</td>
         </tr>{/each}</tbody>
+        {/if}
       </table></div>
       {/each}
       {#if list.length > shown}<div><button class="btn" onclick={() => (shown += PAGE)}>{t('Показать ещё', 'Yana ko‘rsatish')} · {list.length - shown}</button></div>{/if}
@@ -113,6 +128,6 @@
   </section>
 {/if}
 
-{#if open}{#key open.id}<Parts request={open} onclose={(saved) => { open = null; if (saved) load(); }} />{/key}{/if}
+{#if open}{#key open.id}<Parts bind:this={parts} request={open} onclose={(saved) => { open = null; if (saved) load(); }} />{/key}{/if}
 {#if ask}<Modal onclose={() => (ask = null)}><h2>{t('Заявка', 'Ariza')} <Copy text={ask.id} /></h2><p class="muted">{ask.filial} · {ask.product}</p>{#if ask.description}<p class="az-quote">{ask.description}</p>{/if}<Ask id={ask.id} done={() => { ask = null; load(); }} /></Modal>{/if}
 {#if talking}<Modal wide onclose={() => (talk = '')}><EtaCard r={etaFromRow(talking)} changed={load} /></Modal>{/if}

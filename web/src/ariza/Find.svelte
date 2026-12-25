@@ -5,7 +5,7 @@
   import Copy from './Copy.svelte';
   import EtaCard from './EtaCard.svelte';
   import { dmy, errText, etaFromRow, st, t } from './core.svelte';
-  let { changed }: { changed: () => void } = $props();
+  let { changed, center = false }: { changed: () => void; center?: boolean } = $props();
   let v = $state(''), rows: any[] | null = $state(null), total = $state(0), msg = $state(''), busy = $state(false);
   const digits = $derived(v.replace(/\D/g, ''));
   async function find() {
@@ -18,10 +18,10 @@
   }
 </script>
 
-<section class="card stack mb-4">
+<section class="card stack az-find" class:center>
   <form class="az-line" onsubmit={(e) => { e.preventDefault(); void find(); }}>
-    <input type="search" inputmode="tel" bind:value={v} placeholder={st.cur!.phone ? t('Номер заявки или телефон клиента', 'Ariza raqami yoki mijoz telefoni') : t('Номер заявки', 'Ariza raqami')} aria-label={t('Найти заявку', 'Arizani topish')} />
-    <button class="btn grad" disabled={busy || !digits}>{t('Найти', 'Topish')}</button></form>
+    <input type="search" inputmode="tel" bind:value={v} placeholder={st.cur!.phone ? t('Номер заявки или телефон клиента', 'Ariza ID yoki mijoz raqami') : t('Номер заявки', 'Ariza ID')} aria-label={t('Найти заявку', 'Arizani topish')} />
+    <button class="btn grad" disabled={busy || !digits}>{t('Дата закрытия', 'Yopilish sanasi')}</button></form>
   {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
   {#each rows ?? [] as r (r.id)}
     <div class="az-part">

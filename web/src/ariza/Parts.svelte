@@ -5,6 +5,7 @@
   import { fmtDay } from '../lib/format';
   import { confirmBox } from '../lib/dialog.svelte';
   import Modal from '../components/Modal.svelte';
+  import Panel from './Panel.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import Copy from './Copy.svelte';
   import { CHOICES, aktStatus, dmy, errText, isManager, partStatus, partTitle, photoUrl, regionName, st, t, toJpeg } from './core.svelte';
@@ -78,17 +79,18 @@
       onclose(true);
     } catch (e) { msg = (saved ? t('Запчасти сохранены, но не всё готово. ', 'Zapchastlar saqlandi, lekin hammasi emas. ') : '') + errText(e); } finally { busy = false; }
   }
-  async function close() {
-    if (busy) return;
-    if (edit && items && snap() !== was && !(await confirmBox(t('Закрыть без сохранения?', 'Saqlamasdan yopilsinmi?'), { ok: t('Закрыть', 'Yopish') }))) return;
-    onclose(saved);
+  /** Можно ли уйти с этой заявки: несохранённые правки — только после подтверждения. */
+  export async function leave(): Promise<boolean> {
+    if (busy) return false;
+    return !(edit && items && snap() !== was) || !!(await confirmBox(t('Закрыть без сохранения?', 'Saqlamasdan yopilsinmi?'), { ok: t('Закрыть', 'Yopish') }));
   }
+  async function close() { if (await leave()) onclose(saved); }
 </script>
 
 <svelte:window onpaste={paste} />
-<Modal wide onclose={close}>
+{#snippet title()}{t('Заявка', 'Ariza')} <Copy text={request.id} />{#if request.p0}&nbsp;<span class="az-pill bad">P0</span>{/if}&nbsp;<span class="az-pill">{request.status}</span>{/snippet}
+{#snippet body()}
   <div class="stack">
-    <div class="row wrap"><h2 class="az-h">{t('Заявка', 'Ariza')} <Copy text={request.id} /></h2>{#if request.p0}<span class="az-pill bad">P0</span>{/if}<span class="az-pill">{request.status}</span><button class="btn sm az-end" onclick={close}>{t('Закрыть', 'Yopish')}</button></div>
     <p class="muted">{[request.brand, request.product, request.model].filter(Boolean).join(' · ')} — {request.filial}, {regionName(request)}</p>
     {#if request.description}<p class="az-quote">{request.description}</p>{/if}
 
@@ -135,7 +137,9 @@
       </div>
     {/if}
   </div>
-</Modal>
+{/snippet}
+{#if isManager()}<Panel dock {title} onclose={close}>{@render body()}</Panel>
+{:else}<Modal wide onclose={close}><div class="row wrap mb-4"><h2 class="az-h">{@render title()}</h2><button class="btn sm az-end" onclick={close}>{t('Закрыть', 'Yopish')}</button></div>{@render body()}</Modal>{/if}
 
 <style>
   .az-h { margin: 0; }

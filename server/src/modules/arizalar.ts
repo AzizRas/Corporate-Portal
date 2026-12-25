@@ -2,8 +2,9 @@
 // Роль в заявках (arizalar.access) отдельная от ролей портала: администратор портала без неё заявок не видит.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import ExcelJS from 'exceljs';
-import type { ArizaRole } from '../arizalar-access.js';
+import { arizaAccessOf, saveArizaAccess, type ArizaRole } from '../arizalar-access.js';
 import { audit } from '../auth.js';
+import { tx as portalTx } from '../db.js';
 import { liveBus } from '../live.js';
 import { arizaPool, closeArizaPool } from '../arizalar/pool.js';
 import { UserError } from '../arizalar/errors.js';
@@ -113,6 +114,40 @@ export async function arizalarRoutes(app: FastifyInstance) {
   // браузер присылает уменьшенный PNG: прозрачный фон сохраняется
   app.post('/api/ariza/brands/:id/logo', write('admin'), h(async (req) => saveLogo(pool, who(req).login, intId(req), await fileOf(req, 1))));
   app.delete('/api/ariza/brands/:id/logo', write('admin'), h(async (req) => saveLogo(pool, who(req).login, intId(req), null)));
+
+  /* ---------- региональные менеджеры: регионы распределяет руководство заявок, сами люди — в карточках сотрудников ---------- */
+  app.get('/api/ariza/managers', allow(...CHIEF), h(async () => {
+    const [people, regions, created] = await Promise.all([
+      pool.query(`SELECT u.id,u.name,coalesce(u.phone,'') AS phone FROM access a JOIN public.users u ON u.id=a.user_id AND u.active WHERE a.role='manager' ORDER BY lower(u.name)`),
+      pool.query('SELECT id,name,user_id AS "managerId" FROM regions WHERE active ORDER BY id'),
+      pool.query(`WITH cur AS (SELECT DISTINCT ON (request_id) creator,filial FROM history ORDER BY request_id,day DESC)
+        SELECT c.creator,r.id AS "regionId",count(*)::int AS n FROM cur c JOIN filials f ON f.name=c.filial JOIN regions r ON r.id=f.region_id AND r.active WHERE c.creator ILIKE 'менеджер %' GROUP BY 1,2`),
+    ]);
+    // подсказка: из каких регионов заявки, которые человек сам открыл в DCRM («Менеджер Имя Фамилия»)
+    const by = new Map<string, { regionId: number; n: number }[]>();
+    for (const c of created.rows) { const k = String(c.creator).replace(/^менеджер\s+/i, '').trim().toLowerCase(); by.set(k, [...(by.get(k) ?? []), c]); }
+    return { regions: regions.rows, managers: people.rows.map((p) => {
+      const own = by.get(p.name.trim().toLowerCase()) ?? [], total = own.reduce((n, x) => n + x.n, 0), sums = new Map<number, number>();
+      for (const x of own) sums.set(x.regionId, (sums.get(x.regionId) ?? 0) + x.n);
+      return { ...p, regionIds: regions.rows.filter((r) => r.managerId === p.id).map((r) => r.id), total, shares: [...sums].map(([regionId, n]) => ({ regionId, percent: Math.round((100 * n) / total) })) };
+    }) };
+  }));
+  app.put('/api/ariza/managers/:id', write(...CHIEF), h(async (req) => {
+    const id = intId(req), ids = (req.body as any)?.regions;
+    if (!Array.isArray(ids) || ids.length > 100 || !ids.every((x: unknown) => Number.isInteger(x) && Number(x) > 0 && Number(x) <= 2147483647)) throw new UserError('Ma’lumot noto‘g‘ri', 'Неверные данные');
+    const now = await arizaAccessOf(id), regions = [...new Set(ids as number[])];
+    if (now.role !== 'manager') throw new UserError('Topilmadi', 'Не найдено');
+    await portalTx(async (c) => {
+      const u = (await c.query('SELECT name FROM public.users WHERE id=$1 AND active', [id])).rows[0];
+      if (!u || (await c.query('SELECT 1 FROM arizalar.regions WHERE id=ANY($1::int[]) AND active', [regions])).rowCount !== regions.length) throw new UserError('Topilmadi', 'Не найдено');
+      await saveArizaAccess(c, id, { ...now, regions }, true);
+      const names = (await c.query('SELECT name FROM arizalar.regions WHERE user_id=$1 AND active ORDER BY id', [id])).rows.map((r: any) => r.name).join(', ');
+      await c.query('INSERT INTO arizalar.audit(user_login,action,details) VALUES($1,$2,$3)', [who(req).login, 'Menejer', `${u.name}: hududlari ${names || 'yo‘q'}`]);
+    });
+    await audit(req, 'arizalar_regions', String(id), { before: now.regions, after: regions });
+    liveBus.emit('ariza', { kind: 'data', manager: null, to: [] });
+    return { ok: true };
+  }));
 
   /* ---------- история изменений: новые сверху, по 100. Имя — нынешнее: записи из дашборда и портала у человека общие ---------- */
   app.get('/api/ariza/audit', allow(...CHIEF), h(async (req) => {

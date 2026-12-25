@@ -1,12 +1,11 @@
 <script lang="ts">
   // Карточка региона на карте: место, скорость, что сказать клиенту, филиалы и бренды.
   import { fmt, PERIOD, QUIET, ranked, share, type Region } from './map-core';
-  import { addDays, dmy, place, t } from './core.svelte';
+  import { addDays, dmy, place, t, weekday } from './core.svelte';
   let { region: s, regions, cells, brands, terms, today, lead, onlist }: { region: Region; regions: Region[]; cells: any[]; brands: any[]; terms: any[]; today: string; lead: boolean; onlist: (f: { late?: boolean; p0?: boolean }) => void } = $props();
 
   const quiet = $derived(QUIET.includes(s.name)), peers = $derived(ranked(regions.filter((r) => QUIET.includes(r.name) === quiet))), seat = $derived(peers.findIndex((r) => r.id === s.id) + 1);
   const term = $derived(terms.find((x) => x.region_id === s.id && x.filial === null));
-  const weekday = (d: string) => { const n = new Date(`${d}T00:00:00Z`).getUTCDay(); return t(['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'][n], ['yakshanba', 'dushanba', 'seshanba', 'chorshanba', 'payshanba', 'juma', 'shanba'][n]); };
   const group = (key: 'filial' | 'brand_id') => {
     const m = new Map<any, { open: number; overdue: number }>();
     for (const c of cells) if (c.region_id === s.id) { const g = m.get(c[key]) ?? { open: 0, overdue: 0 }; g.open += c.open; g.overdue += c.overdue; m.set(c[key], g); }

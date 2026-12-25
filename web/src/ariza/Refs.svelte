@@ -2,6 +2,7 @@
   // Регионы и бренды: названия, архив, логотипы. Архивные не показываются на страницах, прежние числа сохраняются.
   import { api } from '../lib/api';
   import ErrorState from '../components/ErrorState.svelte';
+  import Filials from './Filials.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import { errText, st, t } from './core.svelte';
   type Kind = 'regions' | 'brands';
@@ -17,7 +18,9 @@
       error = null;
     } catch (e) { if (rows) msg = errText(e); else error = e; }
   }
-  void load();
+  let info: any = $state.raw(null);
+  const loadInfo = async () => { try { info = await api.get('/api/ariza/imports'); } catch (e) { msg = errText(e); } };
+  void load(); void loadInfo();
   async function act(work: () => Promise<unknown>) { busy = true; msg = ''; ok = ''; try { await work(); ok = t('Сохранено', 'Saqlandi'); } catch (e) { msg = e instanceof Error && e.name === 'Picture' ? e.message : errText(e); } finally { busy = false; } }
   const save = (kind: Kind, r: Row) => act(async () => { const b = { name: r.name, active: r.active }; await (r.id ? api.put(`/api/ariza/${kind}/${r.id}`, b) : api.post(`/api/ariza/${kind}`, b)); if (r.id) r.saved = sign(r); else await load(kind); });
   /** Вписываем в 320×160 с сохранением пропорций; PNG не теряет прозрачный фон. */
@@ -40,7 +43,6 @@
 {:else if !rows}<Skeleton card rows={8} />
 {:else}
   <div class="stack">
-    <p class="muted">{t('Снимите «Активен», чтобы убрать в архив: прежние числа сохранятся. Регион филиала выбирается на вкладке «Загрузка».', '«Faol» belgisi olinsa, arxivga o‘tadi: eski sonlar saqlanadi. Filial hududi «Yuklash» bo‘limida tanlanadi.')}</p>
     {#if msg}<p class="alert" role="alert">{msg}</p>{:else if ok}<p class="alert ok" role="status">{ok}</p>{/if}
     {#each ['regions', 'brands'] as const as kind (kind)}
       <section class="card stack"><h2>{TITLE[kind]()}</h2>
@@ -58,5 +60,6 @@
         {/each}
       </section>
     {/each}
+    {#if info?.filials.length}<Filials all filials={info.filials} regions={info.regions} canEdit={info.canImport} saved={loadInfo} />{/if}
   </div>
 {/if}

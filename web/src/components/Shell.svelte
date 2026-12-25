@@ -9,7 +9,7 @@
   import { enhanceTables } from '../lib/table-cards';
   import { notif, startNotify } from '../lib/notify.svelte';
   import { ITEMS, activeItem, landing, navHubs, persona, adminHubs, adminHome, canManage, hubLabel, mobileTabDefs, ADMIN_SHARED } from '../lib/nav';
-  import { hubOfActive, activeTab } from '../lib/nav-core';
+  import { ARIZA_GROUPS, hubOfActive, activeTab } from '../lib/nav-core';
   import HubTabs from './HubTabs.svelte';
   import Search, { openSearch } from './Search.svelte';
   import Dialogs from './Dialogs.svelte';
@@ -86,6 +86,8 @@
   const pinned = $derived(!adminMode && app.user?.dept_code === 'call' && ['operator', 'newbie'].includes(persona()) ? quick.find((i) => i.id === 'assist') : undefined);
   const quickOn = $derived(!adminMode && quick.some((i) => i.id === active));   // открыт пункт «Быстрого доступа» — раздел сверху второй раз не подсвечиваем
   let list: HTMLElement | undefined = $state(), below = $state(false);
+  // пункт, открытый в длинном меню «Заявок клиентов», всегда виден
+  $effect(() => { void active; const el = list?.querySelector('.nv-sub a.on'); if (el) requestAnimationFrame(() => el.scrollIntoView({ block: 'nearest' })); });
   const measure = () => { below = !!list && list.scrollHeight - list.clientHeight - list.scrollTop > 8; };
   $effect(() => {
     if (!list) return;
@@ -101,7 +103,7 @@
   const tabOn = $derived(activeTab(tabs.map((tb) => tb.id), active));
 </script>
 
-<div class="shell" class:app--admin={adminMode}>
+<div class="shell" class:app--admin={adminMode} class:sub-nav={curHub?.id === 'ariza'}>
   <aside class="side" class:collapsed>
     <div class="side-top">
       <div class="logo"><Logo /><span class="lbl">Qadam</span></div>
@@ -120,6 +122,10 @@
           <i><Icon name={h.icon} /></i><span class="lbl">{hubLabel(h.id)}</span>
           {#if hubBadge(h)}<em>{hubBadge(h) > 99 ? '99+' : hubBadge(h)}</em>{/if}
         </a>
+        {#if h.id === 'ariza' && !collapsed && curHub?.id === h.id}
+          <!-- «Заявки клиентов» — отдельный рабочий инструмент: подпункты по группам, как в прежнем дашборде -->
+          <div class="nv-sub">{#each ARIZA_GROUPS as [g, ids] (g)}{@const part = h.items.filter((i) => ids.includes(i.id))}{#if part.length}<p>{wt(g)}</p>{#each part as i (i.id)}<a href={'#' + i.href} class:on={active === i.id} aria-current={active === i.id ? 'page' : undefined}><Icon inline name={i.icon} />{i.label}{#if i.badge}<em>{i.badge > 99 ? '99+' : i.badge}</em>{/if}</a>{/each}{/if}{/each}</div>
+        {/if}
         {#if adminMode && !collapsed && h.id.startsWith('m_') && curHub?.id === h.id}
           <div class="nv-sub">{#each h.items as i (i.id)}<a href={'#' + i.href} class:on={active === i.id} aria-current={active === i.id ? 'page' : undefined}>{i.label}{#if i.badge}<em>{i.badge}</em>{/if}</a>{/each}</div>
         {/if}
@@ -184,7 +190,7 @@
     <!-- на главной «Пришёл» — большая кнопка в шапке страницы, вторая полоска там не нужна -->
     {#if head !== 'chat' && key !== 'home'}<CheckIn />{/if}
     <!-- «Главная» и «Входящие» рисуют свою шапку сами; у остальных — заголовок раздела, строка «для кого» и единственный ряд вкладок; у группы режима «Управление» подзаголовка нет; мессенджер занимает всю область и свой заголовок рисует сам -->
-    {#if curHub && curHub.id !== 'home' && key !== 'chat' && app.route.split('?')[0] !== '/team/hire'}<HubTabs items={curHub.items} active={active ?? undefined} bare={active === 'assist'} art={!curHub.id.startsWith('m_')} title={curHub.id.startsWith('m_') && curItem ? curItem.label() : hubLabel(curHub.id)} sub={curHub.id.startsWith('m_') ? '' : wt('hs_' + curHub.id)} />{/if}
+    {#if curHub && curHub.id !== 'home' && key !== 'chat' && app.route.split('?')[0] !== '/team/hire'}<HubTabs items={curHub.items} active={active ?? undefined} bare={active === 'assist' || curHub.id === 'ariza'} art={!curHub.id.startsWith('m_')} title={curHub.id.startsWith('m_') && curItem ? curItem.label() : hubLabel(curHub.id)} sub={curHub.id.startsWith('m_') ? '' : wt('hs_' + curHub.id)} />{/if}
     {@render children()}
   </main>
   </div>
