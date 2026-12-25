@@ -8,6 +8,7 @@
   import Copy from './Copy.svelte';
   import Group from './Group.svelte';
   import { canAsk, isManager, regionName, requests, st, t } from './core.svelte';
+  import { enter } from './motion';
 
   /** Список открыт из карты или «Итогов дня»: только эти регионы и бренд, с включённым фильтром; day — прошлый день. */
   let { preset }: { preset?: { regions: number[]; brand: string; late?: boolean; p0?: boolean; day?: string } } = $props();
@@ -77,7 +78,7 @@
 {#if error}<ErrorState {error} retry={load} />
 {:else if !rows}<Skeleton card rows={8} />
 {:else if !preset}
-  <div class="stack" class:az-beside={!!open}>
+  <div class="stack" class:az-beside={!!open} use:enter>
     <section class="card stack">
       <b>{requests(list.length)}</b>
       <div class="az-bar">

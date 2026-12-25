@@ -16,6 +16,7 @@
   import OperatorsEdit from './OperatorsEdit.svelte';
   import { clock, csvCell, exact, localTime, placeOps, QUICK, sortOps, widen, type OpPlaced, type OpRow } from './rating-core';
   import { errText, role, t } from './core.svelte';
+  import { enter } from './motion';
 
   type Data = { teams: { brand: string; name: string }[]; rows: OpRow[]; missed: Record<string, number>; errors: Record<string, { ru: string; uz: string }> };
   let data: Data | null = $state.raw(null), placed: OpPlaced[] = $state.raw([]), error: unknown = $state(null), msg = $state(''), pop = $state(false), edit = $state(false), stamp = $state('');
@@ -84,7 +85,7 @@
 {#if error}<ErrorState {error} retry={load} />
 {:else if !data}<Skeleton card rows={6} />
 {:else}
-  <div class="stack ops" bind:this={box}>
+  <div class="stack ops" bind:this={box} use:enter>
     <div class="az-bar op-tools">
       {#if admin}<button type="button" class="btn sm" aria-pressed={edit} onclick={() => (edit = !edit)}>{t('Закрепить операторов', 'Operatorlarni biriktirish')}</button>{/if}
       <button type="button" class="btn sm" onclick={csv}>{t('Скачать CSV', 'Yuklab olish (CSV)')}</button>

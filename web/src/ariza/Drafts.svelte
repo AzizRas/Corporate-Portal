@@ -6,6 +6,7 @@
   import Skeleton from '../components/Skeleton.svelte';
   import Copy from './Copy.svelte';
   import { dmy, errText, many, t } from './core.svelte';
+  import { enter } from './motion';
 
   type Row = { id: string; createdAt: string; clientType: string; group: string; brand: string; model: string; kind: string; status: string; amoProfile: string; amoLead: string; registered: string | null; sold: string | null; converted: boolean; requestId: string | null; closedAt: string | null; cancelled: boolean; description: string; cancelReason: string; comments: { at: string | null; by: string; text: string }[]; client: { name: string; code: string; phones: string[]; address: string } | null };
   type Data = { statuses: string[]; groups: string[]; brands: string[]; total: number; page: number; pages: number; rows: Row[]; canImport: boolean; sync: { on: boolean; at: string | null; error: { ru: string; uz: string } | null } };
@@ -43,7 +44,7 @@
 {:else if !d}<Skeleton card rows={8} />
 {:else}
   {#if d.sync.on && d.canImport && d.sync.error}<div class="alert mb-4" role="alert">{t(`Не обновлено из DCRM: ${d.sync.error.ru}`, `DCRM’dan yangilanmadi: ${d.sync.error.uz}`)}</div>{/if}
-  <section class="card stack">
+  <section class="card stack" use:enter>
     <div class="az-bar">
       <input type="search" bind:value={f.q} oninput={() => refilter(300)} maxlength="200" placeholder={t('ID, клиент, телефон, адрес…', 'ID, mijoz, telefon, manzil…')} aria-label={t('Поиск', 'Qidirish')} />
       {@render pick('group', t('Все группы', 'Barcha guruhlar'), d.groups)}

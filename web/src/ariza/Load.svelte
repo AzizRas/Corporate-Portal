@@ -7,6 +7,7 @@
   import Icon from '../components/Icon.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import { errText, loadState, t } from './core.svelte';
+  import { enter } from './motion';
 
   type Row = { day: string; at: string; by: string; total: number; incoming: number; closed: number; written: number; open: number };
   type Info = { canImport: boolean; sync: { on: boolean; at: string | null; error: { ru: string; uz: string } | null }; rows: Row[]; filials: { name: string; regionId: number | null }[]; regions: { id: number; name: string }[] };
@@ -51,7 +52,7 @@
 {#if error}<ErrorState {error} retry={load} />
 {:else if !d}<Skeleton card rows={6} />
 {:else}
-  <div class="stack">
+  <div class="stack" use:enter>
     {#if !d.canImport}<div class="alert info" role="note">{t('Пока заявки загружаются в дашборд. Здесь загрузка включится после последней копии его данных.', 'Hozircha arizalar dashboardga yuklanadi. Bu yerda yuklash dashboarddan yakuniy ko‘chirishdan keyin yoqiladi.')}</div>
     {:else if d.sync.on && d.sync.error}<p class="alert" role="alert">⚠ {t(`Не обновляется из DCRM: ${d.sync.error.ru}`, `DCRM bilan yangilanmayapti: ${d.sync.error.uz}`)}</p>{/if}
     <section class="card stack">
