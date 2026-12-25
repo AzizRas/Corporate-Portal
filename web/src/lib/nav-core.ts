@@ -28,7 +28,7 @@ export interface HubDef { id: string; icon: string; items: string[] }
 export const HUBS: HubDef[] = [
   { id: 'home', icon: 'home', items: ['today', 'inbox'] },
   { id: 'chat', icon: 'chat', items: ['chat'] },
-  { id: 'ariza', icon: 'tool', items: ['z_list', 'z_akt', 'z_eta', 'z_map', 'z_stats', 'z_rating', 'z_drafts', 'z_import'] },
+  { id: 'ariza', icon: 'tool', items: ['z_list', 'z_akt', 'z_eta', 'z_day', 'z_map', 'z_stats', 'z_rating', 'z_drafts', 'z_import'] },
   { id: 'team', icon: 'team', items: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire'] },
   { id: 'work', icon: 'briefcase', items: ['schedule', 'requests', 'pay'] },
   { id: 'learn', icon: 'training', items: ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school', 'dept_courses'] },
@@ -68,7 +68,7 @@ export const hubOfActive = (hubs: Hub[], itemId: string | null | undefined): Hub
 /** Вкладка панели → пункты меню, которые она покрывает (и подсвечивается на них, и не повторяется в «Ещё»). */
 export const TAB_ITEMS: Record<string, string[]> = {
   home: ['today', 'inbox'], chat: ['chat'], schedule: ['schedule'], start: ['start'], inbox: ['inbox'], people: ['people'],
-  news: ['news'], kb: ['kb'], help: ['help'], ariza: ['z_list', 'z_akt', 'z_eta', 'z_map', 'z_stats', 'z_rating', 'z_drafts', 'z_import'],
+  news: ['news'], kb: ['kb'], help: ['help'], ariza: ['z_list', 'z_akt', 'z_eta', 'z_day', 'z_map', 'z_stats', 'z_rating', 'z_drafts', 'z_import'],
   learn: ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school', 'dept_courses'],
   team: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire'],
   manage: ADMIN_HUBS.flatMap((h) => h.items),
@@ -190,6 +190,7 @@ const RULES: Record<string, (c: VisCtx) => boolean> = {
   z_list: (c) => ariza(c, 'admin', 'senior', 'supervisor', 'manager', 'brand'),
   z_akt: (c) => ariza(c, 'admin', 'senior', 'manager', 'brand'),
   z_eta: (c) => ariza(c, 'admin', 'senior', 'supervisor', 'operator', 'manager'),
+  z_day: (c) => ariza(c, 'admin', 'senior', 'supervisor', 'brand'),
   z_map: (c) => ariza(c, 'admin', 'senior', 'supervisor', 'operator', 'manager', 'brand'),
   z_stats: (c) => ariza(c, 'admin', 'senior', 'supervisor', 'operator', 'manager'),
   z_rating: (c) => ariza(c, 'admin', 'senior', 'supervisor', 'operator', 'manager'),

@@ -14,9 +14,10 @@ import { tx } from '../arizalar/db.js';
 import { AKT_STATUS, PART_STATUS, addPhoto, aktNews, aktSeen, brandsOf, listParts, ownRegions, partNames, partsSummary, removePhoto, report, saveParts, setAktStatus, setPartStatus } from '../arizalar/parts.js';
 import { answerEta, commentEta, etaLists, etaSpeed, getEta, isOverdue, latest, pendingCount, remindEta, requestEta, seeEta, skipEta } from '../arizalar/eta.js';
 import { MAX_BYTES, MAX_PHOTOS, photos } from '../arizalar/photos.js';
-import { AKT_URL, ETA_URL, changed, chiefs, readOnly, tell } from '../arizalar/notices.js';
+import { AKT_URL, changed, etaUrl, chiefs, readOnly, tell } from '../arizalar/notices.js';
 import { phoneSearch } from '../arizalar/phone.js';
 import { checkLeader, importLeader, leaderData, leaderToken, renewLeaderLink } from '../arizalar/leader.js';
+import { saveLogo } from '../arizalar/brands.js';
 import { addFeedback, feedbackStats } from '../arizalar/feedback.js';
 import { listOperators, operatorStats, ownBrands, saveOperator } from '../arizalar/pbx.js';
 import { accounts, callsChanged, pbxErrors } from '../arizalar/pbx-job.js';
@@ -79,6 +80,56 @@ export async function arizalarRoutes(app: FastifyInstance) {
   }));
   // бренд-менеджеру страница не положена, как и в дашборде: загрузки и сроки в ней общие по всем брендам
   app.get('/api/ariza/stats', allow(...ETA), h(async (req) => stats(pool, today(), [30, 90, 0].find((d) => String(d) === (req.query as any).days) ?? 30)));
+  /* ---------- итоги дня: было, поступило, закрыто, списано, осталось; за любой прошлый день ---------- */
+  app.get('/api/ariza/day', allow(...CHIEF, 'brand'), h(async (req) => {
+    const day = (req.query as any).day, d = await dashboard(pool, day ? checkDay(String(day)) : today()) as any, own: number[] | null = await brandsOf(pool, who(req));
+    // телефоны менеджеров — только руководству, как и в списке заявок
+    if (own) return { ...d, regions: d.regions.map((r: any) => ({ ...r, phone: '' })), brands: d.brands.filter((b: any) => own.includes(b.id)), cells: d.cells.filter((c: any) => own.includes(c.brand_id)) };
+    return d;
+  }));
+
+  /* ---------- справочники. Пока основной — дашборд, запись закрыта: перенос вернул бы прежние названия ---------- */
+  app.get('/api/ariza/settings', allow('admin'), h(async () => ({
+    regions: (await pool.query('SELECT id,name,active FROM regions ORDER BY id')).rows,
+    brands: (await pool.query('SELECT id,name,active,floor(extract(epoch FROM logo_at))::int AS logo FROM brands ORDER BY id')).rows,
+  })));
+  const REFS = { regions: ['Yangi hudud', 'Hudud'], brands: ['Yangi brend', 'Brend'] } as const;
+  for (const table of ['regions', 'brands'] as const) {
+    const save = (id: (req: FastifyRequest) => number | null) => h(async (req) => {
+      const b = (req.body ?? {}) as any, name = str(b.name, 100).trim(), n = id(req);
+      if (!name) throw new UserError('Nom bo‘sh bo‘lmasin', 'Введите название');
+      if (typeof b.active !== 'boolean') throw new UserError('Ma’lumot noto‘g‘ri', 'Неверные данные');
+      await tx(pool, async (c: any) => {
+        const r = n === null ? await c.query(`INSERT INTO ${table}(name,active) VALUES($1,$2)`, [name, b.active]) : await c.query(`UPDATE ${table} SET name=$1,active=$2 WHERE id=$3`, [name, b.active, n]);
+        if (!r.rowCount) throw new UserError('Topilmadi', 'Не найдено');
+        await arizaLog(c, who(req).login, 'Sozlama', `${REFS[table][n === null ? 0 : 1]}: ${name}${b.active ? '' : ' (arxivda)'}`);
+      }).catch((e: any) => { throw e?.code === '23505' ? new UserError('Bunday nom allaqachon bor', 'Такое название уже есть') : e; });
+      liveBus.emit('ariza', { kind: 'data', manager: null, to: [] });
+      return { ok: true };
+    });
+    app.post(`/api/ariza/${table}`, write('admin'), save(() => null));
+    app.put(`/api/ariza/${table}/:id`, write('admin'), save(intId));
+  }
+  // браузер присылает уменьшенный PNG: прозрачный фон сохраняется
+  app.post('/api/ariza/brands/:id/logo', write('admin'), h(async (req) => saveLogo(pool, who(req).login, intId(req), await fileOf(req, 1))));
+  app.delete('/api/ariza/brands/:id/logo', write('admin'), h(async (req) => saveLogo(pool, who(req).login, intId(req), null)));
+
+  /* ---------- история изменений: новые сверху, по 100. Имя — нынешнее: записи из дашборда и портала у человека общие ---------- */
+  app.get('/api/ariza/audit', allow(...CHIEF), h(async (req) => {
+    const f = req.query as any, text = (v: unknown) => (typeof v === 'string' ? v.slice(0, 100).trim() : ''), q = text(f.q).replace(/[\\%_]/g, '\\$&');
+    const params = [f.from ? checkDay(String(f.from)) : null, f.to ? checkDay(String(f.to)) : null, text(f.user) || null, text(f.action) || null, q ? `%${q}%` : null];
+    const logins = (await pool.query('SELECT user_login AS login, name_of(user_login) AS name FROM (SELECT DISTINCT user_login FROM audit) x')).rows as { login: string; name: string }[];
+    const names = new Map(logins.map((x) => [x.login, x.name])), picked = params[2] ? logins.filter((x) => x.name === params[2]).map((x) => x.login) : null;
+    const day = `(at AT TIME ZONE 'Asia/Tashkent')::date`, args = [params[0], params[1], picked, params[3], params[4]];
+    const where = `($1::date IS NULL OR ${day} >= $1) AND ($2::date IS NULL OR ${day} <= $2) AND ($3::text[] IS NULL OR user_login = ANY($3)) AND ($4::text IS NULL OR action = $4) AND ($5::text IS NULL OR details ILIKE $5)`;
+    const [rows, total, actions] = await Promise.all([
+      pool.query(`SELECT id,at,user_login AS login,action,details FROM audit WHERE ${where} AND ($6::int IS NULL OR id < $6) ORDER BY id DESC LIMIT 100`, [...args, num(f.before)]),
+      pool.query(`SELECT count(*)::int AS n FROM audit WHERE ${where}`, args),
+      pool.query('SELECT DISTINCT action AS v FROM audit ORDER BY 1'),
+    ]);
+    return { rows: rows.rows.map(({ login, ...r }: any) => ({ ...r, by: names.get(login) ?? login })), total: total.rows[0].n, users: [...new Set(names.values())].sort((a, b) => a.localeCompare(b)), actions: actions.rows.map((r) => r.v), today: today() };
+  }));
+
   /* ---------- рейтинг: менеджеры, операторы, отзывы клиентов. Кто что видит — как в дашборде ---------- */
   // места сегодня и накануне: стрелки сравнивают эти два дня
   app.get('/api/ariza/rating', allow(...CHIEF, 'manager'), h(async () => {
@@ -226,7 +277,8 @@ export async function arizalarRoutes(app: FastifyInstance) {
   app.get('/api/ariza/requests', allow(...READERS), h(async (req) => {
     const u = who(req), manager = u.role === 'manager';
     // «Списание» отдаём вместе с открытыми: на экране оно показывается только по фильтру или поиску
-    const { rows } = await openRequests(pool, today(), manager ? await ownRegions(pool, u) : null, null, false, true, await brandsOf(pool, u));
+    // day — список на прошлый день из «Итогов дня»
+    const day = (req.query as any).day, { rows } = await openRequests(pool, day ? checkDay(String(day)) : today(), manager ? await ownRegions(pool, u) : null, null, false, true, await brandsOf(pool, u));
     if (manager) return { rows };
     // кто отвечает за регион: у руководства список собран по менеджерам, телефон — чтобы сразу позвонить
     const chief = CHIEF.includes(u.role), heads = new Map((await pool.query('SELECT r.id,u.id AS "managerId",u.name AS manager,u.phone FROM regions r JOIN public.users u ON u.id=r.user_id AND u.active WHERE r.active')).rows.map((r: any) => [r.id, r]));
@@ -347,24 +399,24 @@ export async function arizalarRoutes(app: FastifyInstance) {
     const u = who(req), id = reqId(req), b = (req.body ?? {}) as any, category = str(b.category, 20);
     const made = await requestEta(pool, u, id, category, str(b.note, 200));
     const manager = await changed('eta', made.regionId);
-    if (manager) await tell([manager], ETA_URL, (t) => ({ title: `${category === 'urgent' ? t('СРОЧНО! ', 'ZARUR! ') : ''}${t(`Новый запрос срока: заявка ${id}`, `Yangi muddat so‘rovi: ariza ${id}`)}`, body: `${made.filial} · ${t('спрашивает', 'so‘radi')}: ${u.name}` }));
+    if (manager) await tell([manager], etaUrl(made.id), (t) => ({ title: `${category === 'urgent' ? t('СРОЧНО! ', 'ZARUR! ') : ''}${t(`Новый запрос срока: заявка ${id}`, `Yangi muddat so‘rovi: ariza ${id}`)}`, body: `${made.filial} · ${t('спрашивает', 'so‘radi')}: ${u.name}` }), category === 'urgent');
     return { id: made.id };
   }));
   app.put('/api/ariza/eta/:id', write('manager'), h(async (req) => {
     const b = (req.body ?? {}) as any, note = str(b.note, 200), date = str(b.date, 10), done = await answerEta(pool, who(req), intId(req), date, note);
     await changed('eta', done.regionId, done.to);
-    await tell(done.to, ETA_URL, (t) => ({ title: t(`Заявка ${done.request}: срок ${dmy(date)}`, `Ariza ${done.request}: muddat ${dmy(date)}`), body: `${done.filial}${note.trim() ? ` · ${note.trim()}` : ''}` }));
+    await tell(done.to, etaUrl(intId(req)), (t) => ({ title: t(`Заявка ${done.request}: срок ${dmy(date)}`, `Ariza ${done.request}: muddat ${dmy(date)}`), body: `${done.filial}${note.trim() ? ` · ${note.trim()}` : ''}` }));
     return { ok: true };
   }));
   app.post('/api/ariza/eta/:id/comments', write(...ETA), h(async (req) => {
     const u = who(req), done = await commentEta(pool, u, intId(req), str((req.body as any)?.text, 200));
     const manager = await changed('eta', done.regionId, done.to);
-    await tell(u.role === 'manager' ? done.to : manager ? [manager] : [], ETA_URL, (t) => ({ title: t(`Заявка ${done.request}: новый комментарий`, `Ariza ${done.request}: yangi izoh`), body: `${done.filial} · ${done.author}: ${done.text}` }));
+    await tell(u.role === 'manager' ? done.to : manager ? [manager] : [], etaUrl(intId(req)), (t) => ({ title: t(`Заявка ${done.request}: новый комментарий`, `Ariza ${done.request}: yangi izoh`), body: `${done.filial} · ${done.author}: ${done.text}` }));
     return { ok: true };
   }));
   app.post('/api/ariza/eta/:id/remind', write(...ASK), h(async (req) => {
     const done = await remindEta(pool, who(req), intId(req)), manager = await changed('eta', done.regionId);
-    if (manager) await tell([manager], ETA_URL, (t) => ({ title: t(`Напоминание: заявка ${done.request}`, `Eslatma: ariza ${done.request}`), body: `${done.filial} · ${t('ждут ответа о сроке', 'muddat javobi kutilmoqda')}` }));
+    if (manager) await tell([manager], etaUrl(intId(req)), (t) => ({ title: t(`Напоминание: заявка ${done.request}`, `Eslatma: ariza ${done.request}`), body: `${done.filial} · ${t('ждут ответа о сроке', 'muddat javobi kutilmoqda')}` }), true);
     return { ok: true };
   }));
   app.post('/api/ariza/eta/:id/no-reply', write(...ETA), h(async (req) => { const done = await skipEta(pool, who(req), intId(req), await scope(req)); await changed('eta', done.regionId, [who(req).id]); return { ok: true }; }));

@@ -7,6 +7,7 @@
   import ErrorState from '../components/ErrorState.svelte';
   import EmptyState from '../components/EmptyState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
+  import Modal from '../components/Modal.svelte';
   import EtaCard from './EtaCard.svelte';
   import Copy from './Copy.svelte';
   import Find from './Find.svelte';
@@ -14,12 +15,16 @@
   import { isManager, regionName, st, t } from './core.svelte';
 
   /** Открыто из карты: запросы одного региона (0 — все) и бренда, only — по числу контроля. */
-  let { preset }: { preset?: { region: number; brand: number; only: Only | null } } = $props();
+  let { preset, focus = '' }: { focus?: string; preset?: { region: number; brand: number; only: Only | null } } = $props();
   let only = $state(untrack(() => preset?.only ?? null));
   let data: Record<string, any[]> | null = $state(null), error: unknown = $state(null), tab = $state(''), q = $state(''), region = $state(''), filial = $state(''), brand = $state(''), status = $state(''), urgent = $state(false), sort = $state('cat'), shown = $state(30);
   const load = () => api.get('/api/ariza/eta').then((r) => { data = preset ? Object.fromEntries(Object.entries(r as Record<string, any[]>).map(([k, v]) => [k, v.filter((x) => (!preset.region || x.regionId === preset.region) && (!preset.brand || x.brandId === preset.brand))])) : r; tab ||= TABS.slice(0, 3).find(([k]) => rowsOf(k).length)?.[0] ?? 'done'; error = null; }).catch((e) => { if (!data) error = e; });
   load();
   useLive('ariza', (ev) => { if (ev.type !== 'akt') void load(); });
+  /** Открыто из уведомления: #/ariza/eta/<id запроса>. */
+  const wanted = $derived(/^\d+$/.test(focus) ? Number(focus) : 0);
+  const target = $derived(wanted && data ? [...data.pending, ...data.answered, ...data.closed].find((r) => r.id === wanted) : null);
+  const leave = () => { location.hash = '#/ariza/eta'; };
   const changed = () => { void load(); void refreshAriza(); };
   // вкладки — по тому, чей сейчас ход (turn считает сервер). При открытии — первая непустая, дальше сама не переключается
   const TABS = $derived([['reply', t('Ждут вашего ответа', 'Sizdan javob')], ['new', t('Новые ответы', 'Yangi javoblar')], ['wait', t('Ждём менеджера', 'Menejerdan kutilmoqda')], ['done', t('Отвечено', 'Javob berilgan')], ['closed', t('Заявка закрыта', 'Yopilgan arizalar')]].filter(([k]) => k !== 'wait' || !isManager()));
@@ -36,6 +41,7 @@
 {#if error}<ErrorState {error} retry={load} />
 {:else if !data}<Skeleton card rows={6} />
 {:else}
+  {#if target}<Modal wide onclose={leave}><EtaCard r={target} {changed} /></Modal>{:else if wanted}<p class="alert info" role="status">{t('Этого запроса в ваших списках уже нет.', 'Bu so‘rov ro‘yxatlaringizda endi yo‘q.')}</p>{/if}
   <div class="tabs">{#each TABS as [k, n] (k)}<button class:on={!only && tab === k} onclick={() => { only = null; tab = k; shown = 30; }}>{n}{#if rowsOf(k).length}{' · '}{rowsOf(k).length}{/if}</button>{/each}</div>
   {#if all.length || active}<div class="az-bar mb-4"><input type="search" bind:value={q} placeholder={t('Заявка, модель, описание', 'Ariza, model yoki tavsif')} aria-label={t('Поиск', 'Qidiruv')} />
     {#if regions.length > 1}<select bind:value={region} aria-label={t('Регион', 'Hudud')}><option value="">{t('Все регионы', 'Barcha hududlar')}</option>{#each regions as [id, n] (id)}<option value={id}>{n}</option>{/each}</select>{/if}

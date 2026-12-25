@@ -4,7 +4,7 @@ import { pushTo } from './push.js';
 import { liveBus } from './live.js';
 
 /** Уведомление одному или нескольким сотрудникам (колокольчик + браузерное уведомление на клиенте). */
-export async function notify(userIds: number[], kind: string, title: string, body = '', link: string | null = null, o: { silent?: boolean } = {}) {
+export async function notify(userIds: number[], kind: string, title: string, body = '', link: string | null = null, o: { silent?: boolean; sticky?: boolean } = {}) {
   const ids = [...new Set(userIds)].filter((x) => x != null);   // автор заявки мог быть удалён: ссылка на него пустая
   if (!ids.length) return;
   // сотрудник мог отключить объявления или упоминания в настройках уведомлений
@@ -14,7 +14,7 @@ export async function notify(userIds: number[], kind: string, title: string, bod
     [ids, kind, title.slice(0, 200), body.slice(0, 400), link],
   );
   liveBus.emit('notify', ids);   // открытые вкладки обновят колокольчик сразу
-  void pushTo(ids, { title, body, url: link ?? '/#/', silent: o.silent }, { kind });
+  void pushTo(ids, { title, body, url: link ?? '/#/', silent: o.silent, sticky: o.sticky }, { kind });
   void import('./modules/telegram.js').then((m) => m.tgNotify(ids, title, body, link)).catch(() => {});   // и на телефон, если подписан; ошибки push не мешают
 }
 

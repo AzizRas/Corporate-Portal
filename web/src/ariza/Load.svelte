@@ -105,7 +105,7 @@
       {:else}
         <div class="scroll-x"><table class="table az-table">
           <thead><tr><th>{t('День', 'Kun')}</th><th>{t('Кто', 'Kim')}</th><th>{t('Заявок', 'Arizalar')}</th><th>{t('Поступило', 'Yangi')}</th><th>{t('Закрыто', 'Yopilgan')}</th><th>Списание</th><th>{t('Открыто', 'Ochiq')}</th></tr></thead>
-          <tbody>{#each d.rows as r (r.at + r.by)}<tr><td><div>{dmy(r.day)}<span class="az-sub">{fmtDayTime(r.at)}</span></div></td><td>{r.by}</td><td>{r.total}</td><td>{r.incoming}</td><td>{r.closed}</td><td>{r.written}</td><td><b>{r.open}</b></td></tr>{/each}</tbody>
+          <tbody>{#each d.rows as r (r.at + r.by + r.day)}<tr><td><div>{dmy(r.day)}<span class="az-sub">{fmtDayTime(r.at)}</span></div></td><td>{r.by}</td><td>{r.total}</td><td>{r.incoming}</td><td>{r.closed}</td><td>{r.written}</td><td><b>{r.open}</b></td></tr>{/each}</tbody>
         </table></div>
       {/if}
     </section>
