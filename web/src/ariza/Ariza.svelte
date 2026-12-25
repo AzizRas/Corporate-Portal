@@ -24,11 +24,11 @@
   // «Мои заявки» — страница менеджера; у остальных список открывается из «Обзора»
   const view = $derived(page === 'list' && !isManager() ? (role() === 'operator' ? 'eta' : 'day') : page);
   const HEADS: Record<string, () => [string, string]> = {
-    list: () => [t('Мои заявки', 'Mening arizalarim'), t('Сначала самые просроченные. Чтобы внести запчасть, нажмите на заявку.', 'Eng ko‘p kechikkani birinchi. Zapchast kiritish uchun arizani bosing.')],
+    list: () => [t('Мои заявки', 'Mening arizalarim'), ''],
     drafts: () => [t('В процессе', 'Jarayondagi'), t('Запросы в работе, как в DCRM: в общие заявки не входят', 'Jarayondagi so‘rovlar · DCRM’dagidek, umumiy arizalarga qo‘shilmaydi')],
     eta: () => [t('Запросы', 'So‘rovlar'), t('Запросы срока от операторов', 'Operatorlarning muddat so‘rovlari')],
     map: () => [t('Карта', 'Xarita'), day()], stats: () => [t('Статистика', 'Statistika'), day()], rating: () => [t('Доска рейтинга', 'Reyting doskasi'), ''],
-    akt: () => [t('АКТ', 'AKT'), t('Не найденные запчасти по открытым заявкам', 'Ochiq arizalardagi topilmagan zapchastlar')],
+    akt: () => [t('АКТ', 'AKT'), ['admin', 'senior'].includes(st.cur!.role) ? t('Не найденные запчасти по открытым заявкам', 'Ochiq arizalardagi topilmagan zapchastlar') : t('Не найденные запчасти', 'Topilmagan zapchastlar')],
     report: () => [t('Отчёт', 'Hisobot'), t('Запчасти, внесённые менеджерами, и их состояние', 'Menejerlar kiritgan zapchastlar va ularning holati')],
     import: () => [t('Загрузка', 'Yuklash'), t('Файл DCRM можно загружать в любое время, хоть несколько раз в день', 'DCRM faylini istalgan payt yuklang: kuniga bir necha marta ham bo‘ladi')],
     settings: () => [t('Настройки', 'Sozlamalar'), t('Регионы, бренды и филиалы. Без отметки «Активен» запись уходит в архив, прежние числа сохраняются.', 'Hududlar, brendlar va filiallar. Faol belgisi olinsa, arxivga o‘tadi (eski sonlar saqlanadi).')],

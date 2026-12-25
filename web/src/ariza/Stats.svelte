@@ -60,21 +60,21 @@
 {:else}
   <div class="azs stack">
     <BrandBar brands={data.brands} {counts} bind:brand />
-    <div class="az-bar"><select bind:value={region} aria-label={t('Регион', 'Hudud')}><option value="">{t('Все регионы', 'Barcha hududlar')}</option>{#each data.regions as r (r.id)}<option value={String(r.id)}>{place(r.name)}</option>{/each}</select></div>
+    <div class="az-bar"><select bind:value={region} aria-label={t('Область', 'Viloyat')}><option value="">{t('Все области', 'Barcha viloyatlar')}</option>{#each data.regions as r (r.id)}<option value={String(r.id)}>{place(r.name)}</option>{/each}</select></div>
     <div class="tiles">
       {@render tile(t('Открытые заявки', 'Ochiq arizalar'), all.open, t('сейчас не решены', 'hozir hal qilinmagan'))}
-      {@render tile(t('Просрочено', 'Muddati o‘tgan'), all.overdue, `${pct(all.overdue, all.open)}% ${t('открытых', 'ochiqlardan')}`, true)}
+      {@render tile(t('Просрочено', 'Muddati o‘tgan'), all.overdue, t(`${pct(all.overdue, all.open)}% открытых`, `ochiqlarning ${pct(all.overdue, all.open)}%`), true)}
       {@render tile(t('Среднее опоздание', 'O‘rtacha kechikish'), `${avgLate(all)} ${t('дн.', 'kun')}`, t('у просроченных', 'muddati o‘tganlarda'))}
-      {@render tile(t('Открытых P0', 'P0 ochiq'), p0, `${pct(p0, all.open)}% ${t('открытых', 'ochiqlardan')}`)}
+      {@render tile(t('Открытых P0', 'P0 ochiq'), p0, t(`${pct(p0, all.open)}% открытых`, `ochiqlarning ${pct(p0, all.open)}%`))}
     </div>
     <div class="grid2">
-      <section class="card"><h3>{t('По регионам', 'Hududlar kesimida')}</h3>{@render legend()}{@render bars(split(current, (r) => r.region_id).map((s) => ({ ...s, name: regionName(s.k) })), true)}</section>
+      <section class="card"><h3>{t('По областям', 'Viloyatlar kesimida')}</h3>{@render legend()}{@render bars(split(current, (r) => r.region_id).map((s) => ({ ...s, name: regionName(s.k) })), true)}</section>
       <section class="card"><h3>{t('По брендам', 'Brendlar kesimida')}</h3>{@render legend()}{@render bars(split(current, (r) => r.brand_id).map((s) => ({ ...s, name: brandName(s.k) })), true)}</section>
       <section class="card wide"><h3>{t('Региональные менеджеры', 'Region menejerlar')}</h3><div class="scroll-x"><table class="table managers-now"><thead><tr><th>{t('Менеджер', 'Menejer')}</th><th class="n">{t('Открыто', 'Ochiq')}</th><th class="n">{t('Просрочено', 'Muddati o‘tgan')}</th><th class="n">{t('Доля', 'Ulushi')}</th><th class="n">{t('Среднее опоздание', 'O‘rtacha kechikish')}</th><th class="n">P0</th></tr></thead>
         <tbody>{#each managers as m (m.name)}<tr><td>{m.name}</td>{#each m.cells as c, i (i)}<td class="n"><span>{c.v}{i === 2 ? '%' : i === 3 ? ` ${t('дн.', 'kun')}` : ''}{@render arrow(c.v, c.avg)}</span></td>{/each}</tr>{:else}<tr><td colspan="6" class="muted">{t('Нет данных', 'Ma’lumot yo‘q')}</td></tr>{/each}</tbody></table></div>
         <p class="muted small">{t(`Стрелка — сравнение со средним за ${PERIOD} дней, разница больше 10%.`, `Strelka — ${PERIOD} kunlik o‘rtachaga nisbatan, farq 10% dan ko‘p bo‘lsa.`)}</p></section>
       <section class="card"><h3>{t('Статусы открытых заявок', 'Ochiq arizalar statusi')}</h3>{@render bars(statuses, false)}</section>
-      <section class="card"><h3>{t('Возраст открытых заявок', 'Ochiq arizalar yoshi')}</h3>{@render bars(ages, false)}</section>
+      <section class="card"><h3>{t('Возраст открытых заявок (со дня приёма)', 'Ochiq arizalar yoshi (qabul qilinganidan beri)')}</h3>{@render bars(ages, false)}</section>
     </div>
     <section class="card stack">
       <div class="row wrap"><h3>{t('Поступление заявок', 'Kelib tushgan arizalar')}</h3><select class="az-end period" bind:value={days} onchange={load} aria-label={t('Период', 'Davr')}>{#each PERIODS as [v, n] (v)}<option value={v}>{n}</option>{/each}</select></div>
@@ -93,7 +93,6 @@
     </section>
     <section class="card"><h3>{t('Ежедневные загрузки', 'Kunlik yuklashlar')}</h3>
       {#if data.uploads.length < 2}<p class="muted">{t('Изменения по дням появятся здесь со второго дня загрузок.', 'Kunma-kun o‘zgarish ikkinchi kundan boshlab shu yerda chiqadi.')}</p>
-      {:else}<div class="scroll-x"><table class="table"><thead><tr><th>{t('Дата', 'Sana')}</th><th class="n">{t('Новые', 'Yangi')}</th><th class="n">{t('Закрыто', 'Yopilgan')}</th><th class="n">Списание</th><th class="n">{t('Открыто', 'Ochiq')}</th></tr></thead><tbody>{#each data.uploads as u (u.day)}<tr><td>{dmy(u.day)}</td><td class="n">{u.incoming}</td><td class="n">{u.closed}</td><td class="n">{u.written}</td><td class="n">{u.open}</td></tr>{/each}</tbody></table></div><p class="muted small">{t('По всем регионам и брендам.', 'Barcha hudud va brendlar bo‘yicha.')}</p>{/if}</section>
-    <p class="muted small">{t('Состояние на', 'Holat sanasi')}: {dmy(data.day)}</p>
+      {:else}<div class="scroll-x"><table class="table"><thead><tr><th>{t('Дата', 'Sana')}</th><th class="n">{t('Новые', 'Yangi')}</th><th class="n">{t('Закрыто', 'Yopilgan')}</th><th class="n">Списание</th><th class="n">{t('Открыто', 'Ochiq')}</th></tr></thead><tbody>{#each data.uploads as u (u.day)}<tr><td>{dmy(u.day)}</td><td class="n">{u.incoming}</td><td class="n">{u.closed}</td><td class="n">{u.written}</td><td class="n">{u.open}</td></tr>{/each}</tbody></table></div><p class="muted small">{t('По всем областям и брендам.', 'Barcha viloyat va brendlar bo‘yicha.')}</p>{/if}</section>
   </div>
 {/if}
