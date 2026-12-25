@@ -40,6 +40,7 @@
   import { fitMenu } from '../lib/fit';
   import { bump, reacts } from '../lib/motion';
   import { replay } from '../lib/motion-ui';
+  import { grown } from './follow';
   import Skeleton from '../components/Skeleton.svelte';
   import { live, startLive, useLive, type LiveEvent } from '../lib/live.svelte';
   import Scheduled from './Scheduled.svelte';
@@ -96,7 +97,7 @@
   let narrow = $state(!!narrowMq?.matches);
   let emojiOpen = $state(false), pinsOpen = $state(false), pinAsk: any = $state(null), canPinAll = $state(false);
   // уже открытые чаты держим в памяти: возврат в чат мгновенный, догружается только новое
-  const cache = new Map<string, { msgs: any[]; last: number; since: number; hasMore: boolean; readers: any[]; canMod: boolean; top: number; bottom: boolean }>();
+  const cache = new Map<string, { msgs: any[]; last: number; since: number; hasMore: boolean; readers: any[]; canMod: boolean }>();
   let shownCh: string | null = null;
   async function sendSticker(s: any) {
     emojiOpen = false;
@@ -211,7 +212,25 @@
     go('/chat');
   });
 
-  const scroll = async (smooth = false) => { await tick(); box?.scrollTo({ top: box.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }); };
+  /* Что держим на экране, пока лента растёт (догружаются фото, карточки ссылок, закреплённое): конец чата или черту «Непрочитанные». Прокрутил сам — не держим ничего. */
+  let hold: 'end' | 'unread' | null = 'end', heldTop = 0, glideTo = 0;
+  const gap = () => (box ? box.scrollHeight - box.scrollTop - box.clientHeight : 0);
+  function keep() {
+    if (!box || !hold || Date.now() < glideTo) return;
+    const line = hold === 'unread' ? (box.querySelector('.ch-unread') as HTMLElement | null) : null;
+    if (hold === 'unread' && !line) return;
+    box.scrollTop = line ? Math.max(0, line.offsetTop - 60) : box.scrollHeight;
+    heldTop = box.scrollTop;
+  }
+  const scroll = async (smooth = false) => {
+    await tick();
+    if (!box) return;
+    hold = 'end';
+    if (!smooth) { glideTo = 0; keep(); return; }
+    // плавную прокрутку не перебиваем, а по окончании досматриваем до конца
+    heldTop = box.scrollTop; glideTo = Date.now() + 500; setTimeout(keep, 520);
+    box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+  };
   const isImg = (f: any) => /^image\//.test(f?.mime ?? '') && !f?.as_doc;
   const filesOf = (m: any): any[] => m.files ?? (m.file ? [m.file] : []);
   async function openGallery(items: { url: string; name: string; message_id?: number }[], i: number) {
@@ -261,13 +280,16 @@
 
   async function toUnread() {
     await tick();
-    const el = box?.querySelector('.ch-unread') as HTMLElement | null;
-    if (box && el) box.scrollTop = Math.max(0, el.offsetTop - 60);
+    hold = 'unread'; glideTo = 0; keep();
     onListScroll();
   }
   function onListScroll() {
     if (!box) return;
-    atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 140;
+    // лента могла вырасти сама — это не прокрутка: отпускаем, только если сдвинулись с места, где держали
+    const moved = box.scrollTop - heldTop;
+    if (hold === 'unread' ? Math.abs(moved) > 2 : moved < -2 || !hold) hold = gap() < 40 ? 'end' : null;
+    if (hold === 'end') heldTop = Math.max(heldTop, box.scrollTop);
+    atBottom = gap() < 140;
     if (atBottom) newBelow = 0;
     // бесконечная прокрутка: у верхнего края подгружаем более ранние сообщения
     if (box.scrollTop < 300 && hasMore && !loadingOlder) void older();
@@ -390,7 +412,7 @@
     channel;
     untrack(() => {
       if (shownCh && shownCh !== channel && msgs.length) {
-        cache.set(shownCh, { msgs, last, since, hasMore, readers, canMod, top: box?.scrollTop ?? 0, bottom: atBottom });
+        cache.set(shownCh, { msgs, last, since, hasMore, readers, canMod });
         if (cache.size > 15) cache.delete(cache.keys().next().value!);
       }
       shownCh = channel;
@@ -404,7 +426,7 @@
     const hit = channel ? cache.get(channel) : undefined;
     if (hit) {
       msgsReady = true; msgs = hit.msgs; last = hit.last; since = hit.since; hasMore = hit.hasMore; readers = hit.readers; canMod = hit.canMod;
-      void tick().then(() => { if (!box) return; if (hit.bottom) box.scrollTop = box.scrollHeight; else box.scrollTop = hit.top; onListScroll(); });
+      void scroll().then(onListScroll);
       void poll(false, true);
     } else void poll(true);
     void loadPins();
@@ -1055,7 +1077,7 @@
     }
     await tick();
     const el = box?.querySelector(`[data-id="${id}"]`) as HTMLElement | null;
-    if (el) { panel = 'none'; await tick(); (box?.querySelector(`[data-id="${id}"]`) as HTMLElement)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); hit = 0; await tick(); hit = id; setTimeout(() => (hit = 0), 2300); }
+    if (el) { panel = 'none'; hold = null; await tick(); (box?.querySelector(`[data-id="${id}"]`) as HTMLElement)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); hit = 0; await tick(); hit = id; setTimeout(() => (hit = 0), 2300); }
   }
   const mine = (m: any) => m.user_id === app.user!.id;
   // 2582, 12,4K, 1,2M — как счётчик просмотров в Telegram
@@ -1257,7 +1279,7 @@
     {#if savedSrc != null && cur?.kind === 'saved'}
       <div class="ch-srcbar"><button type="button" class="ch-ib" aria-label={wt('ch_back')} onclick={() => (savedSrc = null)}><Icon name="back" /></button><b>{savedSrc.label || wt('ch_my_notes')}</b><small>{wt('ch_saved_from_n', { n: shownMsgs.length })}</small></div>
     {/if}
-    <div class="ch-list" bind:this={box} onscroll={onListScroll} use:replay={{ v: channel, cls: 'ch-fadein' }}>
+    <div class="ch-list" bind:this={box} onscroll={onListScroll} use:grown={keep} use:replay={{ v: channel, cls: 'ch-fadein' }}>
       {#if loadingOlder}<div class="ch-loading">{wt('ch_loading')}</div>{/if}
       {#each shownMsgs as m, i (m.id)}
         {@const prev = shownMsgs[i - 1]}
