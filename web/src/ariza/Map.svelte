@@ -7,6 +7,7 @@
   import ErrorState from '../components/ErrorState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import Modal from '../components/Modal.svelte';
+  import BrandBar from './BrandBar.svelte';
   import EtaCard from './EtaCard.svelte';
   import Eta from './Eta.svelte';
   import Find from './Find.svelte';
@@ -90,8 +91,7 @@
 {:else if !data}<Skeleton card rows={10} />
 {:else}
   <div class="azm stack">
-    <div class="brandbar" role="group" aria-label={t('Бренд', 'Brend')}>{#each [{ id: 0, name: t('Все бренды', 'Barchasi'), logo: null }, ...data.brands] as b (b.id)}
-      <button type="button" aria-pressed={brand === b.id} title={b.name} onclick={() => (brand = b.id)}>{#if b.logo}<img src="/api/ariza/brands/{b.id}/logo?v={b.logo}" alt={b.name} />{:else}<span>{b.name}</span>{/if}<small>{fmt(counts.get(b.id) ?? 0)}</small></button>{/each}</div>
+    <BrandBar brands={data.brands} {counts} bind:brand />
     <div class="tabs">{#each metrics as m (m)}<button class:on={metric === m} aria-pressed={metric === m} onclick={() => setMetric(m)}>{NAMES[m]()}{#if m === 'etas' && pending.length}{' · '}{pending.length}{/if}</button>{/each}</div>
     {#if metric === 'parts'}<p class="muted">{t('Ещё не выданные запчасти по открытым заявкам, без отменённых. Всего, штук:', 'Hali berilmagan zapchastlar (bekor qilinganlarsiz), faqat ochiq arizalar bo‘yicha. Jami, dona:')} <b>{fmt(sumOpen(rows).open)}</b></p>{/if}
     <section class="card mapcard intro m-{metric}" class:hud={metric !== 'parts'}>

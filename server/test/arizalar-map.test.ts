@@ -84,3 +84,22 @@ test('расчёты: медиана закрытия, доля, рейтинг,
   assert.ok((await import(new URL('../../web/src/ariza/uz-outline.ts', import.meta.url).href)).outline()[0].length > 1000);
   assert.deepEqual(['admin', 'supervisor', 'manager', 'brand', 'operator', ''].map((r) => core.metricsFor(r).join()), ['days,open,p0,parts,etas', 'days,open,p0,etas', 'days,open,p0', 'open,p0,parts', 'open,etas', '']);
 });
+
+test('статистика: доступ как в дашборде (бренд-менеджеру закрыта) и период', async () => {
+  assert.deepEqual(await Promise.all(['nobody', 'admin', 'oper', 'rm1', 'sup', 'bm', 'chief'].map(async (w) => (await get(w, 'stats')).status)), [403, 403, 200, 200, 200, 403, 200]);
+  assert.deepEqual(await Promise.all(['30', '90', '0', 'x'].map(async (d) => (await get('chief', `stats?days=${d}`)).body.bucket)), ['day', 'week', 'month', 'day']);
+});
+
+test('статистика: разрезы, менеджеры, поступление и среднее', async () => {
+  const s = await import(new URL('../../web/src/ariza/stats-core.ts', import.meta.url).href), { body } = await get('chief', 'stats?days=30');
+  assert.deepEqual(s.split(body.current, (r: any) => r.region_id).map((r: any) => [r.k, r.open, r.overdue]), [[1, 2, 1], [0, 1, 1], [2, 1, 1]]);
+  const points = s.pointsOf(body, body.trend, 30), flow = s.add(points, ['total', 'open', 'overdue', 'written']);
+  assert.equal(points.length, 30); assert.equal(points.at(-1).at, body.day);
+  assert.deepEqual([flow.total, flow.open, flow.overdue, flow.written, s.closedOf(flow)], [6, 4, 3, 1, 1]);
+  const m = s.managerRows(body.current, body.speed, (id: number) => (id === 1 ? 'A' : '—'));
+  assert.deepEqual(m.map((r: any) => [r.name, r.cells.map((c: any) => c.v)]), [['—', [2, 2, 100, 6, 0]], ['A', [2, 1, 50, 7, 1]]]);
+  assert.deepEqual([[12, 10], [11, 10], [9, 10], [8, 10], [0, 0]].map(([a, b]) => s.trendOf(a, b)), [1, 0, 0, -1, 0]);
+  const p = (total: number) => ({ at: '', total, open: 0, overdue: 0, written: 0 }), of = (bucket: string, day: string) => s.averageOf([p(10), p(20), p(3)], { bucket, day, today: '2026-01-31' });
+  assert.deepEqual([of('day', '2026-01-31'), of('day', '2026-01-30'), of('month', '2026-01-30')], [15, 11, 15], 'незаконченный период в среднее не входит');
+  assert.deepEqual(s.timeline({ bucket: 'month', day: '2026-02-05', trend: [{ bucket: '2025-12-01' }] }, 0), ['2025-12-01', '2026-01-01', '2026-02-01']);
+});

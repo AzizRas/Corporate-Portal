@@ -1,0 +1,27 @@
+/* Статистика заявок. Цвета рядов — как в дашборде: синий — в срок, красный — просрочено, зелёный — закрыто, жёлтый — списание */
+.azs { --s1: light-dark(#1f4fd1, #3987e5); --s2: #d03b3b; --s3: light-dark(#1e9e63, #199e70); --s4: light-dark(#b7791f, #c98a2b); }
+.azs h3 { margin: 0 0 var(--sp-3); } .azs .row h3 { margin: 0; } .azs > .card, .azs .grid2 > .card, .azs .tiles > .card { margin: 0; min-width: 0; }
+.azs small { color: var(--text-muted); font-size: var(--fs-1); }
+.azs .n { text-align: right; font-variant-numeric: tabular-nums; } .azs .worse { color: var(--danger); } .azs .better { color: var(--success); }
+.azs .s1 { fill: var(--s1); } .azs .s2 { fill: var(--s2); } .azs .s3 { fill: var(--s3); } .azs .s4 { fill: var(--s4); }
+.azs i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; } .azs i.s1 { background: var(--s1); } .azs i.s2 { background: var(--s2); } .azs i.s3 { background: var(--s3); } .azs i.s4 { background: var(--s4); }
+.azs i.dash { width: 16px; height: 0; border-top: 2px dashed var(--text-muted); border-radius: 0; vertical-align: middle; }
+.azs .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-3); } .azs .tiles b { display: block; font-size: var(--fs-6); line-height: var(--lh-tight); }
+.azs .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); align-items: start; } .azs .grid2 .wide { grid-column: 1 / -1; }
+.azs .legend { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); align-items: center; margin: 0 0 var(--sp-3); font-size: var(--fs-1); }
+.azs .bars { display: grid; grid-template-columns: minmax(90px, max-content) minmax(0, 1fr) max-content; gap: 9px 10px; align-items: center; font-size: var(--fs-2); }
+.azs .bl { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .azs .bv { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; } .azs .bv small { display: inline-block; min-width: 34px; font-weight: 400; }
+.azs .bars svg { display: block; overflow: visible; } .azs .bars rect { stroke: var(--card); stroke-width: 2px; }
+.azs .arrow { display: inline-block; width: 1.5em; text-align: right; font-weight: 700; color: var(--text-muted); } .azs .arrow.worse { color: var(--danger); } .azs .arrow.better { color: var(--success); }
+.azs .managers-now th.n { padding-right: calc(8px + 1.5em); }
+.azs .period { width: auto; }
+.azs .sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-3); } .azs .sum > div { display: grid; gap: 2px; padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-2); } .azs .sum span { font-size: var(--fs-1); color: var(--text-muted); } .azs .sum b { font-size: var(--fs-5); }
+.azs .chart-box { position: relative; } .azs .flow { display: block; width: 100%; min-width: 640px; height: auto; }
+.azs .flow text { fill: var(--text-muted); font-size: 12px; } .azs .flow .grid { stroke: var(--border); stroke-width: 1; }
+.azs .flow .hit { fill: transparent; } .azs .flow .hit.on { fill: var(--surface-2); } .azs .flow .day:focus { outline: none; }
+.azs .flow .day path, .azs .flow .avg, .azs .flow .total { pointer-events: none; }
+.azs .flow .total { fill: var(--text); font-size: 11px; font-weight: 600; paint-order: stroke; stroke: var(--card); stroke-width: 4px; } .azs .flow .avg { stroke: var(--text-muted); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.azs .tip { position: absolute; top: 0; z-index: 5; padding: 10px 12px; background: var(--card); border: 1px solid var(--border); border-radius: var(--r-2); box-shadow: 0 8px 24px #0004; font-size: var(--fs-1); white-space: nowrap; pointer-events: none; }
+.azs .tip p { margin: 0 0 6px; } .azs .tip div { display: grid; grid-template-columns: auto auto auto; gap: 3px 12px; align-items: center; } .azs .tip div b, .azs .tip div small { text-align: right; font-variant-numeric: tabular-nums; }
+.azs summary { cursor: pointer; }
+@media (max-width: 860px) { .azs .grid2 { grid-template-columns: minmax(0, 1fr); } .azs .tiles { grid-template-columns: repeat(2, 1fr); } .azs .bars { grid-template-columns: minmax(0, 34vw) minmax(0, 1fr) max-content; } }
