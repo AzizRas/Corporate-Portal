@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { api } from '../lib/api';
   import { useLive } from '../lib/live.svelte';
   import ErrorState from '../components/ErrorState.svelte';
@@ -11,14 +12,16 @@
   import EtaCard from './EtaCard.svelte';
   import { canAsk, dmy, etaFromRow, isManager, partTitle, regionName, st, t, waited } from './core.svelte';
 
+  /** Список открыт из карты: только эти регионы и бренд, с включённым фильтром. */
+  let { preset }: { preset?: { regions: number[]; brand: string; late?: boolean; p0?: boolean } } = $props();
   let rows: any[] | null = $state(null), error: unknown = $state(null);
-  const load = () => api.get('/api/ariza/requests').then((r) => { rows = r.rows; error = null; }).catch((e) => { if (!rows) error = e; });
+  const load = () => api.get('/api/ariza/requests').then((r) => { rows = preset ? r.rows.filter((x: any) => preset.regions.includes(x.region_id)) : r.rows; error = null; }).catch((e) => { if (!rows) error = e; });
   load();
   useLive('ariza', () => { void load(); });
 
   const PAGE = 100;
-  let q = $state(''), manager = $state(''), region = $state(''), brand = $state(''), status = $state(''), shown = $state(PAGE);
-  let on = $state({ late: false, p0: false, noparts: false, written: false, noanswer: false, broken: false });
+  let q = $state(''), manager = $state(''), region = $state(''), brand = $state(untrack(() => preset?.brand ?? '')), status = $state(''), shown = $state(PAGE);
+  let on = $state({ late: untrack(() => !!preset?.late), p0: untrack(() => !!preset?.p0), noparts: false, written: false, noanswer: false, broken: false });
   let open: any = $state(null), ask: any = $state(null), talk = $state('');
   type Flag = keyof typeof on;
   const FILTERS: { k: Flag; label: () => string; ok: (r: any) => boolean; ask?: boolean }[] = [
@@ -78,7 +81,7 @@
       {#if inAkt}<span class="muted">{t('ещё в АКТе', 'yana AKTda')}: {inAkt}</span>{/if}
       {#each flags as f (f.k)}<button class="chip" class:on={on[f.k]} aria-pressed={on[f.k]} onclick={() => (on[f.k] = !on[f.k])}>{f.label()}&nbsp;· {count(f)}</button>{/each}
       <span class="row wrap az-end">{#key list.length}<Copy text={list.map((r) => r.id).join('\n')} label={t('Скопировать ID', 'ID larni nusxalash')} title={t('Номера всех заявок в списке', 'Ro‘yxatdagi hamma ariza raqamlari')} />{/key}
-        {#if !manager && !on.noanswer && !on.broken}<a class="btn sm" href={excel} download>Excel</a>{/if}</span>
+        {#if !preset && !manager && !on.noanswer && !on.broken}<a class="btn sm" href={excel} download>Excel</a>{/if}</span>
     </div>
     <div class="az-bar">
       <input type="search" inputmode="numeric" bind:value={q} placeholder={t('Номер заявки', 'Ariza raqami')} aria-label={t('Номер заявки', 'Ariza raqami')} />

@@ -1,8 +1,9 @@
 <script lang="ts">
-  // «Заявки клиентов»: открытые заявки, АКТ запчастей, запросы срока и запросы в работе. Права и подсчёт — на сервере (server/src/modules/arizalar.ts).
+  // «Заявки клиентов»: открытые заявки, АКТ запчастей, запросы срока, карта и запросы в работе. Права и подсчёт — на сервере (server/src/modules/arizalar.ts).
   import './ariza.css';
   import ErrorState from '../components/ErrorState.svelte';
   import EmptyState from '../components/EmptyState.svelte';
+  import Lazy from '../components/Lazy.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import List from './List.svelte';
   import Akt from './Akt.svelte';
@@ -12,6 +13,7 @@
   import { dmy, loadState, st, t } from './core.svelte';
 
   let { page }: { page: string } = $props();
+  const mapLoader = () => import('./Map.svelte');   // контуры областей тяжёлые: только тем, кто открыл карту
   let error: unknown = $state(null);
   const load = () => { error = null; loadState().catch((e) => (error = e)); };
   load();
@@ -31,5 +33,5 @@
   {#if page !== 'drafts' && !st.cur.readOnly && st.cur.sync?.on && st.cur.sync.error}
     <div class="alert mb-4" role="alert">{t(`Заявки не обновляются. ${st.cur.sync.error.ru}`, `Arizalar yangilanmayapti. ${st.cur.sync.error.uz}`)}</div>
   {/if}
-  {#if page === 'akt'}<Akt />{:else if page === 'eta'}<Eta />{:else if page === 'drafts'}<Drafts />{:else}<List />{/if}
+  {#if page === 'akt'}<Akt />{:else if page === 'eta'}<Eta />{:else if page === 'drafts'}<Drafts />{:else if page === 'map'}<Lazy load={mapLoader} />{:else}<List />{/if}
 {/if}
