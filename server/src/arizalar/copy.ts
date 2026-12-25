@@ -118,6 +118,8 @@ export async function copyFromDashboard({ source, target = config.databaseUrl, a
       ids.user.set(String(u.id), r.rows[0].user_id);
     }
 
+    // ссылка руководителя создана в портале: повторная копия не должна её отключить
+    const link: string | null = (await dst.query('SELECT token FROM leader')).rows[0]?.token ?? null;
     await dst.query(`TRUNCATE ${TABLES.filter((t) => t.name !== BY_DIFF).map((t) => t.name).join(',')} RESTART IDENTITY`);
     const rows: Record<string, number> = {};
     for (const t of TABLES) {
@@ -155,6 +157,8 @@ export async function copyFromDashboard({ source, target = config.databaseUrl, a
       rows[t.name] = n;
       log(`${t.name}: ${n}`);
     }
+
+    if (link) await dst.query('INSERT INTO leader(one,token) VALUES(true,$1) ON CONFLICT (one) DO UPDATE SET token=$1', [link]);
 
     for (const [what, sql] of Object.entries(CHECKS)) {
       const read = async (c: pg.ClientBase) => (await c.query(sql)).rows.map((r) => String(r.x)).sort();

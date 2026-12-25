@@ -91,7 +91,9 @@ test('перенос: бренды и регионы сходятся по на�
   // администратор подтвердил, кто это: следующая копия привязывает запчасти к сотруднику
   const me = (await main.query(`INSERT INTO users(login,pass_hash,name) VALUES('a.aliev','x','Алиев') RETURNING id`)).rows[0].id;
   await pool.query('UPDATE source_managers SET user_id=$1', [me]);
+  await pool.query(`UPDATE leader SET token='ссылка портала'`);
   await copy({ source: SOURCE, apply: true });
+  assert.equal((await pool.query('SELECT token FROM leader')).rows[0].token, 'ссылка портала', 'повторная копия не отключает ссылку руководителя');
   assert.equal((await pool.query('SELECT user_id FROM request_parts')).rows[0].user_id, me);
   assert.deepEqual((await src.query('SELECT (SELECT count(*)::int FROM history) AS h,(SELECT count(*)::int FROM users) AS u')).rows[0], { h: 2, u: 1 });
 });

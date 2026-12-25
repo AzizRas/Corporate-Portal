@@ -16,6 +16,8 @@ import { answerEta, commentEta, etaLists, etaSpeed, getEta, isOverdue, latest, p
 import { MAX_BYTES, MAX_PHOTOS, photos } from '../arizalar/photos.js';
 import { AKT_URL, ETA_URL, changed, chiefs, readOnly, tell } from '../arizalar/notices.js';
 import { phoneSearch } from '../arizalar/phone.js';
+import { checkLeader, importLeader, leaderData, leaderToken, renewLeaderLink } from '../arizalar/leader.js';
+import { clearYearly, importYearly, yearlyData } from '../arizalar/yearly.js';
 
 type Who = { id: number; login: string; name: string; role: ArizaRole };
 const who = (req: FastifyRequest): Who => ({ id: req.user!.id, login: `#${req.user!.id}`, name: req.user!.name, role: req.user!.arizalar_role as ArizaRole });
@@ -77,14 +79,14 @@ export async function arizalarRoutes(app: FastifyInstance) {
     return { rows: own ? rows.filter((r: any) => own.includes(r.brand_id)) : rows };
   }));
   app.get('/api/ariza/eta/speed', allow(...ETA), h(async () => etaSpeed(pool)));
-  app.get('/api/ariza/brands/:id/logo', allow(...ETA, 'brand'), h(async (req, reply) => {
+  const sendLogo = async (req: FastifyRequest, reply: FastifyReply) => {
     const logo: Buffer | undefined = (await pool.query('SELECT logo FROM brands WHERE id=$1', [intId(req)])).rows[0]?.logo;
     if (!logo) return reply.code(404).send({ error: 'not_found' });
     return reply.type('image/png').header('cache-control', 'private, max-age=31536000, immutable').send(logo);
-  }));
+  };
+  app.get('/api/ariza/brands/:id/logo', allow(...ETA, 'brand'), h(sendLogo));
 
   /* ---------- загрузка: DCRM сам, файл — вручную ---------- */
-  const FILE_MB = 50;
   app.get('/api/ariza/imports', allow(...CHIEF), h(async () => {
     const [rows, filials, regions] = await Promise.all([
       pool.query(`SELECT day,at,CASE WHEN user_login='DCRM' THEN 'DCRM' ELSE name_of(user_login) END AS by,total,incoming,closed,written,open FROM imports ORDER BY id DESC LIMIT 30`),
@@ -94,7 +96,7 @@ export async function arizalarRoutes(app: FastifyInstance) {
     return { canImport: await canImport(), sync: await syncStatus(), rows: rows.rows, filials: filials.rows, regions: regions.rows };
   }));
   // без apply=1 — предпросмотр: загрузка выполняется целиком и отменяется, поэтому числа те же
-  const fileOf = async (req: FastifyRequest): Promise<Buffer> => {
+  const fileOf = async (req: FastifyRequest, FILE_MB = 50): Promise<Buffer> => {
     const file = await (req as any).file({ limits: { fileSize: FILE_MB * 1024 * 1024 } }).catch(() => undefined);
     const buf: Buffer | null = await file?.toBuffer().catch(() => null) ?? null;
     if (!buf) throw new UserError(`Fayl yuboring (${FILE_MB} MB gacha)`, `Приложите файл (до ${FILE_MB} МБ)`);
@@ -107,6 +109,22 @@ export async function arizalarRoutes(app: FastifyInstance) {
     if (apply) announce(r);
     return r;
   }));
+  /* ---------- «Отчёт 2026»: файл для презентации, отдельно от заявок. Запись закрыта, пока основной — дашборд: следующая копия её затрёт ---------- */
+  app.get('/api/ariza/yearly', allow('admin'), h(async () => yearlyData(pool)));
+  app.post('/api/ariza/yearly', write('admin'), h(async (req) => importYearly(pool, who(req).login, await fileOf(req, 100))));
+  app.delete('/api/ariza/yearly', write('admin'), h(async (req) => clearYearly(pool, who(req).login)));
+  /* ---------- карта руководителя: файл загружает администратор, руководитель смотрит без входа по секретной ссылке ---------- */
+  // ключ стоит в ссылке после # и приходит заголовком: в адрес запроса и в журналы сервера он не попадает
+  const viaLink = { preHandler: async (req: FastifyRequest, reply: FastifyReply) => {
+    if (!(await checkLeader(pool, req.headers['x-leader-key']))) return reply.code(401).send({ error: 'ariza_link' });
+  } };
+  app.get('/api/ariza/leader/view', viaLink, h(async () => leaderData(pool)));
+  app.get('/api/ariza/leader/logo/:id', viaLink, h(sendLogo));
+  app.get('/api/ariza/leader', allow('admin'), h(async () => ({ ...await leaderData(pool), token: await leaderToken(pool) })));
+  app.post('/api/ariza/leader', write('admin'), h(async (req) => importLeader(pool, who(req).login, await fileOf(req, 100))));
+  // ссылка своя у портала и копированием не затирается, поэтому доступна и до полного перехода
+  app.post('/api/ariza/leader/link', allow('admin'), h(async (req) => renewLeaderLink(pool, who(req).login)));
+
   /* ---------- запросы в работе: ещё не заявки ---------- */
   const flag = (v: unknown) => { const s = str(v, 3); if (!['', 'yes', 'no'].includes(s)) throw new UserError('Filtr noto‘g‘ri', 'Неверный фильтр'); return s; };
   // POST: имя или телефон из поиска не должны попасть в адрес и журналы

@@ -13,7 +13,7 @@ export const QUIET = ['Jizzax', 'Xorazm'];
 /** Ступени медианы (до этого дня включительно): светлее — быстрее. */
 export const BANDS = [3, 4, 6, 8, Infinity];
 
-export type Metric = 'days' | 'open' | 'p0' | 'parts' | 'etas';
+export type Metric = 'days' | 'open' | 'p0' | 'parts' | 'etas' | 'year' | 'leader';
 export type Hist = [number, number, number][];
 export interface Totals { total: number; open: number; overdue: number; late_days: number; p0: number; n: number; fast: number; openDays: number; done: number; handled: number; hist: Hist; past: Hist }
 export interface Region extends Totals { id: number; name: string; manager: string; days: number | null; before: number | null }
@@ -23,7 +23,7 @@ export const fmt = (v: number) => (v === Infinity ? `${WINDOW}+` : v.toLocaleStr
 
 /** Показатели карты по роли в заявках. */
 export const metricsFor = (role: string): Metric[] => (({
-  admin: ['days', 'open', 'p0', 'parts', 'etas'], senior: ['days', 'open', 'p0', 'parts', 'etas'], supervisor: ['days', 'open', 'p0', 'etas'],
+  admin: ['days', 'open', 'p0', 'parts', 'etas', 'year', 'leader'], senior: ['days', 'open', 'p0', 'parts', 'etas'], supervisor: ['days', 'open', 'p0', 'etas'],
   manager: ['days', 'open', 'p0'], brand: ['open', 'p0', 'parts'], operator: ['open', 'etas'],
 }) as Record<string, Metric[]>)[role] ?? [];
 

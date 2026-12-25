@@ -15,8 +15,10 @@
   import MapLead from './MapLead.svelte';
   import MapRegion from './MapRegion.svelte';
   import PartsRegion from './PartsRegion.svelte';
+  import Split from './Split.svelte';
   import UzMap from './UzMap.svelte';
-  import { BANDS, brandCounts, brokenRows, firstMetric, fmt, isLate, LATE_HOURS, lateShare, metricsFor, onlyRows, partsByRegion, PERIOD, QUIET, rankRows, regionStats, step, STEPS, sumOpen, text, value, WINDOW, type Metric, type Only, type Row } from './map-core';
+  import Lazy from '../components/Lazy.svelte';
+  import { BANDS, brandCounts, brokenRows, firstMetric, fmt, isLate, LATE_HOURS, metricsFor, onlyRows, partsByRegion, PERIOD, QUIET, rankRows, regionStats, step, STEPS, sumOpen, text, value, WINDOW, type Metric, type Only, type Row } from './map-core';
   import { canAsk, dmy, place, role, t } from './core.svelte';
 
   const metrics = metricsFor(role()), lead = ['admin', 'senior', 'supervisor'].includes(role()), seesEtas = canAsk(), seesParts = metrics.includes('parts');
@@ -39,8 +41,10 @@
   useLive('ariza', () => { clearTimeout(timer); timer = setTimeout(load, 800); });
   onDestroy(() => clearTimeout(timer));
 
-  const NAMES: Record<Metric, () => string> = { days: () => t('Скорость', 'Tezlik'), open: () => t('Открытые и просроченные', 'Ochiq va kechikish'), p0: () => 'P0', parts: () => t('Запчасти', 'Zapchast'), etas: () => t('Запросы срока', 'So‘rovlar') };
-  const NOTES: Record<Metric, () => string> = {
+  const NAMES: Record<Metric, () => string> = { days: () => t('Скорость', 'Tezlik'), open: () => t('Открытые и просроченные', 'Ochiq va kechikish'), p0: () => 'P0', parts: () => t('Запчасти', 'Zapchast'), etas: () => t('Запросы срока', 'So‘rovlar'), year: () => t('Отчёт 2026', 'Hisobot 2026'), leader: () => t('Руководителю', 'Rahbar') };
+  // отдельные разделы карты: свои данные и свои бренды
+  const yearLoader = () => import('./Year.svelte'), leaderLoader = () => import('./Leader.svelte');
+  const NOTES: Partial<Record<Metric, () => string>> = {
     days: () => t('За сколько дней закрывается половина заявок', 'Arizalarning yarmi necha kunda yopiladi'), open: () => '', p0: () => t('Открытые заявки P0', 'Ochiq P0 arizalar'),
     parts: () => t('Сколько запчастей нужно, штук', 'Kerak zapchastlar soni, dona'), etas: () => t(`Запросы ждут ответа. Цвет — сколько ждут дольше ${LATE_HOURS} часов`, `Javob kutayotgan so‘rovlar. Rang: ${LATE_HOURS} soatdan oshganlari soni`),
   };
@@ -77,48 +81,46 @@
   const close = () => { opened = selected = null; only = null; };
 </script>
 
-{#snippet bar(s: { open: number; overdue: number })}
-  {@const ok = s.open ? (100 * (s.open - s.overdue)) / s.open : 0}
-  <svg class="split" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="6" />{#if s.open}<rect class="ok" width={ok} height="6" /><rect class="late" x={ok} width={100 - ok} height="6" />{/if}</svg>
-{/snippet}
-{#snippet halves(s: { open: number; overdue: number })}
-  {@const late = lateShare(s)}
-  {#if late === null}<small class="parts">{t('Открытых заявок нет', 'Ochiq ariza yo‘q')}</small>
-  {:else}<small class="parts"><span class="ok">{t('В срок', 'Ochiq')} <b>{fmt(s.open - s.overdue)}</b> · {100 - late}%</span><span class="late">{t('Просрочено', 'Kechikkan')} <b>{fmt(s.overdue)}</b> · {late}%</span></small>{/if}
+{#snippet tabs()}
+  <div class="tabs">{#each metrics as m (m)}<button class:on={metric === m} aria-pressed={metric === m} onclick={() => setMetric(m)}>{NAMES[m]()}{#if m === 'etas' && pending.length}{' · '}{pending.length}{/if}</button>{/each}</div>
 {/snippet}
 
 {#if error}<ErrorState {error} retry={load} />
 {:else if !data}<Skeleton card rows={10} />
 {:else}
   <div class="azm stack">
+    {#if metric === 'year'}<Lazy load={yearLoader} regions={data.regions} {tabs} />
+    {:else if metric === 'leader'}<Lazy load={leaderLoader} {tabs} />
+    {:else}
     <BrandBar brands={data.brands} {counts} bind:brand />
-    <div class="tabs">{#each metrics as m (m)}<button class:on={metric === m} aria-pressed={metric === m} onclick={() => setMetric(m)}>{NAMES[m]()}{#if m === 'etas' && pending.length}{' · '}{pending.length}{/if}</button>{/each}</div>
+    {@render tabs()}
     {#if metric === 'parts'}<p class="muted">{t('Ещё не выданные запчасти по открытым заявкам, без отменённых. Всего, штук:', 'Hali berilmagan zapchastlar (bekor qilinganlarsiz), faqat ochiq arizalar bo‘yicha. Jami, dona:')} <b>{fmt(sumOpen(rows).open)}</b></p>{/if}
     <section class="card mapcard intro m-{metric}" class:hud={metric !== 'parts'}>
       <div class="mapgrid">
         <div class="mapmain">
           {#key metric}<UzMap {rows} {metric} {selected} onpick={pick} onarrive={(id) => (opened = id)} />{/key}
           {#if metric === 'open'}<p class="maplegend leadkey"><span class="ok">{t('В срок', 'Ochiq')}</span><span class="late">{t('Просрочено', 'Kechikkan')}</span></p>
-          {:else}<div class="maplegend"><span>{NOTES[metric]()}{#if metric === 'days'}<small class="trendkey"><b class="better">▼</b> {t('быстрее', 'tezlashyapti')} <b class="worse">▲</b> {t('медленнее', 'sekinlashyapti')} ({t(`чем ${PERIOD} дней назад`, `${PERIOD} kun oldingiga nisbatan`)})</small>{/if}</span>
+          {:else}<div class="maplegend"><span>{NOTES[metric]?.()}{#if metric === 'days'}<small class="trendkey"><b class="better">▼</b> {t('быстрее', 'tezlashyapti')} <b class="worse">▲</b> {t('медленнее', 'sekinlashyapti')} ({t(`чем ${PERIOD} дней назад`, `${PERIOD} kun oldingiga nisbatan`)})</small>{/if}</span>
             <span class="scale">{#if metric === 'days'}{#each bands as b, i (i)}<span><i class="sw q{i}"></i><small>{b}</small></span>{/each}{:else if max}{#each { length: STEPS } as _, i (i)}<span><i class="sw q{i}"></i><small>{edge(i)}–{edge(i + 1)}</small></span>{/each}{:else}<small>{t('везде 0', 'hammasi 0')}</small>{/if}</span></div>{/if}
         </div>
         {#if metric !== 'parts'}<aside class="maprank" aria-label={t('Рейтинг регионов', 'Hududlar reytingi')}>
           {#if metric === 'open'}{@const all = sumOpen([...rows, lost])}
-            <div class="leadsum"><h3><span>{brandName || t('Все бренды', 'Barcha brendlar')}</span><b>{t('Всего заявок', 'Jami arizalar')}: {fmt(all.open)}</b></h3>{@render bar(all)}{@render halves(all)}</div>
+            <div class="leadsum"><h3><span>{brandName || t('Все бренды', 'Barcha brendlar')}</span><b>{t('Всего заявок', 'Jami arizalar')}: {fmt(all.open)}</b></h3><Split s={all} /></div>
           {:else}<h3><span>{NAMES[metric]()}</span><small>{metric === 'etas' ? t(`всего ждут: ${pending.length}, сверху самые просроченные`, `jami ${pending.length} ta kutmoqda, eng kechikkani tepada`) : t('сверху самые высокие', 'eng yuqorisi tepada')}</small></h3>{/if}
           {#each ranking as s, i (s.id)}
             <button type="button" aria-current={s.id === selected ? 'true' : undefined} onclick={() => pick(s.id)}><i>{quiet(s) ? '·' : i + 1}</i>
-              <span>{place(s.name)}{#if metric === 'open'}{@render bar(s)}{@render halves(s)}{:else}{#if quiet(s)}&nbsp;<small>{t('мало заявок', 'kam ariza')}</small>{/if}{#if metric === 'etas' && s.etas}<small class="etarank" class:err={!!s.late}>{s.late ? t(`дольше ${LATE_HOURS} ч: ${s.late}`, `${s.late} tasi ${LATE_HOURS} soatdan oshgan`) : t('просроченных нет', 'kechikkani yo‘q')}</small>{/if}
+              <span>{place(s.name)}{#if metric === 'open'}<Split {s} />{:else}{#if quiet(s)}&nbsp;<small>{t('мало заявок', 'kam ariza')}</small>{/if}{#if metric === 'etas' && s.etas}<small class="etarank" class:err={!!s.late}>{s.late ? t(`дольше ${LATE_HOURS} ч: ${s.late}`, `${s.late} tasi ${LATE_HOURS} soatdan oshgan`) : t('просроченных нет', 'kechikkani yo‘q')}</small>{/if}
                 <svg class="meter" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="6" /><rect class="fill q{step(value(s, metric)!, max, metric)}" width={top ? Math.max(2, (100 * size(s)) / top) : 0} height="6" /></svg>{/if}</span>
               <b>{metric === 'open' ? fmt(s.open) : text(s, metric)}</b></button>
           {:else}<p class="muted">{t('Недостаточно данных для расчёта.', 'Hisoblash uchun ma’lumot yetarli emas.')}</p>{/each}
-          {#if metric === 'open' && lost.open}<div class="leadlost"><i></i><span>{t('Без региона', 'Hududsiz')}{@render bar(lost)}{@render halves(lost)}</span><b>{fmt(lost.open)}</b></div>{/if}
+          {#if metric === 'open' && lost.open}<div class="leadlost"><i></i><span>{t('Без региона', 'Hududsiz')}<Split s={lost} /></span><b>{fmt(lost.open)}</b></div>{/if}
         </aside>{/if}
       </div>
     </section>
     {#if role() !== 'brand' && role() !== 'manager'}<Find changed={load} />{/if}
     {#if lead}<MapLead {regions} {speed} {totals} {inbox} etas={metric === 'etas'} terms={data.terms} onregion={pick} ononly={(k) => { only = k; opened = 0; }} onlist={(ids) => (list = { regions: ids, late: true })} oncard={(r) => (card = r)} />{/if}
     <p class="muted small">{t('Состояние на', 'Holat sanasi')}: {dmy(data.day)}</p>
+    {/if}
   </div>
 {/if}
 
