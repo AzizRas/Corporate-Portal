@@ -47,11 +47,14 @@
 .az-desc { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 /* кнопки брендов: карта и статистика */
 .brandbar { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.brandbar button { display: flex; align-items: center; gap: var(--sp-2); height: 48px; padding: 0 var(--sp-3); background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-2); font: inherit; font-weight: 600; cursor: pointer; }
+.brandbar button { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 14px 0 7px; white-space: nowrap; background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-2); font: inherit; font-weight: 600; cursor: pointer; }
 .brandbar button:hover { border-color: var(--accent); }
 .brandbar button[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--surface-2); }
-.brandbar img { width: 68px; height: 34px; object-fit: contain; background: #fff; border-radius: var(--r-1); padding: 3px 5px; }
-.brandbar small { color: var(--text-muted); font-size: var(--fs-1); }
+.brandbar .bplate { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 8px; overflow: hidden; background: var(--surface-2); color: var(--accent); font-weight: 800; }
+.brandbar .bplate.bfit { width: 64px; grid-template: 100% / 100%; background: #fff; }
+.brandbar .bplate img { width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 4px 5px; object-fit: contain; }
+.brandbar .bname:first-child { padding-left: 7px; }
+.brandbar small { color: var(--text-muted); font-size: var(--fs-1); font-variant-numeric: tabular-nums; padding-left: 10px; border-left: 1px solid var(--border); }
 
 /* итоги дня, справочники, история */
 .az-num { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--text); cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; text-align: start; }
