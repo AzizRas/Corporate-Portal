@@ -63,6 +63,18 @@ test('неверные данные отклоняются, лишнее для 
   assert.equal(await holder(5), null);
 });
 
+test('архивный бренд остаётся в карточке сотрудника, и его номер сохраняется', async () => {
+  await pool.query("UPDATE arizalar.brands SET active=false WHERE name='7Tech'");
+  try {
+    const { brands } = (await call(admin, 'GET', '/api/admin/arizalar/options')).body;
+    const tech = brands.find((b: any) => b.name === '7Tech');
+    assert.ok(tech); assert.equal(brands.length, 8);
+    const lines = [{ brand_id: tech.id, ext: '101' }];
+    assert.equal((await put('oper', { role: 'operator', lines })).status, 200);
+    assert.deepEqual((await get('oper')).lines, lines);
+  } finally { await pool.query("UPDATE arizalar.brands SET active=true WHERE name='7Tech'"); }
+});
+
 test('меню и API: у регионального менеджера закрыты курсы, «Рост» и помощник; чаты, зарплата, библиотека открыты', async () => {
   const rm = await login('rm1');
   const { user } = (await call(rm, 'GET', '/api/me')).body;

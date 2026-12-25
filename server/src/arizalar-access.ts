@@ -46,7 +46,7 @@ export async function arizaAccessOf(userId: number): Promise<ArizaAccess> {
 export async function saveArizaAccess(c: PoolClient, userId: number, a: ArizaAccess, takeover = false): Promise<RegionHolder[]> {
   const found = (await c.query('SELECT id FROM arizalar.regions WHERE id=ANY($1::int[]) AND active ORDER BY id FOR UPDATE', [a.regions])).rowCount;
   const brandIds = [...a.brands, ...a.lines.map((l) => l.brand_id)];
-  const known = (await c.query('SELECT 1 FROM arizalar.brands WHERE id=ANY($1::int[]) AND active', [brandIds])).rowCount;
+  const known = (await c.query('SELECT 1 FROM arizalar.brands WHERE id=ANY($1::int[])', [brandIds])).rowCount;
   if (found !== a.regions.length || known !== brandIds.length) throw new ArizaError('invalid_arizalar', 400);
   const taken = (await c.query(
     `SELECT r.id,r.name,r.user_id,u.name AS user_name FROM arizalar.regions r JOIN users u ON u.id=r.user_id WHERE r.id=ANY($1::int[]) AND r.user_id<>$2 ORDER BY r.id`,

@@ -15,7 +15,8 @@ export async function arizalarAdminRoutes(app: FastifyInstance) {
 
   app.get('/api/admin/arizalar/options', adm, async () => ({
     regions: (await q(`SELECT r.id,r.name,r.user_id,u.name AS user_name FROM arizalar.regions r LEFT JOIN users u ON u.id=r.user_id WHERE r.active ORDER BY r.id`)).rows,
-    brands: (await q('SELECT id,name FROM arizalar.brands WHERE active ORDER BY id')).rows,
+    // и архивные: в карточке сотрудника видны все бренды, архив скрывает бренд только в самих заявках
+    brands: (await q('SELECT id,name FROM arizalar.brands ORDER BY id')).rows,
     managers: (await q(`SELECT u.id,u.name FROM arizalar.access a JOIN users u ON u.id=a.user_id WHERE a.role='manager' AND u.active ORDER BY u.name`)).rows,
   }));
 
