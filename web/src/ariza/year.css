@@ -1,0 +1,36 @@
+/* «Отчёт 2026» и карта руководителя: дополняет map.css */
+.filedrop span { display: grid; text-align: left; line-height: 1.25; } .filedrop small { font-weight: 400; color: var(--text-muted); font-size: var(--fs-1); } .filedrop.over { border-color: var(--accent); background: var(--surface-2); }
+.leadabout { display: flex; gap: var(--sp-3); align-items: flex-start; width: fit-content; margin-bottom: var(--sp-3); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--mline); border-radius: var(--r-2); background: var(--card); font-size: var(--fs-1); }
+.leadabout .days { flex: none; min-width: 44px; height: 44px; display: grid; place-items: center; border-radius: var(--r-2); background: #ff8673; color: #3d0800; font-size: 17px; } .leadabout p { margin: 2px 0 6px; } .leadabout .leadkey { font-size: var(--fs-1); }
+.leadmap { position: relative; } .leadback { position: absolute; z-index: 2; right: 0; bottom: 8px; }
+.rahbar { max-width: 1500px; margin: 0 auto; padding: max(var(--sp-4), env(safe-area-inset-top)) var(--sp-4) var(--sp-5); } .rahbar h1 { margin: 0; font-size: var(--fs-5); }
+
+.m-year, .yreport { --hue: light-dark(#0f7b6c, #3fd0b5); } .hud.m-year { --d0: #0f3330; --d1: #12514a; --d2: #187265; --d3: #24a18b; --d4: #5fe0c2; --comet: #8fe9ff; }
+.mapcard.m-year { position: relative; }
+.yrows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); } .yrows li { display: flex; gap: 10px; align-items: center; font-size: var(--fs-2); }
+.yrows em { font-style: normal; font-size: var(--fs-1); color: var(--text-muted); min-width: 18px; } .yrows span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.yrows b { font-variant-numeric: tabular-nums; text-align: right; } .yrows b small { display: inline-block; min-width: 36px; margin-left: 6px; font-weight: 400; }
+.yrows .meter { display: block; width: 100%; height: 5px; margin: 4px 0 0; border-radius: 5px; overflow: hidden; } .yrows .track { fill: var(--mline); } .yrows .fill { fill: var(--hue); }
+.yreport h2 { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--sp-2); margin: 0 0 var(--sp-3); }
+.yfacts { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2); } .yfacts div { background: var(--surface-2); border-radius: var(--r-2); padding: var(--sp-2) var(--sp-3); font-size: var(--fs-1); } .yfacts b { display: block; font-size: var(--fs-5); }
+.ygrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: var(--sp-5); margin-top: var(--sp-4); } .ygrid h3 { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-2); margin: 0 0 10px; } .ygrid .wide { grid-column: 1 / -1; min-width: 0; }
+.azs .flow .month { fill: var(--hue); }
+.yearcard { position: absolute; z-index: 2; left: clamp(16px, 3vw, 40px); top: 50%; translate: 0 -50%; width: 300px; padding: 20px 22px; border: 1px solid var(--mline); border-radius: var(--r-3); background: var(--card); box-shadow: 0 24px 60px #0004; animation: azm-card .45s ease backwards; }
+@keyframes azm-card { from { opacity: 0; translate: -40px -50%; } }
+.yearcard .place { display: inline-block; padding: 3px 10px; border-radius: 20px; background: var(--soft); font-size: var(--fs-1); font-weight: 800; } .yearcard .p1 { background: #ffd257; color: #0e1a30; } .yearcard .p2 { background: #dbe2ef; color: #0e1a30; } .yearcard .p3 { background: #f0ac74; color: #0e1a30; }
+.yearcard h3 { margin: 10px 0 0; font-size: 22px; color: var(--text); } .yearcard > b { display: block; font-size: 52px; line-height: 1.1; color: light-dark(#1f4fd1, #8fe3ff); font-variant-numeric: tabular-nums; } .yearcard p { margin: 14px 0 10px; font-size: var(--fs-1); color: var(--text-muted); }
+.yearcard dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--mline); font-size: var(--fs-1); } .yearcard dt { color: var(--text-muted); } .yearcard dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; }
+@media (max-width: 900px) { .yearcard { position: static; translate: none; width: auto; margin-top: var(--sp-3); animation: none; } }
+
+/* лучи к регионам (rays.ts) */
+#uzmap.relief.comets-on .area { fill: #5fe0c24d; animation: none; transition: none; } #uzmap.comets-on .lbl { animation: none; transition: none; } #uzmap.comets-on .fx { opacity: 0; }
+.comets { pointer-events: none; } .comets .trail { fill: none; stroke: #2f86df; stroke-width: 3px; stroke-linecap: round; } .comets .head { fill: #fff; stroke: #2f86df; stroke-width: 4px; } .comets .ripple { fill: none; stroke: #2f86df; stroke-width: 3px; }
+
+/* заставка с земным шаром (globe.ts) */
+body.globe-open { overflow: hidden; }
+.globe { position: fixed; inset: 0; z-index: 3000; } .globe-sky, .globe canvas { position: absolute; inset: 0; width: 100%; height: 100%; } .globe canvas { pointer-events: none; }
+.globe-sky { background: radial-gradient(ellipse at 50% 55%, #081430, #01030a 70%); animation: azm-fade .5s ease backwards; }
+.globe-total { position: absolute; left: 50%; bottom: 84px; translate: -50%; text-align: center; white-space: nowrap; color: #fff; opacity: 0; pointer-events: none; }
+.globe-total span { display: block; font-size: 12px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase; color: #8fd4ff; }
+.globe-total b { display: block; font-size: clamp(50px, 11vh, 108px); font-weight: 800; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: #dff4ff; text-shadow: 0 0 30px #3aa8ff; }
+.globe-skip { position: absolute; right: 20px; bottom: 20px; padding: 9px 16px; border: 1px solid #33415c; border-radius: 10px; background: #0c1220e6; color: #c3d0ea; font: inherit; font-weight: 600; cursor: pointer; } .globe-skip:hover, .globe-skip:focus-visible { color: #fff; border-color: #5cc8ff; }

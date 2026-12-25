@@ -82,7 +82,7 @@ test('расчёты: медиана закрытия, доля, рейтинг,
   const a = (id: number, request: string, promisedDate: string, open = true) => ({ id, request, promisedDate, open });
   assert.deepEqual(core.brokenRows([{ request: '3' }], [a(1, '1', '2026-01-01'), a(2, '1', '2026-02-01'), a(3, '2', '2026-01-01'), a(4, '3', '2026-01-01'), a(5, '4', '2026-01-01', false)], '2026-01-15').map((r: any) => r.id), [3], 'учитывается последний ответ, без нового запроса, заявка открыта');
   assert.ok((await import(new URL('../../web/src/ariza/uz-outline.ts', import.meta.url).href)).outline()[0].length > 1000);
-  assert.deepEqual(['admin', 'supervisor', 'manager', 'brand', 'operator', ''].map((r) => core.metricsFor(r).join()), ['days,open,p0,parts,etas', 'days,open,p0,etas', 'days,open,p0', 'open,p0,parts', 'open,etas', '']);
+  assert.deepEqual(['admin', 'supervisor', 'manager', 'brand', 'operator', ''].map((r) => core.metricsFor(r).join()), ['days,open,p0,parts,etas,year,leader', 'days,open,p0,etas', 'days,open,p0', 'open,p0,parts', 'open,etas', '']);
 });
 
 test('статистика: доступ как в дашборде (бренд-менеджеру закрыта) и период', async () => {
