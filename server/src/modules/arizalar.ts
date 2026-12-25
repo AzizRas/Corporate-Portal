@@ -7,7 +7,7 @@ import { audit } from '../auth.js';
 import { liveBus } from '../live.js';
 import { arizaPool, closeArizaPool } from '../arizalar/pool.js';
 import { UserError } from '../arizalar/errors.js';
-import { audit as arizaLog, dashboard, estimate, estimateByPhone, importFile, openRequests, stats, today } from '../arizalar/data.js';
+import { audit as arizaLog, checkDay, dashboard, estimate, estimateByPhone, importFile, openRequests, stats, today } from '../arizalar/data.js';
 import { announce, canImport, draftStatus, syncStatus } from '../arizalar/dcrm.js';
 import { fromSheet, listDrafts, saveDrafts } from '../arizalar/drafts.js';
 import { tx } from '../arizalar/db.js';
@@ -17,10 +17,15 @@ import { MAX_BYTES, MAX_PHOTOS, photos } from '../arizalar/photos.js';
 import { AKT_URL, ETA_URL, changed, chiefs, readOnly, tell } from '../arizalar/notices.js';
 import { phoneSearch } from '../arizalar/phone.js';
 import { checkLeader, importLeader, leaderData, leaderToken, renewLeaderLink } from '../arizalar/leader.js';
+import { addFeedback, feedbackStats } from '../arizalar/feedback.js';
+import { listOperators, operatorStats, ownBrands, saveOperator } from '../arizalar/pbx.js';
+import { accounts, callsChanged, pbxErrors } from '../arizalar/pbx-job.js';
 import { clearYearly, importYearly, yearlyData } from '../arizalar/yearly.js';
 
 type Who = { id: number; login: string; name: string; role: ArizaRole };
 const who = (req: FastifyRequest): Who => ({ id: req.user!.id, login: `#${req.user!.id}`, name: req.user!.name, role: req.user!.arizalar_role as ArizaRole });
+/** Бренды в соревновании «Отзывы клиентов»; команды — в web/src/ariza/rating-core.ts. */
+const TEAM_BRANDS: Record<string, string> = { ZIFFLER: 'Ziffler', '7TECH': '7Tech', IMMER: 'Immer', RULLS: 'Rulls' };
 const CHIEF: ArizaRole[] = ['admin', 'senior', 'supervisor'];
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const PART_RU: Record<string, string> = { asked: 'Запрошена', notfound: 'Не найдена', ordered: 'Заказана', arrived: 'Пришла', given: 'Передана мастеру', cancelled: 'Отмена' };
@@ -74,6 +79,74 @@ export async function arizalarRoutes(app: FastifyInstance) {
   }));
   // бренд-менеджеру страница не положена, как и в дашборде: загрузки и сроки в ней общие по всем брендам
   app.get('/api/ariza/stats', allow(...ETA), h(async (req) => stats(pool, today(), [30, 90, 0].find((d) => String(d) === (req.query as any).days) ?? 30)));
+  /* ---------- рейтинг: менеджеры, операторы, отзывы клиентов. Кто что видит — как в дашборде ---------- */
+  // места сегодня и накануне: стрелки сравнивают эти два дня
+  app.get('/api/ariza/rating', allow(...CHIEF, 'manager'), h(async () => {
+    const now = await stats(pool, today(), 0) as any, before = now.day && new Date(Date.parse(`${now.day}T00:00:00Z`) - 864e5).toISOString().slice(0, 10);
+    const slim = ({ day, regions, current, trend, speed }: any) => ({ day, regions, current, trend, speed });
+    return { now: slim(now), past: slim(before ? await stats(pool, before, 0) : now), speed: (await etaSpeed(pool)).rows };
+  }));
+
+  const teams = async (): Promise<{ brand: string; name: string }[]> => {
+    const names = new Map(accounts().map((b) => [b.brand, b.name])), { rows } = await pool.query('SELECT brand FROM operators UNION SELECT brand FROM pbx_sync');
+    return [...new Set([...names.keys(), ...rows.map((r) => r.brand as string)])].map((brand) => ({ brand, name: names.get(brand) ?? brand })).sort((a, b) => a.name.localeCompare(b.name));
+  };
+  app.get('/api/ariza/operators/stats', allow(...CHIEF, 'operator'), h(async (req) => {
+    const { from, to } = req.query as any, ok = (v: unknown) => typeof v === 'string' && /^\d{9,10}$/.test(v);
+    if (!ok(from) || !ok(to) || Number(to) < Number(from) || to - from > 400 * 86400) throw new UserError('Davr noto‘g‘ri', 'Неверный период');
+    const u = who(req), own: string[] | null = u.role === 'operator' ? await ownBrands(pool, u.id) : null, all = await teams();
+    const data = await operatorStats(pool, { from: Number(from), to: Number(to), brands: own as any, userId: u.id });
+    // ошибки АТС оператору не показываются
+    return { teams: own ? all.filter((x) => own.includes(x.brand)) : all, ...data, errors: own ? {} : await pbxErrors() };
+  }));
+  app.get('/api/ariza/operators', allow('admin'), h(async () => ({ ...await listOperators(pool), teams: await teams() })));
+  const putOperator = (id: (req: FastifyRequest) => number | null) => h(async (req) => {
+    const b = (req.body ?? {}) as any, bad = () => new UserError('Ma’lumot noto‘g‘ri', 'Неверные данные');
+    const text = (v: unknown, re: RegExp) => { if (typeof v !== 'string' || !re.test(v)) throw bad(); return v; };
+    const date = (v: unknown) => (v == null || v === '' ? '' : checkDay(String(v)) as string);
+    if (b.userId != null && !(Number.isInteger(b.userId) && b.userId > 0 && b.userId <= 2147483647)) throw bad();
+    const row = { brand: text(b.brand, /^[A-Z0-9]{1,40}$/), ext: text(b.ext, /^\d{1,5}$/), name: str(b.name, 80), userId: b.userId ?? null, since: date(b.since), till: date(b.till) };
+    await saveOperator(pool, id(req), row);
+    await arizaLog(pool, who(req).login, 'Reyting', `Operator: ${row.brand} ${row.ext} — ${row.name}${row.till ? ` (${row.till} gacha)` : ''}`);
+    callsChanged();
+    return { ok: true };
+  });
+  app.post('/api/ariza/operators', write('admin'), putOperator(() => null));
+  app.put('/api/ariza/operators/:id', write('admin'), putOperator(intId));
+  app.delete('/api/ariza/operators/:id', write('admin'), h(async (req) => {
+    const r = (await pool.query('DELETE FROM operators WHERE id=$1 RETURNING brand,ext,name', [intId(req)])).rows[0];
+    if (!r) throw new UserError('Operator topilmadi', 'Оператор не найден');
+    await arizaLog(pool, who(req).login, 'Reyting', `Operator o‘chirildi: ${r.brand} ${r.ext} — ${r.name}`);
+    callsChanged();
+    return { ok: true };
+  }));
+
+  app.get('/api/ariza/feedback', allow(...ETA), h(async (req) => {
+    const { period = 'month', brand = '' } = req.query as any;
+    if (typeof brand !== 'string' || !/^[A-Z0-9]{0,40}$/.test(brand)) throw new UserError('Brend noto‘g‘ri', 'Неверный бренд');
+    const d = await feedbackStats(pool, { period: String(period), brand });
+    const list = Object.entries(TEAM_BRANDS).map(([id, name]) => ({ brand: id, name, points: 0, thanks: 0, advice: 0, ...d.totals.find((x: any) => x.brand === id) }))
+      .sort((a, b) => b.points - a.points || b.advice - a.advice || a.name.localeCompare(b.name));
+    return { teams: list, rows: d.rows, months: d.months, today: today() };
+  }));
+  app.post('/api/ariza/feedback', write('admin'), h(async (req) => {
+    const b = (req.body ?? {}) as any;
+    if (typeof b.brand !== 'string' || !Object.hasOwn(TEAM_BRANDS, b.brand) || ![1, 2].includes(b.points)) throw new UserError('Ma’lumot noto‘g‘ri', 'Неверные данные');
+    await tx(pool, async (c: any) => {
+      const saved = await addFeedback(c, { brand: b.brand, points: b.points, day: b.day == null || b.day === '' ? undefined : checkDay(String(b.day)), note: str(b.note, 500) });
+      await arizaLog(c, who(req).login, 'Reyting', `Mijoz fikri balli kiritildi: ${b.brand}, ${b.points} ball, ${saved.day}${saved.text ? `, ${saved.text}` : ''}`);
+    });
+    return { ok: true };
+  }));
+  app.delete('/api/ariza/feedback/:id', write('admin'), h(async (req) => {
+    await tx(pool, async (c: any) => {
+      const r = (await c.query('UPDATE feedback SET removed=true WHERE id=$1 AND NOT removed RETURNING brand,points,body', [intId(req)])).rows[0];
+      if (!r) throw new UserError('Topilmadi', 'Не найдено');
+      await arizaLog(c, who(req).login, 'Reyting', `Mijoz fikri balli o‘chirildi: ${r.brand}, ${r.points} ball${r.body ? `, ${r.body}` : ''}`);
+    });
+    return { ok: true };
+  }));
+
   app.get('/api/ariza/parts/summary', allow('admin', 'senior', 'brand'), h(async (req) => {
     const own: number[] | null = await brandsOf(pool, who(req)), { rows } = await partsSummary(pool);
     return { rows: own ? rows.filter((r: any) => own.includes(r.brand_id)) : rows };

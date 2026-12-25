@@ -23,6 +23,7 @@ import { recomputeHireDue } from './hire-flow.js';
 import { hireSlaDigest } from './modules/hire-workflow.js';
 import { remind as arizaReminders } from './arizalar/notices.js';
 import { dcrmJob } from './arizalar/dcrm.js';
+import { pbxJob } from './arizalar/pbx-job.js';
 
 async function main() {
   if (config.isProd && !(process.env.DATABASE_URL || process.env.POSTGRES_URL)) {
@@ -54,6 +55,9 @@ async function main() {
   // заявки из DCRM: начинаются только после последней копии дашборда
   const dcrm = dcrmJob();
   if (dcrm) every('ariza_dcrm', dcrm.every, dcrm.run, 12_000);
+  // звонки операторов (OnlinePBX) — тоже после последней копии
+  const pbx = pbxJob();
+  if (pbx) every('ariza_pbx', pbx.every, pbx.run, 18_000);
   every('hire_trash', 3600_000, () => purgeApplicantTrash().then(log('удалено из корзины кандидатов')), 40_000);
   // утром: HR — просроченные шаги подбора, руководителю — ждущие решения, администратору — ждущие оформления
   every('hire_sla', 900_000, () => hireSlaDigest().then(log('напоминаний о сроках подбора')), 35_000);

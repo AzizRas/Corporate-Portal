@@ -1,5 +1,5 @@
 <script lang="ts">
-  // «Заявки клиентов»: открытые заявки, АКТ запчастей, запросы срока, карта, статистика и запросы в работе. Права и подсчёт — на сервере (server/src/modules/arizalar.ts).
+  // «Заявки клиентов»: открытые заявки, АКТ запчастей, запросы срока, карта, статистика, рейтинг и запросы в работе. Права и подсчёт — на сервере (server/src/modules/arizalar.ts).
   import './ariza.css';
   import ErrorState from '../components/ErrorState.svelte';
   import EmptyState from '../components/EmptyState.svelte';
@@ -15,6 +15,7 @@
   let { page }: { page: string } = $props();
   const mapLoader = () => import('./Map.svelte');   // контуры областей тяжёлые: только тем, кто открыл карту
   const statsLoader = () => import('./Stats.svelte');
+  const ratingLoader = () => import('./Rating.svelte');
   let error: unknown = $state(null);
   const load = () => { error = null; loadState().catch((e) => (error = e)); };
   load();
@@ -34,5 +35,5 @@
   {#if page !== 'drafts' && !st.cur.readOnly && st.cur.sync?.on && st.cur.sync.error}
     <div class="alert mb-4" role="alert">{t(`Заявки не обновляются. ${st.cur.sync.error.ru}`, `Arizalar yangilanmayapti. ${st.cur.sync.error.uz}`)}</div>
   {/if}
-  {#if page === 'akt'}<Akt />{:else if page === 'eta'}<Eta />{:else if page === 'drafts'}<Drafts />{:else if page === 'map'}<Lazy load={mapLoader} />{:else if page === 'stats'}<Lazy load={statsLoader} />{:else}<List />{/if}
+  {#if page === 'akt'}<Akt />{:else if page === 'eta'}<Eta />{:else if page === 'drafts'}<Drafts />{:else if page === 'map'}<Lazy load={mapLoader} />{:else if page === 'stats'}<Lazy load={statsLoader} />{:else if page === 'rating'}<Lazy load={ratingLoader} />{:else}<List />{/if}
 {/if}
