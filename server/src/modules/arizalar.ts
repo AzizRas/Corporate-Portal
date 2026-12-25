@@ -7,12 +7,12 @@ import { audit } from '../auth.js';
 import { liveBus } from '../live.js';
 import { arizaPool, closeArizaPool } from '../arizalar/pool.js';
 import { UserError } from '../arizalar/errors.js';
-import { audit as arizaLog, estimate, estimateByPhone, importFile, openRequests, today } from '../arizalar/data.js';
+import { audit as arizaLog, dashboard, estimate, estimateByPhone, importFile, openRequests, stats, today } from '../arizalar/data.js';
 import { announce, canImport, draftStatus, syncStatus } from '../arizalar/dcrm.js';
 import { fromSheet, listDrafts, saveDrafts } from '../arizalar/drafts.js';
 import { tx } from '../arizalar/db.js';
-import { AKT_STATUS, PART_STATUS, addPhoto, aktNews, aktSeen, brandsOf, listParts, ownRegions, partNames, removePhoto, report, saveParts, setAktStatus, setPartStatus } from '../arizalar/parts.js';
-import { answerEta, commentEta, etaLists, getEta, isOverdue, latest, pendingCount, remindEta, requestEta, seeEta, skipEta } from '../arizalar/eta.js';
+import { AKT_STATUS, PART_STATUS, addPhoto, aktNews, aktSeen, brandsOf, listParts, ownRegions, partNames, partsSummary, removePhoto, report, saveParts, setAktStatus, setPartStatus } from '../arizalar/parts.js';
+import { answerEta, commentEta, etaLists, etaSpeed, getEta, isOverdue, latest, pendingCount, remindEta, requestEta, seeEta, skipEta } from '../arizalar/eta.js';
 import { MAX_BYTES, MAX_PHOTOS, photos } from '../arizalar/photos.js';
 import { AKT_URL, ETA_URL, changed, chiefs, readOnly, tell } from '../arizalar/notices.js';
 import { phoneSearch } from '../arizalar/phone.js';
@@ -61,6 +61,24 @@ export async function arizalarRoutes(app: FastifyInstance) {
   app.get('/api/ariza/count', allow(...ETA), h(async (req) => {
     const u = who(req), eta = await pendingCount(pool, await scope(req));
     return { eta: Math.max(eta.reply, eta.fresh), akt: u.role === 'manager' ? (await aktNews(pool, u)).count : 0 };
+  }));
+
+  /* ---------- карта: цифры по регионам; фильтр по бренду и рейтинг считает браузер, как в дашборде ---------- */
+  app.get('/api/ariza/map', allow(...ETA, 'brand'), h(async (req) => {
+    const [s, d, own] = await Promise.all([stats(pool, today(), 0), dashboard(pool, today()), brandsOf(pool, who(req))]) as [any, any, number[] | null];
+    const mine = (r: any) => !own || own.includes(r.brand_id);
+    // бренд-менеджеру не уходят чужие бренды и сроки, посчитанные по всем брендам
+    return { day: s.day, today: s.today, regions: s.regions, brands: s.brands.filter((b: any) => !own || own.includes(b.id)), current: s.current.filter(mine), trend: s.trend.filter(mine), speed: s.speed.filter(mine), terms: own ? [] : s.terms, cells: d.cells.filter(mine) };
+  }));
+  app.get('/api/ariza/parts/summary', allow('admin', 'senior', 'brand'), h(async (req) => {
+    const own: number[] | null = await brandsOf(pool, who(req)), { rows } = await partsSummary(pool);
+    return { rows: own ? rows.filter((r: any) => own.includes(r.brand_id)) : rows };
+  }));
+  app.get('/api/ariza/eta/speed', allow(...ETA), h(async () => etaSpeed(pool)));
+  app.get('/api/ariza/brands/:id/logo', allow(...ETA, 'brand'), h(async (req, reply) => {
+    const logo: Buffer | undefined = (await pool.query('SELECT logo FROM brands WHERE id=$1', [intId(req)])).rows[0]?.logo;
+    if (!logo) return reply.code(404).send({ error: 'not_found' });
+    return reply.type('image/png').header('cache-control', 'private, max-age=31536000, immutable').send(logo);
   }));
 
   /* ---------- загрузка: DCRM сам, файл — вручную ---------- */

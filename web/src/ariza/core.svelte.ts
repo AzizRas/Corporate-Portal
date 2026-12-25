@@ -18,6 +18,9 @@ export const errText = (e: unknown): string => (e instanceof ApiError
 export const dmy = (d: string) => d.split('-').reverse().join('.');
 export const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 export const regionName = (r: { region_id?: number; regionId?: number | null; region: string }) => ((r.region_id ?? r.regionId) ? r.region : t('Без региона', 'Hududsiz'));
+const PLACES: Record<string, string> = { 'Toshkent viloyati': 'Ташкентская область', 'Toshkent vil.': 'Ташкентская обл.', 'Toshkent shahri': 'город Ташкент', 'Toshkent sh.': 'г. Ташкент', Namangan: 'Наманган', Andijon: 'Андижан', 'Farg‘ona': 'Фергана', Samarqand: 'Самарканд', Buxoro: 'Бухара', Navoiy: 'Навои', Xorazm: 'Хорезм', 'Qoraqalpog‘iston': 'Каракалпакстан', Qashqadaryo: 'Кашкадарья', Surxondaryo: 'Сурхандарья', Jizzax: 'Джизак', Sirdaryo: 'Сырдарья', 'QOZOG‘ISTON': 'КАЗАХСТАН', 'QIRG‘IZISTON': 'КЫРГЫЗСТАН', TOJIKISTON: 'ТАДЖИКИСТАН', TURKMANISTON: 'ТУРКМЕНИСТАН', 'AFG‘ONISTON': 'АФГАНИСТАН', 'Orol dengizi': 'Аральское море' };
+/** Название места на карте: в базе узбекское, в русском интерфейсе — русское. */
+export const place = (name: string) => (app.lang === 'uz' ? name : PLACES[name] ?? name);
 /** Сколько ждут ответа. */
 export const waited = (iso: string) => { const h = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 36e5)); return h < 1 ? t('меньше часа', '1 soatdan kam') : h < 48 ? `${h} ${t('ч', 'soat')}` : `${Math.round(h / 24)} ${t('дн.', 'kun')}`; };
 /** Строка заявки → карточка переписки о сроке (EtaCard). */

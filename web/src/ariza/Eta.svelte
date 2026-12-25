@@ -1,5 +1,6 @@
 <script lang="ts">
   // Запросы срока: оператор спрашивает, менеджер региона отвечает датой. Списки приходят одним запросом и обновляются по событиям.
+  import { untrack } from 'svelte';
   import { api } from '../lib/api';
   import { useLive } from '../lib/live.svelte';
   import { refreshAriza } from '../lib/notify.svelte';
@@ -9,17 +10,21 @@
   import EtaCard from './EtaCard.svelte';
   import Copy from './Copy.svelte';
   import Find from './Find.svelte';
-  import { isManager, regionName, t } from './core.svelte';
+  import { onlyRows, type Only } from './map-core';
+  import { isManager, regionName, st, t } from './core.svelte';
 
+  /** Открыто из карты: запросы одного региона (0 — все) и бренда, only — по числу контроля. */
+  let { preset }: { preset?: { region: number; brand: number; only: Only | null } } = $props();
+  let only = $state(untrack(() => preset?.only ?? null));
   let data: Record<string, any[]> | null = $state(null), error: unknown = $state(null), tab = $state(''), q = $state(''), region = $state(''), filial = $state(''), brand = $state(''), status = $state(''), urgent = $state(false), sort = $state('cat'), shown = $state(30);
-  const load = () => api.get('/api/ariza/eta').then((r) => { data = r; tab ||= TABS.slice(0, 3).find(([k]) => rowsOf(k).length)?.[0] ?? 'done'; error = null; }).catch((e) => { if (!data) error = e; });
+  const load = () => api.get('/api/ariza/eta').then((r) => { data = preset ? Object.fromEntries(Object.entries(r as Record<string, any[]>).map(([k, v]) => [k, v.filter((x) => (!preset.region || x.regionId === preset.region) && (!preset.brand || x.brandId === preset.brand))])) : r; tab ||= TABS.slice(0, 3).find(([k]) => rowsOf(k).length)?.[0] ?? 'done'; error = null; }).catch((e) => { if (!data) error = e; });
   load();
   useLive('ariza', (ev) => { if (ev.type !== 'akt') void load(); });
   const changed = () => { void load(); void refreshAriza(); };
   // вкладки — по тому, чей сейчас ход (turn считает сервер). При открытии — первая непустая, дальше сама не переключается
   const TABS = $derived([['reply', t('Ждут вашего ответа', 'Sizdan javob')], ['new', t('Новые ответы', 'Yangi javoblar')], ['wait', t('Ждём менеджера', 'Menejerdan kutilmoqda')], ['done', t('Отвечено', 'Javob berilgan')], ['closed', t('Заявка закрыта', 'Yopilgan arizalar')]].filter(([k]) => k !== 'wait' || !isManager()));
   const rowsOf = (k: string): any[] => (!data ? [] : k === 'new' ? data.fresh : k === 'closed' ? data.closed : [...data.pending, ...data.answered].filter((r) => r.turn === k));
-  const all = $derived(rowsOf(tab));
+  const all = $derived(only && data ? onlyRows(only, data.pending, data.answered, st.cur!.today) : rowsOf(tab));
   const values = (key: string) => { const m = new Map<string, number>(); for (const r of all) m.set(r[key], (m.get(r[key]) ?? 0) + 1); return [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])); };
   const active = $derived(!!(q || region || filial || brand || status || urgent));
   const clear = () => { q = region = filial = brand = status = ''; urgent = false; };
@@ -27,11 +32,11 @@
   const list = $derived(all.filter((r) => (!filial || r.filial === filial) && (!brand || r.brand === brand) && (!status || r.requestStatus === status) && (!urgent || r.category === 'urgent') && (!region || String(r.regionId ?? 0) === region) && (!q.trim() || [r.request, r.model, r.product, r.description, r.filial].some((x) => String(x ?? '').toLowerCase().includes(q.trim().toLowerCase())))).sort((a, b) => (sort === 'wait' ? Date.parse(a.requestedAt) - Date.parse(b.requestedAt) : sort === 'age' ? b.age - a.age : 0)))
 </script>
 
-{#if !isManager()}<Find {changed} />{/if}
+{#if !isManager() && !preset}<Find {changed} />{/if}
 {#if error}<ErrorState {error} retry={load} />
 {:else if !data}<Skeleton card rows={6} />
 {:else}
-  <div class="tabs">{#each TABS as [k, n] (k)}<button class:on={tab === k} onclick={() => { tab = k; shown = 30; }}>{n}{#if rowsOf(k).length}{' · '}{rowsOf(k).length}{/if}</button>{/each}</div>
+  <div class="tabs">{#each TABS as [k, n] (k)}<button class:on={!only && tab === k} onclick={() => { only = null; tab = k; shown = 30; }}>{n}{#if rowsOf(k).length}{' · '}{rowsOf(k).length}{/if}</button>{/each}</div>
   {#if all.length || active}<div class="az-bar mb-4"><input type="search" bind:value={q} placeholder={t('Заявка, модель, описание', 'Ariza, model yoki tavsif')} aria-label={t('Поиск', 'Qidiruv')} />
     {#if regions.length > 1}<select bind:value={region} aria-label={t('Регион', 'Hudud')}><option value="">{t('Все регионы', 'Barcha hududlar')}</option>{#each regions as [id, n] (id)}<option value={id}>{n}</option>{/each}</select>{/if}
     <select bind:value={filial} aria-label={t('Филиал', 'Filial')}><option value="">{t('Все филиалы', 'Barcha filiallar')}</option>{#each values('filial') as [v, n] (v)}<option value={v}>{v} ({n})</option>{/each}</select>

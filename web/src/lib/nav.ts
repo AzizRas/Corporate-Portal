@@ -24,6 +24,7 @@ export const ITEMS: NavItemDef[] = [
   { id: 'z_list', hub: 'ariza', href: '/ariza/list', icon: 'file', label: () => wt('i2_z_list'), visible: vis('z_list') },
   { id: 'z_akt', hub: 'ariza', href: '/ariza/akt', icon: 'tool', label: () => wt('i2_z_akt'), visible: vis('z_akt'), badge: () => notif.ariza.akt },
   { id: 'z_eta', hub: 'ariza', href: '/ariza/eta', icon: 'schedule', label: () => wt('i2_z_eta'), visible: vis('z_eta'), badge: () => notif.ariza.eta },
+  { id: 'z_map', hub: 'ariza', href: '/ariza/map', icon: 'compass', label: () => wt('i2_z_map'), visible: vis('z_map') },
   { id: 'z_drafts', hub: 'ariza', href: '/ariza/drafts', icon: 'inbox', label: () => wt('i2_z_drafts'), visible: vis('z_drafts') },
   { id: 'z_import', hub: 'ariza', href: '/ariza/import', icon: 'arrow-down', label: () => wt('i2_z_import'), visible: vis('z_import') },
   // Моя команда

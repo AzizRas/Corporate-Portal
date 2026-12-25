@@ -1,0 +1,115 @@
+/* Карта заявок. Сама карта выглядит как в дашборде (свои цвета показателей), всё вокруг — токены Qadam */
+.azm { --mline: var(--border); --soft: var(--surface-2); --glow: light-dark(#2450c8, #8fe9ff); --lateink: light-dark(#a61700, #ff8673); --okink: light-dark(#007b25, #64de89); }
+.azm .n { text-align: right; font-variant-numeric: tabular-nums; }
+.azm .worse, .azm .err { color: var(--danger); } .azm .better { color: var(--success); }
+.azm h3 { margin: 0; } .azm > .tabs { margin: 0; } .azm > .card { margin-bottom: 0; }
+.azm small { color: var(--text-muted); font-size: var(--fs-1); }
+.azm .brandbar { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.azm .brandbar button { display: flex; align-items: center; gap: var(--sp-2); height: 48px; padding: 0 var(--sp-3); background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-2); font: inherit; font-weight: 600; cursor: pointer; }
+.azm .brandbar button:hover { border-color: var(--accent); }
+.azm .brandbar button[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--surface-2); }
+.azm .brandbar img { width: 68px; height: 34px; object-fit: contain; background: #fff; border-radius: var(--r-1); padding: 3px 5px; }
+
+.m-days, .m-open { --hue: light-dark(#2a63d6, #5f93ff); } .m-parts { --hue: light-dark(#2a63d6, #5f93ff); } .m-p0 { --hue: light-dark(#7a3fd1, #a273ee); } .m-etas { --hue: light-dark(#d98a00, #f0b24a); }
+.mapcard { --q0: color-mix(in srgb, var(--hue) 18%, var(--card)); --q1: color-mix(in srgb, var(--hue) 36%, var(--card)); --q2: color-mix(in srgb, var(--hue) 56%, var(--card)); --q3: color-mix(in srgb, var(--hue) 78%, var(--card)); --q4: var(--hue); --comet: #8fe9ff; }
+.mapcard.hud { --card: light-dark(#fff, #0b1526); --mline: light-dark(#e4e8f0, #1d2b45); --soft: light-dark(#eef2fd, #1c2742); background: radial-gradient(circle at 40% 40%, light-dark(#e9f0ff, #122646), light-dark(#fff, #07101f) 72%); }
+.hud.m-days { --d0: #12365c; --d1: #14577f; --d2: #1a7fa0; --d3: #2bb0b8; --d4: #63e6d0; --comet: var(--d4); }
+.hud.m-p0 { --d0: #2a2150; --d1: #40307e; --d2: #5b3fb0; --d3: #7d55de; --d4: #b58cff; --comet: var(--d4); }
+.hud.m-etas { --d0: #3b2a14; --d1: #69481a; --d2: #a2681f; --d3: #d98f2e; --d4: #ffc266; --comet: var(--d4); }
+.hud:not(.m-open) { --q0: light-dark(color-mix(in srgb, var(--hue) 18%, #fff), var(--d0)); --q1: light-dark(color-mix(in srgb, var(--hue) 36%, #fff), var(--d1)); --q2: light-dark(color-mix(in srgb, var(--hue) 56%, #fff), var(--d2)); --q3: light-dark(color-mix(in srgb, var(--hue) 78%, #fff), var(--d3)); --q4: light-dark(var(--hue), var(--d4)); }
+
+#uzmap { display: block; width: 100%; height: auto; max-height: calc(100vh - 90px); --z: 1; }
+#uzmap .area { stroke: var(--card); stroke-width: 1.5px; vector-effect: non-scaling-stroke; transition: fill .6s, opacity .8s, filter .25s; }
+#uzmap .q0 { fill: var(--q0); } #uzmap .q1 { fill: var(--q1); } #uzmap .q2 { fill: var(--q2); } #uzmap .q3 { fill: var(--q3); } #uzmap .q4 { fill: var(--q4); } #uzmap .none { fill: var(--mline); }
+#uzmap .area[data-region] { cursor: pointer; }
+#uzmap .area[data-region]:hover { filter: brightness(1.2) drop-shadow(0 0 calc(9px * var(--z)) var(--glow)); }
+#uzmap .area.on, #uzmap .area:focus-visible { stroke: var(--glow); stroke-width: 3px; outline: none; filter: drop-shadow(0 0 calc(8px * var(--z)) var(--glow)); }
+#uzmap.zoomed .area:not(.on) { opacity: .28; } #uzmap.zoomed .inset { display: none; }
+#uzmap .lbl { font-size: calc(14px * var(--z)); font-weight: 600; fill: var(--text); stroke: var(--card); stroke-width: calc(4px * var(--z)); paint-order: stroke; stroke-linejoin: round; pointer-events: none; }
+#uzmap .lbl .v { font-size: calc(19px * var(--z)); font-weight: 800; } #uzmap .lbl .more { display: none; font-size: calc(13px * var(--z)); }
+#uzmap .lbl .worse { fill: light-dark(#c62832, #ff7b7b); } #uzmap .lbl .better { fill: light-dark(#1f7a35, #6fe08a); }
+#uzmap .lbl.on .more { display: inline; } #uzmap.zoomed .lbl:not(.on) { opacity: .5; }
+#uzmap .inset line { stroke: var(--text-muted); stroke-width: 1px; } #uzmap .inset circle { fill: var(--card); stroke: var(--mline); stroke-width: 1.5px; }
+#uzmap .draw { fill: none; stroke: var(--glow); stroke-width: calc(1px * var(--z)); opacity: .45; pointer-events: none; transition: opacity .8s; } #uzmap.zoomed .draw { opacity: .12; }
+#uzmap .fx { pointer-events: none; transition: opacity .6s; } #uzmap.zoomed .fx { opacity: 0; }
+#uzmap .fx .dot { r: 4px; fill: var(--danger); }
+#uzmap .fx .ring { r: 9px; fill: none; stroke: var(--danger); stroke-width: 2px; transform-box: fill-box; transform-origin: center; animation: azm-ring 2s ease-out infinite; }
+#uzmap .rimring { fill: none; stroke: none; pointer-events: none; }
+#uzmap .rimdots { pointer-events: none; transition: opacity .6s; } #uzmap.zoomed .rimdots { opacity: .25; }
+#uzmap:not(.relief) .rimdots { filter: drop-shadow(0 0 2px light-dark(#0f172a99, transparent)); }
+#uzmap .tail { fill: none; stroke: var(--comet); stroke-linecap: round; stroke-linejoin: round; }
+#uzmap .t0 { stroke-width: calc(1.2px * var(--z)); opacity: .2; } #uzmap .t1 { stroke-width: calc(2px * var(--z)); opacity: .35; } #uzmap .t2 { stroke-width: calc(2.9px * var(--z)); opacity: .55; } #uzmap .t3 { stroke-width: calc(3.8px * var(--z)); opacity: .9; }
+#uzmap .rimdots circle { r: calc(3.2px * var(--z)); fill: #fff; stroke: var(--comet); stroke-width: calc(1.6px * var(--z)); filter: drop-shadow(0 0 calc(5px * var(--z)) var(--comet)); }
+
+/* рельеф: страна тёмная и чёткая, соседи бледные; показатель — в числах, а не в цвете области */
+.mapframe { overflow: hidden; border-radius: var(--r-2); } .mapframe #uzmap { overflow: visible; }
+#uzmap .geo { pointer-events: none; } #uzmap .paper { fill: #fff; }
+#uzmap .land { opacity: .58; filter: brightness(1.08) saturate(.55); }
+#uzmap .shade { fill: #000; fill-opacity: .34; }
+#uzmap .borders path { fill: none; stroke: #47556999; stroke-width: 1px; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+#uzmap .countries text { font-size: calc(14px * var(--z)); font-weight: 600; letter-spacing: .28em; fill: #334155; stroke: #ffffffd0; stroke-width: calc(3px * var(--z)); paint-order: stroke; }
+#uzmap .countries .sea { font-size: calc(12px * var(--z)); font-weight: 500; font-style: italic; letter-spacing: .04em; }
+#uzmap .lift { fill: #07101f; filter: drop-shadow(0 8px 16px #0f172a99); }
+#uzmap .edge { fill: none; stroke: #fff; stroke-width: 5px; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+#uzmap.relief .area { fill: transparent; stroke: #ffffffa6; stroke-width: 1.2px; }
+#uzmap.relief .area[data-region]:hover { fill: #ffffff29; }
+#uzmap.relief.zoomed .area:not(.on) { opacity: 1; fill: #07101f33; }
+#uzmap.relief .area.on, #uzmap.relief .area:focus-visible { stroke: #8fe9ff; stroke-width: 3px; }
+#uzmap.relief .lbl { fill: #fff; stroke: #07101fd9; } #uzmap.relief .inset .lbl { fill: #101828; stroke: #fff; }
+#uzmap.relief .inset circle { fill: #fff; stroke: #cbd5e1; } #uzmap.relief .inset line { stroke: #475569; }
+#uzmap.relief .lbl .v { font-size: calc(21px * var(--z)); } #uzmap.relief .lbl .bar { font-weight: 400; opacity: .7; }
+#uzmap.relief .lbl .ok { fill: #64de89; } #uzmap.relief .lbl .late { fill: #ff8673; } #uzmap.relief .inset .ok { fill: #007b25; } #uzmap.relief .inset .late { fill: #a61700; }
+#uzmap.relief .fx .dot { fill: #ff8673; } #uzmap.relief .fx .ring { stroke: #ff8673; }
+
+/* появление */
+.intro #uzmap .area { animation: azm-fade .7s ease backwards; }
+.intro #uzmap .draw { stroke-dasharray: 1; animation: azm-trace 1.8s ease backwards; }
+.intro #uzmap .fx, .intro #uzmap .lbl { animation: azm-fade .8s .5s backwards; }
+@keyframes azm-ring { from { opacity: .9; transform: scale(.4); } to { opacity: 0; transform: scale(2.6); } }
+@keyframes azm-trace { from { stroke-dashoffset: 1; } }
+@keyframes azm-fade { from { opacity: 0; } }
+
+.mapgrid { display: flex; flex-wrap: wrap; gap: var(--sp-4); align-items: flex-start; }
+.mapmain { flex: 999 1 640px; min-width: 0; }
+.maprank { flex: 1 1 290px; display: grid; gap: 2px; align-content: start; }
+.maprank h3 { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-2); margin: 0 0 6px; font-size: var(--fs-2); } .maprank h3 small { font-weight: 400; text-align: right; }
+.maprank button, .leadlost { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: var(--sp-2); align-items: center; padding: 6px 10px; border: 1px solid transparent; border-radius: var(--r-2); background: none; color: inherit; font: inherit; text-align: left; }
+.maprank button { cursor: pointer; } .maprank button:hover { background: var(--soft); } .maprank button[aria-current] { border-color: var(--glow); background: var(--soft); }
+.maprank i { font-style: normal; font-size: var(--fs-1); color: var(--text-muted); } .maprank b { font-variant-numeric: tabular-nums; }
+.maprank .meter, .maprank .split { display: block; width: 100%; height: 6px; margin: 5px 0; border-radius: 6px; overflow: hidden; }
+.maprank .track { fill: var(--mline); } .maprank .fill { transition: width .5s; }
+.maprank .q0 { fill: var(--q0); } .maprank .q1 { fill: var(--q1); } .maprank .q2 { fill: var(--q2); } .maprank .q3 { fill: var(--q3); } .maprank .q4 { fill: var(--q4); }
+.maprank .split .ok { fill: #64de89; } .maprank .split .late { fill: #ff8673; }
+.maprank .parts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--sp-3); font-variant-numeric: tabular-nums; } .maprank .parts .ok { color: var(--okink); } .maprank .parts .late { color: var(--lateink); }
+.maprank .leadsum { padding: 0 10px var(--sp-3); margin-bottom: 6px; border-bottom: 1px solid var(--mline); } .maprank .leadsum .split { height: 10px; }
+.azm .etarank { display: block; } .azm .etarank.err { color: var(--danger); }
+.maplegend { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center; justify-content: space-between; margin: var(--sp-2) 0 0; font-size: var(--fs-2); }
+.maplegend .scale { display: flex; gap: 2px; } .maplegend .scale > span { display: grid; justify-items: center; min-width: 48px; }
+.maplegend .sw { width: 34px; height: 10px; border-radius: 3px; } .sw.q0 { background: var(--q0); } .sw.q1 { background: var(--q1); } .sw.q2 { background: var(--q2); } .sw.q3 { background: var(--q3); } .sw.q4 { background: var(--q4); }
+.trendkey { display: block; }
+.leadkey { justify-content: flex-start; font-weight: 600; } .leadkey span::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 3px; background: #ff8673; } .leadkey .ok::before { background: #64de89; }
+
+.azm .promise { border: 2px solid var(--accent); background: var(--surface-2); border-radius: var(--r-3); padding: var(--sp-3) var(--sp-4); } .azm .promise p { margin: var(--sp-1) 0; } .azm .promise .term { font-size: var(--fs-4); font-weight: 700; }
+.azm .managers { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: var(--sp-3); }
+.azm .mgr { padding: var(--sp-4); border: 1px solid var(--border); border-top: 4px solid var(--text-muted); border-radius: var(--r-3); } .azm .mgr.good { border-top-color: var(--success); } .azm .mgr.bad { border-top-color: var(--danger); }
+.azm .mgr i { font-style: normal; font-weight: 700; min-width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; background: var(--chip); font-size: var(--fs-1); }
+.azm .mgr .score { margin: var(--sp-2) 0 0; font-size: var(--fs-6); font-weight: 700; line-height: 1.1; } .azm .mgr small { display: block; font-weight: 400; } .azm .mgr small.worse { color: var(--danger); } .azm .mgr small.better { color: var(--success); }
+.azm .mgr dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; margin: var(--sp-3) 0; font-size: var(--fs-2); } .azm .mgr dt { color: var(--text-muted); } .azm .mgr dd { margin: 0; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; } .azm .mgr .sep { border-top: 1px solid var(--border); padding-top: 6px; }
+.azm .etasum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-3); }
+.azm .etasum button { font: inherit; color: inherit; text-align: left; cursor: pointer; background: var(--surface-2); border: 0; border-radius: var(--r-2); padding: var(--sp-3) var(--sp-4); } .azm .etasum b { display: block; font-size: var(--fs-5); } .azm .etasum .bad b { color: var(--danger); }
+.azm .etainbox { max-height: 320px; overflow-y: auto; }
+.azm .etainbox button { display: grid; grid-template-columns: 130px 1fr auto; gap: var(--sp-3); width: 100%; align-items: baseline; text-align: left; font: inherit; color: inherit; cursor: pointer; background: none; border: 0; border-left: 4px solid var(--danger); border-bottom: 1px solid var(--border); padding: 10px 12px; } .azm .etainbox button:hover { background: var(--surface-2); } .azm .etainbox span { overflow-wrap: anywhere; }
+.azm summary { cursor: pointer; }
+
+@media (max-width: 600px) {
+  .azm .etainbox button { grid-template-columns: 1fr; }
+  .azm .mapcard { padding: var(--sp-3); } .mapmain, .maprank { flex-basis: 100%; }
+  /* имена не помещаются: на карте остаются числа, имена — в рейтинге и при приближении */
+  #uzmap .lbl { font-size: calc(28px * var(--z)); } #uzmap .lbl .v { font-size: calc(30px * var(--z)); } #uzmap .lbl:not(.on) .name { display: none; } #uzmap .lbl.on .more { display: none; }
+  #uzmap.relief .lbl .v { font-size: calc(29px * var(--z)); } #uzmap.relief .lbl:not(.on) .name { display: inline; font-size: calc(25px * var(--z)); }
+  #uzmap.relief:not(.zoomed) [data-spot='Toshkent shahri'] { translate: -22px 0; } #uzmap.relief:not(.zoomed) [data-spot='Toshkent viloyati'] { translate: -28px -38px; } #uzmap.relief:not(.zoomed) [data-spot='Namangan'] { translate: 30px -37px; }
+  #uzmap.relief:not(.zoomed) [data-spot='Andijon'] { translate: 27px -35px; } #uzmap.relief:not(.zoomed) [data-spot='Farg‘ona'] { translate: 20px -7px; } #uzmap.relief:not(.zoomed) [data-spot='Sirdaryo'] { translate: 10px -26px; }
+  #uzmap.relief:not(.zoomed) [data-spot='Jizzax'] { translate: 25px -12px; } #uzmap.relief:not(.zoomed) [data-spot='Samarqand'] { translate: -27px -22px; } #uzmap.relief:not(.zoomed) [data-spot='Buxoro'] { translate: -21px -17px; }
+  #uzmap.relief:not(.zoomed) [data-spot='Qashqadaryo'] { translate: -34px -18px; } #uzmap.relief:not(.zoomed) [data-spot='Surxondaryo'] { translate: 21px -20px; }
+}
+@media (prefers-reduced-motion: reduce) { #uzmap .rimdots { display: none; } #uzmap *, .intro #uzmap * { animation: none !important; transition: none !important; } }
