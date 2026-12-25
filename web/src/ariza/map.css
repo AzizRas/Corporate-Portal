@@ -4,11 +4,6 @@
 .azm .worse, .azm .err { color: var(--danger); } .azm .better { color: var(--success); }
 .azm h3 { margin: 0; } .azm > .tabs { margin: 0; } .azm > .card { margin-bottom: 0; }
 .azm small { color: var(--text-muted); font-size: var(--fs-1); }
-.azm .brandbar { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.azm .brandbar button { display: flex; align-items: center; gap: var(--sp-2); height: 48px; padding: 0 var(--sp-3); background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-2); font: inherit; font-weight: 600; cursor: pointer; }
-.azm .brandbar button:hover { border-color: var(--accent); }
-.azm .brandbar button[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--surface-2); }
-.azm .brandbar img { width: 68px; height: 34px; object-fit: contain; background: #fff; border-radius: var(--r-1); padding: 3px 5px; }
 
 .m-days, .m-open { --hue: light-dark(#2a63d6, #5f93ff); } .m-parts { --hue: light-dark(#2a63d6, #5f93ff); } .m-p0 { --hue: light-dark(#7a3fd1, #a273ee); } .m-etas { --hue: light-dark(#d98a00, #f0b24a); }
 .mapcard { --q0: color-mix(in srgb, var(--hue) 18%, var(--card)); --q1: color-mix(in srgb, var(--hue) 36%, var(--card)); --q2: color-mix(in srgb, var(--hue) 56%, var(--card)); --q3: color-mix(in srgb, var(--hue) 78%, var(--card)); --q4: var(--hue); --comet: #8fe9ff; }

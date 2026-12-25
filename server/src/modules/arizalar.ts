@@ -70,6 +70,8 @@ export async function arizalarRoutes(app: FastifyInstance) {
     // бренд-менеджеру не уходят чужие бренды и сроки, посчитанные по всем брендам
     return { day: s.day, today: s.today, regions: s.regions, brands: s.brands.filter((b: any) => !own || own.includes(b.id)), current: s.current.filter(mine), trend: s.trend.filter(mine), speed: s.speed.filter(mine), terms: own ? [] : s.terms, cells: d.cells.filter(mine) };
   }));
+  // бренд-менеджеру страница не положена, как и в дашборде: загрузки и сроки в ней общие по всем брендам
+  app.get('/api/ariza/stats', allow(...ETA), h(async (req) => stats(pool, today(), [30, 90, 0].find((d) => String(d) === (req.query as any).days) ?? 30)));
   app.get('/api/ariza/parts/summary', allow('admin', 'senior', 'brand'), h(async (req) => {
     const own: number[] | null = await brandsOf(pool, who(req)), { rows } = await partsSummary(pool);
     return { rows: own ? rows.filter((r: any) => own.includes(r.brand_id)) : rows };
