@@ -12,11 +12,11 @@
   import { CHOICES, aktStatus, dmy, errText, isManager, partStatus, partTitle, photoUrl, regionName, role, st, t } from './core.svelte';
 
   let rows: any[] | null = $state(null), error: unknown = $state(null), msg = $state(''), busy = $state(false);
-  let q = $state(''), region = $state(''), brand = $state(''), mark = $state(''), view = $state('akt'), from = $state(''), to = $state(''), product = $state(''), kind = $state(''), picked: number[] = $state([]), open: any = $state(null), shown = $state(100);
+  let { view }: { view: 'akt' | 'rest' } = $props();
+  let q = $state(''), region = $state(''), brand = $state(''), mark = $state(''), from = $state(''), to = $state(''), product = $state(''), kind = $state(''), picked: number[] = $state([]), open: any = $state(null), shown = $state(100);
   const params = () => ({ view, from, to, kind: view === 'rest' ? kind : '' });
   let seq = 0;
   const load = () => { const n = ++seq; return api.get('/api/ariza/akt?' + new URLSearchParams(params())).then((r) => { if (n !== seq) return; rows = r.rows; error = null; const ids = new Set(r.rows.map((x: any) => x.id)); picked = picked.filter((id) => ids.has(id)); }).catch((e) => { if (n !== seq) return; if (!rows) error = e; else msg = errText(e); }); };
-  const show = (v: string) => { if (view === v) return; view = v; mark = product = kind = ''; picked = []; rows = null; void load(); };
   // подсветка новых отмен остаётся до следующего открытия страницы, а счётчик в меню гаснет сразу
   load().then(() => { if (isManager() && rows?.some((r) => r.aktNew)) api.post('/api/ariza/akt/seen').then(refreshAriza).catch(() => {}); });
   useLive('ariza', (ev) => { if (ev.type !== 'eta') void load(); });
@@ -49,7 +49,6 @@
 {#if error}<ErrorState {error} retry={load} />
 {:else if !rows}<Skeleton card rows={8} />
 {:else}
-  {#if chief}<div class="tabs">{#each [['akt', t('АКТ: не найдены', 'AKT: topilmaganlar')], ['rest', t('Отчёт: остальные запчасти', 'Hisobot: qolgan zapchastlar')]] as [k, n] (k)}<button class:on={view === k} onclick={() => show(k)}>{n}</button>{/each}</div>{/if}
   <section class="card stack">
     <div class="az-bar"><span class="az-count">{list.length}</span><span class="muted">{t('заявок', 'ariza')}: {new Set(list.map((r) => r.request)).size} · {t('штук', 'dona')}: {units}</span>
       {#each MARKS as [k, n] (k)}<button class="chip" class:on={mark === k} aria-pressed={mark === k} onclick={() => (mark = mark === k ? '' : k)}>{n}&nbsp;· {rows.filter((r) => marked(r, k)).length}</button>{/each}

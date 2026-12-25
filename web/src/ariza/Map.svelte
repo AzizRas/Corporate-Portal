@@ -11,6 +11,7 @@
   import EtaCard from './EtaCard.svelte';
   import Eta from './Eta.svelte';
   import Find from './Find.svelte';
+  import Panel from './Panel.svelte';
   import List from './List.svelte';
   import MapLead from './MapLead.svelte';
   import MapRegion from './MapRegion.svelte';
@@ -94,6 +95,7 @@
     {:else}
     <BrandBar brands={data.brands} {counts} bind:brand />
     {@render tabs()}
+    {#if role() !== 'brand' && role() !== 'manager'}<div class="az-findend"><Find changed={load} /></div>{/if}
     {#if metric === 'parts'}<p class="muted">{t('Ещё не выданные запчасти по открытым заявкам, без отменённых. Всего, штук:', 'Hali berilmagan zapchastlar (bekor qilinganlarsiz), faqat ochiq arizalar bo‘yicha. Jami, dona:')} <b>{fmt(sumOpen(rows).open)}</b></p>{/if}
     <section class="card mapcard intro m-{metric}" class:hud={metric !== 'parts'}>
       <div class="mapgrid">
@@ -117,7 +119,6 @@
         </aside>{/if}
       </div>
     </section>
-    {#if role() !== 'brand' && role() !== 'manager'}<Find changed={load} />{/if}
     {#if lead}<MapLead {regions} {speed} {totals} {inbox} etas={metric === 'etas'} terms={data.terms} onregion={pick} ononly={(k) => { only = k; opened = 0; }} onlist={(ids) => (list = { regions: ids, late: true })} oncard={(r) => (card = r)} />{/if}
     <p class="muted small">{t('Состояние на', 'Holat sanasi')}: {dmy(data.day)}</p>
     {/if}
@@ -127,14 +128,14 @@
 {#if opened !== null && data && !list}
   <Modal wide onclose={close}>
     <div class="azm">
+      <div class="row wrap mb-4"><button class="btn sm" onclick={close}>← {t('Весь Узбекистан', 'Butun O‘zbekiston')}</button><button class="btn sm az-end" onclick={close}>{t('Закрыть', 'Yopish')}</button></div>
       {#if metric === 'etas'}<h2>{region ? place(region.name) : t('Все регионы', 'Barcha hududlar')}</h2>
         {#if region}<p class="muted mb-4">{region.manager || t('Менеджер не назначен', 'Menejer biriktirilmagan')}</p>{/if}
         {#key `${opened}|${only}|${brand}`}<Eta preset={{ region: opened, brand, only }} />{/key}
       {:else if region && metric === 'parts'}<h2>{t('Запчасти', 'Zapchastlar')} · {place(region.name)}</h2>{#key opened}<PartsRegion region={region.id} brand={brandName} />{/key}
       {:else if region}<MapRegion {region} {regions} {cells} brands={data.brands} terms={data.terms} today={data.today} {lead} onlist={(f) => (list = { regions: [region.id], ...f })} />{/if}
-      <p class="mt-4"><button class="btn" onclick={close}>{t('Закрыть', 'Yopish')}</button></p>
     </div>
   </Modal>
 {/if}
-{#if list}<Modal wide onclose={() => (list = null)}><h2>{list.p0 ? t('Открытые P0', 'Ochiq P0') : list.late ? t('Просроченные заявки', 'Kechikkan arizalar') : t('Открытые заявки', 'Ochiq arizalar')}{brandName ? ` · ${brandName}` : ''}</h2><List preset={{ ...list, brand: brandName }} /></Modal>{/if}
+{#if list}<Panel wide title={t('Открытые заявки', 'Ochiq arizalar')} sub={`${brandName || t('Все бренды', 'Barchasi')} · ${dmy(data.day ?? data.today)}${t('', ' holati')}`} onclose={() => (list = null)}><List preset={{ ...list, brand: brandName }} /></Panel>{/if}
 {#if card}<Modal wide onclose={() => (card = null)}><EtaCard r={card} changed={async () => { await load(); card = [...etas.pending, ...etas.answered, ...etas.closed].find((r) => r.id === card?.id) ?? null; }} /></Modal>{/if}

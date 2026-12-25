@@ -28,7 +28,7 @@ export interface HubDef { id: string; icon: string; items: string[] }
 export const HUBS: HubDef[] = [
   { id: 'home', icon: 'home', items: ['today', 'inbox'] },
   { id: 'chat', icon: 'chat', items: ['chat'] },
-  { id: 'ariza', icon: 'tool', items: ['z_list', 'z_akt', 'z_eta', 'z_day', 'z_map', 'z_stats', 'z_rating', 'z_drafts', 'z_import'] },
+  { id: 'ariza', icon: 'tool', items: ['z_day', 'z_list', 'z_drafts', 'z_eta', 'z_map', 'z_akt', 'z_report', 'z_stats', 'z_rating', 'z_import', 'z_managers', 'z_settings', 'z_audit'] },
   { id: 'team', icon: 'team', items: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire'] },
   { id: 'work', icon: 'briefcase', items: ['schedule', 'requests', 'pay'] },
   { id: 'learn', icon: 'training', items: ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school', 'dept_courses'] },
@@ -55,6 +55,12 @@ export const hubOfItem = (itemId: string): string | null =>
 export interface HubItem { id: string; label: string; href: string; icon: string; badge?: number }
 export interface Hub { id: string; icon: string; items: HubItem[] }
 /** Из видимых пунктов (уже отфильтрованных по роли и разделам) собирает разделы; пустые пропускаются, порядок вкладок как в defs. */
+/** Группы подпунктов «Заявок клиентов» в боковом меню. */
+export const ARIZA_GROUPS: [string, string[]][] = [
+  ['zg_requests', ['z_day', 'z_list', 'z_drafts', 'z_eta', 'z_map']], ['zg_parts', ['z_akt', 'z_report']],
+  ['zg_analysis', ['z_stats', 'z_rating']], ['zg_manage', ['z_import', 'z_managers', 'z_settings', 'z_audit']],
+];
+
 export function buildHubs(visible: HubItem[], defs: HubDef[] = HUBS): Hub[] {
   const byId = new Map(visible.map((i) => [i.id, i]));
   return defs.map((d) => ({ id: d.id, icon: d.icon, items: d.items.map((x) => byId.get(x)).filter((x): x is HubItem => !!x) })).filter((h) => h.items.length);
@@ -68,7 +74,7 @@ export const hubOfActive = (hubs: Hub[], itemId: string | null | undefined): Hub
 /** Вкладка панели → пункты меню, которые она покрывает (и подсвечивается на них, и не повторяется в «Ещё»). */
 export const TAB_ITEMS: Record<string, string[]> = {
   home: ['today', 'inbox'], chat: ['chat'], schedule: ['schedule'], start: ['start'], inbox: ['inbox'], people: ['people'],
-  news: ['news'], kb: ['kb'], help: ['help'], ariza: ['z_list', 'z_akt', 'z_eta', 'z_day', 'z_map', 'z_stats', 'z_rating', 'z_drafts', 'z_import'],
+  news: ['news'], kb: ['kb'], help: ['help'], ariza: ['z_day', 'z_list', 'z_drafts', 'z_eta', 'z_map', 'z_akt', 'z_report', 'z_stats', 'z_rating', 'z_import', 'z_managers', 'z_settings', 'z_audit'],
   learn: ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school', 'dept_courses'],
   team: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire'],
   manage: ADMIN_HUBS.flatMap((h) => h.items),
@@ -187,15 +193,20 @@ const inner = (c: VisCtx) => !c.external;
 const grower = (c: VisCtx) => c.staff && !c.onboarding && inner(c);
 const ariza = (c: VisCtx, ...roles: string[]) => inner(c) && !!c.ariza && roles.includes(c.ariza);   // те же роли проверяет сервер (modules/arizalar.ts)
 const RULES: Record<string, (c: VisCtx) => boolean> = {
-  z_list: (c) => ariza(c, 'admin', 'senior', 'supervisor', 'manager', 'brand'),
-  z_akt: (c) => ariza(c, 'admin', 'senior', 'manager', 'brand'),
-  z_eta: (c) => ariza(c, 'admin', 'senior', 'supervisor', 'operator', 'manager'),
+  // состав и порядок — как в меню дашборда заявок: у руководства запросы срока внутри «Карты», «Мои заявки» — только у менеджера
   z_day: (c) => ariza(c, 'admin', 'senior', 'supervisor', 'brand'),
+  z_list: (c) => ariza(c, 'manager'),
+  z_drafts: (c) => ariza(c, 'admin', 'senior'),
+  z_eta: (c) => ariza(c, 'operator', 'manager'),
   z_map: (c) => ariza(c, 'admin', 'senior', 'supervisor', 'operator', 'manager', 'brand'),
+  z_akt: (c) => ariza(c, 'admin', 'senior', 'manager', 'brand'),
+  z_report: (c) => ariza(c, 'admin', 'senior'),
   z_stats: (c) => ariza(c, 'admin', 'senior', 'supervisor', 'operator', 'manager'),
   z_rating: (c) => ariza(c, 'admin', 'senior', 'supervisor', 'operator', 'manager'),
-  z_drafts: (c) => ariza(c, 'admin', 'senior'),
   z_import: (c) => ariza(c, 'admin', 'senior', 'supervisor'),
+  z_managers: (c) => ariza(c, 'admin', 'senior', 'supervisor'),
+  z_settings: (c) => ariza(c, 'admin'),
+  z_audit: (c) => ariza(c, 'admin', 'senior', 'supervisor'),
   today: (c) => inner(c) && c.can('home'),
   inbox: (c) => inner(c),
   chat: (c) => c.can('chat') && ext(c, 'chat'),
@@ -256,9 +267,9 @@ export function pathOpen(path: string, items: { id: string; href: string }[], na
 }
 
 /* ---------- Старые адреса и подсветка служебных адресов ---------- */
-export interface NavCtx { persona: Persona; me: number; roles: string[]; hasTeam: boolean; onboarding: boolean }
+export interface NavCtx { persona: Persona; me: number; roles: string[]; hasTeam: boolean; onboarding: boolean; ariza?: string | null }
 export function navCtxOf(u: CtxUser & { id: number }): NavCtx {
-  return { persona: personaOf(u), me: u.id, roles: u.roles, hasTeam: (u.team_nodes ?? 0) > 0, onboarding: !!u.onboarding?.active };
+  return { persona: personaOf(u), me: u.id, roles: u.roles, hasTeam: (u.team_nodes ?? 0) > 0, onboarding: !!u.onboarding?.active, ariza: u.arizalar_role ?? null };
 }
 
 /** Старый адрес → новый (с запросом). null — адрес не меняется. path — без «#» и без запроса; query — строка без «?».
@@ -317,6 +328,10 @@ export function REDIRECTS(path: string, query: string, c: NavCtx): string | null
 export function ROUTE_ALIASES(path: string, c: NavCtx, extra?: { testArea?: 'learn' | 'self' | 'pulse' }): string | null {
   const s = path.split('/').filter(Boolean);
   const a = s[0], b = s[1];
+  // заявки: у руководства запросы срока живут в «Карте», список заявок — в «Обзоре» (ссылки уведомлений остаются прежними)
+  if (a === 'ariza' && (!b || b === 'list') && c.ariza !== 'manager') return c.ariza === 'operator' ? 'z_eta' : 'z_day';
+  if (a === 'ariza' && !b) return 'z_list';
+  if (a === 'ariza' && b === 'eta' && !['operator', 'manager'].includes(c.ariza ?? '')) return 'z_map';
   if (a === 'training' && (b === 'lesson' || b === 'course' || b === 'badges' || b === 'pulse')) return c.onboarding ? 'start' : 'courses';   // урок, страница курса и значки — внутри «Мой старт» или «Курсы»
   if (a === 'training' && b === 'ready') return s.length > 2 && (c.hasTeam || c.roles.includes('senior') || c.roles.includes('mentor')) ? 'team_newbies' : 'start';
   if (a === 'tests' && (b === 'take' || b === 'result')) return extra?.testArea === 'self' ? 'self' : extra?.testArea === 'pulse' ? 'surveys' : 'tests';

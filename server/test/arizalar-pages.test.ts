@@ -200,6 +200,20 @@ test('справочники: регион, бренд и логотип мен�
   for (const who of ['oper', 'rm1', 'bm']) assert.equal((await call(who, 'GET', '/api/ariza/audit')).status, 403, who);
 });
 
+test('менеджеры: регионы распределяет руководство заявок, занятый регион переходит, запись остаётся в истории', async () => {
+  for (const who of ['oper', 'rm1', 'bm', 'nobody']) assert.equal((await call(who, 'GET', '/api/ariza/managers')).status, 403, who);
+  const list = async () => (await call('sup', 'GET', '/api/ariza/managers')).body, of = (d: any, l: string) => d.managers.find((m: any) => m.id === id[l]).regionIds;
+  const before = await list(); assert.deepEqual([of(before, 'rm1'), of(before, 'rm2')], [[1], [2]]);
+  assert.equal((await call('rm1', 'PUT', `/api/ariza/managers/${id.rm1}`, { regions: [1, 2] })).status, 403);
+  assert.equal((await call('sup', 'PUT', `/api/ariza/managers/${id.oper}`, { regions: [1] })).status, 400, 'не региональный менеджер');
+  assert.equal((await call('sup', 'PUT', `/api/ariza/managers/${id.rm1}`, { regions: [999999] })).status, 400);
+  assert.equal((await call('sup', 'PUT', `/api/ariza/managers/${id.rm1}`, { regions: [1, 2] })).status, 200);
+  const after = await list(); assert.deepEqual([of(after, 'rm1'), of(after, 'rm2')], [[1, 2], []]);
+  assert.match((await call('sup', 'GET', '/api/ariza/audit?action=Menejer')).body.rows[0].details, /^Имя rm1: hududlari .+, .+/);
+  for (const [l, r] of [['rm1', [1]], ['rm2', [2]]] as const) assert.equal((await call('sup', 'PUT', `/api/ariza/managers/${id[l]}`, { regions: r })).status, 200);
+  assert.deepEqual([of(await list(), 'rm1'), of(await list(), 'rm2')], [[1], [2]]);
+});
+
 test('уведомление о запросе ведёт к самому запросу', async () => {
   const links = (await pool.query(`SELECT DISTINCT link FROM notifications WHERE kind='ariza' AND link LIKE '%/eta%'`)).rows.map((r) => r.link as string);
   assert.ok(links.length > 0); for (const l of links) assert.match(l, /^\/#\/ariza\/eta\/\d+$/);
@@ -208,7 +222,7 @@ test('уведомление о запросе ведёт к самому зап
 test('копия дашборда: только просмотр; подтверждённый человек получает свои записи и права', async () => {
   await pool.query(`INSERT INTO arizalar.copy_runs(rows) VALUES('{}')`);
   assert.equal((await call('rm1', 'GET', '/api/ariza/state')).body.readOnly, true);
-  for (const [who, m, u, b] of [['rm1', 'PUT', 'requests/104/parts', { items: [part()] }], ['oper', 'POST', 'requests/101/eta', { category: 'info' }], ['chief', 'PUT', 'akt', { ids: [1], status: '' }], ['chief', 'POST', 'brands', { name: 'Z', active: true }]] as const) assert.equal((await call(who, m, `/api/ariza/${u}`, b)).status, 409, u);
+  for (const [who, m, u, b] of [['rm1', 'PUT', 'requests/104/parts', { items: [part()] }], ['oper', 'POST', 'requests/101/eta', { category: 'info' }], ['chief', 'PUT', 'akt', { ids: [1], status: '' }], ['chief', 'POST', 'brands', { name: 'Z', active: true }], ['sup', 'PUT', `managers/${id.rm1}`, { regions: [1] }]] as const) assert.equal((await call(who, m, `/api/ariza/${u}`, b)).status, 409, u);
   assert.equal((await call('rm1', 'GET', '/api/ariza/requests')).status, 200);
 
   await pool.query(`INSERT INTO arizalar.source_managers(name,phone,active,regions) VALUES('Имя Nobody Старый','',true,'{Andijon}');
@@ -243,8 +257,18 @@ test('файлы фото: скачиваются по имени, чужое с
 
 test('меню: пункты заявок — по роли в заявках', async () => {
   const nav = await import(new URL('../../web/src/lib/nav-core.ts', import.meta.url).href);
-  const seen = (r: string | null) => ['z_list', 'z_akt', 'z_eta', 'z_day', 'z_map', 'z_stats', 'z_rating', 'z_drafts', 'z_import'].filter((i) => nav.itemVisible(i, nav.visCtxOf({ id: 1, roles: ['employee'], external: null, arizalar_role: r }, () => true)));
-  assert.deepEqual([seen(null), seen('operator'), seen('brand'), seen('manager').length, seen('supervisor'), seen('senior').length], [[], ['z_eta', 'z_map', 'z_stats', 'z_rating'], ['z_list', 'z_akt', 'z_day', 'z_map'], 6, ['z_list', 'z_eta', 'z_day', 'z_map', 'z_stats', 'z_rating', 'z_import'], 9]);
+  // состав и порядок меню — как в дашборде заявок
+  const all = nav.ARIZA_GROUPS.flatMap(([, ids]) => ids), seen = (r: string | null) => all.filter((i) => nav.itemVisible(i, nav.visCtxOf({ id: 1, roles: ['employee'], external: null, arizalar_role: r }, () => true)));
+  assert.deepEqual(seen(null), []);
+  assert.deepEqual(seen('operator'), ['z_eta', 'z_map', 'z_stats', 'z_rating']);
+  assert.deepEqual(seen('brand'), ['z_day', 'z_map', 'z_akt']);
+  assert.deepEqual(seen('manager'), ['z_list', 'z_eta', 'z_map', 'z_akt', 'z_stats', 'z_rating']);
+  assert.deepEqual(seen('supervisor'), ['z_day', 'z_map', 'z_stats', 'z_rating', 'z_import', 'z_managers', 'z_audit']);
+  assert.deepEqual(seen('senior'), ['z_day', 'z_drafts', 'z_map', 'z_akt', 'z_report', 'z_stats', 'z_rating', 'z_import', 'z_managers', 'z_audit']);
+  assert.deepEqual(seen('admin'), all.filter((i) => !['z_list', 'z_eta'].includes(i)));
+  // старые ссылки (уведомления) открываются и у руководства, где отдельного пункта нет
+  const alias = (path: string, r: string) => nav.ROUTE_ALIASES(path, { persona: 'agent', me: 1, roles: [], hasTeam: false, onboarding: false, ariza: r } as any);
+  assert.deepEqual([alias('/ariza/eta/5', 'admin'), alias('/ariza/eta/5', 'manager'), alias('/ariza/list', 'senior'), alias('/ariza', 'operator'), alias('/ariza', 'manager')], ['z_map', null, 'z_day', 'z_eta', 'z_list']);
   assert.deepEqual(nav.mobileTabs('operator', () => true, true), ['home', 'chat', 'ariza', 'schedule', 'more']);
   assert.ok(readFileSync(new URL('../../web/src/lib/w18n.ts', import.meta.url), 'utf8').includes('mt_ariza'));
 });

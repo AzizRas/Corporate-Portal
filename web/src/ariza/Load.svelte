@@ -5,6 +5,8 @@
   import { fmtDayTime } from '../lib/format';
   import ErrorState from '../components/ErrorState.svelte';
   import EmptyState from '../components/EmptyState.svelte';
+  import Icon from '../components/Icon.svelte';
+  import Filials from './Filials.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import { dmy, errText, loadState, role, t } from './core.svelte';
 
@@ -12,13 +14,13 @@
   type Info = { canImport: boolean; sync: { on: boolean; at: string | null; error: { ru: string; uz: string } | null }; rows: Row[]; filials: { name: string; regionId: number | null }[]; regions: { id: number; name: string }[] };
   type Report = { baseline: boolean; repeated: number; total: number; added: number; changed: number; incoming: number; closed: number; written: number; open: number; missing: number; p0Open: number; newFilials: string[]; newBrands: string[]; unknownStatuses: Record<string, number> };
   let d: Info | null = $state(null), error: unknown = $state(null);
-  let file: File | null = $state(null), report: Report | null = $state(null), busy = $state(false), msg = $state(''), done = $state(''), all = $state(false), saving = $state(''), filialMsg = $state('');
+  let file: File | null = $state(null), report: Report | null = $state(null), busy = $state(false), msg = $state(''), done = $state('');
   let input: HTMLInputElement | undefined = $state();
   const load = () => api.get<Info>('/api/ariza/imports').then((r) => { d = r; error = null; }).catch((e) => { if (!d) error = e; });
   load();
   useLive('ariza', (ev) => { if (ev.type === 'data') void load(); });
 
-  const left = $derived((d?.filials ?? []).filter((f) => !f.regionId)), filials = $derived(all ? d?.filials ?? [] : left);
+  const left = $derived((d?.filials ?? []).filter((f) => !f.regionId));
   const say = (e: unknown) => (e instanceof ApiError && e.code === 'ariza_import_closed' ? t('Загрузка откроется после последней копии дашборда', 'Yuklash dashboarddan yakuniy ko‘chirishdan keyin ochiladi') : errText(e));
   async function send(apply: boolean) {
     if (!file) return;
@@ -32,12 +34,9 @@
     } catch (e) { report = null; msg = say(e); } finally { busy = false; }
   }
   function clear() { file = null; report = null; if (input) input.value = ''; }
-  function choose(e: Event) { file = (e.currentTarget as HTMLInputElement).files?.[0] ?? null; report = null; msg = ''; done = ''; if (input) input.value = ''; if (file) void send(false); }
-  async function setRegion(name: string, value: string) {
-    if (!value) return;
-    saving = name; filialMsg = '';
-    try { await api.put('/api/ariza/filials', { name, regionId: Number(value) }); await load(); } catch (e) { filialMsg = errText(e); await load(); } finally { saving = ''; }
-  }
+  let over = $state(false);
+  const step = $derived(report ? 3 : busy ? 2 : 1);
+  function take(f?: File) { if (!f || busy) return; file = f; report = null; msg = ''; done = ''; if (input) input.value = ''; void send(false); }
   const FIGURES: { label: () => string; v: (r: Report) => number; flow?: boolean }[] = [
     { label: () => t('Заявок в файле', 'Fayldagi arizalar'), v: (r) => r.total }, { label: () => t('Открыто', 'Ochiq'), v: (r) => r.open }, { label: () => t('Из них P0', 'Shundan P0'), v: (r) => r.p0Open },
     { label: () => t('Поступило', 'Yangi'), v: (r) => r.incoming, flow: true }, { label: () => t('Закрыто', 'Yopilgan'), v: (r) => r.closed, flow: true }, { label: () => 'Списание', v: (r) => r.written, flow: true },
@@ -70,10 +69,11 @@
 
     {#if d.canImport}
       <section class="card stack">
-        <h2>{t('Файл из DCRM', 'DCRM fayli')}</h2>
-        <p class="muted">{t('Выгрузка .xlsx или .ods. Сначала покажем, что изменится, — запишется только после подтверждения.', '.xlsx yoki .ods fayl. Avval nima o‘zgarishi ko‘rsatiladi, tasdiqlaganingizdan keyin yoziladi.')}</p>
-        <input type="file" accept=".xlsx,.ods" hidden bind:this={input} onchange={choose} />
-        <div class="row wrap"><button class="btn" disabled={busy} onclick={() => input?.click()}>{t('Выбрать файл', 'Fayl tanlash')}</button>{#if file}<span class="muted">{file.name}</span>{/if}</div>
+        <ol class="az-stages">{#each [t('Выбор файла', 'Fayl tanlash'), t('Проверка', 'Tekshirish'), t('Подтверждение', 'Tasdiqlash')] as n, i (i)}<li class:now={i + 1 === step} class:done={i + 1 < step}><i>{i + 1 < step ? '✓' : i + 1}</i>{n}</li>{/each}</ol>
+        <label class="az-drop" class:over ondragover={(e) => { e.preventDefault(); over = true; }} ondragleave={() => (over = false)} ondrop={(e) => { e.preventDefault(); over = false; take(e.dataTransfer?.files[0]); }}>
+          <Icon name="file" /><b>{file ? t('Выбрать другой файл', 'Boshqa fayl tanlash') : t('Перетащите файл сюда', 'Faylni shu yerga sudrab tashlang')}</b><small class="muted">{file ? file.name : t('или нажмите и выберите · .ods, .xlsx', 'yoki bosib tanlang · .ods, .xlsx')}</small>
+          <input type="file" class="sr" accept=".xlsx,.ods" disabled={busy} bind:this={input} onchange={(e) => take(e.currentTarget.files?.[0])} /></label>
+        <p class="muted small">{t('Сначала покажем, что изменится: до подтверждения ничего не сохраняется. Имя клиента не берётся, телефон хранится только как необратимый код для поиска.', 'Avval nima o‘zgarishi ko‘rsatiladi, tasdiqlamaguningizcha hech narsa saqlanmaydi. Mijoz ismi olinmaydi, telefoni faqat qidiruv uchun qaytarilmas kod bo‘lib saqlanadi.')}</p>
         {#if busy && !report}<p class="muted" role="status">{t('Читаем файл…', 'Fayl o‘qilmoqda…')}</p>{/if}
         {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
         {#if done}<p class="alert ok" role="status">{done}</p>{/if}
@@ -85,19 +85,7 @@
       </section>
     {/if}
 
-    {#if d.filials.length}
-      <section class="card stack">
-        <div class="az-bar"><h2>{t('Филиалы и регионы', 'Filiallar va hududlar')}</h2><button class="chip az-end" class:on={all} aria-pressed={all} onclick={() => (all = !all)}>{t('Показать все', 'Hammasini ko‘rsatish')} · {d.filials.length}</button></div>
-        {#if left.length}<p class="alert" role="status">{t(`Без региона: ${left.length}. Заявки этих филиалов не видит ни один региональный менеджер.`, `Hududsiz: ${left.length}. Bu filiallar arizalarini birorta region menejer ko‘rmaydi.`)}</p>
-        {:else if !all}<p class="muted">{t('У всех филиалов есть регион.', 'Barcha filiallarga hudud tanlangan.')}</p>{/if}
-        {#if filialMsg}<p class="alert" role="alert">{filialMsg}</p>{/if}
-        {#if filials.length}
-          <div class="scroll-x"><table class="table az-table"><thead><tr><th>{t('Филиал', 'Filial')}</th><th>{t('Регион', 'Hudud')}</th></tr></thead>
-            <tbody>{#each filials as f (f.name)}<tr><td>{f.name}</td><td>{#if role() === 'admin' && d.canImport}<select value={String(f.regionId ?? '')} disabled={saving === f.name} aria-label={`${t('Регион филиала', 'Filial hududi')} ${f.name}`} onchange={(e) => setRegion(f.name, e.currentTarget.value)}>{#if !f.regionId}<option value="">{t('Не выбран', 'Tanlanmagan')}</option>{/if}{#each d.regions as r (r.id)}<option value={String(r.id)}>{r.name}</option>{/each}</select>
-              {:else}{d.regions.find((r) => r.id === f.regionId)?.name ?? t('Без региона', 'Hududsiz')}{/if}</td></tr>{/each}</tbody></table></div>
-        {/if}
-      </section>
-    {/if}
+    {#if left.length}<Filials filials={left} regions={d.regions} canEdit={d.canImport && role() === 'admin'} saved={load} />{/if}
 
     <section class="card stack">
       <h2>{t('Последние загрузки', 'Oxirgi yuklashlar')}</h2>

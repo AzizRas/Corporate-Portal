@@ -420,6 +420,10 @@ input[type='tel'], input[type='email'], input[type='url'], input[type='datetime-
 .nv-sub a { display: flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 10px; color: var(--muted); font-size: 13px; font-weight: 700; text-decoration: none; }
 .nv-sub a:hover { color: var(--accent-ink); } .nv-sub a.on { color: var(--accent-ink); background: var(--nav-on); }
 .nv-sub em { margin-left: auto; font-style: normal; font-size: 11px; }
+.nv-sub p { margin: 8px 12px 2px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+  .sub-nav .nv-sub a { min-height: 31px; scroll-margin: 60px; } .sub-nav .nv-sub p { margin-top: 5px; }
+.nv-sub a svg { margin-right: 8px; }
+@media (min-width: 881px) { .sub-nav:has(.side:not(.collapsed)) .hub-tabs { display: none; } }
 .quick { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
 .quick p { padding: 0 14px 6px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
 .quick .nv { min-height: 42px; font-size: 13px; } .quick .nv i, .quick .nv svg { width: 19px; height: 19px; }

@@ -44,3 +44,4 @@ export async function toJpeg(file: Blob): Promise<Blob> {
   for (const quality of [0.8, 0.65, 0.5]) { const b = await new Promise<Blob | null>((done) => c.toBlob(done, 'image/jpeg', quality)); if (b && b.size <= 1.4 * 1024 * 1024) return b; }
   throw new Error(t('Фото слишком большое', 'Rasm juda katta'));
 }
+export const weekday = (d: string) => { const n = new Date(`${d}T00:00:00Z`).getUTCDay(); return t(['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'][n], ['yakshanba', 'dushanba', 'seshanba', 'chorshanba', 'payshanba', 'juma', 'shanba'][n]); };
