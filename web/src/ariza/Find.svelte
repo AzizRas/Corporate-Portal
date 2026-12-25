@@ -34,7 +34,7 @@
   const broken = (r: any) => r.eta?.status === 'answered' && r.eta.promisedDate < st.cur!.today;
 </script>
 
-{#snippet askBox(r: any)}{#if r.canAsk && !st.cur!.readOnly}<Ask id={r.id} done={again} />{:else}<p class="muted">{t('Запрос отправляет оператор.', 'So‘rovni operator yuboradi.')}</p>{/if}{/snippet}
+{#snippet askBox(r: any)}{#if r.canAsk}<Ask id={r.id} done={again} />{:else}<p class="muted">{t('Запрос отправляет оператор.', 'So‘rovni operator yuboradi.')}</p>{/if}{/snippet}
 <div class="az-findbar" class:center>
   {@render lead?.()}
   <form class="az-line" role="search" onsubmit={(e) => { e.preventDefault(); void find(); }}>

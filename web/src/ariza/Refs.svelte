@@ -4,11 +4,10 @@
   import ErrorState from '../components/ErrorState.svelte';
   import Filials from './Filials.svelte';
   import Skeleton from '../components/Skeleton.svelte';
-  import { errText, st, t, toast } from './core.svelte';
+  import { errText, t, toast, viewOnly } from './core.svelte';
   type Kind = 'regions' | 'brands';
   type Row = { id: number | null; name: string; active: boolean; logo?: number | null; saved: string };
   let rows: Record<Kind, Row[]> | null = $state(null), error: unknown = $state(null), msg = $state(''), busy = $state(false);
-  const ro = $derived(st.cur!.readOnly);
   const sign = (r: { name: string; active: boolean }) => `${r.active}|${r.name.trim()}`;
   /** kind — обновить один список: несохранённые правки в другом остаются. */
   async function load(kind?: Kind) {
@@ -21,7 +20,7 @@
   let info: any = $state.raw(null);
   const loadInfo = async () => { try { info = await api.get('/api/ariza/imports'); } catch (e) { msg = errText(e); } };
   void load(); void loadInfo();
-  async function act(work: () => Promise<unknown>) { busy = true; msg = ''; try { await work(); toast(t('Сохранено', 'Saqlandi')); } catch (e) { msg = e instanceof Error && e.name === 'Picture' ? e.message : errText(e); } finally { busy = false; } }
+  async function act(work: () => Promise<unknown>) { if (viewOnly()) return; busy = true; msg = ''; try { await work(); toast(t('Сохранено', 'Saqlandi')); } catch (e) { msg = e instanceof Error && e.name === 'Picture' ? e.message : errText(e); } finally { busy = false; } }
   const save = (kind: Kind, r: Row) => act(async () => { const b = { name: r.name, active: r.active }; await (r.id ? api.put(`/api/ariza/${kind}/${r.id}`, b) : api.post(`/api/ariza/${kind}`, b)); if (r.id) r.saved = sign(r); else await load(kind); });
   /** Вписываем в 320×160 с сохранением пропорций; PNG не теряет прозрачный фон. */
   async function shrink(file: File): Promise<Blob> {
@@ -48,12 +47,12 @@
       <section class="card stack"><h2>{TITLE[kind]()}</h2>
         <div class="scroll-x"><table class="table az-refs"><thead><tr><th>{kind === 'regions' ? t('Регион', 'Hudud') : t('Бренд', 'Brend')}</th><th>{t('Активен', 'Faol')}</th>{#if kind === 'brands'}<th>{t('Логотип', 'Logotip')}</th>{/if}<th></th></tr></thead>
           <tbody>{#each rows[kind] as r (r.id ?? 'new')}<tr>
-            <td><input bind:value={r.name} maxlength="100" disabled={ro} placeholder={kind === 'regions' ? t('Название региона', 'Hudud nomi') : r.id ? t('Название бренда', 'Brend nomi') : t('Новый бренд', 'Yangi brend')} aria-label={kind === 'regions' ? t('Название региона', 'Hudud nomi') : t('Название бренда', 'Brend nomi')} onkeydown={(e) => { if (e.key === 'Enter' && r.name.trim()) void save(kind, r); }} /></td>
-            <td><input type="checkbox" bind:checked={r.active} disabled={ro} aria-label={t('Активен', 'Faol')} /></td>
+            <td><input bind:value={r.name} maxlength="100" placeholder={kind === 'regions' ? t('Название региона', 'Hudud nomi') : r.id ? t('Название бренда', 'Brend nomi') : t('Новый бренд', 'Yangi brend')} aria-label={kind === 'regions' ? t('Название региона', 'Hudud nomi') : t('Название бренда', 'Brend nomi')} onkeydown={(e) => { if (e.key === 'Enter' && r.name.trim()) void save(kind, r); }} /></td>
+            <td><input type="checkbox" bind:checked={r.active} aria-label={t('Активен', 'Faol')} /></td>
             {#if kind === 'brands'}<td>{#if r.id}<div class="az-bar">{#if r.logo}<img class="az-logo" src="/api/ariza/brands/{r.id}/logo?v={r.logo}" alt={r.name} />{:else}<small class="muted">{t('нет', 'yo‘q')}</small>{/if}
-              <label class="btn sm" class:off={ro}>{t('Выбрать логотип', 'Logotip tanlash')}<input type="file" class="sr" accept="image/png,image/jpeg,image/webp" disabled={busy || ro} onchange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) void logo(r, f); }} /></label>
-              {#if r.logo}<button type="button" class="btn sm" disabled={busy || ro} onclick={() => logo(r, null)}>{t('Убрать', 'Olib tashlash')}</button>{/if}</div>{:else}<small class="muted">{t('сначала добавьте бренд', 'avval brendni qo‘shing')}</small>{/if}</td>{/if}
-            <td><button class="btn sm" disabled={busy || ro || !r.name.trim()} onclick={() => save(kind, r)}>{r.id ? t('Сохранить', 'Saqlash') : t('Добавить', 'Qo‘shish')}</button></td>
+              <label class="btn sm">{t('Выбрать логотип', 'Logotip tanlash')}<input type="file" class="sr" accept="image/png,image/jpeg,image/webp" disabled={busy} onchange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) void logo(r, f); }} /></label>
+              {#if r.logo}<button type="button" class="btn sm" disabled={busy} onclick={() => logo(r, null)}>{t('Убрать', 'Olib tashlash')}</button>{/if}</div>{:else}<small class="muted">{t('сначала добавьте бренд', 'avval brendni qo‘shing')}</small>{/if}</td>{/if}
+            <td><button class="btn sm" disabled={busy || !r.name.trim()} onclick={() => save(kind, r)}>{r.id ? t('Сохранить', 'Saqlash') : t('Добавить', 'Qo‘shish')}</button></td>
           </tr>{/each}</tbody></table></div>
       </section>
     {/each}

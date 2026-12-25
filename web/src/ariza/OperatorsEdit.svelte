@@ -3,7 +3,7 @@
   import { api } from '../lib/api';
   import { confirmBox } from '../lib/dialog.svelte';
   import { suggestLogins, type Login } from './rating-core';
-  import { errText, t } from './core.svelte';
+  import { errText, t, viewOnly } from './core.svelte';
   let { noPbx, onsaved }: { noPbx: string; onsaved: () => void } = $props();
 
   type Body = { brand: string; ext: string; name: string; userId: number | null; since: string; till: string };
@@ -32,6 +32,7 @@
 
   async function save(e: SubmitEvent) {
     e.preventDefault(); msg = ''; ok = '';
+    if (viewOnly()) return;
     const changed = [...rows.filter((r) => (r.id ? JSON.stringify(body(r)) !== r.saved : r.name.trim())).map((r) => ({ id: r.id, body: body(r) })), ...(extra.name.trim() && extra.ext.trim() ? [{ id: null, body: body(extra) }] : [])];
     if (!changed.length) { ok = t('Изменений нет', 'O‘zgarish yo‘q'); return; }
     busy = true;
@@ -43,6 +44,7 @@
     busy = false; onsaved();
   }
   async function remove(id: number) {
+    if (viewOnly()) return;
     if (!(await confirmBox(t('Удалить запись оператора? Номер уйдёт из рейтинга.', 'Operator yozuvi o‘chirilsinmi? Raqam reytingdan chiqadi.')))) return;
     msg = ''; ok = '';
     try { await api.del(`/api/ariza/operators/${id}`); await load(); onsaved(); } catch (e) { msg = errText(e); }

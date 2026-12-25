@@ -2,10 +2,11 @@
   // Запрос срока региональному менеджеру: причина обязательна, для «Другое» обязателен и комментарий.
   import { api } from '../lib/api';
   import Cat from './Cat.svelte';
-  import { CATS, errText, t } from './core.svelte';
+  import { CATS, errText, t, viewOnly } from './core.svelte';
   let { id, done }: { id: string; done: () => void } = $props();
   let category = $state(''), note = $state(''), msg = $state(''), busy = $state(false);
   async function send() {
+    if (viewOnly()) return;
     busy = true; msg = '';
     try { await api.post(`/api/ariza/requests/${id}/eta`, { category, note }); done(); } catch (e) { msg = errText(e); } finally { busy = false; }
   }

@@ -12,7 +12,7 @@
   import EtaCard from './EtaCard.svelte';
   import Copy from './Copy.svelte';
   import { LATE_HOURS, onlyRows, type Only } from './map-core';
-  import { canAsk, dmy, errText, isManager, longWait, many, regionName, reminded, st, t, waited, when } from './core.svelte';
+  import { canAsk, dmy, errText, isManager, longWait, many, regionName, reminded, st, t, viewOnly, waited, when } from './core.svelte';
 
   /** Открыто из карты: запросы одного региона (0 — все) и бренда, only — по числу контроля. */
   let { preset, focus = '' }: { focus?: string; preset?: { region: number; brand: number; only: Only | null } } = $props();
@@ -57,7 +57,7 @@
   const flip = (id: number) => (row = row === id ? 0 : id);
   const write = async (id: number) => { row = id; await tick(); document.querySelector<HTMLInputElement>('.az-opened .az-line:last-of-type input')?.focus(); };
   const overdue = (r: any) => (r.open ? Math.round((Date.parse(st.cur!.today) - Date.parse(r.promisedDate)) / 864e5) : 0);
-  const remind = async (r: any) => { msg = ''; try { await api.post(`/api/ariza/eta/${r.id}/remind`); changed(); } catch (e) { msg = errText(e); } };
+  const remind = async (r: any) => { if (viewOnly()) return; msg = ''; try { await api.post(`/api/ariza/eta/${r.id}/remind`); changed(); } catch (e) { msg = errText(e); } };
   const sortWait = () => { if (sort !== 'wait') { sort = 'wait'; dir = 1; } else if (dir > 0) dir = -1; else { sort = 'cat'; dir = 1; } };
 </script>
 
@@ -85,7 +85,7 @@
             <td><div>{#if r.description}<div>{r.description}</div>{/if}<span class="az-sub">{[r.brand, r.product, r.model].filter(Boolean).join(' · ')} · {t(`открыта ${r.age} дн. · принята ${dmy(r.received)}`, `${r.age} kun ochiq · qabul ${dmy(r.received)}`)}</span></div></td><td>{r.filial}</td>
             <td><div>{#if r.note}{r.note}{:else}<span class="muted">—</span>{/if}<span class="az-sub">{r.requestedBy}, {when(r.requestedAt)}</span></div></td>
             <td><div>{#if r.status === 'answered'}<b class:az-late={overdue(r) > 0}>{dmy(r.promisedDate)}</b>{#if overdue(r) > 0}&nbsp;<small class="az-late">{t(`просрочка ${overdue(r)} дн.`, `${overdue(r)} kun kechikdi`)}</small>{/if}{#if r.replyNote}<div>{r.replyNote}</div>{/if}<span class="az-sub">{[r.manager, when(r.answeredAt)].filter(Boolean).join(', ')}</span>{:else}<span class:az-late={longWait(r.requestedAt)}><Icon name="hourglass" inline /> {t(`ждёт ${waited(r.requestedAt)}`, `${waited(r.requestedAt)} kutmoqda`)}</span>{/if}{#if r.moved}<span class="az-sub az-late">{t(`Срок переносили: ${r.moved}`, `Muddat ${r.moved} marta surildi`)}</span>{/if}{#if r.comments.length}<span class="az-sub"><Icon name="chat" inline /> {many(r.comments.length, 'комментарий', 'комментария', 'комментариев', 'ta izoh')}</span>{/if}</div></td>
-            <td><div class="az-acts">{#if !st.cur!.readOnly}{#if r.turn === 'reply' && r.canComment}<button class="btn sm grad" onclick={() => write(r.id)}>{t('Ответить', 'Javob yozish')}</button>{:else}{#if r.status === 'pending' && canAsk()}<button class="btn sm" disabled={reminded(r.remindedAt)} onclick={() => remind(r)}><Icon name="bell" inline /> {reminded(r.remindedAt) ? t(`Напомнили · ${waited(r.remindedAt)}`, `Eslatildi · ${waited(r.remindedAt)}`) : t('Напомнить', 'Eslatish')}</button>{/if}{#if r.canComment}<button class="btn sm" onclick={() => write(r.id)}>{t('+ Комментарий', '+ Izoh')}</button>{/if}{/if}{/if}</div></td></tr>
+            <td><div class="az-acts">{#if r.turn === 'reply' && r.canComment}<button class="btn sm grad" onclick={() => write(r.id)}>{t('Ответить', 'Javob yozish')}</button>{:else}{#if r.status === 'pending' && canAsk()}<button class="btn sm" disabled={reminded(r.remindedAt)} onclick={() => remind(r)}><Icon name="bell" inline /> {reminded(r.remindedAt) ? t(`Напомнили · ${waited(r.remindedAt)}`, `Eslatildi · ${waited(r.remindedAt)}`) : t('Напомнить', 'Eslatish')}</button>{/if}{#if r.canComment}<button class="btn sm" onclick={() => write(r.id)}>{t('+ Комментарий', '+ Izoh')}</button>{/if}{/if}</div></td></tr>
           {#if row === r.id}<tr class="az-opened"><td colspan="7"><EtaCard {r} {changed} /></td></tr>{/if}
         {/each}</tbody></table></div>{@render more()}
       {:else}<p class="muted">{only ? t('Запросов нет.', 'So‘rov yo‘q.') : NONE[tab]()}</p>{/if}

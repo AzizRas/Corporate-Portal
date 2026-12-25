@@ -5,11 +5,11 @@
   import Ask from './Ask.svelte';
   import Copy from './Copy.svelte';
   import EtaCard from './EtaCard.svelte';
-  import { canAsk, dmy, etaFromRow, longWait, many, partTitle, requests, st, t, waited, when } from './core.svelte';
+  import { canAsk, dmy, etaFromRow, longWait, many, onTop, partTitle, requests, st, t, waited, when } from './core.svelte';
   let { g, onshow, changed }: { g: { name: string; phone: string; regions: string; n: number; rows: any[] }; onshow: (r: any) => void; changed: () => void } = $props();
   let ask: any = $state(null), talk = $state('');
   // то же условие, что на сервере: прошло больше трёх календарных дней с приёма
-  const mayAsk = (r: any) => canAsk() && !st.cur!.readOnly && !r.written && r.region_id && r.eta?.status !== 'pending' && (Date.parse(st.cur!.today) - Date.parse(r.received)) / 864e5 > 3;
+  const mayAsk = (r: any) => canAsk() && !r.written && r.region_id && r.eta?.status !== 'pending' && (Date.parse(st.cur!.today) - Date.parse(r.received)) / 864e5 > 3;
   const talking = $derived(g.rows.find((r) => r.id === talk && r.eta));
   const late = (r: any) => Math.round((Date.parse(st.cur!.today) - Date.parse(r.eta.promisedDate)) / 864e5);
 </script>
@@ -30,5 +30,5 @@
             {#if mayAsk(r)}<button class="btn sm" onclick={() => (ask = r)}>{t('Отправить запрос', 'So‘rov yuborish')}</button>{:else if !r.eta}<span class="muted">—</span>{/if}</div></td>{/if}
       <td class="az-nowrap">{dmy(r.received)}</td>
     </tr>{/each}</tbody></table></div></section>
-{#if ask}<Modal onclose={() => (ask = null)}><div class="row wrap mb-4"><h2 class="az-h">{t('Заявка', 'Ariza')} <Copy text={ask.id} /></h2><button class="btn sm az-end" onclick={() => (ask = null)}>{t('Закрыть', 'Yopish')}</button></div><p class="muted">{ask.filial} · {t(`просрочка ${ask.late} дн.`, `${ask.late} kun kechikdi`)}</p>{#if ask.description}<p>{ask.description}</p>{/if}<Ask id={ask.id} done={() => { ask = null; changed(); }} /></Modal>{/if}
-{#if talking}<Modal wide onclose={() => (talk = '')}><EtaCard r={etaFromRow(talking)} {changed} /></Modal>{/if}
+{#if ask}<div use:onTop><Modal onclose={() => (ask = null)}><div class="row wrap mb-4"><h2 class="az-h">{t('Заявка', 'Ariza')} <Copy text={ask.id} /></h2><button class="btn sm az-end" onclick={() => (ask = null)}>{t('Закрыть', 'Yopish')}</button></div><p class="muted">{ask.filial} · {t(`просрочка ${ask.late} дн.`, `${ask.late} kun kechikdi`)}</p>{#if ask.description}<p>{ask.description}</p>{/if}<Ask id={ask.id} done={() => { ask = null; changed(); }} /></Modal></div>{/if}
+{#if talking}<div use:onTop><Modal wide onclose={() => (talk = '')}><EtaCard r={etaFromRow(talking)} {changed} /></Modal></div>{/if}
