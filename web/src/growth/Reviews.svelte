@@ -71,7 +71,7 @@
     <h3 class="card-title">{rt('tasks')}</h3>
     {#each data.tasks as t (t.id)}
       <div class="rv-row">
-        <span class="row"><Avatar u={{ id: t.target_id, name: t.target, avatar_v: t.avatar_v }} size={34} /><span><b>{t.rater_type === 'self' ? rt('self') : t.target}</b><br /><span class="muted xs">{TYPE(t.rater_type)} · {t.cycle} · {rt('until')} {fmtDate(t.ends_on)}</span></span></span>
+        <span class="row"><Avatar zoom u={{ id: t.target_id, name: t.target, avatar_v: t.avatar_v }} size={34} /><span><b>{t.rater_type === 'self' ? rt('self') : t.target}</b><br /><span class="muted xs">{TYPE(t.rater_type)} · {t.cycle} · {rt('until')} {fmtDate(t.ends_on)}</span></span></span>
         {#if t.status === 'done'}<span class="pill-ok small">✓ {rt('done')}</span><button class="btn sm" onclick={() => (open = t.id)}>{rt('edit')}</button>{:else}<button class="btn sm grad" onclick={() => (open = t.id)}>{rt('fill')}</button>{/if}
       </div>
     {:else}<EmptyState title={rt('no_tasks')} hint={rt('no_tasks_hint')} />{/each}

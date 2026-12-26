@@ -58,7 +58,7 @@
     {#each shown as m, i (m.key)}{@const q = queue(m)}{@const v = speed.get(m.key)}
       <li class="card rt-row {m.zone} {i < 3 ? `top p${i + 1}` : ''}" animate:overtake>
         <span class="place">{i + 1}</span>
-        <span class="face">{#if i === 0}<svg class="crown" viewBox="0 0 24 18" aria-hidden="true"><path d="M2 16 0 3l7 5 5-8 5 8 7-5-2 13z" /></svg>{/if}<Avatar u={{ id: m.managerId, name: m.name, avatar_v: m.photo }} size={72} /></span>
+        <span class="face">{#if i === 0}<svg class="crown" viewBox="0 0 24 18" aria-hidden="true"><path d="M2 16 0 3l7 5 5-8 5 8 7-5-2 13z" /></svg>{/if}<Avatar zoom u={{ id: m.managerId, name: m.name, avatar_v: m.photo }} size={72} /></span>
         <div class="who"><b>{m.name}</b><small>{m.regions.map(place).join(', ')}</small></div>
         <p class="score"><b>{m.days === null ? '—' : fmt(m.days)}</b><small>{t('дней · медиана', 'kun · mediana')}</small></p>
         <span class="move {m.move > 0 ? 'rise' : m.move < 0 ? 'fall' : ''}" title={moveText(m.move)} role="img" aria-label={moveText(m.move)}>{m.move ? `${m.move > 0 ? '▲' : '▼'} ${Math.abs(m.move)}` : '—'}</span>

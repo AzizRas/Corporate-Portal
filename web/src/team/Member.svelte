@@ -31,7 +31,7 @@
 {:else}
   {@const p = data.person}
   <section class="card tm-hero">
-    <Avatar u={{ id: p.id, name: p.name, avatar_v: p.avatar_v }} size={64} />
+    <Avatar zoom u={{ id: p.id, name: p.name, avatar_v: p.avatar_v }} size={64} />
     <div class="tm-body">
       <h2>{p.name}</h2>
       <p class="muted small">{p.position}{#if p.node} · {p.node}{/if}{#if p.employment === 'intern'} · <span class="chip">{L.intern}</span>{:else if p.employment === 'retraining'} · <span class="chip">{uz ? 'qayta o‘qishda' : 'на повторном обучении'}</span>{/if}</p>

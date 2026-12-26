@@ -38,7 +38,7 @@
       <h1 class="u-c0ff3fb">{tl(d.test.title)}</h1>
       <p class="sub">{tt('r_date')} {fmtDate(d.result.created_at)}</p>
     </div>
-    {#if !d.own}<div class="row"><Avatar u={d.user} size={44} /><div><div class="muted xs">{tt('r_of')}</div><b>{d.user.name}</b></div></div>{/if}
+    {#if !d.own}<div class="row"><Avatar zoom u={d.user} size={44} /><div><div class="muted xs">{tt('r_of')}</div><b>{d.user.name}</b></div></div>{/if}
   </header>
 
   <div class="t-res">

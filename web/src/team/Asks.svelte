@@ -20,7 +20,7 @@
   {:else}
     {#if failed}<p class="alert info">{T('Часть заявок не загрузилась.', 'Arizalarning bir qismi yuklanmadi.')} <button type="button" class="pk-lnk" onclick={load}>{T('Повторить', 'Qayta urinish')}</button></p>{/if}
     {#each items.slice(0, 3) as a (a.key)}
-      <div class="ask"><div class="pk-who-l"><Avatar u={{ id: a.uid ?? 0, name: a.name }} size={42} /><div><b>{a.name}</b><small>{a.title} · {a.sub}</small></div></div>
+      <div class="ask"><div class="pk-who-l"><Avatar zoom u={{ id: a.uid ?? 0, name: a.name }} size={42} /><div><b>{a.name}</b><small>{a.title} · {a.sub}</small></div></div>
         <div class="pk-acts"><button type="button" class="btn grad sm" disabled={!!busy} onclick={() => yes(a)}>{T('Согласовать', 'Tasdiqlash')}</button><a class="btn sm" href={`#/inbox?id=${a.key}`}>{T('Подробнее', 'Batafsil')}</a></div></div>
     {:else}{#if !failed}<p class="muted">{T('Заявок нет — всё согласовано.', 'Kutayotgan ariza yo‘q.')}</p>{/if}{/each}
   {/if}

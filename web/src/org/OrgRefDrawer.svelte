@@ -52,7 +52,7 @@
     <h3 class="card-title">{ot('contacts')} ({unit.people.length})</h3>
     {#each unit.people as p (p.id)}
       <div class="pr">
-        <RefAvatar {p} size={46} />
+        <RefAvatar {p} size={46} zoom />
         <span class="pi">
           <b>{p.name}</b>
           <span class="muted xs">{p.position}</span>

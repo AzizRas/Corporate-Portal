@@ -30,7 +30,7 @@
           <span class="dc">{c.d.total}</span>
         </button>
         <div class="hd">
-          {#if c.d.head}<Avatar u={c.d.head} size={30} /><span><b>{c.d.head.name}</b><span class="muted xs"> · {c.d.head.position || ot('head')}</span></span>{:else}<span class="muted small">{ot('noHead')}</span>{/if}
+          {#if c.d.head}<Avatar zoom u={c.d.head} size={30} /><span><b>{c.d.head.name}</b><span class="muted xs"> · {c.d.head.position || ot('head')}</span></span>{:else}<span class="muted small">{ot('noHead')}</span>{/if}
         </div>
       </header>
       {#if !c.secs.length}<p class="muted small pad">{ot('none')}</p>{/if}
@@ -41,7 +41,7 @@
             {#if rel(s.n, c.d)}<button type="button" class="sh" onclick={() => onpick(s.n)}>{rel(s.n, c.d)} <span class="muted xs">{s.people.length}</span></button>{/if}
             {#each s.people.slice(0, full ? undefined : Math.max(1, LIMIT - before)) as p (p.id)}
               <div class="pr" class:hit={matches(p, q)}>
-                <Avatar u={p} size={34} />
+                <Avatar zoom u={p} size={34} />
                 <span class="pi"><b>{p.name}</b><span class="muted xs">{p.position}</span></span>
                 {#if p.employment === 'intern'}<span class="chip sm">{ot('intern')}</span>{/if}
                 {#if p.on_leave}<span class="chip sm"><Icon inline name="palm" /> {ot('onLeave')}</span>{/if}

@@ -120,7 +120,7 @@
   <form class="card stack" onsubmit={saveProfile}>
     <h3 class="card-title">{st('pf_photo')}</h3>
     <div class="row u-3c1a400">
-      <Avatar u={{ ...app.user!, bday: false }} size={96} />
+      <Avatar zoom u={{ ...app.user!, bday: false }} size={96} />
       <div class="stack u-33fcd4c">
         <label class="btn sm u-3b6a3a6">{app.user?.avatar_v ? st('pf_photo_change') : st('pf_photo_add')}<input type="file" accept="image/*" class="sr" onchange={pickPhoto} disabled={busy} /></label>
         {#if app.user?.avatar_v}<button type="button" class="btn sm" onclick={dropPhoto}>{st('pf_photo_del')}</button>{/if}

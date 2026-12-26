@@ -16,7 +16,7 @@
   {@const ch = m.kids.get(n.id) ?? []}
   <div class="box" class:picked={picked === n.id} class:hit={hit(n)} class:mine={n.mine} style:--dc={m.colorOf(n)}>
     <span class="bav">
-      {#if n.head}<Avatar u={n.head} size={44} />{:else}<span class="bav-none">{n.kind === 'root' ? '★' : '·'}</span>{/if}
+      {#if n.head}<Avatar zoom u={n.head} size={44} />{:else}<span class="bav-none">{n.kind === 'root' ? '★' : '·'}</span>{/if}
     </span>
     <button type="button" class="bbody" onclick={() => onpick(n)} aria-label={m.nm(n)}>
       <span class="bk">{wt(`o_k_${n.kind}`)}</span>
