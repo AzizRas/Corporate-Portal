@@ -68,6 +68,11 @@ export function fromSheet(buf: Buffer): Draft[] {
 }
 
 /** full — полный список из DCRM: чего в нём нет, то там удалено. Файл может быть отфильтрован, поэтому ничего не удаляет. */
+/** Имя, телефоны и адрес клиента — только в памяти процесса. */
+export function keepSecrets(drafts: Draft[], full = true) {
+  if (full) secrets.clear();
+  for (const { row, secret } of drafts) secrets.set(String(row.id), secret);
+}
 export async function saveDrafts(pool: pg.Pool, drafts: Draft[], { full = false, user = null as string | null } = {}) {
   await tx(pool, async (c: pg.PoolClient) => {
     await c.query('SELECT pg_advisory_xact_lock(6)');
@@ -83,8 +88,7 @@ export async function saveDrafts(pool: pg.Pool, drafts: Draft[], { full = false,
     if (full) await c.query('DELETE FROM drafts WHERE NOT id = ANY($1)', [rows.map((r) => r.id)]);
     if (user) await audit(c, user, 'drafts.import', `Jarayondagi so‘rovlar fayli: ${rows.length} ta`);
   });
-  if (full) secrets.clear();
-  for (const { row, secret } of drafts) secrets.set(String(row.id), secret);
+  keepSecrets(drafts, full);
   return { total: drafts.length };
 }
 

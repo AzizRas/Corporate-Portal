@@ -15,7 +15,7 @@ import { tx } from '../arizalar/db.js';
 import { AKT_STATUS, PART_STATUS, addPhoto, aktNews, aktSeen, brandsOf, listParts, ownRegions, partNames, partsSummary, removePhoto, report, saveParts, setAktStatus, setPartStatus } from '../arizalar/parts.js';
 import { answerEta, commentEta, etaLists, etaSpeed, getEta, isOverdue, latest, pendingCount, remindEta, requestEta, seeEta, skipEta } from '../arizalar/eta.js';
 import { MAX_BYTES, MAX_PHOTOS, photos } from '../arizalar/photos.js';
-import { AKT_URL, changed, etaUrl, chiefs, readOnly, tell } from '../arizalar/notices.js';
+import { aktNotice, answeredNotice, askedNotice, changed, commentNotice, dataMode, fixedNotice, readOnly, remindNotice } from '../arizalar/notices.js';
 import { phoneSearch } from '../arizalar/phone.js';
 import { checkLeader, importLeader, leaderData, leaderToken, renewLeaderLink } from '../arizalar/leader.js';
 import { saveLogo } from '../arizalar/brands.js';
@@ -57,6 +57,10 @@ export async function arizalarRoutes(app: FastifyInstance) {
   /** Те же роли, но для записи: пока основной — дашборд, портал данные только показывает. */
   const write = (...roles: ArizaRole[]) => ({ preHandler: [allow(...roles).preHandler, async (_req: FastifyRequest, reply: FastifyReply) => {
     if (await readOnly()) return reply.code(409).send({ error: 'ariza_read_only' });
+  }] });
+  /** Справочники, отчёты и отзывы ведёт одна сторона: пока работает дашборд (в том числе при мосте), они меняются там. */
+  const setup = (...roles: ArizaRole[]) => ({ preHandler: [allow(...roles).preHandler, async (_req: FastifyRequest, reply: FastifyReply) => {
+    if ((await dataMode()) !== 'own') return reply.code(409).send({ error: 'ariza_read_only' });
   }] });
   const READERS: ArizaRole[] = ['admin', 'senior', 'supervisor', 'manager', 'brand'], AKT: ArizaRole[] = ['admin', 'senior', 'manager', 'brand'], ETA: ArizaRole[] = ['admin', 'senior', 'supervisor', 'operator', 'manager'];
   const ASK: ArizaRole[] = ['admin', 'senior', 'supervisor', 'operator'];
@@ -108,12 +112,12 @@ export async function arizalarRoutes(app: FastifyInstance) {
       liveBus.emit('ariza', { kind: 'data', manager: null, to: [] });
       return { ok: true };
     });
-    app.post(`/api/ariza/${table}`, write('admin'), save(() => null));
-    app.put(`/api/ariza/${table}/:id`, write('admin'), save(intId));
+    app.post(`/api/ariza/${table}`, setup('admin'), save(() => null));
+    app.put(`/api/ariza/${table}/:id`, setup('admin'), save(intId));
   }
   // браузер присылает уменьшенный PNG: прозрачный фон сохраняется
-  app.post('/api/ariza/brands/:id/logo', write('admin'), h(async (req) => saveLogo(pool, who(req).login, intId(req), await fileOf(req, 1))));
-  app.delete('/api/ariza/brands/:id/logo', write('admin'), h(async (req) => saveLogo(pool, who(req).login, intId(req), null)));
+  app.post('/api/ariza/brands/:id/logo', setup('admin'), h(async (req) => saveLogo(pool, who(req).login, intId(req), await fileOf(req, 1))));
+  app.delete('/api/ariza/brands/:id/logo', setup('admin'), h(async (req) => saveLogo(pool, who(req).login, intId(req), null)));
 
   /* ---------- региональные менеджеры: регионы распределяет руководство заявок, сами люди — в карточках сотрудников ---------- */
   app.get('/api/ariza/managers', allow(...CHIEF), h(async () => {
@@ -197,9 +201,9 @@ export async function arizalarRoutes(app: FastifyInstance) {
     callsChanged();
     return { ok: true };
   });
-  app.post('/api/ariza/operators', write('admin'), putOperator(() => null));
-  app.put('/api/ariza/operators/:id', write('admin'), putOperator(intId));
-  app.delete('/api/ariza/operators/:id', write('admin'), h(async (req) => {
+  app.post('/api/ariza/operators', setup('admin'), putOperator(() => null));
+  app.put('/api/ariza/operators/:id', setup('admin'), putOperator(intId));
+  app.delete('/api/ariza/operators/:id', setup('admin'), h(async (req) => {
     const r = (await pool.query('DELETE FROM operators WHERE id=$1 RETURNING brand,ext,name', [intId(req)])).rows[0];
     if (!r) throw new UserError('Operator topilmadi', 'Оператор не найден');
     await arizaLog(pool, who(req).login, 'Reyting', `Operator o‘chirildi: ${r.brand} ${r.ext} — ${r.name}`);
@@ -215,7 +219,7 @@ export async function arizalarRoutes(app: FastifyInstance) {
       .sort((a, b) => b.points - a.points || b.advice - a.advice || a.name.localeCompare(b.name));
     return { teams: list, rows: d.rows, months: d.months, today: today() };
   }));
-  app.post('/api/ariza/feedback', write('admin'), h(async (req) => {
+  app.post('/api/ariza/feedback', setup('admin'), h(async (req) => {
     const b = (req.body ?? {}) as any;
     if (typeof b.brand !== 'string' || !Object.hasOwn(TEAM_BRANDS, b.brand) || ![1, 2].includes(b.points)) throw new UserError('Ma’lumot noto‘g‘ri', 'Неверные данные');
     await tx(pool, async (c: any) => {
@@ -224,7 +228,7 @@ export async function arizalarRoutes(app: FastifyInstance) {
     });
     return { ok: true };
   }));
-  app.delete('/api/ariza/feedback/:id', write('admin'), h(async (req) => {
+  app.delete('/api/ariza/feedback/:id', setup('admin'), h(async (req) => {
     await tx(pool, async (c: any) => {
       const r = (await c.query('UPDATE feedback SET removed=true WHERE id=$1 AND NOT removed RETURNING brand,points,body', [intId(req)])).rows[0];
       if (!r) throw new UserError('Topilmadi', 'Не найдено');
@@ -270,8 +274,8 @@ export async function arizalarRoutes(app: FastifyInstance) {
   }));
   /* ---------- «Отчёт 2026»: файл для презентации, отдельно от заявок. Запись закрыта, пока основной — дашборд: следующая копия её затрёт ---------- */
   app.get('/api/ariza/yearly', allow('admin'), h(async () => yearlyData(pool)));
-  app.post('/api/ariza/yearly', write('admin'), h(async (req) => importYearly(pool, who(req).login, await fileOf(req, 100))));
-  app.delete('/api/ariza/yearly', write('admin'), h(async (req) => clearYearly(pool, who(req).login)));
+  app.post('/api/ariza/yearly', setup('admin'), h(async (req) => importYearly(pool, who(req).login, await fileOf(req, 100))));
+  app.delete('/api/ariza/yearly', setup('admin'), h(async (req) => clearYearly(pool, who(req).login)));
   /* ---------- карта руководителя: файл загружает администратор, руководитель смотрит без входа по секретной ссылке ---------- */
   // ключ стоит в ссылке после # и приходит заголовком: в адрес запроса и в журналы сервера он не попадает
   const viaLink = { preHandler: async (req: FastifyRequest, reply: FastifyReply) => {
@@ -280,7 +284,7 @@ export async function arizalarRoutes(app: FastifyInstance) {
   app.get('/api/ariza/leader/view', viaLink, h(async () => leaderData(pool)));
   app.get('/api/ariza/leader/logo/:id', viaLink, h(sendLogo));
   app.get('/api/ariza/leader', allow('admin'), h(async () => ({ ...await leaderData(pool), token: await leaderToken(pool) })));
-  app.post('/api/ariza/leader', write('admin'), h(async (req) => importLeader(pool, who(req).login, await fileOf(req, 100))));
+  app.post('/api/ariza/leader', setup('admin'), h(async (req) => importLeader(pool, who(req).login, await fileOf(req, 100))));
   // ссылка своя у портала и копированием не затирается, поэтому доступна и до полного перехода
   app.post('/api/ariza/leader/link', allow('admin'), h(async (req) => renewLeaderLink(pool, who(req).login)));
 
@@ -296,7 +300,7 @@ export async function arizalarRoutes(app: FastifyInstance) {
     return saveDrafts(pool, fromSheet(await fileOf(req)), { user: who(req).login });
   }));
   // новый филиал приходит из DCRM без региона: пока его не выбрали, заявки филиала не видит ни один менеджер
-  app.put('/api/ariza/filials', write('admin'), h(async (req) => {
+  app.put('/api/ariza/filials', setup('admin'), h(async (req) => {
     const b = (req.body ?? {}) as any, name = str(b.name, 100), region = b.regionId;
     if (!Number.isInteger(region) || region < 1 || region > 2147483647) throw new UserError('Hududni tanlang', 'Выберите регион');
     await tx(pool, async (c: any) => {
@@ -392,23 +396,12 @@ export async function arizalarRoutes(app: FastifyInstance) {
     const b = (req.body ?? {}) as any;
     if (!Array.isArray(b.ids) || !b.ids.length || b.ids.length > 500 || !b.ids.every((x: unknown) => Number.isInteger(x))) throw new UserError('Zapchastni tanlang', 'Выберите запчасти');
     const done = await setAktStatus(pool, who(req), b.ids, str(b.status, 20), str(b.reason, 200)) as any[];
-    // менеджеру сообщаем только об отмене (по региону — одним сообщением), остальное таблица обновляет молча
-    for (const regionId of new Set<number>(done.filter((c) => c.regionId).map((c) => c.regionId))) {
-      const all = done.filter((c) => c.regionId === regionId), manager = await changed('akt', regionId), rows = all.filter((c: any) => c.status === 'cancelled');
-      if (manager && rows.length) await tell([manager], AKT_URL, (t) => (rows.length === 1
-        ? { title: t(`Заявка ${rows[0].request}: запчасть отменена`, `Ariza ${rows[0].request}: zapchast bekor qilindi`), body: `${rows[0].name} · ${rows[0].reason}` }
-        : { title: t(`АКТ: отменено запчастей — ${rows.length}`, `AKT: ${rows.length} ta zapchast bekor qilindi`), body: `${rows.slice(0, 5).map((r: any) => r.request).join(', ')}${rows.length > 5 ? ' …' : ''} · ${rows[0].reason}` }));
-    }
+    await aktNotice(done);
     return { changed: done.length };
   }));
   app.post('/api/ariza/akt/seen', allow('manager'), h(async (req) => { if (!(await readOnly())) await aktSeen(pool, who(req)); return { ok: true }; }));
   app.put('/api/ariza/parts/:id', write('manager'), h(async (req) => { const b = (req.body ?? {}) as any; await fixed((await setPartStatus(pool, who(req), intId(req), str(b.status, 20), str(b.reason, 200))).resent); return { ok: true }; }));
-  /** Отменённую запчасть исправили: администраторы заявок смотрят её заново. */
-  const fixed = async (r: any) => {
-    if (!r) return;
-    await changed('akt', r.regionId);
-    await tell(await chiefs('admin'), AKT_URL, (t) => ({ title: t(`Заявка ${r.request}: запчасть исправлена`, `Ariza ${r.request}: zapchast tuzatildi`), body: `${r.name} · ${t('посмотрите ещё раз', 'qayta ko‘rib chiqing')}` }));
-  };
+  const fixed = async (r: any) => { if (r) await fixedNotice(r); };
 
   /* ---------- запросы срока ---------- */
   const scope = async (req: FastifyRequest) => { const u = who(req); return { regions: u.role === 'manager' ? await ownRegions(pool, u) : null, by: u.role === 'operator' ? u.id : null, me: u.id, everyone: u.role === 'manager' } as any; };
@@ -433,25 +426,21 @@ export async function arizalarRoutes(app: FastifyInstance) {
   app.post('/api/ariza/requests/:id/eta', write(...ASK), h(async (req) => {
     const u = who(req), id = reqId(req), b = (req.body ?? {}) as any, category = str(b.category, 20);
     const made = await requestEta(pool, u, id, category, str(b.note, 200));
-    const manager = await changed('eta', made.regionId);
-    if (manager) await tell([manager], etaUrl(made.id), (t) => ({ title: `${category === 'urgent' ? t('СРОЧНО! ', 'ZARUR! ') : ''}${t(`Новый запрос срока: заявка ${id}`, `Yangi muddat so‘rovi: ariza ${id}`)}`, body: `${made.filial} · ${t('спрашивает', 'so‘radi')}: ${u.name}` }), category === 'urgent');
+    await askedNotice({ ...made, request: id, category, by: u.name });
     return { id: made.id };
   }));
   app.put('/api/ariza/eta/:id', write('manager'), h(async (req) => {
     const b = (req.body ?? {}) as any, note = str(b.note, 200), date = str(b.date, 10), done = await answerEta(pool, who(req), intId(req), date, note);
-    await changed('eta', done.regionId, done.to);
-    await tell(done.to, etaUrl(intId(req)), (t) => ({ title: t(`Заявка ${done.request}: срок ${dmy(date)}`, `Ariza ${done.request}: muddat ${dmy(date)}`), body: `${done.filial}${note.trim() ? ` · ${note.trim()}` : ''}` }));
+    await answeredNotice({ ...done, id: intId(req), date, note });
     return { ok: true };
   }));
   app.post('/api/ariza/eta/:id/comments', write(...ETA), h(async (req) => {
     const u = who(req), done = await commentEta(pool, u, intId(req), str((req.body as any)?.text, 200));
-    const manager = await changed('eta', done.regionId, done.to);
-    await tell(u.role === 'manager' ? done.to : manager ? [manager] : [], etaUrl(intId(req)), (t) => ({ title: t(`Заявка ${done.request}: новый комментарий`, `Ariza ${done.request}: yangi izoh`), body: `${done.filial} · ${done.author}: ${done.text}` }));
+    await commentNotice({ ...done, id: intId(req), byManager: u.role === 'manager' });
     return { ok: true };
   }));
   app.post('/api/ariza/eta/:id/remind', write(...ASK), h(async (req) => {
-    const done = await remindEta(pool, who(req), intId(req)), manager = await changed('eta', done.regionId);
-    if (manager) await tell([manager], etaUrl(intId(req)), (t) => ({ title: t(`Напоминание: заявка ${done.request}`, `Eslatma: ariza ${done.request}`), body: `${done.filial} · ${t('ждут ответа о сроке', 'muddat javobi kutilmoqda')}` }), true);
+    await remindNotice({ ...await remindEta(pool, who(req), intId(req)), id: intId(req) });
     return { ok: true };
   }));
   app.post('/api/ariza/eta/:id/no-reply', write(...ETA), h(async (req) => { const done = await skipEta(pool, who(req), intId(req), await scope(req)); await changed('eta', done.regionId, [who(req).id]); return { ok: true }; }));
