@@ -4,6 +4,8 @@
   import { fmtDateTime } from '../lib/format';
   import ErrorState from '../components/ErrorState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
+  import WideScroll from '../components/WideScroll.svelte';
+  import { esc } from '../lib/esc';
   import Copy from './Copy.svelte';
   import { dmy, errText, many, t } from './core.svelte';
   import { enter } from './motion';
@@ -26,6 +28,16 @@
   const go = (n: number) => { page = n; void load(); };
   $effect(() => { const i = setInterval(() => { if (!document.hidden) void load(); }, 60_000); return () => { clearInterval(i); clearTimeout(timer); }; });
 
+  // «На весь экран»: меню и шапка скрыты, таблица занимает окно; выбор помнит браузер. Столбцы — всегда как в DCRM.
+  let wide = $state(false);
+  try { wide = localStorage.getItem('ariza-drafts-wide') === '1'; } catch { /* приватный режим */ }
+  function setWide(on: boolean) { wide = on; try { localStorage.setItem('ariza-drafts-wide', on ? '1' : '0'); } catch { /* приватный режим */ } }
+  // на телефоне таблица и так во всю ширину: вид работает только на большом экране
+  let big = $state(matchMedia('(min-width: 881px)').matches);
+  $effect(() => { const m = matchMedia('(min-width: 881px)'), on = () => (big = m.matches); m.addEventListener('change', on); return () => m.removeEventListener('change', on); });
+  const full = $derived(wide && big);
+  const escFull = (node: HTMLElement) => esc(node, () => setWide(false));
+
   async function send(e: Event) {
     const input = e.currentTarget as HTMLInputElement, file = input.files?.[0];
     if (!file) return;
@@ -44,7 +56,7 @@
 {:else if !d}<Skeleton card rows={8} />
 {:else}
   {#if d.sync.on && d.canImport && d.sync.error}<div class="alert mb-4" role="alert">{t(`Не обновлено из DCRM: ${d.sync.error.ru}`, `DCRM’dan yangilanmadi: ${d.sync.error.uz}`)}</div>{/if}
-  <section class="card stack" use:enter>
+  <section class="card stack" class:az-full={full} use:enter>
     <div class="az-bar">
       <input type="search" bind:value={f.q} oninput={() => refilter(300)} maxlength="200" placeholder={t('ID, клиент, телефон, адрес…', 'ID, mijoz, telefon, manzil…')} aria-label={t('Поиск', 'Qidirish')} />
       {@render pick('group', t('Все группы', 'Barcha guruhlar'), d.groups)}
@@ -55,8 +67,11 @@
       <label class="btn az-pick" class:off={!d.canImport} title={d.canImport ? '' : t('Загрузка откроется после последней копии дашборда', 'Yuklash dashboarddan yakuniy ko‘chirishdan keyin ochiladi')}>{busy ? t('Загружаем…', 'Yuklanmoqda…') : t('Загрузить файл', 'Fayl yuklash')}<input type="file" class="sr" accept=".xlsx,.ods" disabled={busy || !d.canImport} onchange={send} /></label>
     </div>
     {#if msg}<p class="alert" role="alert">{msg}</p>{/if}{#if done}<p class="alert info" role="status">{done}</p>{/if}
-    <p><b>{many(d.total, 'запрос', 'запроса', 'запросов', 'ta so‘rov')}</b></p>
-    <div class="scroll-x"><table class="table az-drafts">
+    <div class="az-bar"><b>{many(d.total, 'запрос', 'запроса', 'запросов', 'ta so‘rov')}</b>
+      {#if big}<button class="btn sm az-end" aria-pressed={full} onclick={() => setWide(!full)}>{full ? t('Свернуть (Esc)', 'Kichraytirish (Esc)') : t('На весь экран', 'Keng ko‘rinish')}</button>{/if}
+      {#if full}<span hidden use:escFull></span>{/if}
+    </div>
+    <WideScroll label={t('Запросы в работе', 'Jarayondagi so‘rovlar')} {full}><table class="table az-drafts">
       <thead><tr>{#each HEAD as h (h)}<th>{h}</th>{/each}</tr></thead>
       <tbody>{#each d.rows as r (r.id)}<tr>
         <td><b>{r.id}</b></td><td>{fmtDateTime(r.createdAt)}</td>
@@ -71,7 +86,7 @@
         <td>{@render lines([r.amoProfile, r.amoLead])}</td>
         <td class="w"><div>{#each r.comments as c, i (i)}<div>{c.text}{#if c.by || c.at}&nbsp;<span class="muted">— {[c.by, c.at && fmtDateTime(c.at)].filter(Boolean).join(', ')}</span>{/if}</div>{:else}<span class="muted">—</span>{/each}</div></td>
       </tr>{:else}<tr><td colspan={HEAD.length} class="muted">{t('Запросов нет', 'So‘rov yo‘q')}</td></tr>{/each}</tbody>
-    </table></div>
+    </table></WideScroll>
     {#if d.pages > 1}<div class="az-bar"><button class="btn sm" disabled={!d.page} onclick={() => go(page - 1)}>{t('Назад', 'Oldingi')}</button><span>{d.page + 1} / {d.pages}</span><button class="btn sm" disabled={d.page + 1 >= d.pages} onclick={() => go(page + 1)}>{t('Далее', 'Keyingi')}</button></div>{/if}
   </section>
 {/if}
