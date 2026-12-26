@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import { api } from '../lib/api';
   import { fmtTime } from '../lib/format';
   import { st } from '../lib/s18n';
@@ -68,7 +69,7 @@
         {/each}
       </div>
     {/if}
-    <div class="ab-scroll" class:ab-busy={busy}>
+    <WideScroll class={busy ? 'ab-scroll ab-busy' : 'ab-scroll'} head=".ab-head">
       <div class="ab-grid ab-head"><span>{at('person')}</span>{#each cols as d}<span class="ab-day" class:att-today={d === data.today}>{dayHead(d)}</span>{/each}</div>
       {#each data.people as p (p.id)}
         <div class="ab-grid">
@@ -76,7 +77,7 @@
           {#each p.days as d (d.day)}<span class="att-cell att-{d.kind}" class:att-today={d.day === data.today}>{label(d)}</span>{/each}
         </div>
       {/each}
-    </div>
+    </WideScroll>
     <p class="muted xs">{at('hint')}</p>
   {/if}
 </section>
@@ -91,8 +92,8 @@
   .ab-ok { color: var(--good); } .ab-bad { color: var(--bad); } .ab-warn { color: var(--warn); }
   .ab-fix { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border)); border-radius: 14px; background: color-mix(in srgb, var(--warn) 8%, transparent); }
   .ab-fix-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; }
-  .ab-scroll { overflow-x: auto; display: flex; flex-direction: column; gap: 6px; }
-  .ab-busy { opacity: .55; }
+  .ab :global(.ab-scroll) { display: flex; flex-direction: column; gap: 6px; }
+  .ab :global(.ab-busy) { opacity: .55; }
   .ab-grid { display: grid; grid-template-columns: 180px repeat(7, minmax(78px, 1fr)); gap: 6px; align-items: stretch; min-width: 760px; }
   .ab-head { font-size: 12px; color: var(--muted); }
   .ab-day { text-align: center; padding: 4px 0; border-radius: 8px; }

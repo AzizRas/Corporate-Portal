@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import { api } from '../lib/api';
   import { hs, loadMeta, toast, errText, ht, hg } from './store.svelte';
   import { app } from '../lib/state.svelte';
@@ -62,8 +63,8 @@
     <div><button class="btn grad" onclick={saveSla}>{ht('hSave')}</button></div></section>
 
   {#each DEFS as d (d.key)}
-    <section class="card stack u-0ddf068"><h3 class="card-title">{ht(d.title)}</h3>
-      <table class="table">
+    <section class="card stack"><h3 class="card-title">{ht(d.title)}</h3>
+      <WideScroll><table class="table">
         <thead><tr>{#each d.cols as c}<th>{ht(c[1])}</th>{/each}<th></th></tr></thead>
         <tbody>
           {#each rows[d.key] as r (idOf(d, r))}
@@ -101,7 +102,7 @@
             <td><button class="btn sm grad" onclick={() => add(d)}>{ht('hAdd')}</button></td>
           </tr>
         </tbody>
-      </table>
+      </table></WideScroll>
     </section>
   {/each}
 </div>

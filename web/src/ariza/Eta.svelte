@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   // Запросы срока: оператор спрашивает, менеджер региона отвечает датой. Списки приходят одним запросом и обновляются по событиям.
   import { tick, untrack, type Snippet } from 'svelte';
   import { api } from '../lib/api';
@@ -79,7 +80,7 @@
       <div class="az-stick" use:pin={'--azg'}>{@render lead?.()}{@render tabbar()}<div class="az-bar">{@render search()}{@render selFilial()}{@render selBrand()}{@render onlyUrgent()}{#key list.length}<Copy text={list.map((r) => r.request).join('\n')} label={t('Копировать ID', 'ID larni nusxalash')} title={t('Номера всех заявок в списке', 'Ro‘yxatdagi hamma ariza raqamlari')} />{/key}</div></div>
       <h3>{title} <small class="muted">{many(list.length, 'запрос', 'запроса', 'запросов', 'ta so‘rov')}</small></h3>
       {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
-      {#if table.length}<div class="scroll-x"><table class="table az-table az-etas"><thead><tr><th>ID</th><th>{t('Причина', 'Sabab')}</th><th>{t('Заявка', 'Ariza')}</th><th>{t('Филиал', 'Filial')}</th><th>{t('Запрос оператора', 'Operator so‘rovi')}</th><th>{t('Ответ рег. менеджера', 'Region menejer javobi')} <button type="button" class="az-link" aria-pressed={sort === 'wait'} onclick={sortWait}>{t('порядок', 'tartib')}{sort === 'wait' ? (dir > 0 ? ' ↓' : ' ↑') : ''}</button></th><th></th></tr></thead>
+      {#if table.length}<WideScroll><table class="table az-table az-etas"><thead><tr><th>ID</th><th>{t('Причина', 'Sabab')}</th><th>{t('Заявка', 'Ariza')}</th><th>{t('Филиал', 'Filial')}</th><th>{t('Запрос оператора', 'Operator so‘rovi')}</th><th>{t('Ответ рег. менеджера', 'Region menejer javobi')} <button type="button" class="az-link" aria-pressed={sort === 'wait'} onclick={sortWait}>{t('порядок', 'tartib')}{sort === 'wait' ? (dir > 0 ? ' ↓' : ' ↑') : ''}</button></th><th></th></tr></thead>
         <tbody>{#each table as r (r.id)}
           <tr class="az-open" class:az-cur={row === r.id} tabindex="0" aria-expanded={row === r.id} onclick={(e) => { if (!(e.target as Element).closest('button, a') && !getSelection()?.toString()) flip(r.id); }} onkeydown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) flip(r.id); }}>
             <td><div><Copy text={r.request} />{#if r.turn === 'reply'}<span class="az-pill turn bad"><i class="az-dot c-urgent"></i>{t('Ждут вашего ответа', 'Sizdan javob kutilyapti')}</span>{:else if r.turn === 'wait'}<span class="az-pill turn warn"><i class="az-dot c-overdue"></i>{t('Должен ответить менеджер', 'Menejer javob berishi kerak')}</span>{/if}{#if r.unread}<span class="az-pill new">{t('Новое', 'Yangi')}</span>{/if}</div></td>
@@ -89,7 +90,7 @@
             <td><div>{#if r.status === 'answered'}<b class:az-late={overdue(r) > 0}>{dmy(r.promisedDate)}</b>{#if overdue(r) > 0}&nbsp;<small class="az-late">{t(`просрочка ${overdue(r)} дн.`, `${overdue(r)} kun kechikdi`)}</small>{/if}{#if r.replyNote}<div>{r.replyNote}</div>{/if}<span class="az-sub">{[r.manager, when(r.answeredAt)].filter(Boolean).join(', ')}</span>{:else}<span class:az-late={longWait(r.requestedAt)}><Icon name="hourglass" inline /> {t(`ждёт ${waited(r.requestedAt)}`, `${waited(r.requestedAt)} kutmoqda`)}</span>{/if}{#if r.moved}<span class="az-sub az-late">{t(`Срок переносили: ${r.moved}`, `Muddat ${r.moved} marta surildi`)}</span>{/if}{#if r.comments.length}<span class="az-sub"><Icon name="chat" inline /> {many(r.comments.length, 'комментарий', 'комментария', 'комментариев', 'ta izoh')}</span>{/if}</div></td>
             <td><div class="az-acts">{#if r.turn === 'reply' && r.canComment}<button class="btn sm grad" onclick={() => write(r.id)}>{t('Ответить', 'Javob yozish')}</button>{:else}{#if r.status === 'pending' && canAsk()}<button class="btn sm" disabled={reminded(r.remindedAt)} onclick={() => remind(r)}><Icon name="bell" inline /> {reminded(r.remindedAt) ? t(`Напомнили · ${waited(r.remindedAt)}`, `Eslatildi · ${waited(r.remindedAt)}`) : t('Напомнить', 'Eslatish')}</button>{/if}{#if r.canComment}<button class="btn sm" onclick={() => write(r.id)}>{t('+ Комментарий', '+ Izoh')}</button>{/if}{/if}</div></td></tr>
           {#if row === r.id}<tr class="az-opened"><td colspan="7"><EtaCard {r} {changed} /></td></tr>{/if}
-        {/each}</tbody></table></div>{@render more()}
+        {/each}</tbody></table></WideScroll>{@render more()}
       {:else}<p class="muted">{only ? t('Запросов нет.', 'So‘rov yo‘q.') : NONE[tab]()}</p>{/if}
     </div>
   {:else}

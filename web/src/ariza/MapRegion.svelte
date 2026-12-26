@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   // Карточка региона на карте: место, скорость, что сказать клиенту, филиалы и бренды.
   import { fmt, PERIOD, QUIET, ranked, share, type Region } from './map-core';
   import { addDays, dmy, place, t, weekday } from './core.svelte';
@@ -16,8 +17,8 @@
 </script>
 
 {#snippet table(title: string, rows: [any, { open: number; overdue: number }][], name: (k: any) => string, withTerm: boolean)}
-  <div class="scroll-x"><table class="table"><thead><tr><th>{title}</th><th class="n">{t('Открыто', 'Ochiq')}</th><th class="n">{t('Просрочено', 'Kechikkan')}</th>{#if withTerm}<th class="n">{t('Срок', 'Muddat')}</th>{/if}</tr></thead>
-    <tbody>{#each rows as [k, g] (k)}<tr><td>{name(k)}</td><td class="n">{g.open}</td><td class="n">{g.overdue}</td>{#if withTerm}<td class="n">{days(k)}</td>{/if}</tr>{:else}<tr><td colspan="4" class="muted">{t('Открытых заявок нет', 'Ochiq ariza yo‘q')}</td></tr>{/each}</tbody></table></div>
+  <WideScroll><table class="table"><thead><tr><th>{title}</th><th class="n">{t('Открыто', 'Ochiq')}</th><th class="n">{t('Просрочено', 'Kechikkan')}</th>{#if withTerm}<th class="n">{t('Срок', 'Muddat')}</th>{/if}</tr></thead>
+    <tbody>{#each rows as [k, g] (k)}<tr><td>{name(k)}</td><td class="n">{g.open}</td><td class="n">{g.overdue}</td>{#if withTerm}<td class="n">{days(k)}</td>{/if}</tr>{:else}<tr><td colspan="4" class="muted">{t('Открытых заявок нет', 'Ochiq ariza yo‘q')}</td></tr>{/each}</tbody></table></WideScroll>
 {/snippet}
 
 <div class="stack">

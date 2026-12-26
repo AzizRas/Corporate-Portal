@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   // Справочники и обучение: CRM, поля, причины закрытия, модель, гарантия, СЦ, магазины, фразы, обучение
   import { A, brandOf, copy } from './store.svelte';
   import { at } from './i18n';
@@ -54,10 +55,10 @@
       {/each}
     </div>
     <p class="as-hint"><span class="pill u-181cb37">■</span> {at('crm_op')} · {at('crm_auto')}</p>
-    <div class="tbl"><table>
+    <WideScroll class="tbl"><table>
       <thead><tr><th>{at('crm_stage')}</th><th>{at('crm_who')}</th><th>{at('crm_what')}</th></tr></thead>
       <tbody>{#each D.CRM.stages as s}<tr><td><b>{s.n}</b></td><td>{s.who === 'op' ? at('crm_op_s') : at('crm_auto_s')}</td><td>{s.d}</td></tr>{/each}</tbody>
-    </table></div>
+    </table></WideScroll>
     <h2 class="as-h2">{at('crm_tasks')}</h2>
     <ul class="do"><li>{D.CRM.auto.missed}</li><li>{D.CRM.auto.follow} — {at('crm_follow_tr')}</li><li>{D.CRM.auto.hc}</li></ul>
     <h2 class="as-h2">{at('crm_rules')}</h2>
@@ -65,14 +66,14 @@
 
   {:else if id === 'fields'}
     <p class="as-sub">{at('fields_sub')}</p>
-    <div class="tbl"><table>
+    <WideScroll class="tbl"><table>
       <thead><tr><th>{at('f_field')}</th><th>{at('f_req')}</th><th>{at('f_how')}</th><th>{at('f_ex')}</th></tr></thead>
       <tbody>
         {#each fieldsTable() as r}
           <tr><td><b>{r[0]}</b></td><td>{#if r[1] === '—'}—{:else}<span class="tag">{r[1]}</span>{/if}</td><td>{r[2]}</td><td>{#if r[3] === '—'}—{:else}<code>{r[3]}</code>{/if}</td></tr>
         {/each}
       </tbody>
-    </table></div>
+    </table></WideScroll>
     <h2 class="as-h2">{at('f_lists')}</h2>
     <div class="as-cols2">
       <div><div class="as-lbl5">Тип обращения</div><ul class="do">{#each D.CRM.obr as v}<li>{v}</li>{/each}</ul></div>
@@ -81,14 +82,14 @@
 
   {:else if id === 'close'}
     <p class="as-sub">{at('close_sub')}</p>
-    <div class="tbl"><table>
+    <WideScroll class="tbl"><table>
       <thead><tr><th>{at('cl_when')}</th><th>{at('cl_reason')}</th><th>{at('cl_text')}</th><th>Тип обращения</th></tr></thead>
       <tbody>
         {#each D.CLOSE as c}
           <tr id={c.id}><td>{c.when}</td><td><Code v={c.lr} /></td><td><Code v={c.txt} /></td><td>{#if c.obr === '—'}—{:else}<span class="tag">{c.obr}</span>{/if}</td></tr>
         {/each}
       </tbody>
-    </table></div>
+    </table></WideScroll>
     <div class="box warn"><b>{at('cl_dont')}</b> {at('cl_dont_t')}</div>
     <div class="box ok">{at('cl_success')}</div>
 
@@ -98,7 +99,7 @@
       <label class="f u-1169661">{at('model_lbl')}<input autocomplete="off" placeholder="7GH4G60EBES2" bind:value={A.extras.model} /></label>
       <ModelRes raw={A.extras.model} />
     </div>
-    <div class="tbl"><table>
+    <WideScroll class="tbl"><table>
       <thead><tr><th>{at('m_start')}</th><th>{at('m_crm')}</th><th>{at('m_what')}</th></tr></thead>
       <tbody>
         {#each sorted as m}
@@ -106,7 +107,7 @@
           <tr><td><code>{m[0]}…</code></td><td>{#if m[1]}<span class="tag">{m[1]}</span>{:else}<span class="pill mid">{at('no_in_crm')}</span>{/if}</td><td>{app?.name ?? ''}{m[3] ? ` — ${m[3]}` : ''}</td></tr>
         {/each}
       </tbody>
-    </table></div>
+    </table></WideScroll>
 
   {:else if id === 'warranty'}
     {#if brand.official}
@@ -138,23 +139,23 @@
       <div class="wcard"><b>{at('w_base')}:</b> <span class="tag">{brand.base}</span></div>
       {#if brand.conflict}<div class="box warn"><b>{at('warr_conflict')}.</b><ul>{#each brand.conflict as c}<li>{c}</li>{/each}</ul>{at('warr_conflict_t')}</div>{/if}
       {#if cats.length}
-        <div class="tbl"><table>
+        <WideScroll class="tbl"><table>
           <thead><tr><th>{at('w_cat')}</th><th>{at('w_period')}</th><th>{at('covers')}</th><th>{at('not_covers')}</th></tr></thead>
           <tbody>{#each cats as k}{@const c = brand.cats[k]}
             <tr><td><b>{D.CATNAMES[k]}</b></td><td><span class="tag">{c.t}</span></td><td>{(c.cov || []).join('; ') || 'Заводской брак'}</td><td>{(c.exc || []).join('; ') || '—'}</td></tr>
           {/each}</tbody>
-        </table></div>
+        </table></WideScroll>
       {:else}<div class="box gap">{at('w_nocat')}</div>{/if}
       {#if brand.internal}<h2 class="as-h2">{at('w_internal')}</h2><ul class="do">{#each brand.internal as t}<li>{t}</li>{/each}</ul>{/if}
     {/if}
     <h2 class="as-h2">{at('w_all')}</h2>
     <p class="as-hint">{at('w_all_t')}</p>
-    <div class="tbl"><table>
+    <WideScroll class="tbl"><table>
       <thead><tr><th>{at('w_brand')}</th><th>{at('w_line')}</th><th>{at('w_base')}</th><th>{at('w_special')}</th></tr></thead>
       <tbody>{#each D.BRANDS as b}
         <tr id={b.id}><td><b>{b.n}</b></td><td>{#if b.crm}<span class="pill good">{at('w_this_line')}</span>{:else}{at('w_other')}{/if}</td><td><span class="tag">{b.base}</span></td><td>{b.note || ''}</td></tr>
       {/each}</tbody>
-    </table></div>
+    </table></WideScroll>
 
   {:else if id === 'exc'}
     <p class="as-sub">{at('exc_sub')}</p>
@@ -185,17 +186,17 @@
     <p class="as-sub">{at('shops_sub')}</p>
     <ShopsTable />
     <h2 class="as-h2">{at('shops_service')}</h2>
-    <div class="tbl"><table class="u-3922d32"><tbody>
+    <WideScroll class="tbl"><table class="u-3922d32"><tbody>
       <tr><td>{at('hotline')}</td><td><b>{D.CRM.hotline}</b><button class="cp" onclick={() => copy(D.CRM.hotline, at('copied'))}>{at('copy')}</button></td></tr>
       <tr><td>{at('hours')}</td><td>{D.CRM.hours}</td></tr>
       <tr><td>{at('s_addr')}</td><td>{D.SUPPORT.addr}</td></tr>
       <tr><td>{at('s_mail')}</td><td>{D.SUPPORT.mail}<button class="cp" onclick={() => copy(D.SUPPORT.mail, at('copied'))}>{at('copy')}</button></td></tr>
       <tr><td>{at('s_site')}</td><td>{D.SUPPORT.site}</td></tr>
-    </tbody></table></div>
+    </tbody></table></WideScroll>
 
   {:else if id === 'scripts'}
     <p class="as-sub">{at('scripts_sub')}</p>
-    <div class="tbl"><table>
+    <WideScroll class="tbl"><table>
       <thead><tr><th>{at('sc_moment')}</th><th>{at('lang_ru')}</th><th>{A.script === 'cyr' ? 'Ўзбекча (кирилл)' : 'O‘zbekcha (lotin)'}</th></tr></thead>
       <tbody>
         {#each PHRASES as p}
@@ -205,7 +206,7 @@
             <td>{toUz(u)}<button class="cp" onclick={() => copy(toUz(u), at('copied'))}>{at('copy')}</button></td></tr>
         {/each}
       </tbody>
-    </table></div>
+    </table></WideScroll>
 
   {:else if id === 'day1'}
     <p class="as-sub">{at('day1_sub', { n: D.DAY1.length })}</p>
@@ -217,10 +218,10 @@
 
   {:else if id === 'errors'}
     <p class="as-sub">{at('errors_sub')}</p>
-    <div class="tbl"><table>
+    <WideScroll class="tbl"><table>
       <thead><tr><th>{at('er_err')}</th><th>{at('er_n')}</th><th>{at('er_ok')}</th></tr></thead>
       <tbody>{#each D.ERRORS as r}<tr><td>{r[0]}</td><td>{r[1]}</td><td>{r[2]}</td></tr>{/each}</tbody>
-    </table></div>
+    </table></WideScroll>
 
   {:else if id === 'quiz'}
     <p class="as-sub">{at('quiz_sub', { n: D.QUIZ.length })}</p>

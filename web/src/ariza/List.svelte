@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import { untrack } from 'svelte';
   import { api } from '../lib/api';
   import { useLive } from '../lib/live.svelte';
@@ -87,7 +88,7 @@
         <input type="search" inputmode="numeric" bind:value={q} placeholder={t('Поиск по ID заявки', 'Ariza ID bo‘yicha qidirish')} aria-label={t('Поиск по ID заявки', 'Ariza ID bo‘yicha qidirish')} />
         <a class="btn grad az-end" href={excel} download>{t('Экспорт в Excel', 'Excel ga eksport')}</a>
       </div>
-      <div class="scroll-x"><table class="table az-table az-mine">
+      <WideScroll><table class="table az-table az-mine">
         <thead><tr><th>{t('Заявка', 'Ariza')}</th><th>{t('Просрочка', 'Kechikish')}</th><th>{t('Филиал', 'Filial')}</th><th>{t('Техника', 'Texnika')}</th><th>{t('Запчасти', 'Zapchast')}</th></tr></thead>
         <tbody>{#each list.slice(0, shown) as r (r.id)}<tr class="az-open" class:az-cur={open?.id === r.id} onclick={(e) => rowClick(e, r)}>
           <td><div class="az-nowrap"><Copy text={r.id} />{#if r.p0}&nbsp;<span class="az-pill p0">P0</span>{/if}</div></td>
@@ -95,7 +96,7 @@
           <td>{r.filial}</td><td><div><b>{r.product}</b><span class="az-sub">{[r.brand, r.model].filter(Boolean).join(' · ')}</span></div></td>
           <td><button class="btn sm" class:az-has={r.parts} onclick={() => show(r)}>{r.parts ? `${t('Внесено', 'Kiritilgan')} · ${r.parts}` : t('+ Внести', '+ Kiritish')}</button></td>
         </tr>{:else}<tr><td colspan="5" class="muted">{t('Ничего не найдено', 'Hech narsa topilmadi')}</td></tr>{/each}</tbody>
-      </table></div>
+      </table></WideScroll>
       {@render more()}
     </section>
     <p class="muted small">{t('Сначала самые просроченные. Нажмите на заявку, чтобы внести запчасть.', 'Eng ko‘p kechikkani birinchi. Zapchast kiritish uchun arizani bosing.')}</p>

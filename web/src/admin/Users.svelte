@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import { api, ApiError } from '../lib/api';
   import Modal from '../components/Modal.svelte';
   import { fmtDate } from '../lib/format';
@@ -317,18 +318,18 @@
       </div>
       {#if imp.err}<div class="alert">{imp.err}</div>{/if}
       {#if imp.res}
-        <div class="scroll-x u-c06aa7a"><table class="table"><thead><tr><th>{t('ФИО', 'F.I.Sh.')}</th><th>{t('Должность', 'Lavozim')}</th><th>{t('Принят', 'Qabul qilingan')}</th><th>{t('Логин', 'Login')}</th><th></th></tr></thead><tbody>
+        <WideScroll class="u-c06aa7a"><table class="table"><thead><tr><th>{t('ФИО', 'F.I.Sh.')}</th><th>{t('Должность', 'Lavozim')}</th><th>{t('Принят', 'Qabul qilingan')}</th><th>{t('Логин', 'Login')}</th><th></th></tr></thead><tbody>
           {#each imp.res.rows as r}<tr style:opacity={r.status === 'new' ? 1 : .5}><td>{r.name}</td><td>{r.position}</td><td>{r.hired ? fmtDate(r.hired) : ''}</td><td>{r.login ?? ''}</td><td class="xs">{r.status === 'new' ? t('будет создан', 'yaratiladi') : t('уже есть', 'allaqachon bor')}</td></tr>{/each}
-        </tbody></table></div>
+        </tbody></table></WideScroll>
       {/if}
       <div class="row u-9ace0bf"><button class="btn" onclick={() => (imp = null)}>{t('Отмена', 'Bekor qilish')}</button>
         {#if !imp.res}<button class="btn grad" disabled={!imp.file || imp.busy} onclick={() => runImport(false)}>{t('Проверить', 'Tekshirish')}</button>
         {:else}<button class="btn grad" disabled={imp.busy || !imp.res.rows.some((r) => r.status === 'new')} onclick={() => runImport(true)}>{t('Создать', 'Yaratish')} {imp.res.rows.filter((r) => r.status === 'new').length}</button>{/if}</div>
     {:else}
       <div class="alert ok u-da12f28">{t('Создано', 'Yaratildi')}: {imp.res.rows.filter((r) => r.status === 'new').length}. {t('Пароли показаны один раз — сохраните список и передайте сотрудникам.', 'Parollar bir marta ko‘rsatiladi — ro‘yxatni saqlang va xodimlarga bering.')}</div>
-      <div class="scroll-x u-364e470"><table class="table"><thead><tr><th>{t('ФИО', 'F.I.Sh.')}</th><th>{t('Логин', 'Login')}</th><th>{t('Пароль', 'Parol')}</th></tr></thead><tbody>
+      <WideScroll class="u-364e470"><table class="table"><thead><tr><th>{t('ФИО', 'F.I.Sh.')}</th><th>{t('Логин', 'Login')}</th><th>{t('Пароль', 'Parol')}</th></tr></thead><tbody>
         {#each imp.res.rows.filter((r) => r.status === 'new') as r}<tr><td>{r.name}</td><td><b class="u-28fa523">{r.login}</b></td><td><b class="u-28fa523">{r.password}</b></td></tr>{/each}
-      </tbody></table></div>
+      </tbody></table></WideScroll>
       <div class="row u-ee23b8e"><button class="btn grad" onclick={downloadCreds}>{t('Скачать список (CSV для Excel)', 'Ro‘yxatni yuklab olish (Excel uchun CSV)')}</button><button class="btn" onclick={() => (imp = null)}>{t('Закрыть', 'Yopish')}</button></div>
     {/if}
   </Modal>

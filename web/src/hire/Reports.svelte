@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import { api } from '../lib/api';
   import { ht, hg } from './store.svelte';
   import { hn } from './h18n';
@@ -70,9 +71,9 @@
         <table class="table"><tbody>{#each ttf.vacancies as v}<tr><td>{v.title}</td><td>{v.days} {ht('hDays')}</td></tr>{/each}</tbody></table>
       {:else}<p class="muted">{ht('hNoClosed')}</p>{/if}
     </section>
-    <section class="card stack u-0ddf068"><h3 class="card-title">{ht('hRepRec')}</h3>
-      {#if recs.length}<table class="table"><thead><tr><th></th><th>{ht('hVacs')}</th><th>{ht('hAddedC')}</th><th>{ht('hHires')}</th></tr></thead>
-        <tbody>{#each recs as r}<tr><td>{r.name}</td><td>{r.vacancies}</td><td>{r.added}</td><td><b>{r.hires}</b></td></tr>{/each}</tbody></table>
+    <section class="card stack"><h3 class="card-title">{ht('hRepRec')}</h3>
+      {#if recs.length}<WideScroll><table class="table"><thead><tr><th></th><th>{ht('hVacs')}</th><th>{ht('hAddedC')}</th><th>{ht('hHires')}</th></tr></thead>
+        <tbody>{#each recs as r}<tr><td>{r.name}</td><td>{r.vacancies}</td><td>{r.added}</td><td><b>{r.hires}</b></td></tr>{/each}</tbody></table></WideScroll>
       {:else}<p class="muted">{ht('hNoItems')}</p>{/if}
     </section>
     <section class="card stack"><h3 class="card-title">{ht('hRepSpeed')}</h3>

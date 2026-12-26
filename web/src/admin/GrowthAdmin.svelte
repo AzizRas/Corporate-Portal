@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import { api, ApiError } from '../lib/api';
   import { gt } from '../growth/g18n';
 
@@ -42,7 +43,7 @@
     <section class="card">
       <div class="card-head"><h3>{gt('a_comps')}</h3></div>
       <p class="muted small u-da12f28">{gt('a_comps_hint')}</p>
-      <div class="g-mx"><table class="u-0466783">
+      <WideScroll class="g-mx"><table class="u-0466783">
         <thead><tr><th>{gt('a_active')}</th><th>{gt('a_name_ru')}</th><th>{gt('a_name_uz')}</th><th>{gt('a_group')}</th><th>{gt('a_round')}</th><th>{gt('a_question')}</th></tr></thead>
         <tbody>
           {#each s.competencies as c (c.id)}
@@ -55,7 +56,7 @@
             </tr>
           {/each}
         </tbody>
-      </table></div>
+      </table></WideScroll>
       <div class="row wrap u-d6f2af6"><b class="small">{gt('a_new')}:</b>
         <input class="u-28c0f6e" placeholder={gt('a_new_id')} bind:value={nid} /><input class="u-0fac918" placeholder={gt('a_name_ru')} bind:value={nname} />
         <select bind:value={ngrp} class="g-sel"><option value="soft">{gt('a_soft_g')}</option><option value="hard">{gt('a_hard_g')}</option></select>
@@ -65,7 +66,7 @@
     <section class="card">
       <div class="card-head"><h3>{gt('a_matrix')}</h3></div>
       <p class="muted small u-da12f28">{gt('a_matrix_hint')}</p>
-      <div class="g-mx"><table>
+      <WideScroll class="g-mx"><table>
         <thead><tr><th></th>{#each active as c}<th title={c.name_ru}>{c.name_ru.length > 14 ? `${c.name_ru.slice(0, 13)}…` : c.name_ru}</th>{/each}</tr></thead>
         <tbody>
           {#each s.positions as p}
@@ -74,7 +75,7 @@
                 onchange={(e) => { (s.matrix[p.code] ??= {})[c.id] = Number(e.currentTarget.value); }} /></td>{/each}</tr>
           {/each}
         </tbody>
-      </table></div>
+      </table></WideScroll>
     </section>
 
     <div class="row">{#if err}<span class="pill-bad small">{err}</span>{/if}{#if msg}<span class="pill-ok small">{msg}</span>{/if}<span class="sp"></span>

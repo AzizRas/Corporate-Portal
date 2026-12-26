@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import { api } from '../lib/api';
   import Modal from '../components/Modal.svelte';
   import { app } from '../lib/state.svelte';
@@ -39,7 +40,7 @@
 {:else if !items.length}
   <section class="card"><p class="muted">{ht('hEmptyVac')}</p></section>
 {:else}
-  <section class="card table-card"><table class="table">
+  <section class="card"><WideScroll><table class="table">
     <thead><tr><th>{ht('hTitle')}</th><th>{ht('hDept')}</th><th>{ht('hCands')}</th><th>{ht('hHired')}</th><th>{ht('hStatus')}</th></tr></thead>
     <tbody>{#each items as v (v.id)}
       <tr class="vacancy-row" tabindex="0" onclick={() => location.hash = `#/hire/v/${v.id}`} onkeydown={(e) => e.key === 'Enter' && (location.hash = `#/hire/v/${v.id}`)}>
@@ -50,7 +51,7 @@
         <td><span class="chip sm2" class:warn={v.state === 'hold'}>{hg('hState', v.state)}</span></td>
       </tr>
     {/each}</tbody>
-  </table></section>
+  </table></WideScroll></section>
 {/if}
 
 {#if creating}
@@ -76,7 +77,6 @@
   .vacancy-toolbar { margin-bottom: 1rem; }
   .vacancy-toolbar .f { min-width: 180px; }
   .toolbar-spacer { flex: 1; }
-  .table-card { overflow-x: auto; }
   .vacancy-row { cursor: pointer; }
   .vacancy-row:hover td, .vacancy-row:focus-visible td { background: color-mix(in srgb, var(--accent) 10%, transparent); outline: none; }
   .sm2 { padding: 4px 10px; font-size: 12px; }

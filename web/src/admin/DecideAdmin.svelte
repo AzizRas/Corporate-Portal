@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import { api } from '../lib/api';
   import { fmtDate } from '../lib/format';
 
@@ -30,10 +31,10 @@
     <label class="f">Минимальная уверенность для принятия решения<input type="number" min="0.3" max="0.95" step="0.05" bind:value={d.cfg.min_conf} /></label>
     <div class="row"><button class="btn grad" onclick={save}>Сохранить</button>{#if saved}<span class="muted small">Сохранено</span>{/if}</div>
   </section>
-  <section class="card scroll-x">
+  <section class="card">
     <h3 class="card-title">За 7 дней</h3>
-    <table class="table"><thead><tr><th>Функция</th><th>Провайдер</th><th>Решений</th><th>Сбоев</th><th>Уверенность</th><th>мс</th></tr></thead>
-      <tbody>{#each d.stats as s}<tr><td>{s.fn}</td><td>{s.provider}</td><td>{s.n}</td><td>{s.failed}</td><td>{s.conf ?? '—'}</td><td>{s.ms ?? '—'}</td></tr>{:else}<tr><td colspan="6" class="muted">Решений ещё не было</td></tr>{/each}</tbody></table>
+    <WideScroll><table class="table"><thead><tr><th>Функция</th><th>Провайдер</th><th>Решений</th><th>Сбоев</th><th>Уверенность</th><th>мс</th></tr></thead>
+      <tbody>{#each d.stats as s}<tr><td>{s.fn}</td><td>{s.provider}</td><td>{s.n}</td><td>{s.failed}</td><td>{s.conf ?? '—'}</td><td>{s.ms ?? '—'}</td></tr>{:else}<tr><td colspan="6" class="muted">Решений ещё не было</td></tr>{/each}</tbody></table></WideScroll>
     <h3 class="card-title">Последние</h3>
     {#each d.recent as r}<div class="small"><span class="muted xs">{fmtDate(r.at)}</span> {r.fn} · {r.provider} · {r.ok ? JSON.stringify(r.answer).slice(0, 160) : `ошибка: ${r.error}`}</div>{/each}
   </section>

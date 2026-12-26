@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   // «Загрузка»: состояние обмена с DCRM, файл с предпросмотром, регионы филиалов, последние загрузки.
   import { api, ApiError } from '../lib/api';
   import { useLive } from '../lib/live.svelte';
@@ -65,11 +66,11 @@
       <p class="muted small">{t('Сначала будет показано, что изменится; без подтверждения ничего не сохраняется. Имя клиента не считывается, телефон хранится только как необратимый код для поиска.', 'Avval nima o‘zgarishi ko‘rsatiladi, tasdiqlamaguningizcha hech narsa saqlanmaydi. Mijoz ismi olinmaydi, telefoni faqat qidiruv uchun qaytarilmas kod bo‘lib saqlanadi.')}</p>
     </section>
     {#if report}<section class="card stack"><h2>{t('Проверьте и подтвердите', 'Tekshiring va tasdiqlang')}</h2>
-      <div class="scroll-x"><table class="table az-refs"><tbody>{#each figures(report) as [n, v, strong] (n)}<tr><td>{#if strong}<b>{n}</b>{:else}{n}{/if}</td><td class="n">{#if strong}<b>{v}</b>{:else}{v}{/if}</td></tr>{/each}</tbody></table></div>
+      <WideScroll><table class="table az-refs"><tbody>{#each figures(report) as [n, v, strong] (n)}<tr><td>{#if strong}<b>{n}</b>{:else}{n}{/if}</td><td class="n">{#if strong}<b>{v}</b>{:else}{v}{/if}</td></tr>{/each}</tbody></table></WideScroll>
       {#each notes(report) as [n, list] (n)}<p class="az-late"><b>{n}:</b> {list}</p>{/each}
       <div class="row wrap"><button class="btn grad" disabled={busy} onclick={() => send(true)}>{busy ? t('Сохранение…', 'Saqlanmoqda…') : t('Подтвердить', 'Tasdiqlash')}</button><button class="btn" disabled={busy} onclick={clear}>{t('Отмена', 'Bekor qilish')}</button></div></section>{/if}
     <section class="card stack"><h2>{t('Последние загрузки', 'Oxirgi yuklashlar')}</h2>
-      <div class="scroll-x"><table class="table az-refs"><thead><tr><th>{t('Время', 'Vaqt')}</th><th>{t('Кто', 'Kim')}</th><th class="n">{t('В файле', 'Faylda')}</th><th class="n">{t('Новые', 'Yangi')}</th><th class="n">{t('Закрыто', 'Yopilgan')}</th><th class="n">Списание</th><th class="n">{t('Открыто', 'Ochiq')}</th></tr></thead>
-        <tbody>{#each d.rows as r (r.at + r.by + r.day)}<tr><td>{fmtDayTime(r.at)}</td><td>{r.by}</td><td class="n">{r.total}</td><td class="n">{r.incoming}</td><td class="n">{r.closed}</td><td class="n">{r.written}</td><td class="n">{r.open}</td></tr>{:else}<tr><td colspan="7" class="muted">{t('Загрузок ещё не было', 'Hali yuklanmagan')}</td></tr>{/each}</tbody></table></div></section>
+      <WideScroll><table class="table az-refs"><thead><tr><th>{t('Время', 'Vaqt')}</th><th>{t('Кто', 'Kim')}</th><th class="n">{t('В файле', 'Faylda')}</th><th class="n">{t('Новые', 'Yangi')}</th><th class="n">{t('Закрыто', 'Yopilgan')}</th><th class="n">Списание</th><th class="n">{t('Открыто', 'Ochiq')}</th></tr></thead>
+        <tbody>{#each d.rows as r (r.at + r.by + r.day)}<tr><td>{fmtDayTime(r.at)}</td><td>{r.by}</td><td class="n">{r.total}</td><td class="n">{r.incoming}</td><td class="n">{r.closed}</td><td class="n">{r.written}</td><td class="n">{r.open}</td></tr>{:else}<tr><td colspan="7" class="muted">{t('Загрузок ещё не было', 'Hali yuklanmagan')}</td></tr>{/each}</tbody></table></WideScroll></section>
   </div>
 {/if}

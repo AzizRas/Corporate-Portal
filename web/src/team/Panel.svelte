@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import Icon from '../components/Icon.svelte';
   import { api, ApiError } from '../lib/api';
   import { app } from '../lib/state.svelte';
@@ -110,8 +111,8 @@
       <section class="card units">
         <h3 class="card-title">{pt('u_title')}</h3><p class="muted xs">{pt('u_sub')}</p>
         {#if sigs && (sigs.open || sigs.closed.talked.n || sigs.closed.gone.n || sigs.closed.dismissed.n)}<p class="xs muted">{pt('sg_line', { open: sigs.open, om: sigs.open_median_days ?? '—', tn: sigs.closed.talked.n, tm: sigs.closed.talked.median_days ?? '—', gn: sigs.closed.gone.n, gm: sigs.closed.gone.median_days ?? '—', dn: sigs.closed.dismissed.n, d: sigs.days })}</p>{/if}
-        <table><thead><tr><th>{pt('u_unit')}</th><th>{pt('u_people')}</th><th>{pt('u_high')}</th><th>{pt('u_loweng')}</th></tr></thead>
-          <tbody>{#each units as r}<tr><td>{r.unit}</td><td>{r.people}</td><td><b class={r.high_load_pct >= 25 ? 'pill-warn' : ''}>{r.high_load_pct}%</b> <span class="muted xs">({pt('u_prev')}: {r.prev_pct}%)</span></td><td>{r.low_engagement_pct}%</td></tr>{/each}</tbody></table>
+        <WideScroll><table><thead><tr><th>{pt('u_unit')}</th><th>{pt('u_people')}</th><th>{pt('u_high')}</th><th>{pt('u_loweng')}</th></tr></thead>
+          <tbody>{#each units as r}<tr><td>{r.unit}</td><td>{r.people}</td><td><b class={r.high_load_pct >= 25 ? 'pill-warn' : ''}>{r.high_load_pct}%</b> <span class="muted xs">({pt('u_prev')}: {r.prev_pct}%)</span></td><td>{r.low_engagement_pct}%</td></tr>{/each}</tbody></table></WideScroll>
       </section>
     {/if}
     {#if sum.people > PAGE || needle}<input type="search" class="psearch" placeholder={pt('p_search')} aria-label={pt('p_search')} bind:value={needle} oninput={onSearch} />{/if}
@@ -234,7 +235,7 @@
 <style>
   .panel { margin-bottom: 36px; }
   .psearch { max-width: 360px; margin-bottom: 14px; }
-  .units { padding: 18px 20px; margin-bottom: 18px; overflow-x: auto; } .units table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; } .units th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 4px 10px 6px 0; } .units td { padding: 7px 10px 7px 0; border-top: 1px solid var(--border); }
+  .units { padding: 18px 20px; margin-bottom: 18px; } .units table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; } .units th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 4px 10px 6px 0; } .units td { padding: 7px 10px 7px 0; border-top: 1px solid var(--border); }
   .idx { display: flex; flex-direction: column; gap: 6px; }
   .ix { display: grid; grid-template-columns: 96px 1fr 28px; gap: 8px; align-items: center; } .ix b { text-align: right; font-size: 13px; }
   .bar { height: 6px; border-radius: 99px; background: var(--track); overflow: hidden; } .bar i { display: block; height: 100%; border-radius: 99px; background: var(--muted); }

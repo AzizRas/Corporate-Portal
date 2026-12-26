@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/state.svelte';
   import { fmtDate, monthLong } from '../lib/format';
@@ -49,7 +50,7 @@
 
   {#if fail}<p class="muted">{L.empty}</p>
   {:else if data}
-    <div class="hr-gantt" style:--n={days.length}>
+    <div style:--n={days.length}><WideScroll class="hr-gantt" head=".hr-g.head">
       <div class="hr-g head"><span class="nm">{L.who}</span>{#each days as d}<span class="dy" class:we={wk(d)}>{Number(d.slice(8))}</span>{/each}</div>
       {#each data.people as p (p.id)}
         <div class="hr-g">
@@ -57,7 +58,7 @@
           {#each days as d}{@const c = cell(p.id, d)}<span class="dy" class:we={wk(d)} class:vac={c?.status === 'approved' && c.kind === 'vacation'} class:sick={c?.kind === 'sick'} class:pending={c?.status === 'pending'} class:clash={c && inConflict(p.id, d)} title={c ? `${c.kind === 'sick' ? L.sick : L.vac}` : ''}></span>{/each}
         </div>
       {:else}<p class="muted">{L.empty}</p>{/each}
-    </div>
+    </WideScroll></div>
   {/if}
 </section>
 

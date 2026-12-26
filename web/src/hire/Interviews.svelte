@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import { esc } from '../lib/esc';
   import { api } from '../lib/api';
   import { onHireChange } from './live.svelte';
@@ -125,7 +126,7 @@
     {:else}<p class="muted">{ht('cNoEv')}</p>{/each}
   </section>
 {:else if mode === 'week'}
-  <div class="wk">
+  <WideScroll class="wk">
     <div class="wtime"><div class="wh"></div>{#each Array.from({ length: H1 - H0 }, (_, i) => H0 + i) as h}<div class="hl" style:height={`${PX}px`}>{pad(h)}:00</div>{/each}</div>
     {#each weekDays as d}
       <div class="wcol" class:today={d === today}>
@@ -139,7 +140,7 @@
         </div>
       </div>
     {/each}
-  </div>
+  </WideScroll>
 {:else}
   {#each listDays as d}
     <section class="card u-da12f28">
@@ -224,7 +225,7 @@
   .tm small { color: var(--muted); font-weight: 500; font-size: 12px; }
   .ei { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 
-  .wk { display: grid; grid-template-columns: 52px repeat(7, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: 16px; overflow-x: auto; background: var(--card); min-width: 0; }
+  :global(.ws-box.wk) { display: grid; grid-template-columns: 52px repeat(7, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: 16px; overflow-x: auto; background: var(--card); min-width: 0; }
   .wh { height: 34px; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border); text-transform: capitalize; }
   .hl { font-size: 11px; color: var(--muted); text-align: right; padding: 2px 6px 0 0; border-top: 1px solid var(--border); box-sizing: border-box; }
   .wtime .hl:first-of-type { border-top: 0; }

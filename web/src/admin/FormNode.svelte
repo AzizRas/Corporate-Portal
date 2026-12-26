@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import { confirmBox } from '../lib/dialog.svelte';
   // Универсальный редактор любого JSON-значения: строки, числа, списки, таблицы, вложенные объекты.
   import FormNode from './FormNode.svelte';
@@ -64,7 +65,7 @@
       {#each value as _, i}<div class="row u-4e420af"><FormNode bind:value={value[i]} /><button class="btn sm danger" onclick={() => rm(i)}>×</button></div>{/each}
       <button class="btn sm" onclick={() => value.push('')}>+ пункт</button>
     {:else if arr === 'table'}
-      <div class="scroll-x u-2d124ff">
+      <WideScroll class="u-2d124ff">
         <table class="table fn-table"><thead><tr><th></th>{#each cols as c}<th>{c}</th>{/each}<th></th></tr></thead>
           <tbody>{#each value as row, i}
             <tr><td class="xs muted">{i + 1}</td>
@@ -75,7 +76,7 @@
               </td>{/each}
               <td class="u-86abdab"><button class="btn sm" onclick={() => move(i, -1)}>↑</button> <button class="btn sm" onclick={() => move(i, 1)}>↓</button> <button class="btn sm danger" onclick={() => rm(i)}>×</button></td></tr>
           {/each}</tbody></table>
-      </div>
+      </WideScroll>
       <div class="row u-8a77e5a"><button class="btn sm" onclick={addRow}>+ строка</button>
         {#if cols.length}<button class="btn sm" onclick={() => (pasteOpen = !pasteOpen)}>Вставить из Excel</button>{/if}</div>
       {#if pasteOpen}<div class="stack u-8a77e5a"><textarea bind:value={paste} placeholder={`Скопируйте ячейки из Excel и вставьте сюда. Колонки: ${cols.join(' | ')}`}></textarea><button class="btn sm grad" onclick={applyPaste}>Добавить строки</button></div>{/if}

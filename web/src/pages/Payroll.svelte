@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import PageHelp from '../components/PageHelp.svelte';
   import { api } from '../lib/api';
   import { app, has } from '../lib/state.svelte';
@@ -65,7 +66,7 @@
   <div class="grid u-a3c2e2b">
     <section class="card hl u-068a8dd">
       <div class="card-head"><h3>{t('pay_chart')}</h3><span class="aside">{t('pay_net')}</span></div>
-      <div class="scroll-x">
+      <WideScroll>
         <svg viewBox="0 0 {d.periods.length * 64} 190" class="pay-chart" style:min-width="{d.periods.length * 44}px" role="img" aria-label={t('pay_chart')}>
           {#each d.periods as p, i}
             {@const h = Math.max(6, p.ratio * 130)}
@@ -77,7 +78,7 @@
           {/each}
           <defs><linearGradient id="pg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--tip)" /><stop offset="1" stop-color="var(--accent)" /></linearGradient></defs>
         </svg>
-      </div>
+      </WideScroll>
     </section>
 
     {#if cur}

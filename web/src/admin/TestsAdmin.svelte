@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import { api, ApiError } from '../lib/api';
   import Modal from '../components/Modal.svelte';
 
@@ -31,8 +32,8 @@
 </script>
 
 <div class="row wrap u-87c136d"><span class="sp"></span><button class="btn" onclick={() => blank('quiz')}>+ Тест знаний</button><button class="btn grad" onclick={() => blank('profile')}>+ Тест-профиль (шкалы)</button></div>
-<div class="card scroll-x">
-  <table class="table">
+<div class="card">
+  <WideScroll><table class="table">
     <thead><tr><th>Тест</th><th>Тип</th><th>Прохождений</th><th></th></tr></thead>
     <tbody>
       {#each tests as t (t.id)}
@@ -44,7 +45,7 @@
             <button class="btn sm" onclick={() => toggle(t)}>{t.active ? 'Выключить' : 'Включить'}</button></td></tr>
       {/each}
     </tbody>
-  </table>
+  </table></WideScroll>
 </div>
 
 {#if edit}

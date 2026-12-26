@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   // Статистика заявок: разрезы открытых, менеджеры и поступление. Правила и числа — как в дашборде (stats-core.ts).
   import './stats.css';
   import { onDestroy } from 'svelte';
@@ -71,8 +72,8 @@
     <div class="grid2">
       <section class="card"><h3>{t('По областям', 'Viloyatlar kesimida')}</h3>{@render legend()}{@render bars(split(current, (r) => r.region_id).map((s) => ({ ...s, name: regionName(s.k) })), true)}</section>
       <section class="card"><h3>{t('По брендам', 'Brendlar kesimida')}</h3>{@render legend()}{@render bars(split(current, (r) => r.brand_id).map((s) => ({ ...s, name: brandName(s.k) })), true)}</section>
-      <section class="card wide"><h3>{t('Региональные менеджеры', 'Region menejerlar')}</h3><div class="scroll-x"><table class="table managers-now"><thead><tr><th>{t('Менеджер', 'Menejer')}</th><th class="n">{t('Открыто', 'Ochiq')}</th><th class="n">{t('Просрочено', 'Muddati o‘tgan')}</th><th class="n">{t('Доля', 'Ulushi')}</th><th class="n">{t('Среднее опоздание', 'O‘rtacha kechikish')}</th><th class="n">P0</th></tr></thead>
-        <tbody>{#each managers as m (m.name)}<tr><td>{m.name}</td>{#each m.cells as c, i (i)}<td class="n"><span>{c.v}{i === 2 ? '%' : i === 3 ? ` ${t('дн.', 'kun')}` : ''}{@render arrow(c.v, c.avg)}</span></td>{/each}</tr>{:else}<tr><td colspan="6" class="muted">{t('Нет данных', 'Ma’lumot yo‘q')}</td></tr>{/each}</tbody></table></div>
+      <section class="card wide"><h3>{t('Региональные менеджеры', 'Region menejerlar')}</h3><WideScroll><table class="table managers-now"><thead><tr><th>{t('Менеджер', 'Menejer')}</th><th class="n">{t('Открыто', 'Ochiq')}</th><th class="n">{t('Просрочено', 'Muddati o‘tgan')}</th><th class="n">{t('Доля', 'Ulushi')}</th><th class="n">{t('Среднее опоздание', 'O‘rtacha kechikish')}</th><th class="n">P0</th></tr></thead>
+        <tbody>{#each managers as m (m.name)}<tr><td>{m.name}</td>{#each m.cells as c, i (i)}<td class="n"><span>{c.v}{i === 2 ? '%' : i === 3 ? ` ${t('дн.', 'kun')}` : ''}{@render arrow(c.v, c.avg)}</span></td>{/each}</tr>{:else}<tr><td colspan="6" class="muted">{t('Нет данных', 'Ma’lumot yo‘q')}</td></tr>{/each}</tbody></table></WideScroll>
         <p class="muted small">{t(`Стрелка — сравнение со средним за ${PERIOD} дней, разница больше 10%.`, `Strelka — ${PERIOD} kunlik o‘rtachaga nisbatan, farq 10% dan ko‘p bo‘lsa.`)}</p></section>
       <section class="card"><h3>{t('Статусы открытых заявок', 'Ochiq arizalar statusi')}</h3>{@render bars(statuses, false)}</section>
       <section class="card"><h3>{t('Возраст открытых заявок (со дня приёма)', 'Ochiq arizalar yoshi (qabul qilinganidan beri)')}</h3>{@render bars(ages, false)}</section>
@@ -89,11 +90,11 @@
       </div>
       <Flow {points} bucket={data.bucket} {average} />
       <p class="legend"><span><i class="dash"></i>{t('среднее поступление', 'o‘rtacha kelish')}</span><small>{t(`Каждый столбец — один период по дате приёма. Цвет — что с этими заявками сейчас, поэтому в новых столбцах закрытых меньше.`, `Har ustun — bir ${per}, qabul sanasi bo‘yicha. Ranglar o‘sha arizalarning hozirgi holati, shuning uchun yangi kunlarda yopilgani kam.`)}</small></p>
-      <details><summary>{t('Показать таблицей', 'Jadval ko‘rinishi')}</summary><div class="scroll-x"><table class="table"><thead><tr><th>{t('Начало периода', 'Davr boshi')}</th><th class="n">{t('Пришло', 'Kelgan')}</th><th class="n">{t('Закрыто', 'Yopilgan')}</th><th class="n">{t('Закрыто, %', 'Yopilgan, %')}</th><th class="n">Списание</th><th class="n">{t('Ещё открыто', 'Hali ochiq')}</th><th class="n">{t('Просрочено', 'Muddati o‘tgan')}</th></tr></thead>
-        <tbody>{#each [...points].reverse() as p (p.at)}<tr><td>{dmy(p.at)}</td><td class="n">{p.total}</td><td class="n">{closedOf(p)}</td><td class="n">{p.total ? `${pct(closedOf(p), p.total)}%` : '—'}</td><td class="n">{p.written}</td><td class="n">{p.open}</td><td class="n">{p.overdue}</td></tr>{/each}</tbody></table></div></details>
+      <details><summary>{t('Показать таблицей', 'Jadval ko‘rinishi')}</summary><WideScroll><table class="table"><thead><tr><th>{t('Начало периода', 'Davr boshi')}</th><th class="n">{t('Пришло', 'Kelgan')}</th><th class="n">{t('Закрыто', 'Yopilgan')}</th><th class="n">{t('Закрыто, %', 'Yopilgan, %')}</th><th class="n">Списание</th><th class="n">{t('Ещё открыто', 'Hali ochiq')}</th><th class="n">{t('Просрочено', 'Muddati o‘tgan')}</th></tr></thead>
+        <tbody>{#each [...points].reverse() as p (p.at)}<tr><td>{dmy(p.at)}</td><td class="n">{p.total}</td><td class="n">{closedOf(p)}</td><td class="n">{p.total ? `${pct(closedOf(p), p.total)}%` : '—'}</td><td class="n">{p.written}</td><td class="n">{p.open}</td><td class="n">{p.overdue}</td></tr>{/each}</tbody></table></WideScroll></details>
     </section>
     <section class="card"><h3>{t('Ежедневные загрузки', 'Kunlik yuklashlar')}</h3>
       {#if data.uploads.length < 2}<p class="muted">{t('Изменения по дням появятся здесь со второго дня загрузок.', 'Kunma-kun o‘zgarish ikkinchi kundan boshlab shu yerda chiqadi.')}</p>
-      {:else}<div class="scroll-x"><table class="table"><thead><tr><th>{t('Дата', 'Sana')}</th><th class="n">{t('Новые', 'Yangi')}</th><th class="n">{t('Закрыто', 'Yopilgan')}</th><th class="n">Списание</th><th class="n">{t('Открыто', 'Ochiq')}</th></tr></thead><tbody>{#each data.uploads as u (u.day)}<tr><td>{dmy(u.day)}</td><td class="n">{u.incoming}</td><td class="n">{u.closed}</td><td class="n">{u.written}</td><td class="n">{u.open}</td></tr>{/each}</tbody></table></div><p class="muted small">{t('По всем областям и брендам.', 'Barcha viloyat va brendlar bo‘yicha.')}</p>{/if}</section>
+      {:else}<WideScroll><table class="table"><thead><tr><th>{t('Дата', 'Sana')}</th><th class="n">{t('Новые', 'Yangi')}</th><th class="n">{t('Закрыто', 'Yopilgan')}</th><th class="n">Списание</th><th class="n">{t('Открыто', 'Ochiq')}</th></tr></thead><tbody>{#each data.uploads as u (u.day)}<tr><td>{dmy(u.day)}</td><td class="n">{u.incoming}</td><td class="n">{u.closed}</td><td class="n">{u.written}</td><td class="n">{u.open}</td></tr>{/each}</tbody></table></WideScroll><p class="muted small">{t('По всем областям и брендам.', 'Barcha viloyat va brendlar bo‘yicha.')}</p>{/if}</section>
   </div>
 {/if}
