@@ -57,6 +57,32 @@ test('доступ: без роли в заявках закрыто даже а
   for (const [who, u] of [['bm', 'eta'], ['oper', 'akt'], ['sup', 'akt'], ['bm', 'requests/101/parts']]) assert.equal((await call(who, 'GET', `/api/ariza/${u}`)).status, 403, `${who} ${u}`);
 });
 
+test('чат заявок: карточки региона, сводка для списка чатов, заявка без менеджера — администратору', async () => {
+  const get = async (who: string, u: string) => (await call(who, 'GET', `/api/ariza/${u}`)).body;
+  const asked = await call('oper', 'POST', '/api/ariza/requests/101/eta', { category: 'repeat', note: 'ждёт' });
+  assert.equal(asked.status, 200);
+  assert.deepEqual((await get('rm1', 'eta?region=1')).pending.map((r: any) => r.request), ['101']);
+  assert.deepEqual((await get('rm2', 'eta?region=1')).pending, [], 'чужой регион пуст');
+  assert.deepEqual((await get('sup', 'eta?region=2')).pending, []);
+  assert.deepEqual((await get('sup', 'eta?mine=1')).pending, [], 'супервайзер не спрашивал'); assert.equal((await get('oper', 'eta?mine=1')).pending.length, 1);
+  const rm = await get('rm1', 'eta/chats');
+  assert.deepEqual(rm.regions.map((r: any) => [r.id, r.pending, r.reply, r.last.request, r.last.status]), [[1, 1, 1, '101', 'pending']]); assert.equal(rm.mine, null);
+  const op = await get('oper', 'eta/chats');
+  assert.deepEqual([op.regions, op.mine.pending, op.mine.last.request], [[], 1, '101']);
+  assert.equal((await call('bm', 'GET', '/api/ariza/eta/chats')).status, 403);
+
+  const lost = (who: string, rid: number) => call(who, 'POST', `/api/ariza/requests/${rid}/no-manager`);
+  assert.equal((await lost('oper', 101)).status, 400, 'менеджер есть'); assert.equal((await lost('rm1', 201)).status, 403);
+  await pool.query('UPDATE arizalar.regions SET user_id=NULL WHERE id=2');
+  try {
+    assert.equal((await lost('oper', 201)).status, 200); assert.equal((await lost('oper2', 201)).status, 400, 'повторно — не раньше чем через 3 часа');
+    assert.equal((await bell('chief')).filter((t) => t.includes('201')).length, 1);
+  } finally {
+    await pool.query('UPDATE arizalar.regions SET user_id=$1 WHERE id=2', [id.rm2]);
+    await pool.query(`DELETE FROM arizalar.eta_requests; DELETE FROM notifications WHERE kind='ariza'`);
+  }
+});
+
 test('запчасти: вводит только менеджер своего региона, причина обязательна, телефон не принимается', async () => {
   const put = (who: string, rid: number, items: any[]) => call(who, 'PUT', `/api/ariza/requests/${rid}/parts`, { items });
   assert.equal((await put('rm2', 101, [part()])).status, 400); assert.equal((await put('chief', 101, [part()])).status, 403);

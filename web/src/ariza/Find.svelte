@@ -7,17 +7,19 @@
   import Ask from './Ask.svelte';
   import Copy from './Copy.svelte';
   import EtaCard from './EtaCard.svelte';
+  import { useLive } from '../lib/live.svelte';
   import { enter } from './motion';
-  import { dmy, errText, etaFromRow, place, st, t, weekday } from './core.svelte';
+  import { dmy, errText, etaFromRow, place, st, t, viewOnly, weekday } from './core.svelte';
   /** lead — кнопки слева в той же строке (показатели карты). */
-  let { changed, center = false, lead }: { changed: () => void; center?: boolean; lead?: Snippet } = $props();
+  let { changed, center = false, lead, action }: { changed: () => void; center?: boolean; lead?: Snippet; /** надпись кнопки поиска */ action?: string } = $props();
   let v = $state(''), rows: any[] | null = $state(null), total = $state(0), byPhone = $state(false), msg = $state(''), busy = $state(false), input: HTMLInputElement | undefined = $state(), seq = 0;
   const digits = $derived(v.replace(/\D/g, ''));
-  async function find() {
+  /** quiet — перечитать показанное по событию: без мигания, и при сбое связи результат остаётся. */
+  async function find(quiet = false) {
     if (!digits) return;
     const mine = ++seq, value = v.trim(), id = digits;
     const byId = async () => ({ rows: [await api.get(`/api/ariza/requests/${id}`)], total: 1, phone: false });
-    busy = true; msg = '';
+    if (!quiet) { busy = true; msg = ''; }
     try {
       let r: { rows: any[]; total: number; phone: boolean };
       // 9 цифр (или 12 с 998) — телефон клиента, иначе номер заявки
@@ -25,9 +27,12 @@
         if (id !== value) throw new Error(t('Введите ID заявки или номер телефона полностью', 'Ariza ID sini yoki telefon raqamini to‘liq yozing'));
         r = await byId();
       } else try { r = { ...(await api.post('/api/ariza/by-phone', { phone: value })), phone: true }; } catch (e) { if (id !== value) throw e; r = await byId().catch(() => { throw e; }); }   // номер заявки может быть такой же длины
-      if (mine === seq) { rows = r.rows; total = r.total; byPhone = r.phone; }
-    } catch (e) { if (mine === seq) { rows = null; msg = errText(e); } } finally { if (mine === seq) busy = false; }
+      if (mine === seq) { sought = id; rows = r.rows; total = r.total; byPhone = r.phone; }
+    } catch (e) { if (mine === seq && !quiet) { rows = null; msg = errText(e); } } finally { if (mine === seq) busy = false; }
   }
+  // менеджер ответил — открытый результат обновляется сам; если номер в поле уже меняют, не трогаем
+  let sought = '';
+  useLive('ariza', (ev) => { if (ev.type !== 'akt' && ev.type !== 'calls' && rows && !busy && digits === sought) void find(true); });
   const again = () => { void find(); changed(); };
   /** Закрыть результат: курсор остаётся в поле, чтобы сразу набрать следующий номер. */
   const clear = () => { seq++; v = ''; rows = null; msg = ''; busy = false; input?.focus({ preventScroll: true }); };
@@ -39,17 +44,20 @@
     if (el !== input && el.matches?.('input, textarea, select') && el.value) return;   // набранный комментарий не теряем
     e.preventDefault(); clear();
   }
+  /** Спросить некого: сообщаем администратору заявок. */
+  let told: Record<string, boolean> = $state({});
+  async function tellAdmin(id: string) { if (viewOnly()) return; msg = ''; try { await api.post(`/api/ariza/requests/${id}/no-manager`); told[id] = true; } catch (e) { msg = errText(e); } }
   const age = (r: any) => Math.round((Date.parse(st.cur!.today) - Date.parse(r.received)) / 864e5);
   const broken = (r: any) => r.eta?.status === 'answered' && r.eta.promisedDate < st.cur!.today;
 </script>
 
 <svelte:window onkeydowncapture={key} />
-{#snippet askBox(r: any)}{#if r.canAsk}<Ask id={r.id} done={again} />{:else}<p class="muted">{t('Запрос отправляет оператор.', 'So‘rovni operator yuboradi.')}</p>{/if}{/snippet}
+{#snippet askBox(r: any)}{#if r.canAsk && !r.manager}<p>{t('У этой заявки нет регионального менеджера: запрос никто не получит.', 'Bu arizaga region menejer biriktirilmagan: so‘rovni hech kim olmaydi.')}</p><div><button class="btn grad" disabled={told[r.id]} onclick={() => tellAdmin(r.id)}>{told[r.id] ? t('Администратору сообщили', 'Adminga yuborildi') : t('Сообщить администратору', 'Adminga yuborish')}</button></div>{:else if r.canAsk}<Ask id={r.id} done={again} />{:else}<p class="muted">{t('Запрос отправляет оператор.', 'So‘rovni operator yuboradi.')}</p>{/if}{/snippet}
 <div class="az-findbar" class:center>
   {@render lead?.()}
   <form class="az-line" role="search" onsubmit={(e) => { e.preventDefault(); void find(); }}>
     <span class="az-search"><Icon name="search" inline /><input bind:this={input} inputmode="tel" autocomplete="off" bind:value={v} onkeydown={(e) => { if (e.key === 'Escape' && (v || rows)) { e.stopPropagation(); clear(); } }} placeholder={st.cur!.phone ? t('ID заявки или номер клиента', 'Ariza ID yoki mijoz raqami') : t('ID заявки', 'Ariza ID')} aria-label={t('Найти заявку', 'Arizani topish')} />{#if v}<button type="button" onclick={clear} aria-label={t('Очистить', 'Tozalash')}>×</button>{/if}</span>
-    <button class="btn grad" disabled={busy || !digits}>{t('Дата закрытия', 'Yopilish sanasi')}</button></form>
+    <button class="btn grad" disabled={busy || !digits}>{action ?? t('Дата закрытия', 'Yopilish sanasi')}</button></form>
 </div>
 {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
 {#if rows}<section class="card stack az-found" class:center use:enter>

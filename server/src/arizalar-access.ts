@@ -78,13 +78,14 @@ export async function closeArizaAccess(userId: number, regionsTo: number | null 
 
 /* ---------- Чаты заявок ----------
  * Состав не хранится: он вычисляется из ролей и регионов, поэтому передача региона сама меняет участников.
- * rm:all — региональные менеджеры и старший; reg:<id> — менеджер региона, старший, супервайзеры и операторы (вопрос клиента приносят они). */
+ * rm:all — региональные менеджеры и старший; reg:<id> — менеджер региона, старший и супервайзеры.
+ * Операторов здесь нет: регион заявки они не знают, поэтому спрашивают в окне «Заявки» (#/chat/ariza), а запрос сам приходит карточкой в чат нужного региона. */
 export const RM_CHAT = 'rm:all';
 export interface ArizaChat { id: string; name_ru: string; name_uz: string; /** свой чат — всегда в списке; остальные появляются с первым сообщением */ own: boolean }
 
 export async function arizaChatsOf(userId: number, portalAdmin: boolean): Promise<ArizaChat[]> {
   const role = (await q('SELECT role FROM arizalar.access WHERE user_id=$1', [userId])).rows[0]?.role as ArizaRole | undefined;
-  const boss = portalAdmin || role === 'admin' || role === 'senior', everywhere = boss || role === 'supervisor' || role === 'operator';
+  const boss = portalAdmin || role === 'admin' || role === 'senior', everywhere = boss || role === 'supervisor';
   if (!everywhere && role !== 'manager') return [];
   const rows = (await q(`SELECT id,name,COALESCE(user_id=$1,false) AS own FROM arizalar.regions WHERE active AND ($2 OR user_id=$1) ORDER BY id`, [userId, everywhere])).rows;
   return [
@@ -98,6 +99,6 @@ export async function arizaChatMembers(ch: string): Promise<{ id: number; own: b
   const region = ch === RM_CHAT ? null : Number(ch.slice(4));
   return (await q(
     `SELECT u.id, (a.role='manager') AS own FROM arizalar.access a JOIN users u ON u.id=a.user_id AND u.active
-      WHERE a.role IN ('admin','senior') OR ($1::int IS NOT NULL AND a.role IN ('supervisor','operator'))
+      WHERE a.role IN ('admin','senior') OR ($1::int IS NOT NULL AND a.role='supervisor')
          OR (a.role='manager' AND ($1::int IS NULL OR EXISTS (SELECT 1 FROM arizalar.regions r WHERE r.id=$1 AND r.user_id=u.id)))`, [region])).rows;
 }

@@ -1,0 +1,86 @@
+<script lang="ts">
+  // Запрос срока карточкой в чате региона: менеджер отвечает кнопкой, не выходя из переписки. Полная карточка — EtaCard в разделе «Заявки».
+  import { api } from '../lib/api';
+  import Icon from '../components/Icon.svelte';
+  import { addDays, canAsk, catName, dmy, errText, isManager, regionName, reminded, roleShort, st, t, toast, viewOnly, waited, weekday, when } from './core.svelte';
+  let { r, changed }: { r: any; changed: () => void } = $props();
+
+  const MAX_AHEAD = 7, REASON_AFTER = 3;   // те же пределы проверяет сервер
+  let more = $state(false), talk = $state(false), date = $state(''), note = $state(''), text = $state(''), msg = $state(''), busy = $state(false);
+  const today = $derived(st.cur!.today);
+  const answer = $derived(isManager() && r.status === 'pending' && r.open);
+  const late = $derived(r.open && r.status === 'answered' && r.promisedDate < today);
+  const far = $derived(!!date && date > addDays(today, REASON_AFTER));
+  const turn = $derived(r.turn === 'reply' && r.canComment && !answer);
+  async function run(f: () => Promise<unknown>) { if (viewOnly()) return false; busy = true; msg = ''; try { await f(); changed(); return true; } catch (e) { msg = errText(e); return false; } finally { busy = false; } }
+  async function save(d: string) {
+    if (d > addDays(today, REASON_AFTER) && !note.trim()) { msg = t('Дольше 3 дней: укажите причину', '3 kundan uzoq: sababini yozing'); return; }
+    if (await run(() => api.put(`/api/ariza/eta/${r.id}`, { date: d, note }))) { more = false; toast(t('Ответ отправлен', 'Javob yuborildi')); }
+  }
+  const send = async () => { if (await run(() => api.post(`/api/ariza/eta/${r.id}/comments`, { text }))) { text = ''; talk = false; } };
+  // карточка на экране — значит прочитана
+  let told = '';
+  $effect(() => { const key = r.unread ? `${r.answeredAt}|${r.comments.length}` : ''; if (key && key !== told && !st.cur!.readOnly && !document.hidden) { told = key; api.post(`/api/ariza/eta/${r.id}/seen`).then(changed).catch(() => {}); } });
+</script>
+
+<article class="eb" class:wait={r.open && r.status === 'pending'} data-eta={r.id} aria-label={t(`Заявка ${r.request}`, `Ariza ${r.request}`)}>
+  <header><b>{t('Заявка', 'Ariza')} {r.request}</b><span class="cat c-{r.category}"><i aria-hidden="true"></i>{catName(r.category)}</span></header>
+  <p class="sub">{[r.filial, r.brand, r.product].filter(Boolean).join(' · ')}{#if r.open}{' · '}{t(`открыта ${r.age} дн.`, `${r.age} kun ochiq`)}{/if}</p>
+  <p><b class="who">{r.requestedBy}:</b> {r.note || t('когда закроем?', 'qachon yopiladi?')} <time>{when(r.requestedAt)}</time></p>
+  {#if !r.open}<p class="due done"><Icon name="lock" inline />{t('Заявка закрыта', 'Ariza yopildi')}</p>
+  {:else if r.status === 'answered'}<div class="due" class:late><Icon name={late ? 'hourglass' : 'check'} inline /><span><b>{late ? t(`Срок ${dmy(r.promisedDate)} прошёл, заявка открыта`, `${dmy(r.promisedDate)} o‘tdi, ariza ochiq`) : `${t('Срок', 'Muddat')}: ${dmy(r.promisedDate)}, ${weekday(r.promisedDate)}`}</b>{#if r.replyNote}<br />{r.replyNote}{/if}<small>{r.manager}, {when(r.answeredAt)}</small></span></div>
+  {:else if !answer}<p class="due wait"><Icon name="hourglass" inline />{t(`Ждём менеджера: ${regionName(r)}, ${waited(r.requestedAt)}`, `Menejer javobi kutilmoqda: ${regionName(r)}, ${waited(r.requestedAt)}`)}</p>{/if}
+  {#each r.comments as c (c.at + c.author)}<p class="talk" class:new={c.new}><b class="who">{c.author}</b>{#if c.role}<small>{roleShort(c.role)}</small>{/if} {c.text} <time>{when(c.at)}</time></p>{/each}
+
+  {#if answer}
+    <div class="ask">
+      <span class="sub">{t('Когда закроете?', 'Qachon yopiladi?')}</span>
+      <div class="btns">
+        <button type="button" class="btn grad" disabled={busy} onclick={() => save(today)}>{t('Сегодня', 'Bugun')}</button>
+        <button type="button" class="btn" disabled={busy} onclick={() => save(addDays(today, 1))}>{t('Завтра', 'Ertaga')}</button>
+        <button type="button" class="btn" aria-expanded={more} onclick={() => { more = !more; talk = false; }}>{t('Другая дата', 'Boshqa sana')}</button>
+        {#if r.canComment}<button type="button" class="btn" aria-expanded={talk} onclick={() => { talk = !talk; more = false; }}><Icon name="chat" inline /> {t('Комментарий', 'Izoh')}</button>{/if}
+      </div>
+      {#if more}
+        <div class="days" role="radiogroup" aria-label={t('Дата', 'Sana')}>{#each Array.from({ length: MAX_AHEAD - 1 }, (_, i) => addDays(today, i + 2)) as d (d)}<button type="button" role="radio" aria-checked={date === d} class:on={date === d} onclick={() => { date = d; msg = ''; }}>{dmy(d).slice(0, 5)}<small>{weekday(d)}</small></button>{/each}</div>
+        <div class="line"><input bind:value={note} maxlength="200" placeholder={far ? t('Причина: дольше 3 дней', 'Sababi: 3 kundan uzoq') : t('Комментарий, если нужен', 'Izoh, kerak bo‘lsa')} aria-label={far ? t('Причина', 'Sabab') : t('Комментарий', 'Izoh')} /><button type="button" class="btn grad" disabled={busy || !date || (far && !note.trim())} onclick={() => save(date)}>{t('Отправить', 'Yuborish')}</button></div>
+      {/if}
+    </div>
+  {:else if r.open && (r.canComment || canAsk())}
+    <div class="btns">
+      {#if r.canComment}<button type="button" class="btn sm" aria-expanded={talk} onclick={() => (talk = !talk)}><Icon name="chat" inline /> {turn ? t('Ответить', 'Javob yozish') : t('Комментарий', 'Izoh')}</button>{/if}
+      {#if turn}<button type="button" class="btn sm" disabled={busy} onclick={() => run(() => api.post(`/api/ariza/eta/${r.id}/no-reply`))}>{t('Ответ не нужен', 'Javob shart emas')}</button>{/if}
+      {#if canAsk() && r.status === 'pending'}<button type="button" class="btn sm" disabled={busy || reminded(r.remindedAt)} onclick={() => run(() => api.post(`/api/ariza/eta/${r.id}/remind`))}><Icon name="bell" inline /> {reminded(r.remindedAt) ? t('Напомнили', 'Eslatildi') : t('Напомнить', 'Eslatish')}</button>{/if}
+    </div>
+  {/if}
+  {#if talk}<div class="line"><input bind:value={text} maxlength="200" placeholder={t('Комментарий без номера телефона', 'Izoh, telefon raqamsiz')} aria-label={t('Новый комментарий', 'Yangi izoh')} onkeydown={(e) => e.key === 'Enter' && text.trim() && !busy && send()} /><button type="button" class="btn grad" disabled={busy || !text.trim()} onclick={send}>{t('Отправить', 'Yuborish')}</button></div>{/if}
+  {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
+</article>
+
+<style>
+  .eb { align-self: flex-start; width: min(520px, 100%); margin-top: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--border); border-radius: 6px 16px 16px 16px; background: var(--card-2); font-size: 14px; }
+  .eb.wait { border-color: color-mix(in srgb, var(--warning) 45%, var(--border)); }
+  .eb p { margin: 0; overflow-wrap: anywhere; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+  header > b { font-size: 16px; }
+  .cat { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; }
+  .cat i { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .c-urgent { color: var(--danger); } .c-urgent i { background: var(--danger); }
+  .c-repeat i, .c-overdue i { background: var(--warning); } .c-info i { background: var(--info); }
+  .sub, time, small { color: var(--muted); font-size: 12.5px; }
+  .who { color: var(--accent-ink, var(--accent)); }
+  .due { display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px; border-radius: 10px; background: color-mix(in srgb, var(--success) 14%, var(--card)); }
+  .due :global(svg) { flex: none; margin-top: 2px; color: var(--success); }
+  .due small { display: block; }
+  .due.late { background: color-mix(in srgb, var(--danger) 12%, var(--card)); } .due.late :global(svg) { color: var(--danger); }
+  .due.wait { background: color-mix(in srgb, var(--warning) 12%, var(--card)); } .due.wait :global(svg) { color: var(--warning); }
+  .due.done { background: var(--card); } .due.done :global(svg) { color: var(--muted); }
+  .talk { padding-left: 10px; border-left: 2px solid var(--border); } .talk.new { border-color: var(--accent); } .talk small { margin-left: 5px; }
+  .ask { display: flex; flex-direction: column; gap: 8px; padding-top: 9px; border-top: 1px solid var(--border); }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+  .days { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 6px; }
+  .days button { min-height: 48px; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+  .days small { display: block; font-weight: 500; }
+  .days button.on { background: var(--accent); border-color: var(--accent); color: var(--grad-ink); } .days button.on small { color: inherit; }
+  .line { display: flex; flex-wrap: wrap; gap: 8px; } .line input { flex: 1 1 200px; min-width: 0; }
+</style>

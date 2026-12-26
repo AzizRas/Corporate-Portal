@@ -113,8 +113,10 @@ test('чаты заявок: состав из карточек, упомина�
   const chats = async (c: any) => (await call(c, 'GET', '/api/chat/channels')).body.channels.filter((x: any) => x.kind === 'region');
   const rm1 = await login('rm1'), rm2 = await login('rm2'), oper = await login('oper'), other = await login('op3');
   assert.deepEqual((await chats(rm1)).map((x: any) => [x.id, x.own]), [['rm:all', true], ['reg:1', true]]);
-  const mine = await chats(oper);
-  assert.equal(mine.length, 14); assert.ok(mine.every((x: any) => x.id !== 'rm:all' && !x.own));
+  assert.deepEqual(await chats(oper), [], 'оператор спрашивает в окне «Заявки», чатов регионов у него нет');
+  await put('oper', { role: 'supervisor' });
+  const sup = await chats(oper);
+  assert.equal(sup.length, 14); assert.ok(sup.every((x: any) => x.id !== 'rm:all' && !x.own));
   assert.deepEqual(await chats(other), [], 'без роли в заявках чатов нет');
   for (const c of [rm2, other]) assert.equal((await call(c, 'GET', '/api/chat/reg:1')).status, 403);
   assert.equal((await call(oper, 'POST', '/api/chat/rm:all', { body: 'привет' })).status, 403);

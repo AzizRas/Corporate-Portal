@@ -37,6 +37,10 @@
   import PollCreate from './PollCreate.svelte';
   import ThreadPanel from './ThreadPanel.svelte';
   import RepliesView from './RepliesView.svelte';
+  import Lazy from '../components/Lazy.svelte';
+  import EtaBubble from '../ariza/EtaBubble.svelte';
+  import { chatEtas, placeEtas, waitingEtas, type EtaRow, type Placed } from '../ariza/eta-line';
+  import { catName, loadState as loadArizaState, st as arizaSt, t as at } from '../ariza/core.svelte';
   import { fitMenu } from '../lib/fit';
   import { afterMenus, menuLock } from '../lib/menu-lock';
   import { bump, reacts } from '../lib/motion';
@@ -54,7 +58,9 @@
   let { channel: routeCh, join = null }: { channel: string | null; join?: string | null } = $props();
   // «Ответы» (#/chat/replies) — не настоящий чат: своя лента ответов на ваши комментарии в каналах
   const isReplies = $derived(routeCh === 'replies');
-  const channel = $derived(isReplies ? null : routeCh);
+  // «Заявки» (#/chat/ariza) — окно оператора: поиск заявки и свои запросы срока
+  const isAriza = $derived(routeCh === 'ariza');
+  const channel = $derived(isReplies || isAriza ? null : routeCh);
   let replies: { last: any; unread: number; muted?: boolean } = $state({ last: null, unread: 0 }), repliesBump = $state(0), threadFocus = $state(0);
   async function loadReplies() {
     try { const r = await api.get('/api/chat/replies?limit=1'); replies = { last: r.messages[r.messages.length - 1] ?? null, unread: Number(r.unread ?? 0), muted: !!r.muted }; } catch { /* нет доступа к каналам — ряда не будет */ }
@@ -121,6 +127,39 @@
   // папки, опрос, комментарии, отложенные, меню отправки и скрепки
   let folders: any[] = $state([]), folderEdit: any = $state(undefined), pollNew = $state(false), threadFor: number | null = $state(null), threadBump = $state(0);
   let schedMode: 'pick' | 'list' | null = $state(null), scheduled: any[] = $state([]), sendMenu: { x: number; y: number } | null = $state(null), clipMenu = $state(false), toast = $state('');
+  /* Запросы срока по заявкам: сводка для списка чатов и карточки открытого чата региона. Данные — в разделе «Заявки», здесь только показ. */
+  const askLoader = () => import('../ariza/AskView.svelte');
+  const inAriza = () => !!app.user?.arizalar_role && app.user.arizalar_role !== 'brand';
+  let etaSum: { regions: any[]; mine: any } = $state({ regions: [], mine: null }), etas: EtaRow[] = $state([]), etaPos = 0;
+  const loadEtaSum = async () => { if (inAriza()) try { etaSum = await api.get('/api/ariza/eta/chats'); } catch { /* временно нет связи */ } };
+  async function loadEtas() {
+    const ch = channel;
+    if (!ch?.startsWith('reg:') || !inAriza()) return;
+    try {
+      if (!arizaSt.cur) await loadArizaState();
+      const r = await api.get(`/api/ariza/eta?region=${ch.slice(4)}`);
+      if (ch === channel) etas = chatEtas(r);
+    } catch { /* переписка работает и без карточек */ }
+  }
+  let etaTimer: ReturnType<typeof setTimeout> | null = null;
+  const etaChanged = () => { if (etaTimer) clearTimeout(etaTimer); etaTimer = setTimeout(() => { etaTimer = null; void loadEtaSum(); void loadEtas(); }, 200); };
+  $effect(() => { channel; untrack(() => { etas = []; etaPos = 0; void loadEtas(); }); });
+  $effect(() => () => { if (etaTimer) clearTimeout(etaTimer); });
+  useLive('ariza', (ev) => { if (ev.type !== 'akt' && ev.type !== 'calls') etaChanged(); });
+  const waiting = $derived(waitingEtas(etas));
+  /** Полоса «Ждут ответа»: по кругу от срочных к остальным. */
+  function nextEta() {
+    const r = waiting[etaPos++ % waiting.length];
+    hold = null;
+    box?.querySelector(`[data-eta="${r.id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  // чат региона поднимается в списке и с новым запросом, а не только с сообщением
+  const listChannels = $derived(!etaSum.regions.length ? channels : channels.map((c) => {
+    const s = c.kind === 'region' ? etaSum.regions.find((x) => `reg:${x.id}` === c.id) : null;
+    if (!s?.last) return c;
+    const newer = !c.last_at || new Date(s.last.at) > new Date(c.last_at);
+    return { ...c, eta: s, eta_last: newer, last_at: newer ? s.last.at : c.last_at };
+  }));
   const loadFolders = () => api.get('/api/chat/folders').then((r) => (folders = r.folders)).catch(() => {});
   async function loadScheduled() {
     const ch = channel;
@@ -191,6 +230,8 @@
   // источник, как в Telegram: канал для его постов, человек для остального; старые пересылки — по имени
   const fkey = (m: any) => (m.fwd_chat?.kind === 'channel' ? `c:${m.fwd_channel}` : m.fwd_user_id ? `u:${m.fwd_user_id}` : m.fwd_from ? `n:${m.fwd_from}` : '');
   const shownMsgs = $derived(savedSrc == null || cur?.kind !== 'saved' ? msgs : msgs.filter((m) => !m.system && fkey(m) === savedSrc!.key));
+  // карточки запросов срока между сообщениями; null — обычная лента
+  const line = $derived(etas.length && msgsReady ? placeEtas(shownMsgs, etas, hasMore, (iso) => dayKey(iso)) : null);
   // оригинал пересланного доступен — открыть его (кнопка «→» в «Избранном», щелчок по «Переслано от»)
   const origin = (m: any) => (m.fwd_msg_id && m.fwd_channel && channels.some((c) => c.id === m.fwd_channel) ? `/chat/${encodeURIComponent(m.fwd_channel)}?message=${m.fwd_msg_id}` : null);
   const isAdminHere = $derived(cur?.role === 'owner' || cur?.role === 'admin');
@@ -210,6 +251,7 @@
   let retried = '';
   // неизвестный номер чата — один раз перечитываем список, затем возвращаем к списку чатов
   $effect(() => {
+    if (isAriza && !['admin', 'senior', 'supervisor', 'operator'].includes(app.user?.arizalar_role ?? '')) { go('/chat'); return; }
     if (!loaded || !channels.length || cur || isReplies || !channel) return;
     if (retried !== channel) { retried = channel; loadChannels(); return; }
     go('/chat');
@@ -574,7 +616,7 @@
     // сообщения приходят потоком; таймер нужен для «в сети» у собеседников — раз в минуту, а без потока — как раньше, каждые 20 с
     let cn = 0;
     const c = setInterval(() => { if (document.hidden) return; cn++; if (!live.connected || cn % 3 === 0) { loadChannels(); loadMembers(); } }, 20000);
-    void loadFolders(); void loadReplies();
+    void loadFolders(); void loadReplies(); void loadEtaSum();
     // на телефоне: потянуть сообщение влево — ответить на него (как в Telegram)
     let sw: { row: HTMLElement; m: any; x: number; y: number; dx: number; lock: 'h' | 'v' | null } | null = null;
     const onTouchStart = (e: TouchEvent) => {
@@ -624,6 +666,7 @@
       return dist < 24 ? best : 0;
     };
     const onDown = (e: MouseEvent) => {
+      if ((e.target as HTMLElement | null)?.closest?.('.eb')) return;   // карточка заявки: свои поля и кнопки, сообщения не выделяем
       if (e.button !== 0 || e.detail > 1) return;
       const t = e.target as HTMLElement | null;
       if (!t || !box?.contains(t) || t.closest('a,button,input,textarea,select,video,audio,img,.ch-spoiler,.vp,.ch-qr,.ch-reacts,.poll')) return;
@@ -681,7 +724,7 @@
       if (panel !== 'none') { panel = 'none'; sq = ''; results = []; stopEsc(e); return; }
       const t = e.target as HTMLElement | null;
       if (t && t !== ta && t.closest('input, textarea, select, [contenteditable="true"]')) return; // поиск по списку и прочие поля
-      if (!channel && !isReplies) return;
+      if (!channel && !isReplies && !isAriza) return;
       stopEsc(e); ta?.blur(); go('/chat');
     };
     document.addEventListener('keydown', onEsc, true);
@@ -1281,11 +1324,13 @@
 </script>
 
 <div class="ch" class:has-chat={!!routeCh} class:resizing style:--cl-w="{listW}px">
-  <ChatList {channels} loading={!loaded} channel={routeCh} {replies} {people} {drafts} typing={listTyping} {folders} {leftChats} compact={listW < 200 && !narrow} onremove={(c) => (removeAsk = c)} onreturn={returnTo} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
+  <ChatList channels={listChannels} ariza={etaSum.mine} loading={!loaded} channel={routeCh} {replies} {people} {drafts} typing={listTyping} {folders} {leftChats} compact={listW < 200 && !narrow} onremove={(c) => (removeAsk = c)} onreturn={returnTo} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
   <div class="ch-resize" role="separator" aria-orientation="vertical" aria-label={wt('ch_resize')} title={wt('ch_resize')} onpointerdown={startResize} ondblclick={resetResize}></div>
   <section class="ch-main" class:selecting class:drag={dragDepth > 0} ondragenter={onDragEnter} ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} aria-label={cur ? label(cur) : ''}>
     {#if isReplies}
       <RepliesView bump={repliesBump} onback={() => go('/chat')} onopen={openThread} onuser={(id) => go(`/people/${id}?tab=profile`)} onread={() => (replies = { ...replies, unread: 0 })} />
+    {:else if isAriza}
+      <Lazy load={askLoader} onback={() => go('/chat')} onchanged={etaChanged} />
     {:else if !channel}
       <div class="ch-pickone"><span>{wt('ch_pick_chat')}</span></div>
     {:else}
@@ -1345,6 +1390,9 @@
         {/if}
       </div>
     {/if}
+    {#if waiting.length}
+      <button type="button" class="ch-etabar" onclick={nextEta}><Icon name="hourglass" inline /><b>{at(`Ждут ответа: ${waiting.length}`, `Javob kutmoqda: ${waiting.length}`)}</b><span>{at('Сначала', 'Avval')}: {waiting[0].request}, {catName(waiting[0].category).toLowerCase()}</span></button>
+    {/if}
     {#if threadFor && channel}<ThreadPanel {channel} postId={threadFor} bump={threadBump} focus={threadFocus} onclose={() => { threadFor = null; threadFocus = 0; }} onerror={(e) => sendError(e)} onuser={(id) => { infoUser = id; showInfo = true; }} />{/if}
     {#if pinsOpen}<PinsPanel {pins} canAll={canPinAll} onclose={() => (pinsOpen = false)} onjump={(id) => { pinsOpen = false; void jump(id); }} onunpin={(m) => unpin(m)} onclear={unpinAll} />{/if}
 
@@ -1356,8 +1404,9 @@
       {#if loadingOlder}<div class="ch-loading">{wt('ch_loading')}</div>{/if}
       {#each shownMsgs as m, i (m.id)}
         {@const prev = shownMsgs[i - 1]}
+        {#if line}{@render etaCards(line.before.get(m.id) ?? [])}{/if}
         {#if unreadFrom === m.id}<div class="ch-unread">{wt('ch_unread_line')}</div>{/if}
-        {#if !prev || dayKey(prev.created_at) !== dayKey(m.created_at)}<div class="ch-day">{dayKey(m.created_at) === todayKey() ? st('c_today') : fmtDate(m.created_at)}</div>{/if}
+        {#if line ? line.days.has(m.id) : !prev || dayKey(prev.created_at) !== dayKey(m.created_at)}<div class="ch-day">{dayKey(m.created_at) === todayKey() ? st('c_today') : fmtDate(m.created_at)}</div>{/if}
         {#if m.system}
           {#if m.system.type === 'pinned'}<button type="button" class="ch-sys link" onclick={() => jump(m.system.msg)}>{sysText(m.system)}</button>
           {:else}<div class="ch-sys">{sysText(m.system)}</div>{/if}
@@ -1451,7 +1500,8 @@
 
           </div>
         {/if}
-      {:else}{#if !msgsReady && channel && !err}<Skeleton bubbles={7} />{:else if loaded && !hasMore}<p class="muted" style="text-align: center; margin: 40px 0;">{st('c_empty')}</p>{/if}{/each}
+      {:else}{#if !msgsReady && channel && !err}<Skeleton bubbles={7} />{:else if loaded && !hasMore && !etas.length}<p class="muted" style="text-align: center; margin: 40px 0;">{st('c_empty')}</p>{/if}{/each}
+      {#if line}{@render etaCards(line.tail)}{/if}
     </div>
 
     {#if mnIds.length}
@@ -1681,6 +1731,7 @@
   <button type="button" class="ch-read-person" onclick={(e) => { e.stopPropagation(); openReader(r.user_id); }}><Avatar u={{ id: r.user_id, name: r.name, avatar_v: r.avatar_v }} size={34} /><span><b>{r.name}</b><small><Icon name="checks" inline />{readWhen(r.read_at)}</small></span></button>
 {/snippet}
 
+{#snippet etaCards(list: Placed[])}{#each list as x (x.r.id)}{#if x.day}<div class="ch-day">{dayKey(x.r.requestedAt) === todayKey() ? st('c_today') : fmtDate(x.r.requestedAt)}</div>{/if}<EtaBubble r={x.r} changed={etaChanged} />{/each}{/snippet}
 {#snippet richText(nodes: RichNode[])}{#each nodes as n}{#if n.t === 'text'}{n.s}{:else if n.t === 'url'}<a class="ch-link" href={n.href} target={internalRoute(n.href ?? n.s) ? undefined : '_blank'} rel="noopener noreferrer" onclick={(e) => openLink(e, n.href ?? n.s)}>{n.s}</a>{:else if n.t === 'mn'}{@const uid = mnId(n.s)}{#if uid}<a class="mn" href="#/people/{uid}?tab=profile" onclick={(e) => { e.preventDefault(); e.stopPropagation(); infoUser = uid; showInfo = true; }}>{n.s}</a>{:else}<span class="mn">{n.s}</span>{/if}{:else if n.t === 'code'}<code class="ch-code">{n.s}</code>{:else if n.t === 'pre'}<pre class="ch-pre">{n.s}</pre>{:else if n.t === 'b'}<b>{@render richText(n.c)}</b>{:else if n.t === 'i'}<i>{@render richText(n.c)}</i>{:else if n.t === 's'}<s>{@render richText(n.c)}</s>{:else if n.t === 'spoiler'}<span class="ch-spoiler" role="button" tabindex="0" title={wt('ch_fmt_spoiler')} onclick={(e) => e.currentTarget.classList.add('open')} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.currentTarget.classList.add('open'); }}>{@render richText(n.c)}</span>{/if}{/each}{/snippet}
 
 {#if pinAsk}
