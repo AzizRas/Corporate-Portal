@@ -280,6 +280,7 @@
         else if (reset || nearEnd || r.messages.some((m: any) => m.user_id === app.user!.id)) { if (reset) await scroll(); else follow(); }
         refreshNotify();
       }
+      if (requestedChannel === channel && r.mention_ids?.length) { addMentions(r.mention_ids); await tick(); seeMentions(); }
     } catch { err = st('c_err'); }
   }
 
@@ -299,8 +300,36 @@
     if (hold === 'end') heldTop = Math.max(heldTop, box.scrollTop);
     atBottom = gap() < 140;
     if (atBottom) newBelow = 0;
+    seeMentions();
     // бесконечная прокрутка: у верхнего края подгружаем более ранние сообщения
     if (box.scrollTop < 300 && hasMore && !loadingOlder) void older();
+  }
+  /* Кнопка «@»: непрочитанные упоминания и ответы мне; попавшее на экран из списка уходит */
+  let mnIds: number[] = $state([]);
+  const mnSeen = new Set<number>();
+  const forMe = (m: any) => m.user_id !== meId() && !m.system && ((m.mentions ?? []).includes(meId()) || (m.reply_user_id === meId() && !m.channel?.startsWith('dm:')));
+  function addMentions(ids: number[]) {
+    const add = ids.filter((id) => !mnSeen.has(id) && !mnIds.includes(id));
+    if (add.length) mnIds = [...mnIds, ...add].sort((a, b) => a - b);
+  }
+  function dropMentions(ids: number[]) {
+    if (!ids.length) return;
+    ids.forEach((id) => mnSeen.add(id));
+    mnIds = mnIds.filter((id) => !ids.includes(id));
+  }
+  function seeMentions() {
+    if (!box || !mnIds.length || document.hidden) return;
+    const b = box.getBoundingClientRect();
+    dropMentions(mnIds.filter((id) => {
+      const r = box!.querySelector(`[data-id="${id}"]`)?.getBoundingClientRect();
+      return !!r && r.top < b.bottom - 20 && r.bottom > b.top + 20;
+    }));
+  }
+  async function nextMention() {
+    const id = mnIds[0];
+    if (!id) return;
+    dropMentions([id]);
+    await jump(id);
   }
   async function toBottom() { newBelow = 0; await scroll(true); }
 
@@ -328,7 +357,7 @@
     if (ev.thread_id) { if (threadFor === ev.thread_id) threadBump++; return; }
     if (ev.type === 'settings') { void loadChannels(); return; }
     if (ev.type === 'requests') return;
-    if (ev.type === 'del_msg') { msgs = msgs.filter((m) => m.id !== ev.messageId); if (threadFor) threadBump++; return; }
+    if (ev.type === 'del_msg') { mnIds = mnIds.filter((id) => id !== ev.messageId); msgs = msgs.filter((m) => m.id !== ev.messageId); if (threadFor) threadBump++; return; }
     if (ev.refetch) { void refetch(ev.messageId, ev.type); return; }
     if (ev.type === 'read') {
       if (ev.userId === app.user?.id) return;
@@ -354,7 +383,7 @@
     msgs = [...msgs, { ...m, fresh: true }];   // пришло в открытый чат — пузырь всплывает (motion.css)
     last = Math.max(last, m.id);
     if (typers[m.user_id]) { const t = { ...typers }; delete t[m.user_id]; typers = t; }
-    if (m.user_id === meId() || nearEnd) follow(); else newBelow++;
+    if (m.user_id === meId() || nearEnd) follow(); else { newBelow++; if (forMe(m)) addMentions([m.id]); }
     if (m.user_id !== meId()) scheduleRead(m.id);
   }
 
@@ -426,7 +455,7 @@
       shownCh = channel;
     });
     last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; panel = 'none'; sq = ''; results = []; msgs = []; readers = []; msgsReady = false;
-    showInfo = false; infoUser = null; rxFor = null; typers = untrack(() => ({ ...(channel ? listTypers[channel] : {}) })); unreadFrom = 0; newBelow = 0; atBottom = true; hasMore = false; sel = []; selMode = false; pinIdx = 0; delAsk = null; fwdIds = null; untrack(() => { clearPending(); cancelVoice(); }); mediaTab = null;
+    showInfo = false; infoUser = null; rxFor = null; typers = untrack(() => ({ ...(channel ? listTypers[channel] : {}) })); unreadFrom = 0; newBelow = 0; mnIds = []; mnSeen.clear(); atBottom = true; hasMore = false; sel = []; selMode = false; pinIdx = 0; delAsk = null; fwdIds = null; untrack(() => { clearPending(); cancelVoice(); }); mediaTab = null;
     pinsOpen = false; pinAsk = null; emojiOpen = false; pins = []; threadFor = null; scheduled = []; sendMenu = null; clipMenu = false;
     void loadScheduled();
     text = channel ? untrack(() => drafts[channel!] ?? '') : '';
@@ -1425,6 +1454,11 @@
       {:else}{#if !msgsReady && channel && !err}<Skeleton bubbles={7} />{:else if loaded && !hasMore}<p class="muted" style="text-align: center; margin: 40px 0;">{st('c_empty')}</p>{/if}{/each}
     </div>
 
+    {#if mnIds.length}
+      <button type="button" class="ch-down ch-mn" class:up={!atBottom} aria-label={wt('ch_to_mention')} title={wt('ch_to_mention')} onclick={nextMention}>
+        <span aria-hidden="true">@</span><em>{mnIds.length > 99 ? '99+' : mnIds.length}</em>
+      </button>
+    {/if}
     {#if !atBottom}
       <button type="button" class="ch-down" aria-label={wt('ch_to_bottom')} title={wt('ch_to_bottom')} onclick={toBottom}>
         <Icon name="chev" />{#if newBelow}<em>{newBelow > 99 ? '99+' : newBelow}</em>{/if}

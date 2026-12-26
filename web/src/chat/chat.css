@@ -230,6 +230,8 @@
 .ch-down:hover { color: var(--text); }
 .ch-down svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transform: rotate(90deg); }
 .ch-down em { position: absolute; top: -8px; left: 50%; transform: translateX(-50%); font-style: normal; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: var(--grad-ink); font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+.ch-mn { font-size: 20px; font-weight: 600; }
+.ch-mn.up { bottom: 74px; }
 .ch-typing { color: var(--accent-ink, var(--accent)); display: flex; align-items: center; gap: 2px; }
 .ch-dots { display: inline-flex; gap: 2px; margin-left: 2px; }
 .ch-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: ch-dot 1.2s infinite ease-in-out; }

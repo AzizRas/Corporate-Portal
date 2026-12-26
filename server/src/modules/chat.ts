@@ -37,7 +37,7 @@ const MSG_SELECT = `SELECT m.id,m.channel,m.body,m.created_at,m.edited_at,m.user
                'votes',(SELECT COALESCE(json_agg(json_build_object('o',v.option,'u',v.user_id)),'[]'::json) FROM chat_poll_votes v WHERE v.message_id=p.message_id))
           FROM chat_polls p WHERE p.message_id=m.id) AS poll,(m.pinned_at IS NOT NULL) AS pinned,m.pinned_at AS pinned_at_ts,
        COALESCE(u.name,${DELETED_SQL}) AS author,u.avatar_v,u.status,u.position AS author_position,COALESCE(NOT u.active,true) AS former,${bdaySql('u')} AS bday,
-       rp.body AS reply_body, CASE WHEN rp.id IS NOT NULL THEN COALESCE(ru.name,${DELETED_SQL}) END AS reply_author,
+       rp.body AS reply_body, rp.user_id AS reply_user_id, CASE WHEN rp.id IS NOT NULL THEN COALESCE(ru.name,${DELETED_SQL}) END AS reply_author,
        CASE WHEN f.id IS NULL THEN NULL ELSE json_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size,'voice',f.voice,'duration_ms',f.duration_ms,'waveform',f.waveform,'as_doc',f.as_doc) END AS file,
        (SELECT json_agg(json_build_object('id',af.id,'name',af.name,'mime',af.mime,'size',af.size,'voice',af.voice,'duration_ms',af.duration_ms,'waveform',af.waveform,'as_doc',af.as_doc) ORDER BY af.id) FROM chat_files af WHERE af.message_id=m.id HAVING count(*) > 1) AS files,
        COALESCE((
@@ -200,6 +200,14 @@ export async function chatRoutes(app: FastifyInstance) {
     const msgs = rows.map((m) => { const x = shape(m, u.id); return mine.has(Number(x.id)) ? { ...x, pinned: true, pinned_me: true } : x; });
     // last_read — до какого сообщения читатель дочитал ДО этого открытия: по нему клиент ставит черту «Непрочитанные»
     const lastRead = !after && !before ? Number((await q('SELECT last_id FROM chat_reads WHERE user_id=$1 AND channel=$2', [u.id, ch])).rows[0]?.last_id ?? 0) : null;
+    // непрочитанные упоминания и ответы мне — для кнопки «@»; считаем до отметки о прочтении
+    const mentionIds = before ? [] : (await q(
+      `SELECT m.id FROM chat_messages m LEFT JOIN chat_messages rp ON rp.id=m.reply_to
+        WHERE m.channel=$2 AND m.thread_id IS NULL AND m.system IS NULL AND m.user_id IS DISTINCT FROM $1
+          AND m.id > (SELECT last_id FROM chat_reads WHERE user_id=$1 AND channel=$2)
+          AND ($1 = ANY(m.mentions) OR (rp.user_id=$1 AND m.channel NOT LIKE 'dm:%'))
+          AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$1)
+        ORDER BY m.id LIMIT 200`, [u.id, ch])).rows.map((x) => Number(x.id));
     if (msgs.length && !before) await markRead(u.id, ch, msgs[msgs.length - 1].id);
     if (!after && !before) await q('UPDATE chat_reads SET marked=false WHERE user_id=$1 AND channel=$2 AND marked', [u.id, ch]);
     // «прочитано»: в личных чатах и группах видно, до какого сообщения дочитал каждый участник
@@ -222,7 +230,7 @@ export async function chatRoutes(app: FastifyInstance) {
       const seen = (await q('SELECT last_id FROM chat_reads WHERE channel=$1', [ch])).rows.map((r) => Number(r.last_id));
       for (const m of [...msgs, ...updated] as any[]) if (!m.system) m.views = Math.max(1, seen.filter((x) => x >= Number(m.id)).length);
     }
-    return { messages: msgs, updated, now, last_read: lastRead, typing: activeTyping, peer, has_more: more, readers, channel: c, can_moderate: canModerate(u, c), can_post: canPost(u, c) };
+    return { messages: msgs, updated, now, last_read: lastRead, mention_ids: mentionIds, typing: activeTyping, peer, has_more: more, readers, channel: c, can_moderate: canModerate(u, c), can_post: canPost(u, c) };
   });
 
   app.get('/api/chat/message/:id/readers', auth, async (req, reply) => {
