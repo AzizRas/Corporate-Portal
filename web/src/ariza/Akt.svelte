@@ -14,7 +14,7 @@
 
   let rows: any[] | null = $state(null), error: unknown = $state(null), msg = $state(''), busy = $state(false);
   let { view }: { view: 'akt' | 'rest' } = $props();
-  let region = $state(''), brand = $state(''), mark = $state(''), from = $state(''), to = $state(''), product = $state(''), kind = $state(''), picked: number[] = $state([]), open: any = $state(null), shown = $state(100);
+  let region = $state(''), brand = $state(''), mark = $state(''), from = $state(''), to = $state(''), product = $state(''), q = $state(''), kind = $state(''), picked: number[] = $state([]), open: any = $state(null), shown = $state(100);
   const params = () => ({ view, from, to, kind: view === 'rest' ? kind : '' });
   let seq = 0;
   const load = () => { const n = ++seq; return api.get('/api/ariza/akt?' + new URLSearchParams(params())).then((r) => { if (n !== seq) return; rows = r.rows; error = null; const ids = new Set(r.rows.map((x: any) => x.id)); picked = picked.filter((id) => ids.has(id)); }).catch((e) => { if (n !== seq) return; if (!rows) error = e; else msg = errText(e); }); };
@@ -29,10 +29,10 @@
   /** АКТ фильтруется по отметке администратора, отчёт — по статусу запчасти. */
   const marked = (r: any, k: string) => !k || (view === 'rest' ? r.kind === 'part' && r.status === k : k === 'none' ? !r.aktStatus : r.aktStatus === k);
   // счётчики на кнопках считаются по тому, что осталось после остальных фильтров
-  const base = $derived((rows ?? []).filter((r) => (!region || String(r.region_id) === region) && (!brand || String(r.brand_id) === brand) && (!product || r.product === product)));
+  const base = $derived((rows ?? []).filter((r) => r.request.includes(q.trim()) && (!region || String(r.region_id) === region) && (!brand || String(r.brand_id) === brand) && (!product || r.product === product)));
   const list = $derived(base.filter((r) => marked(r, mark)));
   /** Отменённые администратором ждут менеджера — всегда сверху. */
-  const groups = $derived.by(() => { const m = new Map<string, any[]>(); for (const r of (rows ?? []).filter((x) => marked(x, mark))) m.set(r.request, [...(m.get(r.request) ?? []), r]); const todo = (g: any[]) => Number(g.some((r) => r.aktStatus === 'cancelled')); return [...m.values()].sort((x, y) => todo(y) - todo(x)); });
+  const groups = $derived.by(() => { const m = new Map<string, any[]>(); for (const r of list) m.set(r.request, [...(m.get(r.request) ?? []), r]); const todo = (g: any[]) => Number(g.some((r) => r.aktStatus === 'cancelled')); return [...m.values()].sort((x, y) => todo(y) - todo(x)); });
   const units = $derived(list.filter((r) => r.kind === 'part' && r.status !== 'cancelled').reduce((n, r) => n + r.qty, 0));
   const lost = (n: number) => t(`не найдено запчастей: ${n}`, `${n} ta zapchast topilmadi`);
   const names = (key: string, label: (r: any) => string) => [...new Map((rows ?? []).map((r) => [String(r[key]), label(r)]))].sort((a, b) => a[1].localeCompare(b[1]));
@@ -41,7 +41,7 @@
   const MINE = $derived<[string, string][]>([ALL, AKTS[2], ['none', t('Ожидается', 'Kutilmoqda')], AKTS[0], AKTS[1]]);
   // отмечать и менять можно только то, что сейчас видно на экране
   const chosen = $derived(list.filter((r) => picked.includes(r.id)));
-  const excel = $derived('/api/ariza/akt.xlsx?' + new URLSearchParams({ ...params(), region, brand, product, ...(view === 'rest' ? { status: mark } : { mark }) }));
+  const excel = $derived('/api/ariza/akt.xlsx?' + new URLSearchParams({ ...params(), region, brand, product, q: q.trim(), ...(view === 'rest' ? { status: mark } : { mark }) }));
   const flip = (id: number) => (picked = picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
   async function set(status: string, ids = chosen.map((r) => r.id)) {
     if (viewOnly()) return;
@@ -69,6 +69,7 @@
   }
 </script>
 
+{#snippet search()}<input type="search" inputmode="numeric" maxlength="20" bind:value={q} placeholder={t('Поиск по ID заявки', 'Ariza ID bo‘yicha qidirish')} aria-label={t('Поиск по ID заявки', 'Ariza ID bo‘yicha qidirish')} />{/snippet}
 {#snippet chips(list: [string, string][], all: any[])}<div class="az-bar" role="group" aria-label={t('Статус', 'Holat')}>{#each list as [k, n] (k)}<button class="chip az-st s-{k}" class:on={mark === k} aria-pressed={mark === k} onclick={() => (mark = k)}>{n}&nbsp;<b>{all.filter((r) => marked(r, k)).length}</b></button>{/each}</div>{/snippet}
 {#snippet nameCells(r: any)}
   <td><div><b>{r.kind === 'firmware' ? t('Прошивка', 'Proshivka') : r.name}</b>{#if r.note}<span class="az-sub">{r.note}</span>{/if}{#if /^https?:\/\//.test(r.url)}<span class="row wrap"><a href={r.url} target="_blank" rel="noopener noreferrer">{t('Открыть ссылку', 'Havolani ochish')}</a><Copy text={r.url} label="⧉" title={t('Скопировать ссылку', 'Havolani nusxalash')} /></span>{/if}</div></td>
@@ -85,8 +86,8 @@
 {:else if !rows}<Skeleton card rows={8} />
 {:else if own}
   <section class="card stack" class:az-beside={!!open} use:enter>
-    <div class="az-bar"><span><b>{requests(new Set(rows.map((r) => r.request)).size)}</b> · {lost(rows.length)}{#if rows.some((r) => r.aktNew)}&nbsp;<span class="az-pill new">{t('отменено', 'bekor qilindi')}: {rows.filter((r) => r.aktNew).length}</span>{/if}</span><a class="btn grad az-end" href="/api/ariza/akt.xlsx?view=akt" download>{t('Экспорт в Excel', 'Excel ga eksport')}</a></div>
-    {@render chips(MINE, rows)}
+    <div class="az-bar">{@render search()}<span><b>{requests(new Set(base.map((r) => r.request)).size)}</b> · {lost(base.length)}{#if rows.some((r) => r.aktNew)}&nbsp;<span class="az-pill new">{t('отменено', 'bekor qilindi')}: {rows.filter((r) => r.aktNew).length}</span>{/if}</span><a class="btn grad az-end" href={'/api/ariza/akt.xlsx?' + new URLSearchParams({ view: 'akt', q: q.trim() })} download>{t('Экспорт в Excel', 'Excel ga eksport')}</a></div>
+    {@render chips(MINE, base)}
     {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
     <div class="scroll-x"><table class="table az-parts"><thead><tr><th>{t('Заявка', 'Ariza')}</th><th>{t('Бренд', 'Brend')}</th><th>{t('Техника', 'Texnika')}</th><th>{t('Модель', 'Model')}</th><th>{t('Запчасть', 'Zapchast')}</th><th class="n">{t('Кол-во', 'Soni')}</th><th>{t('Фото', 'Rasm')}</th><th>{t('Статус и причина', 'Holat va sabab')}</th><th>{t('Статус АКТа', 'Status')}</th></tr></thead>
       <tbody>{#each groups as g (g[0].request)}{#each g as r, i (r.id)}<tr class:az-fresh={r.aktNew} class:az-rep={i > 0} class:az-more={i < g.length - 1}>
@@ -94,11 +95,12 @@
         {@render nameCells(r)}
         <td><div>{#if !isManager() || ['accepted', 'ready'].includes(r.aktStatus)}{@render pill(r.status)}{:else}<select class="az-st s-{r.status}" value={r.status} disabled={busy} aria-label={`${t('Статус, заявка', 'Holat, ariza')} ${r.request}`} onchange={(e) => change(e, r)}>{#each CHOICES as c (c)}<option value={c}>{partStatus(c)}</option>{/each}</select>{/if}<span class="az-sub">{since(r)}</span>{#if r.reason}<span class="az-sub az-late">{r.reason}</span>{/if}</div></td>
         <td><div><span class="az-pill az-st s-{r.aktStatus}">{r.aktStatus ? aktStatus(r.aktStatus) : t('Ожидается', 'Kutilmoqda')}</span>{@render aktWho(r)}{#if isManager() && r.aktStatus === 'cancelled'}<button class="btn sm grad mt-2" onclick={() => openRow(r)}>{t('Изменить', 'Tahrirlash')}</button>{/if}</div></td>
-      </tr>{/each}{:else}<tr><td colspan="9" class="muted">{rows.length ? t('С таким статусом запчастей нет', 'Bu statusda zapchast yo‘q') : t('В АКТе пока пусто: сюда попадают запчасти со статусом «Не найдена»', 'AKTda hozircha hech narsa yo‘q: zapchast holati «Topilmadi» tanlansa, shu yerga tushadi')}</td></tr>{/each}</tbody></table></div>
+      </tr>{/each}{:else}<tr><td colspan="9" class="muted">{rows.length && !base.length ? t('Заявка с таким номером не найдена', 'Bunday raqamli ariza topilmadi') : rows.length ? t('С таким статусом запчастей нет', 'Bu statusda zapchast yo‘q') : t('В АКТе пока пусто: сюда попадают запчасти со статусом «Не найдена»', 'AKTda hozircha hech narsa yo‘q: zapchast holati «Topilmadi» tanlansa, shu yerga tushadi')}</td></tr>{/each}</tbody></table></div>
   </section>
 {:else}
   <section class="card stack" use:enter>
     <div class="az-bar">
+      {@render search()}
       <label class="row">{t('С', 'Dan')}&nbsp;<input class="az-date" type="date" bind:value={from} max={to || undefined} onchange={load} /></label><label class="row">{t('По', 'Gacha')}&nbsp;<input class="az-date" type="date" bind:value={to} min={from || undefined} onchange={load} /></label>
       <select bind:value={region} aria-label={t('Регион', 'Hudud')}><option value="">{t('Все регионы', 'Barcha hududlar')}</option>{#each names('region_id', regionName) as [id, n] (id)}<option value={id}>{n}</option>{/each}</select>
       <select bind:value={brand} aria-label={t('Бренд', 'Brend')}><option value="">{t('Все бренды', 'Barcha brendlar')}</option>{#each names('brand_id', (r) => r.brand) as [id, n] (id)}<option value={id}>{n}</option>{/each}</select>

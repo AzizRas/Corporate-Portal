@@ -68,6 +68,8 @@ test('запчасти: вводит только менеджер своего 
   const rows = (await call('chief', 'GET', '/api/ariza/requests/101/parts')).body.rows;
   assert.deepEqual(rows.map((x: any) => [x.name, x.createdBy]), [['Экран', 'Имя rm1'], ['Плата', 'Имя rm1']], 'автор показан именем');
   assert.deepEqual((await call('rm1', 'GET', '/api/ariza/akt')).body.rows.map((x: any) => x.name), ['Экран']); assert.deepEqual((await call('rm2', 'GET', '/api/ariza/akt')).body.rows, []);
+  const found = async (q: string) => { const wb = new ExcelJS.Workbook(); await wb.xlsx.load((await call('rm1', 'GET', `/api/ariza/akt.xlsx?q=${q}`)).raw as any); return JSON.stringify(wb.worksheets[0].getSheetValues()).includes('Экран'); };
+  assert.equal(await found('101'), true, 'Excel по номеру заявки'); assert.equal(await found('999'), false, 'чужой номер — пусто');
 });
 
 test('фото: только JPEG, доступно по случайному имени без входа, удаляется вместе с файлом', async () => {
