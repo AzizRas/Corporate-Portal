@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { esc } from '../lib/esc';
   import Icon from './Icon.svelte';
   // Плавающее окно помощника оператора: ищет в базе знаний, иначе даёт готовый ответ ИИ, а нерешённое передаёт руководителю.
   import { tick } from 'svelte';
@@ -40,7 +41,7 @@
 
 {#if app.user && !app.user.external && !onChat}
   {#if open}
-    <section class="ac card" aria-label={wt('ac_title')} data-tour="assist-chat">
+    <section class="ac card" use:esc={() => (open = false)} aria-label={wt('ac_title')} data-tour="assist-chat">
       <header><b>{wt('ac_title')}</b><button class="x" onclick={toggle} aria-label={wt('nt_close')}>×</button></header>
       <div class="body" bind:this={box}>
         {#if !msgs.length}<p class="muted small">{wt('ac_hello')}</p>{/if}

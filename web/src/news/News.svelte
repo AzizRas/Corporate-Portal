@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { esc } from '../lib/esc';
   import Icon from '../components/Icon.svelte';
   import { deferDelete } from '../lib/dialog.svelte';
   import PageHelp from '../components/PageHelp.svelte';
@@ -153,7 +154,7 @@
 <!-- Модальное окно отправки благодарности (Kudos) -->
 {#if showKudosModal}
   <div class="modal-backdrop" onclick={() => (showKudosModal = false)} role="presentation">
-    <div class="modal-box" onclick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+    <div class="modal-box" use:esc={() => (showKudosModal = false)} onclick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
       <div class="modal-head">
         <h3>Сказать спасибо коллеге</h3>
         <button class="g-act" aria-label={app.lang === "uz" ? "Yopish" : "Закрыть"} onclick={() => (showKudosModal = false)}>✕</button>

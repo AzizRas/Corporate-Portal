@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { esc } from '../lib/esc';
   import { confirmBox } from '../lib/dialog.svelte';
   import { api, ApiError } from '../lib/api';
   import Modal from '../components/Modal.svelte';
@@ -41,7 +42,7 @@
 </script>
 
 <div class="back" role="presentation" onclick={onclose}></div>
-<aside class="drawer" aria-label={nm(unit)}>
+<aside class="drawer" use:esc={onclose} aria-label={nm(unit)}>
   <header>
     <div class="muted xs">{ot('ref')} · {unit.placement === 'above' ? ot('pAbove') : ot('pOther')}</div>
     <h2>{nm(unit)}</h2>

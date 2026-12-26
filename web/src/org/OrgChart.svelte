@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { esc } from '../lib/esc';
   import Icon from '../components/Icon.svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/state.svelte';
@@ -105,7 +106,7 @@
 
 {#if pick}
   <div class="back" role="presentation" onclick={() => (pick = null)}></div>
-  <aside class="drawer" aria-label={m.nm(pick)} style:--dc={m.colorOf(pick)}>
+  <aside class="drawer" use:esc={() => (pick = null)} aria-label={m.nm(pick)} style:--dc={m.colorOf(pick)}>
     <header>
       <div class="muted xs">{wt(`o_k_${pick.kind}`)}{#if pick.kind !== 'root'} · {crumbs}{/if}</div>
       <h2>{m.nm(pick)}</h2>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { esc } from '../lib/esc';
   import { api } from '../lib/api';
   import { onHireChange } from './live.svelte';
   import { app } from '../lib/state.svelte';
@@ -156,8 +157,8 @@
 
 {#if openEv}
   {@const e = openEv}
-  <div class="modal-back" role="presentation" onclick={(ev) => { if (ev.target === ev.currentTarget) openEv = null; }} onkeydown={(ev) => { if (ev.key === 'Escape') openEv = null; }}>
-    <div class="modal" role="dialog" aria-modal="true" aria-label={nm(e)}>
+  <div class="modal-back" role="presentation" onclick={(ev) => { if (ev.target === ev.currentTarget) openEv = null; }}>
+    <div class="modal" use:esc={() => (openEv = null)} role="dialog" aria-modal="true" aria-label={nm(e)}>
       <div class="stack">
         <div><h2 class="u-227f2db">{nm(e)}</h2><p class="muted">{e.position || e.vacancy_title}</p></div>
         <dl>
