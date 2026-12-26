@@ -14,6 +14,7 @@
   import ChatAva from './ChatAva.svelte';
   import Invites from './Invites.svelte';
   import { fitMenu } from '../lib/fit';
+  import { menuLock } from '../lib/menu-lock';
 
   let { chan, people, userId = null, onclose, onchange, onmedia, onleave, onsource }: {
     chan: any; people: any[]; userId?: number | null; onclose: () => void; onchange: (leave?: boolean) => void; onmedia?: (type: string) => void; onleave?: () => void; onsource?: (src: { key: string; label: string }) => void;
@@ -153,7 +154,7 @@
         {#if admin && m.id !== app.user?.id && m.role !== 'owner' && !(m.role === 'admin' && mine !== 'owner')}
           <button type="button" class="ch-ib" aria-label={wt('ch_more')} onclick={() => (memberMenu = memberMenu === m.id ? null : m.id)}><Icon name="dots-v" /></button>
           {#if memberMenu === m.id}
-            <div class="ci-pop" role="menu" use:fitMenu>
+            <div class="ci-pop" role="menu" use:fitMenu use:menuLock={() => (memberMenu = null)}>
               {#if mine === 'owner'}<button type="button" role="menuitem" onclick={() => { memberMenu = null; void setRole(m, m.role === 'admin' ? 'member' : 'admin'); }}>{m.role === 'admin' ? wt('ch_make_member') : wt('ch_make_admin')}</button>{/if}
               {#if mine === 'owner'}<button type="button" role="menuitem" onclick={() => { memberMenu = null; void transfer(m); }}>{wt('ch_transfer')}</button>{/if}
               <button type="button" role="menuitem" class="danger" onclick={() => { memberMenu = null; void removeMember(m); }}>{isChannel ? wt('ch_remove_sub') : wt('ch_remove')}</button>

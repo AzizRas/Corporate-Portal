@@ -38,6 +38,7 @@
   import ThreadPanel from './ThreadPanel.svelte';
   import RepliesView from './RepliesView.svelte';
   import { fitMenu } from '../lib/fit';
+  import { afterMenus, menuLock } from '../lib/menu-lock';
   import { bump, reacts } from '../lib/motion';
   import { replay } from '../lib/motion-ui';
   import { grown } from './follow';
@@ -222,13 +223,15 @@
     box.scrollTop = line ? Math.max(0, line.offsetTop - 60) : box.scrollHeight;
     heldTop = box.scrollTop;
   }
+  // под открытым меню лента не двигается — досматриваем, когда его закроют
+  const keepCalm = () => afterMenus(keep);
   const scroll = async (smooth = false) => {
     await tick();
     if (!box) return;
     hold = 'end';
     if (!smooth) { glideTo = 0; keep(); return; }
     // плавную прокрутку не перебиваем, а по окончании досматриваем до конца
-    heldTop = box.scrollTop; glideTo = Date.now() + 500; setTimeout(keep, 520);
+    heldTop = box.scrollTop; glideTo = Date.now() + 500; setTimeout(keepCalm, 520);
     box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
   };
   const isImg = (f: any) => /^image\//.test(f?.mime ?? '') && !f?.as_doc;
@@ -272,12 +275,15 @@
       if (r.messages.length) {
         last = Math.max(last, r.messages[r.messages.length - 1].id);
         if ((reset || markNew) && unreadFrom) await toUnread();
-        else if (reset || nearEnd || r.messages.some((m: any) => m.user_id === app.user!.id)) await scroll(!reset);
+        else if (reset || nearEnd || r.messages.some((m: any) => m.user_id === app.user!.id)) { if (reset) await scroll(); else follow(); }
         refreshNotify();
       }
     } catch { err = st('c_err'); }
   }
 
+  // к новому сообщению — но не под открытым меню: переписка стоит на месте, пока его не закроют
+  const glide = () => void scroll(true);
+  const follow = () => afterMenus(glide);
   async function toUnread() {
     await tick();
     hold = 'unread'; glideTo = 0; keep();
@@ -346,7 +352,7 @@
     msgs = [...msgs, { ...m, fresh: true }];   // пришло в открытый чат — пузырь всплывает (motion.css)
     last = Math.max(last, m.id);
     if (typers[m.user_id]) { const t = { ...typers }; delete t[m.user_id]; typers = t; }
-    if (m.user_id === meId() || nearEnd) void scroll(true); else newBelow++;
+    if (m.user_id === meId() || nearEnd) follow(); else newBelow++;
     if (m.user_id !== meId()) scheduleRead(m.id);
   }
 
@@ -1137,6 +1143,9 @@
     await navigator.clipboard.writeText(`${location.origin}/#/${route}?message=${m.id}`);
     contextMessageId = null;
   }
+  const closeContext = () => { contextMessageId = null; moreReacts = false; seenPos = null; };
+  // щелчок по просмотревшему — его карточка прямо в чате
+  function openReader(id: number) { closeContext(); readInfoId = null; infoUser = id; showInfo = true; }
   const contextMessage = $derived(msgs.find((m) => m.id === contextMessageId));
   const readDateTime = (iso: string) => new Intl.DateTimeFormat(app.lang === 'uz' ? 'uz-UZ' : 'ru-RU', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
   // «сегодня в 14:27», «вчера в 07:51», «21 дек. в 20:57» — по Ташкенту
@@ -1279,7 +1288,7 @@
     {#if savedSrc != null && cur?.kind === 'saved'}
       <div class="ch-srcbar"><button type="button" class="ch-ib" aria-label={wt('ch_back')} onclick={() => (savedSrc = null)}><Icon name="back" /></button><b>{savedSrc.label || wt('ch_my_notes')}</b><small>{wt('ch_saved_from_n', { n: shownMsgs.length })}</small></div>
     {/if}
-    <div class="ch-list" bind:this={box} onscroll={onListScroll} use:grown={keep} use:replay={{ v: channel, cls: 'ch-fadein' }}>
+    <div class="ch-list" bind:this={box} onscroll={onListScroll} use:grown={keepCalm} use:replay={{ v: channel, cls: 'ch-fadein' }}>
       {#if loadingOlder}<div class="ch-loading">{wt('ch_loading')}</div>{/if}
       {#each shownMsgs as m, i (m.id)}
         {@const prev = shownMsgs[i - 1]}
@@ -1405,7 +1414,7 @@
     {/if}
     </div>
     {#if contextMessage}
-      <div class="ch-context-menu" role="menu" style={`left:${contextX}px;top:${contextY}px`} use:fitMenu>
+      <div class="ch-context-menu" role="menu" style={`left:${contextX}px;top:${contextY}px`} use:fitMenu use:menuLock={closeContext}>
         <div class="ch-context-reactions" hidden={reactOff}>
           {#each EMOJIS as em}<button type="button" title={em} onclick={() => { react(contextMessage, em); contextMessageId = null; }}>{em}</button>{/each}
           <button type="button" class="ch-react-more" class:on={moreReacts} title={wt('ch_more_reacts')} aria-label={wt('ch_more_reacts')} aria-expanded={moreReacts} onclick={() => (moreReacts = !moreReacts)}><Icon name="chev" /></button>
@@ -1437,7 +1446,7 @@
         {/if}
       </div>
       {#if seenPos && messageReaders.length && !moreReacts}
-        <div class="ch-seen-pop" role="dialog" tabindex="-1" aria-label={wt('ch_seen_list')} style:left="{seenPos.left}px" style:bottom="{seenPos.bottom}px" use:fitMenu
+        <div class="ch-seen-pop" role="dialog" tabindex="-1" aria-label={wt('ch_seen_list')} style:left="{seenPos.left}px" style:bottom="{seenPos.bottom}px" use:fitMenu use:menuLock
           onpointerenter={keepSeen} onpointerleave={(e) => { if (e.pointerType === 'mouse') closeSeenSoon(); }}>
           {#each messageReaders as r (r.user_id)}{@render reader(r)}{/each}
         </div>
@@ -1511,7 +1520,7 @@
             onclick={() => { if (clipT) clearTimeout(clipT); if (mayHere('send_media')) { clipMenu = false; fileIn?.click(); } else clipMenu = !clipMenu; }}
             onmouseenter={() => clipHover(true)} onmouseleave={() => clipHover(false)} aria-haspopup="menu" aria-expanded={clipMenu}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-2.8-2.8l7.8-7.8" /></svg></button>{/if}
           {#if clipMenu}
-            <div class="ch-popmenu ch-clipmenu" role="menu" tabindex="-1" use:fitMenu onmouseenter={() => clipHover(true)} onmouseleave={() => clipHover(false)}>
+            <div class="ch-popmenu ch-clipmenu" role="menu" tabindex="-1" use:fitMenu use:menuLock={() => (clipMenu = false)} onmouseenter={() => clipHover(true)} onmouseleave={() => clipHover(false)}>
               {#if mayHere('send_media')}<button type="button" role="menuitem" onclick={() => { clipMenu = false; mediaIn?.click(); }}><Icon name="image" />{wt('ch_attach_media')}</button>
               <button type="button" role="menuitem" onclick={() => { clipMenu = false; fileIn?.click(); }}><Icon name="file" />{wt('ch_attach_doc')}</button>{/if}
               {#if mayHere('send_polls')}<button type="button" role="menuitem" onclick={() => { clipMenu = false; pollNew = true; }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7" /></svg>{wt('ch_poll_new')}</button>{/if}
@@ -1557,7 +1566,7 @@
 {#if removeAsk}<RemoveChat chan={removeAsk} onclose={() => (removeAsk = null)} ondone={(r) => removeDone(removeAsk, r)} />{/if}
 {#if showNew}<NewChat {people} onclose={() => (showNew = false)} ondone={loadChannels} />{/if}
 {#if join}<JoinDialog code={join} onclose={() => go('/chat')} onopen={async (ch) => { await loadChannels(); go(`/chat/${encodeURIComponent(ch)}`); }} />{/if}
-{#if showInfo && cur}<ChatInfo chan={cur} {people} userId={infoUser} onsource={(src) => { showInfo = false; savedSrc = src; void scroll(true); }} onleave={() => { showInfo = false; removeAsk = cur; }} onmedia={(t) => (mediaTab = t)} onclose={() => { showInfo = false; infoUser = null; }} onchange={async (leave) => { await loadChannels(); await loadMembers(); if (leave) { showInfo = false; go('/chat'); } }} />{/if}
+{#if showInfo && cur}{#key infoUser}<ChatInfo chan={cur} {people} userId={infoUser} onsource={(src) => { showInfo = false; savedSrc = src; void scroll(true); }} onleave={() => { showInfo = false; removeAsk = cur; }} onmedia={(t) => (mediaTab = t)} onclose={() => { showInfo = false; infoUser = null; }} onchange={async (leave) => { await loadChannels(); await loadMembers(); if (leave) { showInfo = false; go('/chat'); } }} />{/key}{/if}
 <dialog class="ch-image-dialog" bind:this={imageDialog} aria-label={gallery?.items[gallery.i]?.name ?? ''} onclose={() => (gallery = null)}
   onclick={(e) => { if (e.target === e.currentTarget) imageDialog?.close(); }}
   onkeydown={(e) => { if (e.key === 'ArrowLeft') galleryStep(-1); else if (e.key === 'ArrowRight') galleryStep(1); }}>
@@ -1579,7 +1588,7 @@
 {#if mediaTab && channel}<ChatMedia channel={channel} start={mediaTab} onclose={() => (mediaTab = null)} onjump={(id) => { mediaTab = null; showInfo = false; void jump(id); }} onphotos={(items, i) => openGallery(items, i)} />{/if}
 
 {#snippet reader(r: any)}
-  <div class="ch-read-person"><Avatar u={{ id: r.user_id, name: r.name, avatar_v: r.avatar_v }} size={34} /><span><b>{r.name}</b><small><Icon name="checks" inline />{readWhen(r.read_at)}</small></span></div>
+  <button type="button" class="ch-read-person" onclick={(e) => { e.stopPropagation(); openReader(r.user_id); }}><Avatar u={{ id: r.user_id, name: r.name, avatar_v: r.avatar_v }} size={34} /><span><b>{r.name}</b><small><Icon name="checks" inline />{readWhen(r.read_at)}</small></span></button>
 {/snippet}
 
 {#snippet richText(nodes: RichNode[])}{#each nodes as n}{#if n.t === 'text'}{n.s}{:else if n.t === 'url'}<a class="ch-link" href={n.href} target={internalRoute(n.href ?? n.s) ? undefined : '_blank'} rel="noopener noreferrer" onclick={(e) => openLink(e, n.href ?? n.s)}>{n.s}</a>{:else if n.t === 'mn'}{@const uid = mnId(n.s)}{#if uid}<a class="mn" href="#/people/{uid}?tab=profile" onclick={(e) => { e.preventDefault(); e.stopPropagation(); infoUser = uid; showInfo = true; }}>{n.s}</a>{:else}<span class="mn">{n.s}</span>{/if}{:else if n.t === 'code'}<code class="ch-code">{n.s}</code>{:else if n.t === 'pre'}<pre class="ch-pre">{n.s}</pre>{:else if n.t === 'b'}<b>{@render richText(n.c)}</b>{:else if n.t === 'i'}<i>{@render richText(n.c)}</i>{:else if n.t === 's'}<s>{@render richText(n.c)}</s>{:else if n.t === 'spoiler'}<span class="ch-spoiler" role="button" tabindex="0" title={wt('ch_fmt_spoiler')} onclick={(e) => e.currentTarget.classList.add('open')} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.currentTarget.classList.add('open'); }}>{@render richText(n.c)}</span>{/if}{/each}{/snippet}
