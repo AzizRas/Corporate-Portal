@@ -11,7 +11,7 @@ import { checkChatText, strictChatModeration } from '../chat-moderation.js';
 import { STICKERS } from '../stickers.js';
 import { audit, hasRole, loadUserById, requireAuth, type AuthUser } from '../auth.js';
 import { bdaySql, notify } from '../notify.js';
-import { channelsFor, chatAccess, DELETED_SQL, dmChannel, DEFAULT_PERMS, isRoom, type Channel, type ChatPerms } from '../chat-core.js';
+import { channelsFor, chatAccess, DELETED_SQL, dmChannel, DEFAULT_PERMS, isRoom, type Channel, type ChatPerms, repliesWhere, repliesUnread } from '../chat-core.js';
 import { every } from '../jobs.js';
 import { externalRootOf, orgHooks, orgNodes, subtreeIds } from '../org-core.js';
 
@@ -354,8 +354,8 @@ export async function chatRoutes(app: FastifyInstance) {
       const to = region.filter((m) => (m.own || ch === RM_CHAT) && !skip.has(m.id)).map((m) => m.id);
       void pushTo(to, { title: `${c.name_ru} · ${u.name}`, body: preview, url: `/${link}`, silent, reply: { channel: ch, id } }, { kind: 'chat', channel: ch });
     }
-    // ответ на чужой комментарий попадает в его «Ответы», как в Telegram
-    if (threadId && replyOwner && replyOwner !== u.id) chatBus.emit('replies', { userId: replyOwner });
+    // ответ на чужой комментарий и «@» в комментарии попадают в «Ответы» адресата, как в Telegram
+    if (threadId) for (const id of new Set([...mentions, ...(replyOwner ? [replyOwner] : [])])) if (id !== u.id) chatBus.emit('replies', { userId: id });
     if (threadId) await emitMsg('edit_msg', ch, threadId);   // у поста вырос счётчик комментариев
     else chatChanged(ch, 'msg');
     await emitMsg('new_msg', ch, id, { client_id: typeof fields.client_id === 'string' ? fields.client_id.slice(0, 40) : undefined });
@@ -487,16 +487,13 @@ export async function chatRoutes(app: FastifyInstance) {
     const fresh = (await q(`INSERT INTO chat_message_reads(message_id,user_id,read_at)
         SELECT m.id,$2,now() FROM chat_messages m WHERE m.thread_id=$1 AND m.user_id IS DISTINCT FROM $2
         ON CONFLICT(message_id,user_id) DO NOTHING RETURNING message_id`, [id, u.id])).rowCount;
-    if (fresh) emitChat(ch, { type: 'read', channel: ch, thread_id: id, userId: u.id });
+    if (fresh) { emitChat(ch, { type: 'read', channel: ch, thread_id: id, userId: u.id }); chatBus.emit('replies', { userId: u.id }); }   // и счётчик «Ответов»
     const mineIds = rows.filter((m) => m.user_id === u.id).map((m) => m.id);
     const seen = new Set(mineIds.length ? (await q('SELECT DISTINCT message_id FROM chat_message_reads WHERE message_id = ANY($1::bigint[]) AND user_id<>$2', [mineIds, u.id])).rows.map((r) => Number(r.message_id)) : []);
     return { post: await oneMessage(id, u.id), comments: rows.map((m) => ({ ...shape(m, u.id), ...(m.user_id === u.id ? { seen: seen.has(Number(m.id)) } : {}) })), can_moderate: canModerate(u, c) };
   });
 
-  /* ----- «Ответы», как в Telegram: чужие ответы на мои комментарии к постам каналов ----- */
-  const repliesWhere = `m.thread_id IS NOT NULL AND m.user_id IS DISTINCT FROM $1 AND m.channel = ANY($2::text[])
-      AND EXISTS (SELECT 1 FROM chat_messages t WHERE t.id=m.reply_to AND t.user_id=$1)
-      AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$1)`;
+  /* ----- «Ответы», как в Telegram: чужие ответы на мои комментарии к постам каналов и упоминания меня в комментариях ----- */
   const repliesState = async (u: AuthUser) => {
     const list = (await channelsFor(u)).filter((c) => c.kind === 'channel');
     const me = (await q('SELECT chat_replies_read,chat_replies_muted FROM users WHERE id=$1', [u.id])).rows[0];
@@ -509,7 +506,7 @@ export async function chatRoutes(app: FastifyInstance) {
     const rows = (await q(`SELECT * FROM (${MSG_SELECT} WHERE ${repliesWhere} AND ($3::bigint = 0 OR m.id < $3) ORDER BY m.id DESC LIMIT $4) x ORDER BY id`, [u.id, ids, before, limit + 1])).rows;
     const more = rows.length > limit;
     if (more) rows.shift();
-    const unread = Number((await q(`SELECT count(*)::int n FROM chat_messages m WHERE ${repliesWhere} AND m.id > $3`, [u.id, ids, seenUpTo])).rows[0].n);
+    const unread = await repliesUnread(u.id, ids);
     const chats = new Map(list.map((c) => [c.id, { id: c.id, kind: c.kind, name_ru: c.name_ru, name_uz: c.name_uz, photo_v: c.photo_v }]));
     return { messages: rows.map((m) => ({ ...shape(m, u.id), chat: chats.get(m.channel) ?? null })), unread, last_read: seenUpTo, has_more: more, muted };
   });

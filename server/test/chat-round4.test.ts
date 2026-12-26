@@ -75,3 +75,31 @@ test('Закреплённые чаты: новый порядок сохран�
   assert.equal((await send(op1, 'PUT', '/api/chat/pinned-order', { channels: [a, b] })).statusCode, 200);
   assert.deepEqual(await order(), [a, b], 'перетащили — порядок сохранился');
 });
+
+test('Переписка — в счётчике «Чатов», а не в колокольчике: ответы и «@» в комментариях считаются, пока их не прочли', async () => {
+  const op1 = await login('op1'), op2 = await login('op2'), op3 = await login('op3'), i2 = await uid('op2');
+  const ch = (await send(op1, 'POST', '/api/chat/groups', { kind: 'channel', name: 'Счётчик', member_ids: [i2, await uid('op3')] })).json().channel;
+  const post = (await send(op1, 'POST', `/api/chat/${ch}`, { body: 'пост' })).json().id;
+  const mine = (await send(op2, 'POST', `/api/chat/${ch}`, { body: 'вопрос', thread_id: post })).json().id;
+  await get(op2, `/api/chat/${ch}`);
+  const state = async () => (await get(op2, '/api/notify')).json(), base = (await state()).chat_total;
+  await send(op3, 'POST', `/api/chat/${ch}`, { body: 'ответ', thread_id: post, reply_to: mine });
+  const { chatBus } = await import('../src/modules/chat.js'), told: number[] = [], onReplies = (e: { userId: number }) => { told.push(e.userId); };
+  chatBus.on('replies', onReplies);
+  await send(op3, 'POST', `/api/chat/${ch}`, { body: '@ смотри', thread_id: post, mentions: [i2] });
+  chatBus.off('replies', onReplies);
+  assert.deepEqual(told, [i2], 'отмеченному в комментарии «Ответы» обновляются сразу');
+  await send(op3, 'POST', `/api/chat/${ch}`, { body: 'не мне', thread_id: post });
+  let n = await state();
+  assert.equal(n.chat_total, base + 2, 'ответ и упоминание, но не чужой разговор');
+  assert.ok(!n.items.some((i: any) => ['reply', 'mention'].includes(i.kind)), 'в колокольчике их нет');
+  assert.ok(n.items.some((i: any) => i.kind === 'chat'), 'добавление в канал остаётся в колокольчике');
+  assert.deepEqual(n.pings.slice(0, 2).map((i: any) => i.kind), ['mention', 'reply'], 'всплывают подсказкой');
+  await send(op2, 'PUT', '/api/chat/replies/mute', { muted: true });
+  assert.equal((await state()).chat_total, base, 'заглушённые «Ответы» в счётчик не идут');
+  await send(op2, 'PUT', '/api/chat/replies/mute', { muted: false });
+  await get(op2, `/api/chat/message/${post}/comments`);
+  n = await state();
+  assert.equal(n.chat_total, base, 'открыл обсуждение — счётчик погас');
+  assert.equal((await get(op2, '/api/chat/replies')).json().unread, 0);
+});

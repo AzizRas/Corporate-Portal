@@ -554,12 +554,13 @@ test('Чат: ответ на сообщение, @упоминание, неп�
   assert.equal(last.reply_to, m1.id);
   assert.equal(last.reply_author, 'Азиз Р.');
   assert.deepEqual(last.mentions, [id3], 'сам себя и несуществующих отметить нельзя');
-  const n1 = (await get(op1, '/api/notify')).json().items;
-  assert.ok(n1.some((i: any) => i.kind === 'reply' && i.link === '#/chat/general'), 'автор исходного сообщения получил уведомление об ответе');
+  const n1 = (await get(op1, '/api/notify')).json();
+  assert.ok(!n1.items.some((i: any) => i.kind === 'reply'), 'в колокольчике переписки нет');
+  assert.ok(n1.pings.some((i: any) => i.kind === 'reply' && i.link === '#/chat/general'), 'автор исходного сообщения получил уведомление об ответе');
   // op3 открыл канал → непрочитанное сброшено; упоминание у него осталось уведомлением
   const n3 = (await get(op3, '/api/notify')).json();
   assert.ok(!n3.chat.general, 'канал прочитан');
-  assert.ok(n3.items.some((i: any) => i.kind === 'mention'));
+  assert.ok(n3.pings.some((i: any) => i.kind === 'mention')); assert.ok(!n3.items.some((i: any) => i.kind === 'mention'));
   await send(op3, 'POST', '/api/notify/read', { all: true });
   assert.equal((await get(op3, '/api/notify')).json().unread, 0);
   // ответ на сообщение из другого канала игнорируется
