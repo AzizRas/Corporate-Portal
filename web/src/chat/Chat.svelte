@@ -638,6 +638,7 @@
       if (clipMenu) { clipMenu = false; stopEsc(e); return; }
       if (sendMenu) { sendMenu = null; stopEsc(e); return; }
       if (delAsk) { delAsk = null; stopEsc(e); return; }
+      if (pinAsk) { pinAsk = null; stopEsc(e); return; }
       // окна и меню со своим Esc (сведения, медиа, пересылка, удаление, галерея, меню чата, эмодзи, подтверждения) закрываются сами
       if (document.querySelector('dialog[open], [aria-modal="true"], [role="menu"], .ch-read-pop, .ep, .tr-layer, .cl-archhead, .cl-stabs')) return;
       if (threadFor) { threadFor = null; stopEsc(e); return; }
@@ -1017,22 +1018,24 @@
     sendMenu = { x: Math.min(e.clientX, window.innerWidth - 250), y: e.clientY };
   }
   let sendPress: ReturnType<typeof setTimeout> | null = null, sendPressed = false;
-  // закрепить: в личке спрашиваем «и у собеседника тоже?», в группе/канале «для всех» могут модераторы, иначе — только для себя
+  // закрепить, как в Telegram: в личке спрашиваем «и у собеседника тоже?», в группе — «уведомить всех?»; без права закреплять — только для себя
   function pin(m: any) {
     contextMessageId = null;
     if (m.pinned) { void unpin(m); return; }
-    pinAsk = { m, all: canPinAll, both: true };
+    pinAsk = { m, all: canPinAll, both: true, tell: true };
   }
+  const canTell = $derived(!!cur && !['dm', 'saved', 'channel'].includes(cur.kind));
   async function doPin() {
     if (!pinAsk) return;
-    const { m, all, both } = pinAsk; pinAsk = null;
+    const { m, all, both, tell } = pinAsk; pinAsk = null;
     const scope = all && both ? 'all' : 'me';
     const i = msgs.findIndex((x) => x.id === m.id);
     if (i >= 0) msgs[i] = { ...msgs[i], pinned: true, pinned_me: scope === 'me' };
-    try { await api.post(`/api/chat/message/${m.id}/pin`, { pinned: true, scope }); } catch (e) { err = sendError(e); }
+    try { await api.post(`/api/chat/message/${m.id}/pin`, { pinned: true, scope, notify: scope === 'all' && canTell && tell }); } catch (e) { err = sendError(e); }
     await loadPins(); pinIdx = 0;
   }
   async function unpin(m: any) {
+    if (!(await confirmBox(wt('ch_unpin_q'), { ok: wt('ch_unpin') }))) return;
     const p = pins.find((x) => x.id === m.id), scope = p?.scope ?? (m.pinned_me ? 'me' : 'all');
     pins = pins.filter((x) => x.id !== m.id);
     const i = msgs.findIndex((x) => x.id === m.id);
@@ -1327,7 +1330,8 @@
         {#if unreadFrom === m.id}<div class="ch-unread">{wt('ch_unread_line')}</div>{/if}
         {#if !prev || dayKey(prev.created_at) !== dayKey(m.created_at)}<div class="ch-day">{dayKey(m.created_at) === todayKey() ? st('c_today') : fmtDate(m.created_at)}</div>{/if}
         {#if m.system}
-          <div class="ch-sys">{sysText(m.system)}</div>
+          {#if m.system.type === 'pinned'}<button type="button" class="ch-sys link" onclick={() => jump(m.system.msg)}>{sysText(m.system)}</button>
+          {:else}<div class="ch-sys">{sysText(m.system)}</div>{/if}
         {:else}
           {@const cont = prev && !prev.system && prev.user_id === m.user_id && dayKey(prev.created_at) === dayKey(m.created_at) && !m.reply_to}
           {@const next = shownMsgs[i + 1]}
@@ -1648,10 +1652,10 @@
 {#if pinAsk}
   <div class="ch-modal-back" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) pinAsk = null; }}>
     <div class="ch-modal" role="dialog" aria-modal="true" aria-label={wt('ch_pin')}>
-      <h4>{wt('ch_pin_q_title')}</h4>
-      <p>{wt('ch_pin_q')}</p>
+      <p class="ch-pin-q">{wt(cur?.kind === 'group' ? 'ch_pin_q_group' : isChan ? 'ch_pin_q_channel' : 'ch_pin_q')}</p>
       {#if pinAsk.all}
-        <label class="ch-chk"><input type="checkbox" bind:checked={pinAsk.both} />{cur?.kind === 'dm' ? wt('ch_pin_for_peer', { n: label(cur) }) : wt('ch_pin_for_all')}</label>
+        {#if cur?.kind === 'dm'}<label class="ch-chk"><input type="checkbox" bind:checked={pinAsk.both} />{wt('ch_pin_for_peer', { n: label(cur) })}</label>
+        {:else if canTell}<label class="ch-chk"><input type="checkbox" bind:checked={pinAsk.tell} />{wt('ch_pin_notify')}</label>{/if}
       {:else}<p class="muted small">{wt('ch_pin_only_me_note')}</p>{/if}
       <div class="ch-modal-acts">
         <button class="btn sm" type="button" onclick={() => (pinAsk = null)}>{st('c_cancel')}</button>

@@ -109,3 +109,20 @@ test('PWA: service worker не кэшируется надолго, иконки
   const sw = fs.readFileSync(path.join(pub, 'sw.js'), 'utf8');
   assert.ok(/addEventListener\('push'/.test(sw) && /notificationclick/.test(sw) && /startsWith\('\/api\/'\)/.test(sw), 'API не кэшируется');
 });
+
+test('Закрепление: push всем участникам группы только с «Уведомить всех участников», себе не уходит', async () => {
+  const op1 = await login('op1'), op2 = await login('op2');
+  await send(op1, 'POST', '/api/push/subscribe', sub('pin1')); await send(op2, 'POST', '/api/push/subscribe', sub('pin2'));
+  await pool.query('DELETE FROM notify_prefs');
+  push.setPushSender(async (sub, payload) => { sent.push({ endpoint: sub.endpoint, payload: JSON.parse(payload) }); });
+  const ch = (await send(op1, 'POST', '/api/chat/groups', { name: 'Закрепы', member_ids: [await uid('op2')] })).json().channel;
+  const id = (await send(op1, 'POST', `/api/chat/${ch}`, { body: 'важное' })).json().id;
+  const pin = (body: object) => send(op1, 'POST', `/api/chat/message/${id}/pin`, body);
+  await wait(); sent.length = 0;
+  assert.equal((await pin({ pinned: true, scope: 'all', notify: false })).statusCode, 200);
+  await wait(); assert.equal(sent.length, 0, 'без галочки — тихо');
+  await pin({ pinned: false, scope: 'all' }); await pin({ pinned: true, scope: 'all', notify: true });
+  await wait();
+  assert.ok(sent.some((s) => s.endpoint === sub('pin2').endpoint && s.payload.body === '📌 важное' && s.payload.url.includes(`message=${id}`)), JSON.stringify(sent));
+  assert.ok(!sent.some((s) => s.endpoint === sub('pin1').endpoint), JSON.stringify(sent));
+});

@@ -865,8 +865,29 @@ export async function chatRoutes(app: FastifyInstance) {
   /* ----- закреплённое и поиск по истории ----- */
   /* Закреплённое: scope=all — для всех (в личке — любой из двоих, в группе и каналах — с правом модерации), scope=me — только для себя */
   const canPinAll = (u: AuthUser, c: Channel) => c.kind === 'dm' || canModerate(u, c) || (c.kind === 'group' && may(u, c, 'pin_messages'));
+  /** Все, кто состоит в общем чате: для группы — участники, для чатов компании — состав по структуре */
+  const audience = async (c: Channel): Promise<number[]> => {
+    const ids = async (sql: string, p: unknown[] = []) => (await q(sql, p)).rows.map((r) => Number(r.id));
+    if (isRoom(c)) return ids('SELECT user_id AS id FROM chat_members WHERE channel=$1 AND left_at IS NULL', [c.id]);
+    if (c.kind === 'region') return (await arizaChatMembers(c.id)).map((m) => m.id);
+    if (c.kind === 'company') return ids(`SELECT id FROM users WHERE active AND node_id NOT IN (SELECT id FROM org_nodes WHERE kind='external')`);
+    if (c.kind === 'dept') return ids(`SELECT u.id FROM users u JOIN departments d ON d.id=u.dept_id WHERE u.active AND 'dept:'||d.code=$1`, [c.id]);
+    if (c.kind === 'ext') return ids('SELECT id FROM users WHERE active AND node_id = ANY($1::int[])', [subtreeIds(await orgNodes(), Number(c.id.split(':')[1]))]);
+    return [];
+  };
+  /** «Имя закрепил(а) сообщение» в ленте, как в Telegram; notify — ещё и push всем участникам */
+  async function announcePin(u: AuthUser, c: Channel, id: number, notifyAll: boolean) {
+    const sys = Number((await sysMsg(c.id, u.id, { type: 'pinned', actor: u.name, msg: id })).rows[0].id);
+    await markRead(u.id, c.id, sys);
+    chatChanged(c.id, 'msg');
+    await emitMsg('new_msg', c.id, sys);
+    if (!notifyAll) return;
+    const m = (await q('SELECT body,sticker FROM chat_messages WHERE id=$1', [id])).rows[0];
+    const text = m?.sticker ? '' : String(m?.body ?? '').trim();
+    void pushTo((await audience(c)).filter((x) => x !== u.id), { title: `${c.name_ru} · ${u.name}`, body: text ? `📌 ${text}` : '📌 Закреплённое сообщение', url: `/#/chat/${encodeURIComponent(c.id)}?message=${id}` }, { kind: 'chat', channel: c.id });
+  }
   app.post('/api/chat/message/:id/pin', auth, async (req, reply) => {
-    const id = Number((req.params as any).id), u = req.user!, b = (req.body ?? {}) as { pinned?: boolean; scope?: string };
+    const id = Number((req.params as any).id), u = req.user!, b = (req.body ?? {}) as { pinned?: boolean; scope?: string; notify?: boolean };
     const m = (await q('SELECT channel,pinned_at FROM chat_messages WHERE id=$1 AND system IS NULL', [id])).rows[0];
     if (!m) return err(reply, 404, 'not_found');
     const c = await chatAccess(u, m.channel);
@@ -885,6 +906,7 @@ export async function chatRoutes(app: FastifyInstance) {
     await q('UPDATE chat_messages SET pinned_at=$2, pinned_by=$3, touched_at=now() WHERE id=$1', [id, pin ? new Date() : null, pin ? u.id : null]);
     if (pin) await q('DELETE FROM chat_user_pins WHERE user_id=$1 AND message_id=$2', [u.id, id]);
     await emitMsg('pin', m.channel, id);
+    if (pin && !m.pinned_at && !['dm', 'saved', 'channel'].includes(c.kind)) await announcePin(u, c, id, b.notify === true);
     return { ok: true, pinned: !!pin, scope };
   });
   app.get('/api/chat/:ch/pins', auth, async (req, reply) => {
