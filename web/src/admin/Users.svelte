@@ -223,7 +223,7 @@
       <div class="grid u-e5976ac">
         <label class="f">{t('ФИО', 'F.I.Sh.')}<input bind:value={edit.name} /></label>
         <label class="f">{t('Телефон', 'Telefon')}<input bind:value={edit.phone} /></label>
-        <label class="f">{t('Дата рождения', 'Tug‘ilgan sana')}<input type="date" bind:value={edit.birthday} /></label>
+        <label class="f">{t('Дата рождения', 'Tug‘ilgan sana')}<input type="date" min="1900-01-01" max={new Date().toLocaleDateString('en-CA')} bind:value={edit.birthday} /></label>
         <label class="f">{t('Табельный №', 'Tabel raqami')}<input bind:value={edit.tab_number} /></label>
         <PositionField bind:name={edit.position} bind:code={edit.position_code} {names} catalog={positions} />
         <label class="f">{t('Язык', 'Til')}<select bind:value={edit.lang}><option value="ru">RU</option><option value="uz">UZ</option></select></label>

@@ -32,9 +32,9 @@
   async function logoutOthers() { loMsg = ''; try { const r = await api.post('/api/me/logout-others'); loMsg = wt('lo_done', { n: r.closed }); } catch { loMsg = t('error'); } }
   let status = $state(app.user?.status ?? ''), birthday = $state(app.user?.birthday ?? ''), pmsg = $state(''), perr = $state(''), busy = $state(false);
   async function saveProfile(e: Event) {
-    e.preventDefault(); pmsg = '';
-    await api.patch('/api/me/profile', { status, birthday: birthday || null });
-    await loadMe(); pmsg = st('pf_saved');
+    e.preventDefault(); pmsg = perr = '';
+    try { await api.patch('/api/me/profile', { status, birthday: birthday || null }); await loadMe(); pmsg = st('pf_saved'); }
+    catch { perr = t('error'); }
   }
   // фото: обрезаем до квадрата и сжимаем в JPEG прямо в браузере — 256×256 для кружков и до 1280×1280 для просмотра во весь экран
   async function pickPhoto(e: Event) {
@@ -129,7 +129,7 @@
     </div>
     {#if perr}<div class="alert">{perr}</div>{/if}
     <label class="f u-1169661">{st('pf_status')}<input maxlength="80" bind:value={status} placeholder={st('pf_status_ph')} /></label>
-    <label class="f u-1169661">{st('pf_birthday')}<input type="date" bind:value={birthday} /></label>
+    <label class="f u-1169661">{st('pf_birthday')}<input type="date" min="1900-01-01" max={new Date().toLocaleDateString('en-CA')} bind:value={birthday} /></label>
     <!-- роли словами (E6): блок переехал сюда из «Настроек» -->
     <div><div class="muted small">{t('role')}</div><div class="row wrap u-8a77e5a">{#each app.user?.roles ?? [] as r}<span class="chip">{roleLabel(r)}</span>{/each}</div></div>
     {#if pmsg}<div class="alert ok">{pmsg}</div>{/if}

@@ -523,7 +523,7 @@ test('Профиль: фото, статус и день рождения; фо�
   const u = (await get(op1, '/api/me')).json().user;
   assert.equal(u.status, 'На линии');
   assert.equal(u.birthday, '1998-05-17');
-  assert.equal((await send(op1, 'PATCH', '/api/me/profile', { birthday: 'вчера' })).statusCode, 400);
+  for (const birthday of ['вчера', '2222-04-01', '222222-04-01', '1899-12-31', '2002-02-31']) assert.equal((await send(op1, 'PATCH', '/api/me/profile', { birthday })).statusCode, 400, birthday);
   const people = (await get(op2, '/api/people')).json().people;
   assert.ok(people.find((p: any) => p.id === me).avatar_v >= 1 && people.find((p: any) => p.id === me).status === 'На линии');
   // крупная версия: без неё отдаётся обычная, с ней — своя; маленькая не меняется

@@ -8,10 +8,12 @@ import App from './App.svelte';
 import { registerSW } from './lib/push';
 import { startRipple } from './lib/ripple';
 import { startPrefetch } from './lib/prefetch';
+import { startDateYear } from './lib/date-year';
 
 registerSW();
 startRipple();
 startPrefetch();
+startDateYear();
 
 // После выкладки у открытой вкладки файлы раздела могут быть уже заменены новыми: загрузка раздела падает.
 // Один раз перезагружаем страницу, чтобы подтянулась новая сборка (не чаще раза в 30 секунд, чтобы не зациклиться, если сервер недоступен).
