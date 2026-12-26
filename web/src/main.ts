@@ -25,3 +25,6 @@ window.addEventListener('vite:preloadError', () => {
 });
 
 mount(App, { target: document.getElementById('app')! });
+
+// слежение за новой версией — после запуска, чтобы не задерживать первую отрисовку
+if (import.meta.env.PROD) setTimeout(() => { void import('./lib/update').catch(() => {}); }, 5_000);

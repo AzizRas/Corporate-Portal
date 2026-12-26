@@ -1,8 +1,34 @@
 name: CI
-on: [push, pull_request]
+# ветку проверяет pull_request, main — push: раньше каждый PR проверялся дважды
+on:
+  push:
+    branches: [main]
+  pull_request:
+# новый коммит в PR отменяет проверку предыдущего; проверки main не отменяются
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - name: Бюджет скорости (стартовый JS ≤ 100 КБ gzip)
+        run: |
+          size=$(gzip -c web/dist/assets/index-*.js | wc -c)
+          echo "index.js gzip: $size"
+          test "$size" -lt 102400
+  # тесты делятся по файлам на 4 части, каждая со своим PostgreSQL
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: postgres:16
@@ -17,10 +43,5 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: npm run build
-      - run: npm test
-      - name: Бюджет скорости (стартовый JS ≤ 100 КБ gzip)
-        run: |
-          size=$(gzip -c web/dist/assets/index-*.js | wc -c)
-          echo "index.js gzip: $size"
-          test "$size" -lt 102400
+      - run: npx tsx --test --test-shard=${{ matrix.shard }}/4 test/*.test.ts
+        working-directory: server
