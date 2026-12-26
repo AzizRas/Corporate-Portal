@@ -8,7 +8,7 @@ export const role = () => app.user?.arizalar_role ?? '';
 export const isManager = () => role() === 'manager';
 export const canAsk = () => ['admin', 'senior', 'supervisor', 'operator'].includes(role());
 
-export interface ArizaState { role: string; readOnly: boolean; phone: boolean; day: string | null; today: string; regions: number | null; /** только руководству: идёт ли обмен с DCRM */ sync: { on: boolean; at: string | null; error: { ru: string; uz: string } | null } | null }
+export interface ArizaState { role: string; readOnly: boolean; phone: boolean; /** бренды, у которых есть логотип */ brands?: { id: number; name: string; logo: number }[]; day: string | null; today: string; regions: number | null; /** только руководству: идёт ли обмен с DCRM */ sync: { on: boolean; at: string | null; error: { ru: string; uz: string } | null } | null }
 export const st = $state({ cur: null as ArizaState | null });
 export const loadState = async () => { st.cur = await api.get<ArizaState>('/api/ariza/state'); };
 

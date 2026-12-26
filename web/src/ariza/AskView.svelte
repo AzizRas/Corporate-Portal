@@ -8,6 +8,8 @@
   import Icon from '../components/Icon.svelte';
   import Modal from '../components/Modal.svelte';
   import Skeleton from '../components/Skeleton.svelte';
+  import Brand from './Brand.svelte';
+  import Copy from './Copy.svelte';
   import EtaCard from './EtaCard.svelte';
   import Find from './Find.svelte';
   import { dmy, loadState, regionName, st, t, waited } from './core.svelte';
@@ -31,17 +33,17 @@
     {#if error}<ErrorState {error} retry={load} />
     {:else if !data || !st.cur}<Skeleton card rows={5} />
     {:else}
-      <section class="find"><Find {changed} center action={t('Найти', 'Topish')} /></section>
+      <section class="find"><Find {changed} center recent action={t('Найти', 'Topish')} /></section>
       <section class="mine" aria-label={t('Мои запросы', 'So‘rovlarim')}>
         <h3>{t('Мои запросы', 'So‘rovlarim')}</h3>
         {#each mine.slice(0, shown) as r (r.id)}
-          <button type="button" class="it" onclick={() => (open = r.id)}>
-            <span class="r1"><b>{t('Заявка', 'Ariza')} {r.request}</b>{#if r.unread}<em>{t('Новый ответ', 'Yangi javob')}</em>{/if}</span>
-            <small>{[r.product, regionName(r)].filter(Boolean).join(' · ')}</small>
+          <div class="it"><button type="button" class="go" aria-label={t(`Открыть запрос по заявке ${r.request}`, `Ariza ${r.request} so‘rovini ochish`)} onclick={() => (open = r.id)}></button>
+            <span class="r1"><Copy text={r.request} />{#if r.unread}<em>{t('Новый ответ', 'Yangi javob')}</em>{/if}</span>
+            <span class="bn"><Brand name={r.brand} /></span><small>{[r.product, regionName(r)].filter(Boolean).join(' · ')}</small>
             {#if r.turn === 'reply'}<span class="s warn"><Icon name="chat" inline />{t('Ждут вашего ответа', 'Sizdan javob kutilyapti')}</span>
             {:else if r.status === 'pending'}<span class="s warn"><Icon name="hourglass" inline />{t(`Ждём ответа ${waited(r.requestedAt)}`, `Javob kutilmoqda: ${waited(r.requestedAt)}`)}</span>
             {:else}<span class="s" class:bad={late(r)}><Icon name={late(r) ? 'hourglass' : 'check'} inline />{late(r) ? t('Срок прошёл', 'Muddat o‘tdi') : t('Срок', 'Muddat')}: {dmy(r.promisedDate)}</span>{/if}
-          </button>
+          </div>
         {:else}<p class="muted">{t('Вы пока ничего не запрашивали. Найдите заявку по телефону клиента или номеру.', 'Hali so‘rov yubormagansiz. Arizani mijoz telefoni yoki raqami bo‘yicha toping.')}</p>{/each}
         {#if mine.length > shown}<button type="button" class="btn sm" onclick={() => (shown += 20)}>{t('Показать ещё', 'Yana ko‘rsatish')} ({mine.length - shown})</button>{/if}
       </section>
@@ -57,7 +59,8 @@
   .find { flex: 999 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
   .mine { flex: 1 1 230px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
   .mine h3 { margin: 0; font-size: 15px; }
-  .it { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 11px 13px; text-align: left; border: 1px solid var(--border); border-radius: 14px; background: var(--card-2); color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
+  .it { position: relative; display: flex; flex-direction: column; gap: 5px; width: 100%; padding: 11px 13px; text-align: left; border: 1px solid var(--border); border-radius: 14px; background: var(--card-2); color: inherit; font: inherit; font-size: 14px; }
+  .go { position: absolute; inset: 0; border: 0; border-radius: inherit; background: none; cursor: pointer; } .it :global(.az-copy) { position: relative; z-index: 1; } .bn { font-size: 13.5px; }
   .it:hover { border-color: var(--accent); }
   .it small { color: var(--muted); font-size: 12.5px; }
   .r1 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; }

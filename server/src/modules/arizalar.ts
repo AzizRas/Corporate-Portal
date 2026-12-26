@@ -66,7 +66,7 @@ export async function arizalarRoutes(app: FastifyInstance) {
   const ASK: ArizaRole[] = ['admin', 'senior', 'supervisor', 'operator'];
 
   app.get('/api/ariza/state', allow(...ETA, 'brand'), h(async (req) => ({
-    role: who(req).role, readOnly: await readOnly(), phone: phoneSearch(), today: today(),
+    role: who(req).role, brands: (await pool.query('SELECT id,name,floor(extract(epoch FROM logo_at))::int AS logo FROM brands WHERE logo IS NOT NULL ORDER BY id')).rows, readOnly: await readOnly(), phone: phoneSearch(), today: today(),
     day: (await pool.query('SELECT max(day) AS day FROM imports')).rows[0].day,
     sync: CHIEF.includes(who(req).role) ? await syncStatus() : null,
     regions: who(req).role === 'manager' ? (await ownRegions(pool, who(req))).length : null,
@@ -427,11 +427,11 @@ export async function arizalarRoutes(app: FastifyInstance) {
   }));
   /** Для списка чатов: сколько запросов ждёт в каждом регионе и что с моими запросами. */
   app.get('/api/ariza/eta/chats', allow(...ETA), h(async (req) => {
-    const u = who(req), { pending, answered } = await etaLists(pool, await scope(req)), rows = [...pending, ...answered] as any[];
+    const u = who(req), { pending, answered } = await etaLists(pool, await scope(req)), rows = [...pending, ...answered] as any[], now = today();
     const at = (r: any) => Math.max(...[r.requestedAt, r.answeredAt, r.comments.at(-1)?.at].filter(Boolean).map((x) => new Date(x).getTime()));
     const sum = (list: any[]) => {
       const last = list.reduce((a, b) => (!a || at(b) > at(a) ? b : a), null);
-      return { pending: list.filter((r) => r.status === 'pending').length, reply: list.filter((r) => r.turn === 'reply').length, fresh: list.filter((r) => r.unread).length,
+      return { pending: list.filter((r) => r.status === 'pending').length, reply: list.filter((r) => r.turn === 'reply').length, wait: list.filter((r) => r.status === 'pending' || r.turn === 'reply' || r.promisedDate < now).length, fresh: list.filter((r) => r.unread).length,
         last: last && { request: last.request, status: last.status, date: last.promisedDate, at: new Date(at(last)).toISOString() } };
     };
     const regions = u.role === 'operator' ? [] : [...new Set(rows.map((r) => r.regionId).filter(Boolean))].map((id) => ({ id, ...sum(rows.filter((r) => r.regionId === id)) }));

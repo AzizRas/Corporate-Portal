@@ -2,11 +2,13 @@
   // Запрос срока карточкой в чате региона: менеджер отвечает кнопкой, не выходя из переписки. Полная карточка — EtaCard в разделе «Заявки».
   import { api } from '../lib/api';
   import Icon from '../components/Icon.svelte';
+  import Brand from './Brand.svelte';
+  import Copy from './Copy.svelte';
   import { addDays, canAsk, catName, dmy, errText, isManager, regionName, reminded, roleShort, st, t, toast, viewOnly, waited, weekday, when } from './core.svelte';
-  let { r, changed }: { r: any; changed: () => void } = $props();
+  let { r, changed, hit = false }: { r: any; changed: () => void; /** к карточке привела полоса «Ждут ответа» */ hit?: boolean } = $props();
 
   const MAX_AHEAD = 7, REASON_AFTER = 3;   // те же пределы проверяет сервер
-  let more = $state(false), talk = $state(false), date = $state(''), note = $state(''), text = $state(''), msg = $state(''), busy = $state(false);
+  let all = $state(false), more = $state(false), talk = $state(false), date = $state(''), note = $state(''), text = $state(''), msg = $state(''), busy = $state(false);
   const today = $derived(st.cur!.today);
   const answer = $derived(isManager() && r.status === 'pending' && r.open);
   const late = $derived(r.open && r.status === 'answered' && r.promisedDate < today);
@@ -18,19 +20,22 @@
     if (await run(() => api.put(`/api/ariza/eta/${r.id}`, { date: d, note }))) { more = false; toast(t('Ответ отправлен', 'Javob yuborildi')); }
   }
   const send = async () => { if (await run(() => api.post(`/api/ariza/eta/${r.id}/comments`, { text }))) { text = ''; talk = false; } };
+  const again = async () => { if (await run(() => api.post(`/api/ariza/requests/${r.request}/eta`, { category: 'overdue', note: '' }))) toast(t('Запрос отправлен', 'So‘rov yuborildi')); };
   // карточка на экране — значит прочитана
   let told = '';
   $effect(() => { const key = r.unread ? `${r.answeredAt}|${r.comments.length}` : ''; if (key && key !== told && !st.cur!.readOnly && !document.hidden) { told = key; api.post(`/api/ariza/eta/${r.id}/seen`).then(changed).catch(() => {}); } });
 </script>
 
-<article class="eb" class:wait={r.open && r.status === 'pending'} data-eta={r.id} aria-label={t(`Заявка ${r.request}`, `Ariza ${r.request}`)}>
-  <header><b>{t('Заявка', 'Ariza')} {r.request}</b><span class="cat c-{r.category}"><i aria-hidden="true"></i>{catName(r.category)}</span></header>
-  <p class="sub">{[r.filial, r.brand, r.product].filter(Boolean).join(' · ')}{#if r.open}{' · '}{t(`открыта ${r.age} дн.`, `${r.age} kun ochiq`)}{/if}</p>
+<article class="eb" class:wait={r.open && r.status === 'pending'} class:broken={late} class:hit data-eta={r.id} aria-label={t(`Заявка ${r.request}`, `Ariza ${r.request}`)}>
+  <header><b class="no">{t('Заявка', 'Ariza')} <Copy text={r.request} /></b><span class="cat c-{r.category}">{#if r.open}<small>{t(`${r.age} дн.`, `${r.age} kun`)}</small>{/if}<i aria-hidden="true"></i>{catName(r.category)}</span></header>
+  <p class="item"><Brand name={r.brand} />{#if r.product}<span class="bar" aria-hidden="true"></span>{r.product}{/if}</p>
+  <p class="sub">{[r.filial, r.received && t(`принята ${dmy(r.received)}`, `qabul qilingan ${dmy(r.received)}`)].filter(Boolean).join(' · ')}</p>
   <p><b class="who">{r.requestedBy}:</b> {r.note || t('когда закроем?', 'qachon yopiladi?')} <time>{when(r.requestedAt)}</time></p>
   {#if !r.open}<p class="due done"><Icon name="lock" inline />{t('Заявка закрыта', 'Ariza yopildi')}</p>
   {:else if r.status === 'answered'}<div class="due" class:late><Icon name={late ? 'hourglass' : 'check'} inline /><span><b>{late ? t(`Срок ${dmy(r.promisedDate)} прошёл, заявка открыта`, `${dmy(r.promisedDate)} o‘tdi, ariza ochiq`) : `${t('Срок', 'Muddat')}: ${dmy(r.promisedDate)}, ${weekday(r.promisedDate)}`}</b>{#if r.replyNote}<br />{r.replyNote}{/if}<small>{r.manager}, {when(r.answeredAt)}</small></span></div>
   {:else if !answer}<p class="due wait"><Icon name="hourglass" inline />{t(`Ждём менеджера: ${regionName(r)}, ${waited(r.requestedAt)}`, `Menejer javobi kutilmoqda: ${regionName(r)}, ${waited(r.requestedAt)}`)}</p>{/if}
-  {#each r.comments as c (c.at + c.author)}<p class="talk" class:new={c.new}><b class="who">{c.author}</b>{#if c.role}<small>{roleShort(c.role)}</small>{/if} {c.text} <time>{when(c.at)}</time></p>{/each}
+  {#if r.comments.length > 1 && !all}<button type="button" class="rest" onclick={() => (all = true)}>{t(`Ещё комментариев: ${r.comments.length - 1}`, `Yana ${r.comments.length - 1} ta izoh`)}</button>{/if}
+  {#each all ? r.comments : r.comments.slice(-1) as c (c.at + c.author)}<p class="talk" class:new={c.new}><b class="who">{c.author}</b>{#if c.role}<small>{roleShort(c.role)}</small>{/if} {c.text} <time>{when(c.at)}</time></p>{/each}
 
   {#if answer}
     <div class="ask">
@@ -50,6 +55,7 @@
     <div class="btns">
       {#if r.canComment}<button type="button" class="btn sm" aria-expanded={talk} onclick={() => (talk = !talk)}><Icon name="chat" inline /> {turn ? t('Ответить', 'Javob yozish') : t('Комментарий', 'Izoh')}</button>{/if}
       {#if turn}<button type="button" class="btn sm" disabled={busy} onclick={() => run(() => api.post(`/api/ariza/eta/${r.id}/no-reply`))}>{t('Ответ не нужен', 'Javob shart emas')}</button>{/if}
+      {#if canAsk() && late}<button type="button" class="btn sm grad" disabled={busy} onclick={again}>{t('Запросить новый срок', 'Yangi muddat so‘rash')}</button>{/if}
       {#if canAsk() && r.status === 'pending'}<button type="button" class="btn sm" disabled={busy || reminded(r.remindedAt)} onclick={() => run(() => api.post(`/api/ariza/eta/${r.id}/remind`))}><Icon name="bell" inline /> {reminded(r.remindedAt) ? t('Напомнили', 'Eslatildi') : t('Напомнить', 'Eslatish')}</button>{/if}
     </div>
   {/if}
@@ -60,9 +66,13 @@
 <style>
   .eb { align-self: flex-start; width: min(520px, 100%); margin-top: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--border); border-radius: 6px 16px 16px 16px; background: var(--card-2); font-size: 14px; }
   .eb.wait { border-color: color-mix(in srgb, var(--warning) 45%, var(--border)); }
+  .eb.broken { border-color: color-mix(in srgb, var(--danger) 60%, var(--border)); }
+  .eb.hit { outline: 2px solid var(--accent); outline-offset: 2px; }
   .eb p { margin: 0; overflow-wrap: anywhere; }
   header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
-  header > b { font-size: 16px; }
+  .no { display: flex; align-items: center; gap: 6px; font-size: 15px; }
+  .item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .bar { width: 1px; height: 16px; background: var(--border); }
+  .rest { align-self: flex-start; min-height: 28px; padding: 0; border: 0; background: none; color: var(--accent-ink, var(--accent)); font: inherit; font-size: 13px; cursor: pointer; }
   .cat { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; }
   .cat i { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
   .c-urgent { color: var(--danger); } .c-urgent i { background: var(--danger); }

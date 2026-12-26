@@ -39,7 +39,7 @@
   import RepliesView from './RepliesView.svelte';
   import Lazy from '../components/Lazy.svelte';
   import EtaBubble from '../ariza/EtaBubble.svelte';
-  import { chatEtas, placeEtas, waitingEtas, type EtaRow, type Placed } from '../ariza/eta-line';
+  import { chatEtas, placeEtas, promisedEtas, waitingEtas, type EtaLists, type Placed } from '../ariza/eta-line';
   import { catName, loadState as loadArizaState, st as arizaSt, t as at } from '../ariza/core.svelte';
   import { fitMenu } from '../lib/fit';
   import { afterMenus, menuLock } from '../lib/menu-lock';
@@ -130,7 +130,8 @@
   /* Запросы срока по заявкам: сводка для списка чатов и карточки открытого чата региона. Данные — в разделе «Заявки», здесь только показ. */
   const askLoader = () => import('../ariza/AskView.svelte');
   const inAriza = () => !!app.user?.arizalar_role && app.user.arizalar_role !== 'brand';
-  let etaSum: { regions: any[]; mine: any } = $state({ regions: [], mine: null }), etas: EtaRow[] = $state([]), etaPos = 0;
+  let etaSum: { regions: any[]; mine: any } = $state({ regions: [], mine: null }), etaData: EtaLists | null = $state(null), etaKeep = $state(new Set<number>()), etaCur = $state(0), etaIdx = $state(0), etaHit = $state(0), etaPad = $state(0), etaList = $state(false);
+  const etaDay = $derived(arizaSt.cur?.today ?? ''), etas = $derived(etaData ? chatEtas(etaData, etaDay, etaKeep) : []), promised = $derived(etaData ? promisedEtas(etaData, etaDay) : []);
   const loadEtaSum = async () => { if (inAriza()) try { etaSum = await api.get('/api/ariza/eta/chats'); } catch { /* временно нет связи */ } };
   async function loadEtas() {
     const ch = channel;
@@ -138,20 +139,37 @@
     try {
       if (!arizaSt.cur) await loadArizaState();
       const r = await api.get(`/api/ariza/eta?region=${ch.slice(4)}`);
-      if (ch === channel) etas = chatEtas(r);
+      if (ch !== channel) return;
+      // ответили — карточка ещё 6 секунд показывает срок и уходит из ленты
+      const was = new Set(etaData?.pending.map((x) => x.id)), done = (r as EtaLists).answered.filter((x) => was.has(x.id)).map((x) => x.id);
+      if (done.length) { etaKeep = new Set([...etaKeep, ...done]); setTimeout(() => { etaKeep = new Set([...etaKeep].filter((id) => !done.includes(id))); }, 6000); }
+      etaData = r;
     } catch { /* переписка работает и без карточек */ }
   }
   let etaTimer: ReturnType<typeof setTimeout> | null = null;
   const etaChanged = () => { if (etaTimer) clearTimeout(etaTimer); etaTimer = setTimeout(() => { etaTimer = null; void loadEtaSum(); void loadEtas(); }, 200); };
-  $effect(() => { channel; untrack(() => { etas = []; etaPos = 0; void loadEtas(); }); });
+  $effect(() => { channel; untrack(() => { etaData = null; etaKeep = new Set(); etaCur = etaIdx = etaHit = etaPad = 0; etaList = false; void loadEtas(); }); });
   $effect(() => () => { if (etaTimer) clearTimeout(etaTimer); });
   useLive('ariza', (ev) => { if (ev.type !== 'akt' && ev.type !== 'calls') etaChanged(); });
-  const waiting = $derived(waitingEtas(etas));
+  const waiting = $derived(waitingEtas(etas, etaDay));
   /** Полоса «Ждут ответа»: по кругу от срочных к остальным. */
-  function nextEta() {
-    const r = waiting[etaPos++ % waiting.length];
-    hold = null;
-    box?.querySelector(`[data-eta="${r.id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  let hitTimer: ReturnType<typeof setTimeout> | null = null;
+  async function nextEta() {
+    const i = waiting.findIndex((r) => r.id === etaCur);
+    etaIdx = (i < 0 ? etaIdx : i + 1) % waiting.length; etaCur = etaHit = waiting[etaIdx].id; etaList = false;
+    if (hitTimer) clearTimeout(hitTimer);
+    hitTimer = setTimeout(() => (etaHit = 0), 1800);
+    await tick();
+    const el = box?.querySelector<HTMLElement>(`[data-eta="${etaCur}"]`);
+    if (!box || !el) return;
+    // верх карточки — сразу под полосой; последним карточкам для этого не хватает высоты ленты: добавляем снизу ровно недостающее
+    hold = null; etaPad = box.clientHeight;
+    await tick();
+    if (!box) return;
+    const top = Math.max(0, box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 12);
+    etaPad = Math.max(0, Math.ceil(top + box.clientHeight - (box.scrollHeight - etaPad)));
+    await tick();
+    box?.scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
   // чат региона поднимается в списке и с новым запросом, а не только с сообщением
   const listChannels = $derived(!etaSum.regions.length ? channels : channels.map((c) => {
@@ -231,7 +249,7 @@
   const fkey = (m: any) => (m.fwd_chat?.kind === 'channel' ? `c:${m.fwd_channel}` : m.fwd_user_id ? `u:${m.fwd_user_id}` : m.fwd_from ? `n:${m.fwd_from}` : '');
   const shownMsgs = $derived(savedSrc == null || cur?.kind !== 'saved' ? msgs : msgs.filter((m) => !m.system && fkey(m) === savedSrc!.key));
   // карточки запросов срока между сообщениями; null — обычная лента
-  const line = $derived(etas.length && msgsReady ? placeEtas(shownMsgs, etas, hasMore, (iso) => dayKey(iso)) : null);
+  const line = $derived(etas.length && msgsReady ? placeEtas(shownMsgs, etas, (iso) => dayKey(iso)) : null);
   // оригинал пересланного доступен — открыть его (кнопка «→» в «Избранном», щелчок по «Переслано от»)
   const origin = (m: any) => (m.fwd_msg_id && m.fwd_channel && channels.some((c) => c.id === m.fwd_channel) ? `/chat/${encodeURIComponent(m.fwd_channel)}?message=${m.fwd_msg_id}` : null);
   const isAdminHere = $derived(cur?.role === 'owner' || cur?.role === 'admin');
@@ -270,6 +288,7 @@
   // под открытым меню лента не двигается — досматриваем, когда его закроют
   const keepCalm = () => afterMenus(keep);
   const scroll = async (smooth = false) => {
+    etaPad = 0;
     await tick();
     if (!box) return;
     hold = 'end';
@@ -1390,8 +1409,12 @@
         {/if}
       </div>
     {/if}
-    {#if waiting.length}
-      <button type="button" class="ch-etabar" onclick={nextEta}><Icon name="hourglass" inline /><b>{at(`Ждут ответа: ${waiting.length}`, `Javob kutmoqda: ${waiting.length}`)}</b><span>{at('Сначала', 'Avval')}: {waiting[0].request}, {catName(waiting[0].category).toLowerCase()}</span></button>
+    {#if waiting.length || promised.length}
+      <div class="ch-etabar">
+        {#if waiting.length}<button type="button" onclick={nextEta}><Icon name="hourglass" inline /><b>{at(`Ждут ответа: ${waiting.length}`, `Javob kutmoqda: ${waiting.length}`)}</b>{#if waiting.some((r) => r.id === etaCur)}<span>{waiting.findIndex((r) => r.id === etaCur) + 1} / {waiting.length} · {at('дальше', 'keyingisi')}</span>{:else}<span>{at('Сначала', 'Avval')}: {waiting[0].request}, {catName(waiting[0].category).toLowerCase()}</span>{/if}</button>{/if}
+        {#if promised.length}<button type="button" class="ok" aria-expanded={etaList} onclick={() => (etaList = !etaList)}><Icon name="check" inline /><b>{at(`Обещано: ${promised.length}`, `Va’da berilgan: ${promised.length}`)}</b></button>{/if}
+      </div>
+      {#if etaList && promised.length}<div class="ch-etalist">{#each promised as r (r.id)}<EtaBubble {r} changed={etaChanged} />{/each}</div>{/if}
     {/if}
     {#if threadFor && channel}<ThreadPanel {channel} postId={threadFor} bump={threadBump} focus={threadFocus} onclose={() => { threadFor = null; threadFocus = 0; }} onerror={(e) => sendError(e)} onuser={(id) => { infoUser = id; showInfo = true; }} />{/if}
     {#if pinsOpen}<PinsPanel {pins} canAll={canPinAll} onclose={() => (pinsOpen = false)} onjump={(id) => { pinsOpen = false; void jump(id); }} onunpin={(m) => unpin(m)} onclear={unpinAll} />{/if}
@@ -1502,6 +1525,7 @@
         {/if}
       {:else}{#if !msgsReady && channel && !err}<Skeleton bubbles={7} />{:else if loaded && !hasMore && !etas.length}<p class="muted" style="text-align: center; margin: 40px 0;">{st('c_empty')}</p>{/if}{/each}
       {#if line}{@render etaCards(line.tail)}{/if}
+      {#if etaPad && waiting.length}<div class="ch-etapad" style:height="{etaPad}px" aria-hidden="true"></div>{/if}
     </div>
 
     {#if mnIds.length}
@@ -1731,7 +1755,7 @@
   <button type="button" class="ch-read-person" onclick={(e) => { e.stopPropagation(); openReader(r.user_id); }}><Avatar u={{ id: r.user_id, name: r.name, avatar_v: r.avatar_v }} size={34} /><span><b>{r.name}</b><small><Icon name="checks" inline />{readWhen(r.read_at)}</small></span></button>
 {/snippet}
 
-{#snippet etaCards(list: Placed[])}{#each list as x (x.r.id)}{#if x.day}<div class="ch-day">{dayKey(x.r.requestedAt) === todayKey() ? st('c_today') : fmtDate(x.r.requestedAt)}</div>{/if}<EtaBubble r={x.r} changed={etaChanged} />{/each}{/snippet}
+{#snippet etaCards(list: Placed[])}{#each list as x (x.r.id)}{#if x.day}<div class="ch-day">{dayKey(x.r.at!) === todayKey() ? st('c_today') : fmtDate(x.r.at!)}</div>{/if}<EtaBubble r={x.r} hit={etaHit === x.r.id} changed={etaChanged} />{/each}{/snippet}
 {#snippet richText(nodes: RichNode[])}{#each nodes as n}{#if n.t === 'text'}{n.s}{:else if n.t === 'url'}<a class="ch-link" href={n.href} target={internalRoute(n.href ?? n.s) ? undefined : '_blank'} rel="noopener noreferrer" onclick={(e) => openLink(e, n.href ?? n.s)}>{n.s}</a>{:else if n.t === 'mn'}{@const uid = mnId(n.s)}{#if uid}<a class="mn" href="#/people/{uid}?tab=profile" onclick={(e) => { e.preventDefault(); e.stopPropagation(); infoUser = uid; showInfo = true; }}>{n.s}</a>{:else}<span class="mn">{n.s}</span>{/if}{:else if n.t === 'code'}<code class="ch-code">{n.s}</code>{:else if n.t === 'pre'}<pre class="ch-pre">{n.s}</pre>{:else if n.t === 'b'}<b>{@render richText(n.c)}</b>{:else if n.t === 'i'}<i>{@render richText(n.c)}</i>{:else if n.t === 's'}<s>{@render richText(n.c)}</s>{:else if n.t === 'spoiler'}<span class="ch-spoiler" role="button" tabindex="0" title={wt('ch_fmt_spoiler')} onclick={(e) => e.currentTarget.classList.add('open')} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.currentTarget.classList.add('open'); }}>{@render richText(n.c)}</span>{/if}{/each}{/snippet}
 
 {#if pinAsk}

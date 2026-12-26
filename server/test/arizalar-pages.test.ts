@@ -67,6 +67,12 @@ test('чат заявок: карточки региона, сводка для 
   assert.deepEqual((await get('sup', 'eta?mine=1')).pending, [], 'супервайзер не спрашивал'); assert.equal((await get('oper', 'eta?mine=1')).pending.length, 1);
   const rm = await get('rm1', 'eta/chats');
   assert.deepEqual(rm.regions.map((r: any) => [r.id, r.pending, r.reply, r.last.request, r.last.status]), [[1, 1, 1, '101', 'pending']]); assert.equal(rm.mine, null);
+  assert.equal(rm.regions[0].wait, 1);
+  await pool.query(`UPDATE arizalar.eta_requests SET status='answered',answered_at=now(),promised_date=current_date+3`);
+  assert.equal((await get('sup', 'eta/chats')).regions[0].wait, 0, 'срок обещан — ждать нечего');
+  await pool.query(`UPDATE arizalar.eta_requests SET promised_date=current_date-3`);
+  assert.equal((await get('sup', 'eta/chats')).regions[0].wait, 1, 'обещание нарушено');
+  await pool.query(`UPDATE arizalar.eta_requests SET status='pending',answered_at=NULL,promised_date=NULL`);
   const op = await get('oper', 'eta/chats');
   assert.deepEqual([op.regions, op.mine.pending, op.mine.last.request], [[], 1, '101']);
   assert.equal((await call('bm', 'GET', '/api/ariza/eta/chats')).status, 403);

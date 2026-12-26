@@ -1,36 +1,46 @@
 // Карточки запросов срока в ленте чата региона. Они не хранятся как сообщения: сервер отдаёт сами запросы, поэтому ответ из чата, из «Заявок» и из дашборда виден здесь сразу.
+// В ленте только то, где нужно действие: ждут срока, ждут ответа на вопрос, обещание нарушено. Остальное — в списке «Обещано».
 // Чистый модуль (тест — server/test/ariza-chat.test.ts).
-export interface EtaRow { id: number; request: string; status: string; open: boolean; category: string; turn?: string; requestedAt: string; answeredAt?: string | null; [k: string]: any }
+export interface EtaRow { id: number; request: string; status: string; open: boolean; category: string; turn?: string; requestedAt: string; answeredAt?: string | null; promisedDate?: string | null; comments?: any[]; /** место в ленте */ at?: string; [k: string]: any }
+export interface EtaLists { pending: EtaRow[]; answered: EtaRow[]; closed?: EtaRow[] }
 export interface Placed { r: EtaRow; /** перед карточкой нужна плашка с датой */ day: boolean }
-const KEEP_DAYS = 14, KEEP = 40;
 const ms = (iso: string) => new Date(iso).getTime();
 
-/** Что показывать: ждущие ответа — все, решённые — за две недели и не больше сорока. По времени запроса. */
-export function chatEtas(lists: { pending: EtaRow[]; answered: EtaRow[]; closed: EtaRow[] }, now = Date.now()): EtaRow[] {
-  const rest = [...lists.answered, ...lists.closed];
-  const old = rest.filter((r) => r.turn !== 'reply' && now - ms(r.answeredAt ?? r.requestedAt) < KEEP_DAYS * 864e5).sort((a, b) => ms(b.requestedAt) - ms(a.requestedAt)).slice(0, KEEP);
-  return [...lists.pending, ...rest.filter((r) => r.turn === 'reply'), ...old].sort((a, b) => ms(a.requestedAt) - ms(b.requestedAt) || a.id - b.id);
+/** Обещанный день прошёл, а заявка открыта. То же правило на сервере (сводка для списка чатов). */
+export const broken = (r: EtaRow, today: string) => r.open && r.status === 'answered' && !!r.promisedDate && r.promisedDate < today;
+const active = (r: EtaRow, today: string) => r.open && (r.status === 'pending' || r.turn === 'reply' || broken(r, today));
+
+/** Место в ленте: нарушенное обещание — утро следующего дня (9:00 по Ташкенту), новый вопрос — время последнего комментария, иначе время запроса. */
+function placeAt(r: EtaRow, today: string): string {
+  if (broken(r, today)) return new Date(Date.parse(`${r.promisedDate}T04:00:00Z`) + 864e5).toISOString();
+  return r.status === 'answered' && r.turn === 'reply' && r.comments?.length ? r.comments[r.comments.length - 1].at : r.requestedAt;
 }
+/** keep — только что отвеченные: карточка ещё несколько секунд показывает «Срок», а потом уходит. */
+export const chatEtas = (lists: EtaLists, today: string, keep: ReadonlySet<number> = new Set()): EtaRow[] =>
+  [...lists.pending, ...lists.answered].filter((r) => active(r, today) || keep.has(r.id)).map((r) => ({ ...r, at: placeAt(r, today) })).sort((a, b) => ms(a.at) - ms(b.at) || a.id - b.id);
 
-/** Ждут: сначала срочные, затем самые старые. */
+/** «Обещано»: срок назван и ещё не прошёл; ближайшие первыми. */
+export const promisedEtas = (lists: EtaLists, today: string): EtaRow[] => lists.answered.filter((r) => r.open && !active(r, today))
+  .sort((a, b) => String(a.promisedDate).localeCompare(String(b.promisedDate)) || a.id - b.id);
+
+/** Ждут: нарушенные обещания, затем срочные, затем самые старые. */
 const ORDER = ['urgent', 'repeat', 'overdue', 'info', 'other'];
-export const waitingEtas = (rows: EtaRow[]): EtaRow[] => rows.filter((r) => r.open && (r.status === 'pending' || r.turn === 'reply'))
-  .sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category) || ms(a.requestedAt) - ms(b.requestedAt));
+export const waitingEtas = (rows: EtaRow[], today: string): EtaRow[] => rows.filter((r) => active(r, today))
+  .sort((a, b) => Number(broken(b, today)) - Number(broken(a, today)) || ORDER.indexOf(a.category) - ORDER.indexOf(b.category) || ms(a.requestedAt) - ms(b.requestedAt));
 
-/** Место карточек между сообщениями. Пока старые сообщения не догружены (hasMore), решённые карточки старше первого скрыты, а ждущие стоят сверху. */
-export function placeEtas(msgs: { id: number; created_at: string }[], etas: EtaRow[], hasMore: boolean, dayKey: (iso: string) => string) {
-  const before = new Map<number, Placed[]>(), tail: Placed[] = [], days = new Set<number>();
-  const list = hasMore && msgs.length ? etas.filter((r) => ms(r.requestedAt) >= ms(msgs[0].created_at) || (r.open && r.status === 'pending')) : etas;
+/** Место карточек между сообщениями; старше первого загруженного сообщения — сверху. */
+export function placeEtas(msgs: { id: number; created_at: string }[], etas: EtaRow[], dayKey: (iso: string) => string) {
+  const before = new Map<number, Placed[]>(), tail: Placed[] = [], days = new Set<number>(), at = (r: EtaRow) => r.at ?? r.requestedAt;
   let i = 0, last = '';
-  const put = (to: Placed[], r: EtaRow) => { const k = dayKey(r.requestedAt); to.push({ r, day: k !== last }); last = k; };
+  const put = (to: Placed[], r: EtaRow) => { const k = dayKey(at(r)); to.push({ r, day: k !== last }); last = k; };
   for (const m of msgs) {
-    const at: Placed[] = [];
-    while (i < list.length && ms(list[i].requestedAt) <= ms(m.created_at)) put(at, list[i++]);
-    if (at.length) before.set(m.id, at);
+    const list: Placed[] = [];
+    while (i < etas.length && ms(at(etas[i])) <= ms(m.created_at)) put(list, etas[i++]);
+    if (list.length) before.set(m.id, list);
     const k = dayKey(m.created_at);
     if (k !== last) days.add(m.id);
     last = k;
   }
-  while (i < list.length) put(tail, list[i++]);
+  while (i < etas.length) put(tail, etas[i++]);
   return { before, tail, days };
 }
