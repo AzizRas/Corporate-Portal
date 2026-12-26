@@ -31,10 +31,19 @@
   const again = () => { void find(); changed(); };
   /** Закрыть результат: курсор остаётся в поле, чтобы сразу набрать следующий номер. */
   const clear = () => { seq++; v = ''; rows = null; msg = ''; busy = false; input?.focus({ preventScroll: true }); };
+  /** Esc закрывает результат, где бы ни был курсор. Сначала — открытые поверх окна, потом результат, следующим нажатием — регион на карте. */
+  function key(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || e.defaultPrevented || !(rows || msg)) return;
+    if (document.querySelector('dialog[open], [role="dialog"], [role="menu"]')) return;
+    const el = e.target as HTMLInputElement;
+    if (el !== input && el.matches?.('input, textarea, select') && el.value) return;   // набранный комментарий не теряем
+    e.preventDefault(); clear();
+  }
   const age = (r: any) => Math.round((Date.parse(st.cur!.today) - Date.parse(r.received)) / 864e5);
   const broken = (r: any) => r.eta?.status === 'answered' && r.eta.promisedDate < st.cur!.today;
 </script>
 
+<svelte:window onkeydown={key} />
 {#snippet askBox(r: any)}{#if r.canAsk}<Ask id={r.id} done={again} />{:else}<p class="muted">{t('Запрос отправляет оператор.', 'So‘rovni operator yuboradi.')}</p>{/if}{/snippet}
 <div class="az-findbar" class:center>
   {@render lead?.()}
