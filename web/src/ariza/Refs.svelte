@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   // Регионы и бренды: названия, архив, логотипы. Архивные не показываются на страницах, прежние числа сохраняются.
   import { api } from '../lib/api';
   import ErrorState from '../components/ErrorState.svelte';
@@ -46,7 +47,7 @@
     {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
     {#each ['regions', 'brands'] as const as kind (kind)}
       <section class="card stack"><h2>{TITLE[kind]()}</h2>
-        <div class="scroll-x"><table class="table az-refs"><thead><tr><th>{kind === 'regions' ? t('Регион', 'Hudud') : t('Бренд', 'Brend')}</th><th>{t('Активен', 'Faol')}</th>{#if kind === 'brands'}<th>{t('Логотип', 'Logotip')}</th>{/if}<th></th></tr></thead>
+        <WideScroll><table class="table az-refs"><thead><tr><th>{kind === 'regions' ? t('Регион', 'Hudud') : t('Бренд', 'Brend')}</th><th>{t('Активен', 'Faol')}</th>{#if kind === 'brands'}<th>{t('Логотип', 'Logotip')}</th>{/if}<th></th></tr></thead>
           <tbody>{#each rows[kind] as r (r.id ?? 'new')}<tr>
             <td><input bind:value={r.name} maxlength="100" placeholder={kind === 'regions' ? t('Название региона', 'Hudud nomi') : r.id ? t('Название бренда', 'Brend nomi') : t('Новый бренд', 'Yangi brend')} aria-label={kind === 'regions' ? t('Название региона', 'Hudud nomi') : t('Название бренда', 'Brend nomi')} onkeydown={(e) => { if (e.key === 'Enter' && r.name.trim()) void save(kind, r); }} /></td>
             <td><input type="checkbox" bind:checked={r.active} aria-label={t('Активен', 'Faol')} /></td>
@@ -54,7 +55,7 @@
               <label class="btn sm">{t('Выбрать логотип', 'Logotip tanlash')}<input type="file" class="sr" accept="image/png,image/jpeg,image/webp" disabled={busy} onchange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) void logo(r, f); }} /></label>
               {#if r.logo}<button type="button" class="btn sm" disabled={busy} onclick={() => logo(r, null)}>{t('Убрать', 'Olib tashlash')}</button>{/if}</div>{:else}<small class="muted">{t('сначала добавьте бренд', 'avval brendni qo‘shing')}</small>{/if}</td>{/if}
             <td><button class="btn sm" disabled={busy || !r.name.trim()} onclick={() => save(kind, r)}>{r.id ? t('Сохранить', 'Saqlash') : t('Добавить', 'Qo‘shish')}</button></td>
-          </tr>{/each}</tbody></table></div>
+          </tr>{/each}</tbody></table></WideScroll>
       </section>
     {/each}
     {#if info}<Filials filials={info.filials} regions={info.regions} canEdit={info.canImport} saved={loadInfo} />{/if}

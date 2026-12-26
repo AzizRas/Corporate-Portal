@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   // Кто из дашборда заявок — какой сотрудник портала. Подтверждение связывает прежние записи человека с его учётной записью и выдаёт те же права.
   import { api, ApiError } from '../lib/api';
   import { app } from '../lib/state.svelte';
@@ -29,7 +30,7 @@
     <p>{t('Выберите, кто это в портале, и подтвердите. Прежние запчасти, запросы и комментарии станут записями этого сотрудника.', 'Portalda bu kim ekanini tanlab, tasdiqlang. Oldingi zapchast, so‘rov va izohlar shu xodimniki bo‘ladi.')}</p>
     <div class="row wrap"><b>{t('Осталось подтвердить', 'Tasdiqlash kerak')}: {left}</b><label class="chk"><input type="checkbox" bind:checked={old} /> {t('Показать отключённых', 'O‘chirilganlarni ko‘rsatish')}</label></div>
     {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
-    <div class="scroll-x"><table class="table">
+    <WideScroll><table class="table">
       <thead><tr><th>{t('В дашборде', 'Dashboardda')}</th><th>{t('Роль', 'Rol')}</th><th>{t('Сотрудник портала', 'Portal xodimi')}</th><th>{t('Действие', 'Amal')}</th></tr></thead>
       <tbody>{#each list as p (key(p))}<tr>
         <td><div><b>{p.manager || p.login}</b><div class="muted xs">{p.manager && p.login ? p.login : ''}{p.login ? '' : t('без логина', 'loginsiz')}{p.active ? '' : ` · ${t('отключён', 'o‘chirilgan')}`}</div></div></td>
@@ -39,6 +40,6 @@
         <td>{#if p.user_id}<button class="btn sm" disabled={!!busy} onclick={() => save(p, null)}>{t('Отвязать', 'Ajratish')}</button>
           {:else}<div class="stack gap-2"><label class="chk small"><input type="checkbox" bind:checked={grant[key(p)]} /> {t('выдать те же права', 'o‘sha huquqlarni berish')}</label><button class="btn sm grad" disabled={!!busy || !pick[key(p)]} onclick={() => save(p, Number(pick[key(p)]))}>{t('Подтвердить', 'Tasdiqlash')}</button></div>{/if}</td>
       </tr>{/each}</tbody>
-    </table></div>
+    </table></WideScroll>
   </section>
 {/if}

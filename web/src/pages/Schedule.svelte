@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import Icon from '../components/Icon.svelte';
   import { confirmBox } from '../lib/dialog.svelte';
   import { SvelteSet } from 'svelte/reactivity';
@@ -321,7 +322,7 @@
     </div>
     {#if !rows.length}<p class="muted">{st('s_no_team')}</p>{:else}
       <p class="muted xs u-df67184">{sc('selHint')}</p>
-      <div class="gscroll">
+      <WideScroll>
         <table class="tg">
           <thead>
             <tr class="wkr"><th class="nm"></th>{#each weeks as w}<th colspan={w.idx.length} class="wl"><button type="button" onclick={() => toggleWeek(w)} title={sc('wk')}>{sc('week')} {w.n}</button></th>{/each}<th class="tot"></th></tr>
@@ -364,7 +365,7 @@
               <td class="tot"></td></tr>
           </tfoot>
         </table>
-      </div>
+      </WideScroll>
     {/if}
   </section>
 
@@ -520,7 +521,6 @@
   .tcard { padding: 18px 18px 8px; }
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
   .toolbar input[type='search'] { width: 240px; padding: 8px 12px; }
-  .gscroll { overflow-x: auto; padding-bottom: 12px; }
   .tg { border-collapse: separate; border-spacing: 0; font-size: 12px; width: max-content; min-width: 100%; }
   .tg th, .tg td { padding: 0; }
   .tg .nm { position: sticky; left: 0; z-index: 2; background: var(--card); min-width: 250px; max-width: 250px; text-align: left; padding: 4px 10px 4px 0; border-right: 1px solid var(--border); }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import { api, ApiError } from '../lib/api';
   import { fmtDate } from '../lib/format';
   import { wt } from '../lib/w18n';
@@ -47,10 +48,10 @@
       <div class="row"><button class="btn grad" disabled={busy}>Добавить источник</button><span class="sp"></span><button type="button" class="btn sm" onclick={reindex}>Переиндексировать всё</button></div>
     </form>
   </section>
-  <section class="card scroll-x">
-    <table class="table"><thead><tr><th>Источник</th><th>Статус</th><th>Черновиков</th><th>Добавлен</th><th></th></tr></thead>
+  <section class="card">
+    <WideScroll><table class="table"><thead><tr><th>Источник</th><th>Статус</th><th>Черновиков</th><th>Добавлен</th><th></th></tr></thead>
       <tbody>{#each sources as s}<tr><td><b>{s.title}</b><div class="muted xs">{s.filename ?? 'текст'} · {s.chars} симв.</div>{#if s.error}<div class="xs bad-ink">{s.error}</div>{/if}</td><td>{ST[s.status]}</td><td>{s.drafts}</td><td class="xs">{fmtDate(s.created_at)}<br />{s.added_by ?? ''}</td>
-        <td><button class="btn sm" onclick={() => reingest(s)}>Обработать снова</button></td></tr>{:else}<tr><td colspan="5" class="muted">Источников пока нет</td></tr>{/each}</tbody></table>
+        <td><button class="btn sm" onclick={() => reingest(s)}>Обработать снова</button></td></tr>{:else}<tr><td colspan="5" class="muted">Источников пока нет</td></tr>{/each}</tbody></table></WideScroll>
     <p class="small"><a href="#/editor">→ Черновики в ИИ-редакторе</a></p>
   </section>
 {:else if tab === 'schema'}
@@ -72,10 +73,10 @@
 {:else if tab === 'log'}
   <section class="card">{#each log as l}<div class="small"><span class="muted xs">{fmtDate(l.at)}</span> <b>{l.op}</b> {l.summary} <span class="muted xs">{l.name ?? ''}</span></div>{/each}</section>
 {:else}
-  <section class="card scroll-x">
-    <table class="table"><thead><tr><th>Вопрос</th><th>Ответ</th><th>Оценка</th><th></th></tr></thead>
+  <section class="card">
+    <WideScroll><table class="table"><thead><tr><th>Вопрос</th><th>Ответ</th><th>Оценка</th><th></th></tr></thead>
       <tbody>{#each answers as a}<tr><td>{a.question}<div class="muted xs">{a.name ?? ''} · {fmtDate(a.created_at)}</div></td><td class="small">{a.grounded ? '' : '(нет опоры в базе) '}{a.answer.slice(0, 200)}</td><td>{a.feedback === 1 ? 'полезно' : a.feedback === -1 ? 'не то' : ''}</td>
-        <td>{#if a.draft_id}<span class="muted xs">черновик #{a.draft_id}</span>{:else if a.grounded}<button class="btn sm" onclick={() => saveAns(a)}>В статью</button>{/if}</td></tr>{/each}</tbody></table>
+        <td>{#if a.draft_id}<span class="muted xs">черновик #{a.draft_id}</span>{:else if a.grounded}<button class="btn sm" onclick={() => saveAns(a)}>В статью</button>{/if}</td></tr>{/each}</tbody></table></WideScroll>
   </section>
 {/if}
 

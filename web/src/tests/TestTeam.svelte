@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import { app } from '../lib/state.svelte';
   import Icon from '../components/Icon.svelte';
   import { api } from '../lib/api';
@@ -65,7 +66,7 @@
     <p class="muted small u-2b583d7">{tt('tm_hint')}</p>
     {#if !d.members.length}<p class="muted">{tt('tm_empty')}</p>
     {:else}
-      <div class="scroll-x">
+      <WideScroll>
         <table class="table t-team">
           <thead><tr><th>{tt('tm_member')}</th>{#each d.tests as t}<th>{tl(t.title)}</th>{/each}</tr></thead>
           <tbody>
@@ -83,7 +84,7 @@
             {/each}
           </tbody>
         </table>
-      </div>
+      </WideScroll>
     {/if}
   </div>
 

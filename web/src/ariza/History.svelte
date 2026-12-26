@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   // История изменений в заявках: загрузки, запчасти, запросы срока, настройки. Записи дашборда и портала — вместе.
   import { api } from '../lib/api';
   import ErrorState from '../components/ErrorState.svelte';
@@ -46,11 +47,11 @@
     </div>
     {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
     <p><b>{t(`Записей: ${meta.total}`, `${meta.total} ta yozuv`)}{rows.length < meta.total ? t(` · показано ${rows.length}`, ` · ${rows.length} tasi ko‘rsatildi`) : ''}</b></p>
-    <div class="scroll-x"><table class="table az-hist"><thead><tr><th>{t('Время', 'Vaqt')}</th><th>{t('Кто', 'Kim')}</th><th>{t('Действие', 'Amal')}</th><th>{t('Подробности', 'Tafsilot')}</th></tr></thead>
+    <WideScroll><table class="table az-hist"><thead><tr><th>{t('Время', 'Vaqt')}</th><th>{t('Кто', 'Kim')}</th><th>{t('Действие', 'Amal')}</th><th>{t('Подробности', 'Tafsilot')}</th></tr></thead>
       <tbody>{#each rows as r, i (r.id)}{@const d = dayOf(r.at)}{@const [id, rest] = split(r.details)}
         {#if !i || dayOf(rows[i - 1].at) !== d}<tr><th colspan="4">{dmy(d)}{d === meta.today ? t(' · сегодня', ' · bugun') : ''}</th></tr>{/if}
         <tr><td>{clock(r.at)}</td><td><b>{r.by}</b></td><td><span class="az-pill {TONE[r.action] ?? ''}">{act(r.action)}</span></td><td class="az-wrap">{#if id}{t('Заявка', 'Ariza')} <Copy text={id} />{/if}{rest}</td></tr>
-      {:else}<tr><td colspan="4" class="muted">{t('Ничего не найдено', 'Hech narsa topilmadi')}</td></tr>{/each}</tbody></table></div>
+      {:else}<tr><td colspan="4" class="muted">{t('Ничего не найдено', 'Hech narsa topilmadi')}</td></tr>{/each}</tbody></table></WideScroll>
     {#if rows.length < meta.total}<div><button class="btn" disabled={busy} onclick={() => load(true)}>{t('Показать ещё', 'Yana ko‘rsatish')}</button></div>{/if}
   </section>
 {/if}

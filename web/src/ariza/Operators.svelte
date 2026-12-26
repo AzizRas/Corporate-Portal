@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   // Рейтинг операторов по звонкам колл-центра (OnlinePBX). Место — по числу звонков с разговором.
   import { onDestroy } from 'svelte';
   import { api } from '../lib/api';
@@ -115,12 +116,12 @@
     <section class="card">
       <div class="op-head"><h3>{s.team ? t(`${teamName(s.team)}: рейтинг операторов`, `${teamName(s.team)} jamoasi — operatorlar reytingi`) : t('Все команды: рейтинг операторов', 'Barcha jamoalar — operatorlar reytingi')}</h3>
         <small class="muted">{t(`Без ответа, входящие: ${num(missed)} · обновлено ${stamp}`, `Javobsiz kiruvchi: ${num(missed)} · yangilandi ${stamp}`)}</small></div>
-      <div class="scroll-x op-table"><table class="table">
+      <WideScroll class="op-table"><table class="table">
         <thead><tr>{#each heads as [k, name, n] (k)}<th class:n aria-sort={k === s.sort ? (s.dir < 0 ? 'descending' : 'ascending') : undefined}><button type="button" onclick={() => sortBy(k)}>{name}{k === s.sort ? (s.dir < 0 ? ' ↓' : ' ↑') : ''}</button></th>{/each}</tr></thead>
         <tbody>{#each rows as r (r.id)}<tr class:me={r.me}><td>{r.place}{#if r.move}<i class={r.move > 0 ? 'better' : 'worse'}>{r.move > 0 ? '▲' : '▼'}{Math.abs(r.move)}</i>{/if}</td><td>{r.name}{r.me ? t(' (вы)', ' (siz)') : ''}</td>{#if !s.team}<td>{r.team}</td>{/if}{#each COLS as c (c[0])}<td class="n">{c[2](r)}</td>{/each}</tr>
         {:else}<tr><td colspan={heads.length} class="muted none">{data.teams.length ? t('Операторы не закреплены', 'Operator biriktirilmagan') : role() === 'admin' ? NO_PBX : t('За вами не закреплён номер колл-центра. Обратитесь к администратору заявок', 'Sizga call-markaz raqami biriktirilmagan. Adminga murojaat qiling')}</td></tr>{/each}</tbody>
         {#if rows.length}<tfoot><tr><td colspan={s.team ? 2 : 3}>{t(`Всего операторов: ${rows.length}`, `Jami: ${rows.length} operator`)}</td>{#each COLS as c (c[0])}<td class="n">{c[2](sum)}</td>{/each}</tr></tfoot>{/if}
-      </table></div>
+      </table></WideScroll>
     </section>
   </div>
 {/if}

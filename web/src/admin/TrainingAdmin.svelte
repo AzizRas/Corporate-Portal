@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import { confirmBox } from '../lib/dialog.svelte';
   // Админка обучения: курсы и уроки по дням, редактор тестов, сценарии тренажёра, запись сотрудников и наставники.
   import { api, ApiError } from '../lib/api';
@@ -154,7 +155,7 @@
       <p class="muted xs u-8a77e5a">Новички с ролью «newbie» записываются на основной курс сами при первом заходе в раздел.</p>
     </section>
     <section class="card">
-      <div class="scroll-x">
+      <WideScroll>
         <table class="table">
           <thead><tr><th>Сотрудник</th><th>Курс</th><th>Прогресс</th><th>Наставник</th><th>Статус</th><th></th></tr></thead>
           <tbody>
@@ -171,7 +172,7 @@
             {:else}<tr><td colspan="6" class="muted">Пока никто не записан.</td></tr>{/each}
           </tbody>
         </table>
-      </div>
+      </WideScroll>
     </section>
   {/if}
 </div>

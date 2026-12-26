@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import Icon from '../components/Icon.svelte';
   // Админка ИИ (только admin): настройки, использование, журнал вызовов, негативные оценки.
   import { api } from '../lib/api';
@@ -118,10 +119,10 @@
       <div class="card-head"><h3>{at('ai_u_by_role')}</h3></div>
       {#if !usage.by_role.length}<p class="muted">{at('ai_u_none')}</p>
       {:else}
-        <div class="scroll-x"><table class="table">
+        <WideScroll><table class="table">
           <thead><tr><th>{at('ai_u_role')}</th><th>{at('ai_u_calls')}</th><th>{at('ai_u_cached')}</th><th>{at('ai_u_errors')}</th><th>{at('ai_u_tokens')}</th><th>{at('ai_u_cost')}</th></tr></thead>
           <tbody>{#each usage.by_role as r}<tr><td>{roleName(r.role)}</td><td>{r.calls}</td><td>{r.cached}</td><td class:pill-bad={r.errors > 0}>{r.errors}</td><td>{r.tokens.toLocaleString('ru-RU')}</td><td>{money(r.cost)}</td></tr>{/each}</tbody>
-        </table></div>
+        </table></WideScroll>
       {/if}
     </div>
 
@@ -144,10 +145,10 @@
       <div class="card-head"><h3>{at('ai_u_err_title')}</h3></div>
       {#if !usage.errors.length}<p class="muted">{at('ai_u_err_none')}</p>
       {:else}
-        <div class="scroll-x"><table class="table">
+        <WideScroll><table class="table">
           <thead><tr><th>{at('ai_u_when')}</th><th>{at('ai_u_role')}</th><th>{at('ai_u_text')}</th></tr></thead>
           <tbody>{#each usage.errors as e}<tr><td class="nw">{fmtDateTime(e.at)}</td><td>{roleName(e.role)}</td><td class="ai-err">{e.error}</td></tr>{/each}</tbody>
-        </table></div>
+        </table></WideScroll>
       {/if}
     </div>
 
@@ -155,10 +156,10 @@
       <div class="card-head"><h3>{at('ai_u_fb')}</h3></div>
       {#if !usage.feedback.length}<p class="muted">{at('ai_u_fb_none')}</p>
       {:else}
-        <div class="scroll-x"><table class="table">
+        <WideScroll><table class="table">
           <thead><tr><th>{at('ai_u_role')}</th><th><Icon inline name="thumb-up" /> {at('ai_u_yes')}</th><th><Icon inline name="thumb-down" /> {at('ai_u_no')}</th></tr></thead>
           <tbody>{#each usage.feedback as f}<tr><td>{roleName(f.role)}</td><td>{f.yes}</td><td class:pill-bad={f.no > 0}>{f.no}</td></tr>{/each}</tbody>
-        </table></div>
+        </table></WideScroll>
       {/if}
     </div>
   {/if}
@@ -168,12 +169,12 @@
     {#if !log}<span class="spin"></span>
     {:else if !log.length}<p class="muted">{at('ai_l_none')}</p>
     {:else}
-      <div class="scroll-x"><table class="table">
+      <WideScroll><table class="table">
         <thead><tr><th>{at('ai_l_time')}</th><th>{at('ai_u_role')}</th><th>{at('ai_l_user')}</th><th>{at('ai_l_model')}</th><th>{at('ai_l_tokens')}</th><th>{at('ai_l_cost')}</th><th>{at('ai_l_cached')}</th><th>{at('ai_l_error')}</th></tr></thead>
         <tbody>{#each log as l (l.id)}
           <tr><td class="nw">{fmtDateTime(l.at)}</td><td>{roleName(l.role)}</td><td>{l.user_name ?? at('ai_l_system')}</td><td class="xs">{l.model}</td><td class="nw">{l.tokens_in} / {l.tokens_out}</td><td>{money(l.cost)}</td><td>{l.cached ? at('ai_l_yes') : ''}</td><td class="ai-err">{l.ok ? '' : l.error || '!'}</td></tr>
         {/each}</tbody>
-      </table></div>
+      </table></WideScroll>
     {/if}
   </div>
 

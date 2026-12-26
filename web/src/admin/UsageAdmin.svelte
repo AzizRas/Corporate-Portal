@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import { api, ApiError } from '../lib/api';
 
   // «Использование разделов»: кто из каждого подразделения открывал раздел за 30 дней. Правила подсказывают, что скрыть и что вынести в меню.
@@ -44,7 +45,7 @@
       {#if d.rules.length}<ul class="rules">{#each d.rules as r}<li>{r}</li>{/each}</ul>{:else}<p class="muted small">Правила не нашли ни лишних, ни недостающих разделов.</p>{/if}
     </section>
 
-    <div class="u-0ddf068">
+    <WideScroll>
       <table class="table usage">
         <thead><tr><th>Раздел</th>{#each d.profiles as p}<th>{PROF[p]}<br /><span class="muted xs">{d.members[p] ?? 0} чел.</span></th>{/each}</tr></thead>
         <tbody>
@@ -66,7 +67,7 @@
           {/each}
         </tbody>
       </table>
-    </div>
+    </WideScroll>
     <p class="muted xs">Визиты — по одному за открытие портала, считаются за всё время у тех, кто заходил за {d.days} дней. {#if d.trend_since}Стрелка — изменение доли с {fmt(d.trend_since)}.{:else}Стрелки тренда появятся через месяц: раз в неделю портал запоминает доли.{/if} Изменение здесь меняет «Доступ к разделам» и действует при следующем открытии портала.</p>
   {/if}
 </section>

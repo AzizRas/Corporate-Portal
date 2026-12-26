@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   // Филиал → регион: по нему заявка попадает к региональному менеджеру. Филиалы без региона — сверху и красным.
   import { api } from '../lib/api';
   import { errText, t, toast, viewOnly } from './core.svelte';
@@ -15,8 +16,8 @@
 
 <section class="card stack"><h2>{t('Филиалы (название в файле DCRM → регион)', 'Filiallar (DCRM faylidagi nomi → hudud)')}</h2>
   {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
-  <div class="scroll-x"><table class="table az-refs"><thead><tr><th>{t('Филиал', 'Filial')}</th><th>{t('Регион', 'Hudud')}</th><th></th></tr></thead>
+  <WideScroll><table class="table az-refs"><thead><tr><th>{t('Филиал', 'Filial')}</th><th>{t('Регион', 'Hudud')}</th><th></th></tr></thead>
     <tbody>{#each filials as f (f.name)}<tr><td>{#if f.regionId}{f.name}{:else}<b class="az-late">{f.name}</b>{/if}</td>
       <td><select value={value(f)} disabled={!canEdit} aria-label={`${t('Регион филиала', 'Filial hududi')} ${f.name}`} onchange={(e) => (picked[f.name] = e.currentTarget.value)}><option value="" disabled>{t('выберите', 'tanlang')}</option>{#each regions as r (r.id)}<option value={String(r.id)}>{r.name}</option>{/each}</select></td>
-      <td><button class="btn sm" disabled={!canEdit || !value(f) || saving === f.name} onclick={() => save(f)}>{t('Сохранить', 'Saqlash')}</button></td></tr>{/each}</tbody></table></div>
+      <td><button class="btn sm" disabled={!canEdit || !value(f) || saving === f.name} onclick={() => save(f)}>{t('Сохранить', 'Saqlash')}</button></td></tr>{/each}</tbody></table></WideScroll>
 </section>

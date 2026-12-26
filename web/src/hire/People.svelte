@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/state.svelte';
   import Modal from '../components/Modal.svelte';
@@ -50,8 +51,8 @@ import AddCandidate from './AddCandidate.svelte';
 {:else if failed}<p class="alert">{hg('hErr', 'x')}</p>
 {:else if !items.length}<section class="card u-a4c941d"><p class="muted">{ht('hEmptyCand')}</p></section>
 {:else}
-  <section class="card u-442fea7">
-    <table class="table">
+  <section class="card u-fdf20b9">
+    <WideScroll><table class="table">
       <thead><tr><th>{ht('hLast')}</th><th>{ht('hPosition')}</th><th>{ht('hSource')}</th><th>{ht('hTags')}</th></tr></thead>
       <tbody>
         {#each items as a (a.id)}
@@ -61,7 +62,7 @@ import AddCandidate from './AddCandidate.svelte';
           </tr>
         {/each}
       </tbody>
-    </table>
+    </table></WideScroll>
   </section>
   {#if pages > 1}
     <div class="row u-bcd462d"><button class="btn sm" disabled={page <= 1} onclick={() => { page--; load(); }}>←</button><span>{page} / {pages}</span><button class="btn sm" disabled={page >= pages} onclick={() => { page++; load(); }}>→</button></div>

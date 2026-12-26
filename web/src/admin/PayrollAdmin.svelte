@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import { confirmBox } from '../lib/dialog.svelte';
   import { api, ApiError, download } from '../lib/api';
   import { fmtMoney, monthLong, nowMonth } from '../lib/format';
@@ -58,8 +59,8 @@
   {/if}
 </div>
 
-<div class="card scroll-x u-4bfc9e6">
-  <table class="table"><thead><tr><th>Месяц</th><th>Файл</th><th>Строк</th><th>Ошибок</th><th>Статус</th><th></th></tr></thead>
+<div class="card u-4bfc9e6">
+  <WideScroll><table class="table"><thead><tr><th>Месяц</th><th>Файл</th><th>Строк</th><th>Ошибок</th><th>Статус</th><th></th></tr></thead>
     <tbody>
       {#each periods as p}
         <tr><td><b>{monthLong(p.month)}</b></td><td>{p.file_name}</td><td>{p.rows}</td><td class:pill-bad={p.errors.some((e) => e.level !== 'warn')}>{p.errors.filter((e) => e.level !== 'warn').length}{#if p.errors.some((e) => e.level === 'warn')} <span class="pill-warn">(+{p.errors.filter((e) => e.level === 'warn').length} ⚠)</span>{/if}</td>
@@ -68,14 +69,14 @@
             {#if p.status === 'draft'}<button class="btn sm grad" onclick={() => publish(p)}>Опубликовать</button><button class="btn sm danger" onclick={() => remove(p)}>Удалить</button>
             {:else}<button class="btn sm" onclick={() => unpublish(p)}>Снять с публикации</button>{/if}</td></tr>
       {/each}
-    </tbody></table>
+    </tbody></table></WideScroll>
 </div>
 
 {#if rows}
   <Modal onclose={() => (rows = null)} wide>
     <h2>Предпросмотр <span class="muted small">(суммы в сумах)</span></h2>
-    <div class="scroll-x"><table class="table"><thead><tr><th>ФИО</th><th>Фикс</th><th>Сумма</th><th>Бонус</th><th>Штраф</th><th>Удерж.</th><th>Итого</th></tr></thead><tbody>
+    <WideScroll><table class="table"><thead><tr><th>ФИО</th><th>Фикс</th><th>Сумма</th><th>Бонус</th><th>Штраф</th><th>Удерж.</th><th>Итого</th></tr></thead><tbody>
       {#each rows as r}<tr><td>{r.name}</td><td>{fmtMoney(r.data.fixed)}</td><td>{fmtMoney(r.data.earned)}</td><td>{fmtMoney(r.data.bonus)}</td><td>{fmtMoney(r.data.penalty)}</td><td>{fmtMoney(r.data.deductions)}</td><td><b>{fmtMoney(r.data.total)}</b></td></tr>{/each}
-    </tbody></table></div>
+    </tbody></table></WideScroll>
   </Modal>
 {/if}

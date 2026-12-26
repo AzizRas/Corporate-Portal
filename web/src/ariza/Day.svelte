@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   // «Обзор дня»: было + поступило − закрыто − списание = открыто, за сегодня или любой прошлый день. Строение — как у «Ko‘rish» в дашборде; числа считает сервер.
   import { api } from '../lib/api';
   import { useLive } from '../lib/live.svelte';
@@ -48,9 +49,9 @@
 {#snippet flows(s: Sums)}{#each FLOW as k (k)}<td class="n">{flow(s[k])}</td>{/each}{/snippet}
 {#snippet simple(title: string, items: [string, number][])}<section><h3>{title}</h3><table class="table"><tbody>{#each items as [k, n] (k)}<tr><td>{k}</td><td class="n">{n}</td></tr>{/each}</tbody></table></section>{/snippet}
 {#snippet table(title: string, items: [any, Sums][], name: (k: any) => string)}
-  <section><h3>{title}</h3><div class="scroll-x"><table class="table"><thead><tr><th>{title}</th><th class="n">{t('Было', 'Kechagi')}</th><th class="n">+</th><th class="n">−</th><th class="n">Списание</th><th class="n">{t('Открыто', 'Ochiq')}</th><th class="n">{t('Просрочено', 'Muddati o‘tgan')}</th></tr></thead>
+  <section><h3>{title}</h3><WideScroll><table class="table"><thead><tr><th>{title}</th><th class="n">{t('Было', 'Kechagi')}</th><th class="n">+</th><th class="n">−</th><th class="n">Списание</th><th class="n">{t('Открыто', 'Ochiq')}</th><th class="n">{t('Просрочено', 'Muddati o‘tgan')}</th></tr></thead>
     <tbody>{#each items as [k, s] (k)}<tr><td>{name(k)}</td>{@render flows(s)}<td class="n"><b>{s.open}</b></td><td class="n">{s.overdue}</td></tr>{/each}</tbody>
-    <tfoot><tr><td>{t('Всего', 'Jami')}</td>{@render flows(sums)}<td class="n">{sums.open}</td><td class="n">{sums.overdue}</td></tr></tfoot></table></div></section>
+    <tfoot><tr><td>{t('Всего', 'Jami')}</td>{@render flows(sums)}<td class="n">{sums.open}</td><td class="n">{sums.overdue}</td></tr></tfoot></table></WideScroll></section>
 {/snippet}
 
 <Head title={t('Обзор дня', 'Ko‘rish')} {sub} />
@@ -71,14 +72,14 @@
           <label class="row">{t('Дата', 'Sana')} <input type="date" value={day || data.day || data.today} max={data.today} onchange={(e) => { const v = e.currentTarget.value; day = v === data.today ? '' : v; void load(); }} /></label>
           <input type="search" bind:value={q} placeholder={t('Регион или менеджер', 'Hudud yoki menejerni qidiring')} aria-label={t('Регион или менеджер', 'Hudud yoki menejerni qidiring')} /></span>
       </div>
-      <div class="scroll-x"><table class="table az-board">
+      <WideScroll><table class="table az-board">
         <thead><tr><th>{t('Регион', 'Hudud')}</th><th>{t('Рег. менеджер', 'Region menejer')}</th>
           <th><select class="az-brandpick" class:on={!!brand} bind:value={brand} aria-label={t('Бренд', 'Brend')}><option value={0}>{t('Бренд: все', 'Brend: Barchasi')}</option>{#each data.brands as b (b.id)}<option value={b.id}>{b.name} ({counts.get(b.id) ?? 0})</option>{/each}</select></th>
           <th class="n">{t('Было', 'Kechagi ochiq')}</th><th class="n">{t('+ Поступило', '+ Yangi')}</th><th class="n">{t('− Закрыто', '− Yopilgan')}</th><th class="n">− Списание</th><th class="n">{t('= Открыто', '= Hozir ochiq')}</th><th class="n">{t('Просрочено', 'Muddati o‘tgan')}</th><th class="n">P0</th></tr></thead>
         <tbody>{#each rows as { r, s } (r.id)}<tr class="az-open" tabindex="0" animate:flip={slide()} in:fade={appear()} onclick={() => (open = r)} onkeydown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) open = r; }}><td><b>{nameOf(r)}</b></td><td><div><b>{r.manager || t('не назначен', 'biriktirilmagan')}</b>{#if r.phone}<span class="az-sub">{r.phone}</span>{/if}</div></td><td class="muted">{brandText}</td>{@render flows(s)}<td class="n big">{@render num(s.open, [r.id])}</td><td class="n">{@render num(s.overdue, [r.id], { late: true })}</td><td class="n">{@render num(s.p0, [r.id], { p0: true })}</td></tr>
         {:else}<tr><td colspan="10" class="muted">{t('Ничего не найдено', 'Hech narsa topilmadi')}</td></tr>{/each}</tbody>
         {#if rows.length}<tfoot><tr><td colspan="3">{t('Всего', 'Jami')}</td>{@render flows(total)}<td class="n">{total.open}</td><td class="n">{#if narrowed}{total.overdue}{:else}{@render num(total.overdue, ids, { late: true })}{/if}</td><td class="n">{#if narrowed}{total.p0}{:else}{@render num(total.p0, ids, { p0: true })}{/if}</td></tr></tfoot>{/if}
-      </table></div>
+      </table></WideScroll>
     </section>
     <p class="muted small">{#if data.day && data.baseline}{t('Это первая загрузка: «Было», «Поступило», «Закрыто» и «Списание» появятся со следующей. ', 'Bu birinchi yuklash: «Kechagi», «Yangi», «Yopilgan» va «Списание» ertangi yuklashdan boshlab chiqadi. ')}{/if}{t('Нажмите на число «Открыто» или «Просрочено» — откроются номера заявок. Нажмите на строку — телефон менеджера, бренды, филиалы, статусы и возраст заявок.', '«Hozir ochiq» yoki «Muddati o‘tgan» sonini bosing: ariza ID lari ochiladi. Qator ustiga bosing: menejer telefoni, brend, filial, status va arizalar yoshi ochiladi.')}</p>
   </div>

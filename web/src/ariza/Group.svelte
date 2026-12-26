@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   // Заявки одного регионального менеджера: его имя и телефон, ниже таблица. Одна и та же в «Открытых заявках» и в «Запчастях» региона.
   import Modal from '../components/Modal.svelte';
   import Icon from '../components/Icon.svelte';
@@ -17,7 +18,7 @@
 
 <section class="az-grp">
   <div class="az-group" use:pin={'--azg'}><b>{g.name}</b>{#if g.phone}&nbsp;<a href="tel:{g.phone.replace(/[^\d+]/g, '')}">{g.phone}</a>{/if}<span class="az-sub">{g.regions} · {requests(g.n)}</span></div>
-  <div class="scroll-x"><table class="table az-table">
+  <WideScroll><table class="table az-table">
     <thead><tr><th>ID</th><th>{t('Статус', 'Status')}</th><th class="n">{t('Просрочка', 'Kechikdi')}</th><th>{t('Филиал', 'Filial')}</th><th>{t('Бренд', 'Brend')}</th><th>{t('Тип техники', 'Texnika turi')}</th><th>{t('Модель', 'Model')}</th><th>{t('Описание', 'Tavsif')}</th><th>{t('Запчасти', 'Zapchast')}</th>{#if canAsk()}<th>{t('Ответ рег. менеджера', 'Region menejer javobi')}</th>{/if}<th>{t('Принята', 'Qabul qilingan')}</th></tr></thead>
     <tbody>{#each g.rows as r (r.id)}<tr>
       <td><div class="az-nowrap"><Copy text={r.id} />{#if r.p0}&nbsp;<span class="az-pill p0">P0</span>{/if}</div></td>
@@ -30,6 +31,6 @@
               {#if r.eta.moved}<span class="az-sub az-late">{t(`Срок переносили: ${r.eta.moved}`, `Muddat ${r.eta.moved} marta surildi`)}</span>{/if}{#if r.eta.comments?.length}<span class="az-sub"><Icon name="chat" inline /> {many(r.eta.comments.length, 'комментарий', 'комментария', 'комментариев', 'ta izoh')}</span>{/if}</button>{/if}
             {#if mayAsk(r)}<button class="btn sm" onclick={() => (ask = r)}>{t('Отправить запрос', 'So‘rov yuborish')}</button>{:else if !r.eta}<span class="muted">—</span>{/if}</div></td>{/if}
       <td class="az-nowrap">{dmy(r.received)}</td>
-    </tr>{/each}</tbody></table></div></section>
+    </tr>{/each}</tbody></table></WideScroll></section>
 {#if ask}<div use:onTop><Modal onclose={() => (ask = null)}><div class="row wrap mb-4"><h2 class="az-h">{t('Заявка', 'Ariza')} <Copy text={ask.id} /></h2><button class="btn sm az-end" onclick={() => (ask = null)}>{t('Закрыть', 'Yopish')}</button></div><p class="muted">{ask.filial} · {t(`просрочка ${ask.late} дн.`, `${ask.late} kun kechikdi`)}</p>{#if ask.description}<p>{ask.description}</p>{/if}<Ask id={ask.id} done={() => { ask = null; changed(); }} /></Modal></div>{/if}
 {#if talking}<div use:onTop><Modal wide onclose={() => (talk = '')}><EtaCard r={etaFromRow(talking)} {changed} /></Modal></div>{/if}

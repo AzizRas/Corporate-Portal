@@ -28,6 +28,7 @@
 </script>
 
 <script lang="ts">
+  import WideScroll from '../../components/WideScroll.svelte';
   // Шаг 3 «Программа»: урок собирается из блоков — добавить, переставить (перетаскиванием или стрелками), убрать.
   import { api, ApiError } from '../../lib/api';
   import Icon from '../../components/Icon.svelte';
@@ -136,7 +137,7 @@
             <button type="button" class="btn sm" onclick={() => tAddCol(b)} disabled={b.ru[0].length >= 8}>+ Столбец</button>
             <span class="muted xs">Первая строка — шапка. {tlang === 'uz' ? 'Пустая ячейка UZ показывается по-русски.' : ''}</span>
           </div>
-          <div class="trb-tbl-wrap">
+          <WideScroll class="trb-tbl-wrap">
             <table class="trb-tbl">
               <tbody>
                 {#each b[tlang] as row, ri}
@@ -153,7 +154,7 @@
                 </tr>
               </tbody>
             </table>
-          </div>
+          </WideScroll>
           <div class="tra-form"><label class="f">Подпись (RU)<input bind:value={b.cap_ru} maxlength="300" /></label><label class="f">Подпись (UZ)<input bind:value={b.cap_uz} maxlength="300" /></label></div>
         {:else if b.t === 'video'}
           <div class="tra-form">

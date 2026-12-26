@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   // Под картой, только руководству: ответы вам, контроль запросов, рейтинг региональных менеджеров и таблица.
   import { fmt, LATE_HOURS, managerStats, PERIOD, ranked, share, WINDOW, type Only, type Row } from './map-core';
   import { dmy, place, t, speedText } from './core.svelte';
@@ -17,8 +18,8 @@
 {#if etas}
   <section class="card stack">
     <div class="etasum">{#each ONLY as [k, name] (k)}<button type="button" class:bad={k !== 'all' && totals[k] > 0} onclick={() => ononly(k)}><b>{totals[k]}</b><small>{name()}</small></button>{/each}</div>
-    {#if control.length}<div class="scroll-x"><table class="table"><thead><tr><th>{t('Менеджер и регион', 'Menejer va hudud')}</th><th class="n">{t('Ждут', 'Kutmoqda')}</th><th class="n">{t(`Дольше ${LATE_HOURS} ч`, `${LATE_HOURS} soatdan oshgan`)}</th><th class="n">{t('Обещание нарушено', 'Va’da buzilgan')}</th><th>{t('Скорость ответа, 90 дней', 'Javob tezligi, 90 kun')}</th></tr></thead>
-      <tbody>{#each control as s (s.id)}<tr><td><button class="az-link" onclick={() => onregion(s.id)}><b>{s.manager || t('Менеджер не назначен', 'Menejer biriktirilmagan')}</b></button><span class="az-sub">{place(s.name)}</span></td><td class="n">{s.etas}</td><td class="n" class:worse={!!s.late}>{s.late}</td><td class="n" class:worse={!!s.broken}>{s.broken}</td><td>{s.manager ? quick(s.manager) : '—'}</td></tr>{/each}</tbody></table></div>
+    {#if control.length}<WideScroll><table class="table"><thead><tr><th>{t('Менеджер и регион', 'Menejer va hudud')}</th><th class="n">{t('Ждут', 'Kutmoqda')}</th><th class="n">{t(`Дольше ${LATE_HOURS} ч`, `${LATE_HOURS} soatdan oshgan`)}</th><th class="n">{t('Обещание нарушено', 'Va’da buzilgan')}</th><th>{t('Скорость ответа, 90 дней', 'Javob tezligi, 90 kun')}</th></tr></thead>
+      <tbody>{#each control as s (s.id)}<tr><td><button class="az-link" onclick={() => onregion(s.id)}><b>{s.manager || t('Менеджер не назначен', 'Menejer biriktirilmagan')}</b></button><span class="az-sub">{place(s.name)}</span></td><td class="n">{s.etas}</td><td class="n" class:worse={!!s.late}>{s.late}</td><td class="n" class:worse={!!s.broken}>{s.broken}</td><td>{s.manager ? quick(s.manager) : '—'}</td></tr>{/each}</tbody></table></WideScroll>
     {:else}<p class="muted">{t('Нет запросов без ответа и нарушенных обещаний.', 'Kutayotgan yoki va’dasi buzilgan so‘rov yo‘q.')}</p>{/if}
   </section>
 {/if}
@@ -41,5 +42,5 @@
   {:else}<p class="muted">{t('Пока некого сравнивать: менеджеры не назначены или за неделю мало заявок.', 'Hozircha solishtirib bo‘lmaydi: menejer biriktirilmagan yoki haftada ariza kam.')}</p>{/if}
 </section>
 
-<section class="card"><details><summary>{t('Показать таблицей', 'Jadval ko‘rinishi')}</summary><div class="scroll-x"><table class="table"><thead><tr><th>{t('Регион', 'Hudud')}</th><th>{t('Менеджер', 'Menejer')}</th><th class="n">{t('Медиана, дней', 'Mediana, kun')}</th><th class="n">{t('За 3 дня', '3 kunda')}</th><th class="n">{t('Пришло', 'Kelgan')}</th><th class="n">{t('Открыто', 'Ochiq')}</th><th class="n">{t('Просрочено', 'Muddati o‘tgan')}</th><th class="n">{t('Из 100 заявок', '100 arizaga')}</th><th class="n">P0</th><th class="n">{t('Срок', 'Muddat')}</th></tr></thead>
-  <tbody>{#each table as s (s.id)}<tr><td>{place(s.name)}</td><td>{s.manager || '—'}</td><td class="n">{s.days === null ? '—' : fmt(s.days)}</td><td class="n">{s.fast} / {s.n}</td><td class="n">{s.total}</td><td class="n">{s.open}</td><td class="n">{s.overdue}</td><td class="n">{fmt(s.total ? (100 * s.overdue) / s.total : 0)}</td><td class="n">{s.p0}</td><td class="n">{term(s.id)}</td></tr>{/each}</tbody></table></div></details></section>
+<section class="card"><details><summary>{t('Показать таблицей', 'Jadval ko‘rinishi')}</summary><WideScroll><table class="table"><thead><tr><th>{t('Регион', 'Hudud')}</th><th>{t('Менеджер', 'Menejer')}</th><th class="n">{t('Медиана, дней', 'Mediana, kun')}</th><th class="n">{t('За 3 дня', '3 kunda')}</th><th class="n">{t('Пришло', 'Kelgan')}</th><th class="n">{t('Открыто', 'Ochiq')}</th><th class="n">{t('Просрочено', 'Muddati o‘tgan')}</th><th class="n">{t('Из 100 заявок', '100 arizaga')}</th><th class="n">P0</th><th class="n">{t('Срок', 'Muddat')}</th></tr></thead>
+  <tbody>{#each table as s (s.id)}<tr><td>{place(s.name)}</td><td>{s.manager || '—'}</td><td class="n">{s.days === null ? '—' : fmt(s.days)}</td><td class="n">{s.fast} / {s.n}</td><td class="n">{s.total}</td><td class="n">{s.open}</td><td class="n">{s.overdue}</td><td class="n">{fmt(s.total ? (100 * s.overdue) / s.total : 0)}</td><td class="n">{s.p0}</td><td class="n">{term(s.id)}</td></tr>{/each}</tbody></table></WideScroll></details></section>

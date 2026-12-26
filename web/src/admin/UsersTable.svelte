@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   // Список «Кадров»: вкладки по статусу, поиск, фильтры, сортировка. Нажатие на строку открывает карточку, остальное — в меню «⋮».
   // Удаления здесь нет намеренно: оно необратимо и живёт в карточке уволенного или служебной записи. Логика — users-list.ts.
   import type { Snippet } from 'svelte';
@@ -160,7 +161,7 @@
       <button type="button" class="btn sm" onclick={clear}>{t('Сбросить фильтры', 'Filtrlarni tozalash')}</button></div>{/if}
   </EmptyState>
 {:else}
-  <div class="scroll-x">
+  <WideScroll>
     <table class="table ul">
       <thead><tr>
         <th class="ul-ck"><input type="checkbox" aria-label={t('Выбрать всех в списке', 'Ro‘yxatdagi hammani tanlash')} checked={picked.length === shown.length} indeterminate={picked.length > 0 && picked.length < shown.length} onchange={(e) => pickAll(e.currentTarget.checked)} /></th>
@@ -188,7 +189,7 @@
         {/each}
       </tbody>
     </table>
-  </div>
+  </WideScroll>
 {/if}
 </div>
 {#if cur && side && !error && !loading}{#key cur.id}{@render side(cur)}{/key}{/if}
@@ -224,7 +225,7 @@
   .ul-dots { display: inline-grid; place-items: center; padding: 0; min-width: 40px; min-height: 40px; }
   .ul-dots :global(svg) { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
   .ul-two { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; } .ul-two.has { grid-template-columns: minmax(0, 1fr) 320px; }
-  .ul-card { padding: 0; margin-bottom: 80px; overflow: hidden; }   /* место под плавающей «Спросить ИИ»: она не закрывает последнюю строку */
+  .ul-card { padding: 0; margin-bottom: 80px; overflow: clip; }   /* место под плавающей «Спросить ИИ»: она не закрывает последнюю строку */
   .ul th { padding: 10px 12px; border-block: 1px solid var(--border); background: var(--bg); font-size: 13px; font-weight: 700; }
   .ul td { vertical-align: middle; padding: 10px 12px; font-weight: 600; } .ul :is(th, td):first-child { padding-left: 20px; }
   .ul-two-s button + button::before { content: '·'; margin: 0 6px; color: var(--muted); }

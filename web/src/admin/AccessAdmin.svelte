@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WideScroll from '../components/WideScroll.svelte';
   import { confirmBox } from '../lib/dialog.svelte';
   import { api } from '../lib/api';
 
@@ -26,7 +27,7 @@
       <h3 class="card-title">Доступ к разделам по подразделениям</h3>
       <p class="muted small">Профиль определяется ролью (бухгалтерия, HR, рекрутер, региональный менеджер в заявках), иначе подразделением сотрудника. Админ видит всё. Найм открыт ролям HR, рекрутер, супервайзер и руководитель отдела независимо от этой таблицы.</p>
     </div>
-    <div class="u-0ddf068">
+    <WideScroll>
       <table class="table">
         <thead><tr><th>Раздел</th>{#each d.profiles as p}<th class="u-91a8701">{PROF[p]}</th>{/each}</tr></thead>
         <tbody>
@@ -36,7 +37,7 @@
           {/each}
         </tbody>
       </table>
-    </div>
+    </WideScroll>
     <div class="row wrap u-f3d7ce7"><button class="btn grad" disabled={busy} onclick={save}>Сохранить</button><button class="btn" onclick={reset}>По умолчанию</button>{#if msg}<span class="small" class:pill-ok={!bad} class:pill-bad={bad}>{msg}</span>{/if}</div>
   </section>
 {/if}
