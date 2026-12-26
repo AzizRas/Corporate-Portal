@@ -371,7 +371,7 @@
         {#if typing[c.id]?.length}<span class="cl-pv cl-typing">{typingText(c)}<i class="cl-tdots"><i></i><i></i><i></i></i></span>
         {:else if draft}<span class="cl-pv"><span class="cl-draft">{wt('ch_draft')}:</span> {draft}</span>
         {:else}<span class="cl-pv"><span class="cl-who">{who(c)}</span>{preview(c)}</span>{/if}
-        {#if c.eta?.pending}<em class="cl-n cl-eta" title={az('Ждут ответа о сроке', 'Muddat javobi kutilmoqda')}>{c.eta.pending}</em>{/if}
+        {#if c.eta?.wait}<em class="cl-n cl-eta" title={az('Ждут ответа о сроке', 'Muddat javobi kutilmoqda')}>{c.eta.wait}</em>{/if}
         {#if mentions(c.id)}<em class="cl-at" title={wt('ch_mentions')}>@</em>{/if}
         {#if unread(c.id)}<em class="cl-n" class:quiet={c.muted} use:bump={{ k: `cl${c.id}`, v: unread(c.id) }}>{unread(c.id) > 999 ? '999+' : unread(c.id)}</em>{:else if marked(c.id)}<em class="cl-n cl-dot" aria-label={wt('ch_marked_unread')}></em>
         {:else if c.pinned_pos != null}<span class="cl-pin" title={wt('ch_pinned_chat')}><Icon name="pin" inline /></span>{/if}

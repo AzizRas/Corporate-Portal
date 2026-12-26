@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { api } from '../lib/api';
   import Icon from '../components/Icon.svelte';
+  import Brand from './Brand.svelte';
   import Cat from './Cat.svelte';
   import Copy from './Copy.svelte';
   import { addDays, canAsk, dmy, errText, isManager, longWait, regionName, reminded, roleShort, st, t, toast, viewOnly, waited, weekday, when } from './core.svelte';
@@ -38,7 +39,8 @@
     <span class="muted small">{t(`открыта ${r.age} дн.`, `${r.age} kun ochiq`)}</span>
     {#if r.status === 'pending'}<b class="small" class:az-late={longWait(r.requestedAt)} class:muted={!longWait(r.requestedAt)}><Icon name="hourglass" inline /> {t(`ждёт ${waited(r.requestedAt)}`, `${waited(r.requestedAt)} kutmoqda`)}</b>{/if}
   </div>
-  <p class="muted">{[r.brand, r.product].filter(Boolean).join(' · ')} · {regionName(r)}, {r.filial}{#if r.received}{' · '}{t(`принята ${dmy(r.received)}`, `qabul qilingan ${dmy(r.received)}`)}{/if}</p>{/if}
+  <p class="row wrap">{#if r.brand}<Brand name={r.brand} />{/if}{#if r.product}<span class="muted" aria-hidden="true">|</span>{r.product}{/if}</p>
+  <p class="muted">{regionName(r)}, {r.filial}{#if r.received}{' · '}{t(`принята ${dmy(r.received)}`, `qabul qilingan ${dmy(r.received)}`)}{/if}</p>{/if}
   <ol class="az-steps">
     <li><i>1</i><span><b>{t('Запросил', 'So‘radi')}</b> {r.requestedBy} <em>({roleShort(r.requesterRole ?? 'operator')})</em></span><time>{when(r.requestedAt)}</time></li>
     {#if r.status === 'answered'}<li><i>2</i><span><b>{t('Ответил', 'Javob berdi')}</b> {r.manager} <em>({roleShort('manager')})</em></span><time>{when(r.answeredAt)} <small>{took(r.requestedAt, r.answeredAt)}</small></time></li>

@@ -25,6 +25,7 @@
 .az-card.unread { border-color: var(--accent); }
 .az-line { display: flex; gap: var(--sp-2); }
 .az-line input { flex: 1; min-width: 0; }
+.az-ask { flex-wrap: wrap; } .az-ask input { flex: 1 1 260px; } .az-ask .btn { flex: 1 0 auto; max-width: 100%; }
 @media (max-width: 700px) {
   .az-bar input[type='search'] { max-width: none; flex-basis: 100%; }
   .az-bar select { flex: 1; max-width: none; }
@@ -35,10 +36,6 @@
 .az-figures dt { color: var(--text-muted); font-size: var(--fs-1); }
 .az-figures dd { margin: 0; font-size: var(--fs-4); font-weight: 700; font-variant-numeric: tabular-nums; }
 /* номер заявки: нажатие копирует */
-.az-copy { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border: 1px solid var(--border); border-radius: var(--r-2); background: var(--surface-2); color: var(--text); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; white-space: nowrap; }
-.az-copy:hover, .az-copy.ok { border-color: var(--accent); }
-.az-copy svg { width: 14px; height: 14px; flex: none; color: var(--accent); }
-.az-copy.ok svg { color: var(--success); }
 .az-group { margin: var(--sp-3) 0 0; }
 .az-link { display: inline; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-align: left; cursor: pointer; }
 .az-link:hover { text-decoration: underline; }

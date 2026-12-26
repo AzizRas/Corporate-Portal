@@ -2,6 +2,8 @@
   // Поиск одной заявки по номеру или телефону клиента: статус, срок и вопрос менеджеру. Телефон уходит в теле запроса и нигде не сохраняется.
   import type { Snippet } from 'svelte';
   import { api } from '../lib/api';
+  import { app } from '../lib/state.svelte';
+  import Brand from './Brand.svelte';
   import Cat from './Cat.svelte';
   import Icon from '../components/Icon.svelte';
   import Ask from './Ask.svelte';
@@ -11,7 +13,7 @@
   import { enter } from './motion';
   import { dmy, errText, etaFromRow, place, st, t, viewOnly, weekday } from './core.svelte';
   /** lead — кнопки слева в той же строке (показатели карты). */
-  let { changed, center = false, lead, action }: { changed: () => void; center?: boolean; lead?: Snippet; /** надпись кнопки поиска */ action?: string } = $props();
+  let { changed, center = false, lead, action, recent = false }: { changed: () => void; /** показывать последние найденные номера */ recent?: boolean; center?: boolean; lead?: Snippet; /** надпись кнопки поиска */ action?: string } = $props();
   let v = $state(''), rows: any[] | null = $state(null), total = $state(0), byPhone = $state(false), msg = $state(''), busy = $state(false), input: HTMLInputElement | undefined = $state(), seq = 0;
   const digits = $derived(v.replace(/\D/g, ''));
   /** quiet — перечитать показанное по событию: без мигания, и при сбое связи результат остаётся. */
@@ -27,12 +29,16 @@
         if (id !== value) throw new Error(t('Введите ID заявки или номер телефона полностью', 'Ariza ID sini yoki telefon raqamini to‘liq yozing'));
         r = await byId();
       } else try { r = { ...(await api.post('/api/ariza/by-phone', { phone: value })), phone: true }; } catch (e) { if (id !== value) throw e; r = await byId().catch(() => { throw e; }); }   // номер заявки может быть такой же длины
-      if (mine === seq) { sought = id; rows = r.rows; total = r.total; byPhone = r.phone; }
+      if (mine === seq) { sought = id; rows = r.rows; total = r.total; byPhone = r.phone; if (recent && !quiet) remember(r.rows.map((x) => String(x.id))); }
     } catch (e) { if (mine === seq && !quiet) { rows = null; msg = errText(e); } } finally { if (mine === seq) busy = false; }
   }
   // менеджер ответил — открытый результат обновляется сам; если номер в поле уже меняют, не трогаем
   let sought = '';
   useLive('ariza', (ev) => { if (ev.type !== 'akt' && ev.type !== 'calls' && rows && !busy && digits === sought) void find(true); });
+  // последние заявки — только номера: телефон клиента в браузере не остаётся
+  const KEY = `ariza-recent-${app.user?.id ?? 0}`;
+  let seen: string[] = $state((() => { try { const x = JSON.parse(localStorage.getItem(KEY) ?? '[]'); return Array.isArray(x) ? x.filter((v) => typeof v === 'string') : []; } catch { return []; } })());
+  function remember(ids: string[]) { seen = [...new Set([...ids, ...seen])].slice(0, 5); try { localStorage.setItem(KEY, JSON.stringify(seen)); } catch { /* приватный режим */ } }
   const again = () => { void find(); changed(); };
   /** Закрыть результат: курсор остаётся в поле, чтобы сразу набрать следующий номер. */
   const clear = () => { seq++; v = ''; rows = null; msg = ''; busy = false; input?.focus({ preventScroll: true }); };
@@ -48,6 +54,7 @@
   let told: Record<string, boolean> = $state({});
   async function tellAdmin(id: string) { if (viewOnly()) return; msg = ''; try { await api.post(`/api/ariza/requests/${id}/no-manager`); told[id] = true; } catch (e) { msg = errText(e); } }
   const age = (r: any) => Math.round((Date.parse(st.cur!.today) - Date.parse(r.received)) / 864e5);
+  const asking = () => t('Уточняем срок у регионального менеджера и сообщим, как только получим ответ.', 'Region menejerdan muddatni aniqlayapmiz, javob kelishi bilan xabar beramiz.');
   const broken = (r: any) => r.eta?.status === 'answered' && r.eta.promisedDate < st.cur!.today;
 </script>
 
@@ -60,19 +67,21 @@
     <button class="btn grad" disabled={busy || !digits}>{action ?? t('Дата закрытия', 'Yopilish sanasi')}</button></form>
 </div>
 {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
+{#if recent && !rows && seen.length}<div class="row wrap"><span class="muted small">{t('Недавние заявки:', 'So‘nggi arizalar:')}</span>{#each seen as id (id)}<button type="button" class="chip" disabled={busy} onclick={() => { v = id; void find(); }}>{id}</button>{/each}</div>{/if}
 {#if rows}<section class="card stack az-found" class:center use:enter>
   <button type="button" class="x" onclick={clear} aria-label={t('Закрыть результат', 'Natijani yopish')} title={t('Закрыть (Esc)', 'Yopish (Esc)')}>×</button>
   {#if byPhone}<p><b>{t(`По этому номеру заявок: ${total}`, `Bu raqamda ${total} ta ariza`)}{total > rows.length ? t(`, показано: ${rows.length}`, `, ${rows.length} tasi ko‘rsatildi`) : ''}</b></p>{/if}
   {#each rows as r (r.id)}
     <div class="stack az-est">
-      <div class="row wrap"><b>{t('Заявка', 'Ariza')} <Copy text={r.id} /></b><span class="az-pill">{r.status}</span>{#if r.p0}<span class="az-pill p0">P0</span>{/if}</div>
-      <p class="muted">{[r.brand, r.product, [r.filial, r.region && place(r.region)].filter(Boolean).join(', '), t(`принята ${dmy(r.received)}`, `qabul qilingan ${dmy(r.received)}`), r.open && age(r) ? t(`открыта ${age(r)} дн.`, `${age(r)} kun ochiq`) : ''].filter(Boolean).join(' · ')}</p>
+      <div class="row wrap"><b>{t('Заявка', 'Ariza')} <Copy text={r.id} /></b><span class="az-pill">{r.status}</span>{#if r.p0}<span class="az-pill p0">P0</span>{/if}{#if r.open && age(r)}<span class="small" class:az-late={r.overdue} class:muted={!r.overdue}>{t(`открыта ${age(r)} дн.`, `${age(r)} kun ochiq`)}</span>{/if}</div>
+      <p class="row wrap"><Brand name={r.brand} />{#if r.product}<span class="muted" aria-hidden="true">|</span>{r.product}{/if}</p>
+      <p class="muted">{[[r.filial, r.region && place(r.region)].filter(Boolean).join(', '), t(`принята ${dmy(r.received)}`, `qabul qilingan ${dmy(r.received)}`)].filter(Boolean).join(' · ')}</p>
       {#if r.open && r.eta}
         <div class="stack az-state" class:bad={broken(r)} class:warn={r.eta.status === 'pending'}>
           {#if r.eta.status === 'pending'}<h3><Icon name="hourglass" inline /> {t('Ожидается ответ', 'Javob kutilmoqda')}</h3><div><span class="az-pill"><Cat c={r.eta.category} /></span></div>
           {:else if broken(r)}<h3>{t('⚠ Обещанный срок прошёл', '⚠ Va‘da qilingan muddat o‘tdi')}</h3>{:else}<small class="muted">{t('Скажите клиенту:', 'Mijozga ayting:')}</small>{/if}
           {#key r.eta.id}<EtaCard bare r={etaFromRow(r)} changed={again} />{/key}
-          {#if r.eta.status === 'pending'}<p><small class="az-sub">{t('Скажите клиенту:', 'Mijozga ayting:')}</small>«{t('Уточняем срок у регионального менеджера и сообщим, как только получим ответ.', 'Region menejerdan muddatni aniqlayapmiz, javob kelishi bilan xabar beramiz.')}»</p>
+          {#if r.eta.status === 'pending'}<p><small class="az-sub">{t('Скажите клиенту:', 'Mijozga ayting:')}</small>«{asking()}» <Copy text={asking()} label={t('Скопировать', 'Nusxalash')} title={t('Текст для клиента', 'Mijoz uchun matn')} /></p>
           {:else if broken(r)}<p class="az-late">{t('Заявка ещё открыта: запросите срок снова.', 'Ariza hali ochiq: muddatni qayta so‘rang.')}</p>{@render askBox(r)}{/if}</div>
       {:else if r.open && r.overdue}
         <div class="stack az-state bad"><h3>{t('⚠ Просрочена', '⚠ Muddati o‘tgan')}</h3><p>{t('Сами назвать дату мы не можем: сначала спросим регионального менеджера.', 'Sanani o‘zimiz ayta olmaymiz: avval region menejerdan so‘raymiz.')}</p>{@render askBox(r)}</div>
