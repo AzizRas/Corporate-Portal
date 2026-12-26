@@ -100,6 +100,13 @@ a:hover { text-decoration: underline; }
 .grad-text { background: var(--grad-soft); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Ссылка или кнопка, внутри которой только аватар или фото: рамку рисует сама картинка — по своей форме, а не квадратом вокруг */
+:is(a, button):focus-visible:has(> :is(.av, .ca):only-child), :is(.ch-img-open, .tp-img, .az-shots a):focus-visible:has(> img) { outline: none; }
+:is(a, button):focus-visible > :is(.av, .ca):only-child, :is(.ch-img-open, .tp-img, .az-shots a):focus-visible > img { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Окно получает фокус из кода, рамка вокруг всего окна не нужна */
+[role='dialog'][tabindex='-1']:focus-visible { outline: none; }
+/* Касание на телефоне: без прямоугольной подсветки браузера (на карте она закрывала область квадратом) */
+html { -webkit-tap-highlight-color: transparent; }
 
 /* ============ Каркас ============ */
 .shell { display: flex; min-height: 100vh; }
