@@ -22,11 +22,13 @@
   import { bump } from '../lib/motion';
   import { replay, tabInk } from '../lib/motion-ui';
   import Skeleton from '../components/Skeleton.svelte';
+  import { t as az } from '../ariza/core.svelte';
   import { presenceText } from '../lib/presence';
   import { fmtDate, fmtWeekday, fmtDay } from '../lib/format';
 
-  let { channels, channel, people, drafts, typing = {}, folders, leftChats = [], compact = false, loading = false, replies = null, onnew, onchanged, oneditfolders, onremove, onreturn }: {
+  let { channels, channel, people, drafts, typing = {}, folders, leftChats = [], compact = false, loading = false, replies = null, ariza = null, onnew, onchanged, oneditfolders, onremove, onreturn }: {
     channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; typing?: Record<string, string[]>; folders: any[]; leftChats?: any[]; compact?: boolean; loading?: boolean; replies?: { last: any; unread: number; muted?: boolean } | null;
+    /** мои запросы срока; null — человек их не отправляет, ряда «Заявки» нет */ ariza?: { pending: number; reply: number; fresh: number; last: any } | null;
     onnew: () => void; onchanged: () => void; oneditfolders: (f?: any) => void; onremove?: (c: any) => void; onreturn?: (id: string) => void;
   } = $props();
   // стандартные папки подписываются на языке интерфейса, пока их не переименовали
@@ -224,7 +226,10 @@
     if (d.getFullYear() === now.getFullYear()) return fmtDay(iso);
     return opts({ day: '2-digit', month: '2-digit', year: '2-digit' });
   }
+  /** Последнее по запросам срока: «Заявка 123: ждём ответа» или «…: срок 28.12». */
+  const etaText = (x: any) => `${az('Заявка', 'Ariza')} ${x.request}: ${x.status === 'pending' ? az('запрошен срок', 'muddat so‘raldi') : `${az('срок', 'muddat')} ${x.date.slice(8, 10)}.${x.date.slice(5, 7)}`}`;
   function who(c: any) {
+    if (c.eta_last) return '';
     if (!c.last_kind || c.last_kind === 'system') return '';
     if (c.last_user_id === me) return `${st('c_you')}: `;
     if (c.kind === 'dm') return '';
@@ -233,6 +238,7 @@
     return n ? `${n.split(/\s+/)[0]}: ` : '';
   }
   function preview(c: any) {
+    if (c.eta_last) return etaText(c.eta.last);
     const body = plainText(c.last_body ?? '').replace(/\s+/g, ' ').trim();
     switch (c.last_kind) {
       case 'photo': return body ? `${wt('ch_pv_photo')}, ${body}` : wt('ch_pv_photo');
@@ -358,13 +364,14 @@
         {#if c.kind === 'group'}<Icon name="users" inline />{:else if c.kind === 'channel'}<Icon name="megaphone" inline />{/if}
         <span class="cl-nm">{label(c)}</span>
         {#if c.muted}<span class="cl-mute" title={wt('ch_unmute')}><Icon name="mute" inline /></span>{/if}
-        {#if c.last_user_id === me && c.last_kind && c.last_kind !== 'system' && c.kind !== 'channel' && c.kind !== 'saved' && c.kind !== 'replies'}<span class="cl-tick" class:seen={c.last_seen} title={c.last_seen ? wt('ch_seen') : wt('ch_sent')}><Icon name={c.last_seen ? 'checks' : 'check'} inline /></span>{/if}
+        {#if !c.eta_last && c.last_user_id === me && c.last_kind && c.last_kind !== 'system' && c.kind !== 'channel' && c.kind !== 'saved' && c.kind !== 'replies'}<span class="cl-tick" class:seen={c.last_seen} title={c.last_seen ? wt('ch_seen') : wt('ch_sent')}><Icon name={c.last_seen ? 'checks' : 'check'} inline /></span>{/if}
         <time>{when(c.last_at)}</time>
       </span>
       <span class="cl-r2">
         {#if typing[c.id]?.length}<span class="cl-pv cl-typing">{typingText(c)}<i class="cl-tdots"><i></i><i></i><i></i></i></span>
         {:else if draft}<span class="cl-pv"><span class="cl-draft">{wt('ch_draft')}:</span> {draft}</span>
         {:else}<span class="cl-pv"><span class="cl-who">{who(c)}</span>{preview(c)}</span>{/if}
+        {#if c.eta?.pending}<em class="cl-n cl-eta" title={az('Ждут ответа о сроке', 'Muddat javobi kutilmoqda')}>{c.eta.pending}</em>{/if}
         {#if mentions(c.id)}<em class="cl-at" title={wt('ch_mentions')}>@</em>{/if}
         {#if unread(c.id)}<em class="cl-n" class:quiet={c.muted} use:bump={{ k: `cl${c.id}`, v: unread(c.id) }}>{unread(c.id) > 999 ? '999+' : unread(c.id)}</em>{:else if marked(c.id)}<em class="cl-n cl-dot" aria-label={wt('ch_marked_unread')}></em>
         {:else if c.pinned_pos != null}<span class="cl-pin" title={wt('ch_pinned_chat')}><Icon name="pin" inline /></span>{/if}
@@ -394,6 +401,16 @@
   </a>
 {/snippet}
 
+{#snippet arizaRow(a: NonNullable<typeof ariza>)}
+  {@const n = Math.max(a.reply, a.fresh)}
+  <a class="cl-row" class:on={channel === 'ariza'} href="#/chat/ariza" onclick={() => (q = '')}>
+    <span class="cl-ava" title={compact ? az('Заявки', 'Arizalar') : undefined}><span class="cl-ph chan cl-ask"><Icon name="request" /></span>{#if compact && n}<em class="cl-cn">{n > 99 ? '99+' : n}</em>{/if}</span>
+    <span class="cl-col">
+      <span class="cl-r1"><span class="cl-nm">{az('Заявки', 'Arizalar')}</span>{#if a.last}<time>{when(a.last.at)}</time>{/if}</span>
+      <span class="cl-r2"><span class="cl-pv">{a.last ? etaText(a.last) : az('Найти заявку клиента', 'Mijoz arizasini topish')}</span>{#if n}<em class="cl-n" use:bump={{ k: 'clariza', v: n }}>{n > 999 ? '999+' : n}</em>{:else}<span class="cl-pin"><Icon name="pin" inline /></span>{/if}</span>
+    </span>
+  </a>
+{/snippet}
 {#snippet repliesRow()}
   {@const m = replies!.last}
   <a class="cl-row" class:on={channel === 'replies'} href="#/chat/replies" onclick={() => (q = '')}>
@@ -523,6 +540,7 @@
           </span>
         </button>
       {/if}
+      {#if ariza && !folder}{@render arizaRow(ariza)}{/if}
       {#each sorted as c (c.id)}<div class="cl-it" animate:flip={{ duration: 160 }}>{#if c.kind === 'replies'}{@render repliesRow()}{:else}{@render row(c)}{/if}</div>{:else}{#if loading}<Skeleton chats={8} />{:else}<p class="cl-empty">{folder ? wt('ch_folder_empty') : wt('ch_no_chats')}</p>{/if}{/each}
       {#if leftChats.length && !folder}
         <!-- свои группы и каналы, из которых вышли: создатель может вернуться с правами владельца -->
@@ -702,6 +720,8 @@
   .cl-menu { position: fixed; z-index: 71; min-width: 220px; padding: 6px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 14px 40px rgba(0,0,0,.35); display: flex; flex-direction: column; }
   .cl-menu button { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
   .cl-menu button:hover { background: var(--card-2); }
+  .cl-ph.cl-ask :global(svg) { stroke: var(--grad-ink); fill: none; }
+  .cl-n.cl-eta { background: var(--warning); color: var(--card); }
   .cl-ph.cl-rep { background: linear-gradient(160deg, #5aa9f0, #3a7fd5); font-size: 20px; }
   .cl-ph.cl-rep :global(svg) { stroke: #fff; fill: none; }
   .cl-row.dragging { background: var(--card-2); box-shadow: 0 6px 18px rgba(0,0,0,.3); cursor: grabbing; position: relative; z-index: 2; }
