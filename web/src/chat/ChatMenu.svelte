@@ -6,6 +6,7 @@
   import { fmtDayTime } from '../lib/format';
   import Icon from '../components/Icon.svelte';
   import { fitMenu } from '../lib/fit';
+  import { menuLock } from '../lib/menu-lock';
 
   type Act = 'mute' | 'unmute' | 'info' | 'media' | 'pins' | 'select' | 'clear' | 'leave';
   let { cur, hasPins, onact }: { cur: any; hasPins: boolean; onact: (a: Act, sec?: number) => void } = $props();
@@ -19,7 +20,7 @@
 <div class="cm" bind:this={root}>
   <button class="ch-ib" type="button" title={wt('ch_more')} aria-label={wt('ch_more')} aria-haspopup="menu" aria-expanded={open} onclick={() => { open = !open; sub = false; }}><Icon name="dots-v" /></button>
   {#if open}
-    <div class="cm-menu" role="menu" use:fitMenu>
+    <div class="cm-menu" role="menu" use:fitMenu use:menuLock={() => { open = false; sub = false; }}>
       <div class="cm-subwrap" role="none" onmouseenter={() => (sub = true)} onmouseleave={() => (sub = false)}>
         <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={sub} onclick={() => (sub = !sub)}>
           <Icon name={cur?.muted ? 'mute' : 'bell'} /><span>{cur?.muted ? (untilText ? wt('ch_muted_until', { t: untilText }) : wt('ch_muted_forever')) : wt('ch_notifications')}</span><Icon name="chev" />

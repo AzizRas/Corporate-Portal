@@ -75,10 +75,11 @@
 .ch-read-wrap { position: relative; display: inline-flex; }
 .ch-read-trigger { border: 0; padding: 0 2px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .ch-read-trigger:hover { opacity: .8; }
-.ch-read-pop { position: absolute; z-index: 8; right: 0; bottom: calc(100% + 9px); width: min(280px, 75vw); max-height: 300px; overflow: auto; padding: 10px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); color: var(--text); box-shadow: 0 10px 30px rgba(0,0,0,.28); text-align: left; }
+.ch-read-pop { position: absolute; z-index: 8; right: 0; bottom: calc(100% + 9px); width: min(280px, 75vw); max-height: 300px; overflow: auto; overscroll-behavior: contain; padding: 10px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); color: var(--text); box-shadow: 0 10px 30px rgba(0,0,0,.28); text-align: left; }
 .ch-read-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 2px 8px; margin-bottom: 4px; border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 700; }
 .ch-read-title button { border: 0; padding: 0 4px; background: transparent; color: var(--muted); font-size: 20px; cursor: pointer; }
-.ch-read-person { display: flex; align-items: center; gap: 12px; padding: 6px 4px; }
+.ch-read-person { display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px 8px; border: 0; border-radius: 10px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ch-read-person:hover, .ch-read-person:focus-visible { background: var(--card-2); }
 .ch-read-person > span { flex: 1; min-width: 0; }
 .ch-read-person b { display: block; font-size: 14px; font-weight: 500; line-height: 1.25; overflow-wrap: anywhere; }
 .ch-read-person small { display: flex; align-items: center; gap: 4px; margin-top: 1px; color: var(--muted); font-size: 12px; }
@@ -93,7 +94,7 @@
 .ch-seen-row.static { color: var(--muted); font-size: 13px; }
 .ch-context-menu > .ch-seen-row > .ch-seen-avas { flex: none; display: flex; }
 .ch-seen-avas > * + * { margin-left: -8px; }
-.ch-seen-pop { position: fixed; z-index: 101; width: 270px; max-width: calc(100vw - 16px); max-height: min(380px, calc(100vh - 16px)); overflow-y: auto; padding: 6px 10px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); color: var(--text); box-shadow: 0 12px 35px rgba(0,0,0,.35); }
+.ch-seen-pop { position: fixed; z-index: 101; width: 270px; max-width: calc(100vw - 16px); max-height: min(380px, calc(100vh - 16px)); overflow-y: auto; overscroll-behavior: contain; padding: 6px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); color: var(--text); box-shadow: 0 12px 35px rgba(0,0,0,.35); }
 .ch-context-reactions { display: flex; justify-content: space-between; gap: 2px; padding: 4px 2px 8px; margin-bottom: 3px; border-bottom: 1px solid var(--border); }
 .ch-context-reactions button { border: 0; padding: 4px; background: transparent; font-size: 18px; cursor: pointer; }
 .ch-forward-pick { display: flex; gap: 6px; padding: 6px; }

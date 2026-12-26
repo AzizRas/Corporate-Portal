@@ -15,6 +15,7 @@
   import { sysText } from './sys';
   import { confirmBox, alertBox } from '../lib/dialog.svelte';
   import { fitMenu } from '../lib/fit';
+  import { menuLock } from '../lib/menu-lock';
   import { hscroll } from '../lib/hscroll';
   import { flip } from 'svelte/animate';
   import { bump } from '../lib/motion';
@@ -544,7 +545,7 @@
 </aside>
 {#if archMenu}
   <div class="cl-menu-back" role="presentation" onclick={() => (archMenu = null)} oncontextmenu={(e) => { e.preventDefault(); archMenu = null; }}></div>
-  <div class="cl-menu" role="menu" style:left="{archMenu.x}px" style:top="{archMenu.y}px" use:fitMenu>
+  <div class="cl-menu" role="menu" style:left="{archMenu.x}px" style:top="{archMenu.y}px" use:fitMenu use:menuLock>
     {#if archMode === 'collapsed'}<button type="button" role="menuitem" onclick={() => setArchMode('full')}><Icon name="chev" inline />{wt('ch_arch_expand')}</button>
     {:else if archMode === 'full'}<button type="button" role="menuitem" onclick={() => setArchMode('collapsed')}><Icon name="arrow-down" inline />{wt('ch_arch_collapse')}</button>{/if}
     {#if archMode === 'menu'}<button type="button" role="menuitem" onclick={() => setArchMode('full')}><Icon name="back" inline />{wt('ch_arch_to_list')}</button>
@@ -557,7 +558,7 @@
   {@const c = sMenu.c}
   {@const m = sMenu}
   <div class="cl-menu-back" role="presentation" onclick={() => (sMenu = null)} oncontextmenu={(e) => { e.preventDefault(); sMenu = null; }}></div>
-  <div class="cl-menu" role="menu" style:left="{sMenu.x}px" style:top="{sMenu.y}px" use:fitMenu>
+  <div class="cl-menu" role="menu" style:left="{sMenu.x}px" style:top="{sMenu.y}px" use:fitMenu use:menuLock>
     <button type="button" role="menuitem" onclick={() => sNewWindow(c)}><Icon name="link" inline />{wt('ch_open_new_window')}</button>
     <div class="cl-sep"></div>
     <button type="button" role="menuitem" onclick={() => sGo(c)}><Icon name="chat" inline />{openLabel(c)}</button>
@@ -571,7 +572,7 @@
 {#if menu}
   {@const c = menu.c}
   <div class="cl-menu-back" role="presentation" onclick={() => (menu = null)} oncontextmenu={(e) => { e.preventDefault(); menu = null; }}></div>
-  <div class="cl-menu" role="menu" style:left="{menu.x}px" style:top="{menu.y}px" use:fitMenu>
+  <div class="cl-menu" role="menu" style:left="{menu.x}px" style:top="{menu.y}px" use:fitMenu use:menuLock>
     <button type="button" role="menuitem" onclick={() => pinChat(c, c.pinned_pos == null)}><Icon name="pin" inline />{c.pinned_pos == null ? wt('ch_pin_chat') : wt('ch_unpin_chat')}</button>
     {#if c.kind !== 'saved'}<button type="button" role="menuitem" onclick={() => muteChat(c, !c.muted)}><Icon name={c.muted ? 'bell' : 'mute'} inline />{c.muted ? wt('ch_unmute') : wt('ch_mute')}</button>{/if}
     {#if unread(c.id) || marked(c.id)}<button type="button" role="menuitem" onclick={() => markRead(c)}><Icon name="check" inline />{wt('ch_mark_read')}</button>

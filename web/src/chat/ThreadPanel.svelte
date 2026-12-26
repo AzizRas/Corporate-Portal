@@ -11,6 +11,7 @@
   import ReplyBar from './ReplyBar.svelte';
   import EmojiPanel from './EmojiPanel.svelte';
   import { fitMenu } from '../lib/fit';
+  import { menuLock } from '../lib/menu-lock';
   import VoicePlayer from './VoicePlayer.svelte';
   import type { VoiceItem } from './voice.svelte';
   import { canRecord, startRecording, uploadWithProgress, type Recording } from './recorder';
@@ -182,7 +183,7 @@
 {#if menu}
   {@const m = menu.m}
   <div class="tp-back" role="presentation" onclick={() => (menu = null)} oncontextmenu={(e) => { e.preventDefault(); menu = null; }}></div>
-  <div class="tp-menu" role="menu" style:left="{menu.x}px" style:top="{menu.y}px" use:fitMenu>
+  <div class="tp-menu" role="menu" style:left="{menu.x}px" style:top="{menu.y}px" use:fitMenu use:menuLock>
     <button type="button" role="menuitem" onclick={() => reply(m)}>↩ <span>{wt('ch_reply_short')}</span></button>
     <button type="button" role="menuitem" onclick={() => copy(m)}>▢ <span>{wt('ch_copy_text')}</span></button>
     {#if mine(m) || canMod}<button type="button" role="menuitem" class="danger" onclick={() => { menu = null; void del(m); }}>▤ <span>{wt('ch_delete')}</span></button>{/if}
