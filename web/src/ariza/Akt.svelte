@@ -86,8 +86,9 @@
 {:else if !rows}<Skeleton card rows={8} />
 {:else if own}
   <section class="card stack" class:az-beside={!!open} use:enter>
-    <div class="az-bar">{@render search()}<span><b>{requests(new Set(base.map((r) => r.request)).size)}</b> · {lost(base.length)}{#if rows.some((r) => r.aktNew)}&nbsp;<span class="az-pill new">{t('отменено', 'bekor qilindi')}: {rows.filter((r) => r.aktNew).length}</span>{/if}</span><a class="btn grad az-end" href={'/api/ariza/akt.xlsx?' + new URLSearchParams({ view: 'akt', q: q.trim() })} download>{t('Экспорт в Excel', 'Excel ga eksport')}</a></div>
+    <div class="az-bar"><span><b>{requests(new Set(base.map((r) => r.request)).size)}</b> · {lost(base.length)}{#if rows.some((r) => r.aktNew)}&nbsp;<span class="az-pill new">{t('отменено', 'bekor qilindi')}: {rows.filter((r) => r.aktNew).length}</span>{/if}</span><a class="btn grad az-end" href={'/api/ariza/akt.xlsx?' + new URLSearchParams({ view: 'akt', q: q.trim() })} download>{t('Экспорт в Excel', 'Excel ga eksport')}</a></div>
     {@render chips(MINE, base)}
+    <div class="az-bar">{@render search()}</div>
     {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
     <div class="scroll-x"><table class="table az-parts"><thead><tr><th>{t('Заявка', 'Ariza')}</th><th>{t('Бренд', 'Brend')}</th><th>{t('Техника', 'Texnika')}</th><th>{t('Модель', 'Model')}</th><th>{t('Запчасть', 'Zapchast')}</th><th class="n">{t('Кол-во', 'Soni')}</th><th>{t('Фото', 'Rasm')}</th><th>{t('Статус и причина', 'Holat va sabab')}</th><th>{t('Статус АКТа', 'Status')}</th></tr></thead>
       <tbody>{#each groups as g (g[0].request)}{#each g as r, i (r.id)}<tr class:az-fresh={r.aktNew} class:az-rep={i > 0} class:az-more={i < g.length - 1}>
@@ -100,7 +101,6 @@
 {:else}
   <section class="card stack" use:enter>
     <div class="az-bar">
-      {@render search()}
       <label class="row">{t('С', 'Dan')}&nbsp;<input class="az-date" type="date" bind:value={from} max={to || undefined} onchange={load} /></label><label class="row">{t('По', 'Gacha')}&nbsp;<input class="az-date" type="date" bind:value={to} min={from || undefined} onchange={load} /></label>
       <select bind:value={region} aria-label={t('Регион', 'Hudud')}><option value="">{t('Все регионы', 'Barcha hududlar')}</option>{#each names('region_id', regionName) as [id, n] (id)}<option value={id}>{n}</option>{/each}</select>
       <select bind:value={brand} aria-label={t('Бренд', 'Brend')}><option value="">{t('Все бренды', 'Barcha brendlar')}</option>{#each names('brand_id', (r) => r.brand) as [id, n] (id)}<option value={id}>{n}</option>{/each}</select>
@@ -109,6 +109,7 @@
       <a class="btn grad" href={excel} download>{t('Экспорт в Excel', 'Excel ga eksport')}</a>
     </div>
     {@render chips(MARKS, base)}
+    <div class="az-bar">{@render search()}</div>
     <p>{#if view === 'rest'}<b>{many(list.length, 'строка', 'строки', 'строк', 'ta qator')}</b>{:else}<b>{requests(new Set(list.map((r) => r.request)).size)}</b> · {lost(list.length)} · {units} {t('шт.', 'dona')}{/if}{#if rows.length >= 5000}&nbsp;· <span class="az-late">{t('показывается не более 5000', '5000 tadan ko‘pi ko‘rsatilmaydi')}</span>{/if}</p>
     {#if admin && chosen.length}<div class="az-bar az-bulk" role="toolbar" aria-label={t('Действия с выбранными', 'Tanlanganlar bilan amallar')}><b>{t(`Выбрано: ${chosen.length}`, `${chosen.length} ta belgilandi:`)}</b>
       {#each AKT_SET as s (s)}<button class="btn sm" disabled={busy} onclick={() => set(s)}>{aktStatus(s)}</button>{/each}<button class="btn sm" disabled={busy} onclick={() => set('')}>{t('Снять отметку', 'Belgini olib tashlash')}</button></div>{/if}
