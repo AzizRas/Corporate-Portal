@@ -148,7 +148,9 @@ test('Сообщения: ответы, упоминания только уча
   const withReply = list.find((m: any) => m.id === r.json().id);
   assert.equal(withReply.reply_author, 'Азиз Р.');
   assert.deepEqual([...withReply.mentions].sort(), [i3, i4].sort(), 'упомянуть можно только участников группы');
-  assert.ok((await get(op1, '/api/notify')).json().items.some((n: any) => n.kind === 'reply'));
+  const bell = (await get(op1, '/api/notify')).json();
+  assert.ok(bell.pings.some((n: any) => n.kind === 'reply'), 'ответ всплывает подсказкой');
+  assert.ok(!bell.items.some((n: any) => n.kind === 'reply'), 'в колокольчике переписки нет');
   // закрепление: участник нет, админ группы да
   assert.equal((await send(op3, 'POST', `/api/chat/message/${m1.id}/pin`)).statusCode, 403);
   assert.equal((await send(op2, 'POST', `/api/chat/message/${m1.id}/pin`)).json().pinned, true);
@@ -289,9 +291,9 @@ test('Настройки уведомлений: объявления и упо�
   assert.equal((await chans(op2)).find((c) => c.id === 'general').muted, false);
   // отключили упоминания — уведомления об @ не создаются
   await send(op2, 'PUT', '/api/me/notify-prefs', { mentions: false });
-  const c = (await get(op2, '/api/notify')).json().items.length;
+  const last = async () => (await get(op2, '/api/notify')).json().pings[0]?.id, c = await last();
   await send(dil, 'POST', '/api/chat/general', { body: '@Мадина ещё раз', mentions: [i2] });
-  assert.equal((await get(op2, '/api/notify')).json().items.length, c);
+  assert.equal(await last(), c);
 });
 
 test('Кнопка «@»: упоминание и ответ мне считаются в списке и приходят списком при открытии чата, в личных ответ не считается', async () => {

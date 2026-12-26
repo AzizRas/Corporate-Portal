@@ -100,3 +100,14 @@ export async function chatAccess(u: ChatUser, ch: string): Promise<Channel | nul
   }
   return (await channelsFor(u)).find((c) => c.id === ch) ?? null;
 }
+
+/** «Ответы»: комментарии к постам каналов, где ответили мне или отметили меня. $1 — я, $2 — мои каналы. */
+export const repliesWhere = `m.thread_id IS NOT NULL AND m.user_id IS DISTINCT FROM $1 AND m.channel = ANY($2::text[])
+      AND ($1 = ANY(m.mentions) OR EXISTS (SELECT 1 FROM chat_messages t WHERE t.id=m.reply_to AND t.user_id=$1))
+      AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$1)`;
+/** Непрочитанные «Ответы»: ни лента «Ответов», ни само обсуждение после них не открывались. */
+export async function repliesUnread(uid: number, channels: string[]): Promise<number> {
+  if (!channels.length) return 0;
+  return (await q(`SELECT count(*)::int AS n FROM chat_messages m WHERE ${repliesWhere} AND m.id > (SELECT chat_replies_read FROM users WHERE id=$1)
+      AND NOT EXISTS (SELECT 1 FROM chat_message_reads r WHERE r.message_id=m.id AND r.user_id=$1)`, [uid, channels])).rows[0].n;
+}

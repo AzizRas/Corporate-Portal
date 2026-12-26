@@ -24,9 +24,10 @@ async function tick() {
   if (!app.user) return;
   try {
     const r = await api.get('/api/notify');
-    const fresh = r.items.filter((i: any) => !i.read && i.id > seen);
+    // ответы и «@» из чата в колокольчик не попадают, но всплывают подсказкой, как прежде
+    const all = [...r.items, ...(r.pings ?? [])].sort((a: any, b: any) => b.id - a.id), fresh = all.filter((i: any) => !i.read && i.id > seen);
     const firstRun = seen === 0 && !started;
-    if (r.items.length) seen = Math.max(seen, ...r.items.map((i: any) => i.id));
+    if (all.length) seen = Math.max(seen, ...all.map((i: any) => i.id));
     const prevChat = notif.chat_total;
     notif.chat = r.chat; notif.chat_total = r.chat_total; notif.inbox_todo = r.inbox_todo ?? 0; notif.items = r.items; notif.unread = r.unread; notif.prefs = r.prefs;
     if (!firstRun && !quietNow()) {
@@ -69,6 +70,7 @@ export function startNotify() {
       notif.chat[ev.channel!] = { ...c, n: c.n + 1, mentions: c.mentions + (mention ? 1 : 0), marked: false };
       tickSoon(1500);
     } else if (ev.type === 'read' && ev.userId === meId() && !ev.thread_id) tickSoon(100);
+    else if (ev.type === 'replies') tickSoon(100);
     else if (ev.type === 'del_msg' || ev.type === 'cleared' || ev.type === 'list') tickSoon(1500);
   });
   // страховка на случай, если поток недоступен (прокси режет SSE): редкий опрос, пока соединения нет

@@ -9,8 +9,9 @@
   import Icon from './Icon.svelte';
 
   let open = $state(false), btn: HTMLButtonElement | undefined = $state(), pos = $state('');
-  const total = $derived(notif.unread + notif.chat_total);
-  const kindIcon = (k: string) => ({ news: 'news', mention: 'chat', reply: 'chat', dayoff: 'schedule', training: 'training', test: 'tests', task: 'tests' } as Record<string, string>)[k] ?? 'bell';
+  // только важное: переписка (и ответы, и «@») считается у «Чатов»
+  const total = $derived(notif.unread);
+  const kindIcon = (k: string) => ({ news: 'news', chat: 'chat', dayoff: 'schedule', training: 'training', test: 'tests', task: 'tests' } as Record<string, string>)[k] ?? 'bell';
   let permState = $state(typeof Notification !== 'undefined' ? Notification.permission : 'denied');
   async function enable() { await enableBrowserNotifications(); permState = Notification.permission; }
 
@@ -55,9 +56,6 @@
         <button class="np-x" aria-label={wt('nt_close')} onclick={() => (open = false)}><Icon name="close" /></button>
       </div>
       <div class="np-body">
-        {#if notif.chat_total}
-          <a class="n-item chat" href="#/chat" onclick={() => (open = false)}><span class="ic"><Icon inline name="chat" /></span><div><b>{st('nt_new_msgs')}</b><div class="muted xs">+{notif.chat_total}</div></div></a>
-        {/if}
         {#each groups as g (g.label)}
           {#if g.list.length}
             <div class="np-group">{g.label}</div>
@@ -72,7 +70,7 @@
             {/each}
           {/if}
         {/each}
-        {#if !notif.items.length && !notif.chat_total}<p class="muted small u-3c84007">{st('nt_none')}</p>{/if}
+        {#if !notif.items.length}<p class="muted small u-3c84007">{st('nt_none')}</p>{/if}
       </div>
       {#if 'Notification' in window}
         <div class="np-foot">

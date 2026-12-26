@@ -5,7 +5,7 @@ import { requireAuth, type AuthUser } from '../auth.js';
 import { bdaySql } from '../notify.js';
 import { tzDate } from '../settings.js';
 import { isBirthday } from '../employee.js';
-import { isMuted, channelsFor } from '../chat-core.js';
+import { isMuted, channelsFor, repliesUnread } from '../chat-core.js';
 import { SYSTEM_USER_SQL, externalRootOf, orgNodes, subtreeIds } from '../org-core.js';
 
 export { channelsFor } from '../chat-core.js';
@@ -106,8 +106,14 @@ export async function socialRoutes(app: FastifyInstance) {
     // «помечен как непрочитанный» — точка в списке без числа, пока чат не откроют
     const marked = (await q('SELECT channel FROM chat_reads WHERE user_id=$1 AND marked AND channel = ANY($2::text[])', [u.id, chans.map((c) => c.id)])).rows;
     for (const r of marked) if (!chat[r.channel]) chat[r.channel] = { n: 0, mentions: 0, marked: true };
-    const items = (await q(`SELECT id,kind,title,body,link,read,created_at FROM notifications WHERE user_id=$1 ORDER BY id DESC LIMIT 40`, [u.id])).rows;
-    return { chat, chat_total: Object.values(chat).reduce((a, c) => a + (c.muted ? c.mentions : c.n), 0), items, unread: items.filter((i) => !i.read).length, prefs };
+    // переписка — у «Чатов», а не в колокольчике: ответы и «@» в комментариях каналов добавляются к числу чата, если «Ответы» не заглушены
+    const quietReplies = (await q('SELECT chat_replies_muted FROM users WHERE id=$1', [u.id])).rows[0]?.chat_replies_muted;
+    const replies = quietReplies ? 0 : await repliesUnread(u.id, chans.filter((c) => c.kind === 'channel').map((c) => c.id));
+    const cols = 'id,kind,title,body,link,read,created_at';
+    const items = (await q(`SELECT ${cols} FROM notifications WHERE user_id=$1 AND kind NOT IN ('mention','reply') ORDER BY id DESC LIMIT 40`, [u.id])).rows;
+    // только для всплывающей подсказки: в списке колокольчика их нет
+    const pings = (await q(`SELECT ${cols} FROM notifications WHERE user_id=$1 AND kind IN ('mention','reply') AND NOT read ORDER BY id DESC LIMIT 5`, [u.id])).rows;
+    return { chat, chat_total: Object.values(chat).reduce((a, c) => a + (c.muted ? c.mentions : c.n), 0) + replies, pings, items, unread: items.filter((i) => !i.read).length, prefs };
   });
   app.post('/api/notify/read', auth, async (req) => {
     const b = (req.body ?? {}) as { ids?: number[]; all?: boolean };
