@@ -293,3 +293,29 @@ test('Настройки уведомлений: объявления и упо�
   await send(dil, 'POST', '/api/chat/general', { body: '@Мадина ещё раз', mentions: [i2] });
   assert.equal((await get(op2, '/api/notify')).json().items.length, c);
 });
+
+test('Кнопка «@»: упоминание и ответ мне считаются в списке и приходят списком при открытии чата, в личных ответ не считается', async () => {
+  const op2 = await login('op2'), dil = await login('dilnoza');
+  const i2 = await uid('op2'), iDil = await uid('dilnoza');
+  const id = (r: any) => Number(r.json().message?.id ?? r.json().id);
+  const ch = '/api/chat/general';
+  const my = id(await send(op2, 'POST', ch, { body: 'мой вопрос' }));
+  assert.ok(my);
+  await get(op2, ch);
+  await get(op2, '/api/notify');
+  const at = id(await send(dil, 'POST', ch, { body: '@Мадина смотри', mentions: [i2] }));
+  await send(dil, 'POST', ch, { body: 'обычное' });
+  const re = id(await send(dil, 'POST', ch, { body: 'ответ', reply_to: my }));
+  const n = (await get(op2, '/api/notify')).json().chat.general;
+  assert.deepEqual([n.n, n.mentions], [3, 2]);
+  const open = (await get(op2, ch)).json();
+  assert.deepEqual(open.mention_ids, [at, re]);
+  assert.equal(open.messages.find((m: any) => m.id === re).reply_user_id, i2);
+  assert.deepEqual((await get(op2, ch)).json().mention_ids, [], 'после открытия прочитаны');
+  // в личной переписке ответ — обычное сообщение
+  const dm = `/api/chat/${(await send(op2, 'POST', '/api/chat/dm', { user_id: iDil })).json().channel}`;
+  const q1 = id(await send(op2, 'POST', dm, { body: 'привет' }));
+  await get(op2, dm);
+  await send(dil, 'POST', dm, { body: 'и тебе', reply_to: q1 });
+  assert.deepEqual((await get(op2, dm)).json().mention_ids, []);
+});

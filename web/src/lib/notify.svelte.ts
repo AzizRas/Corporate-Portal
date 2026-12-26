@@ -65,7 +65,7 @@ export function startNotify() {
     if (ev.type === 'new_msg' && ev.message && !ev.thread_id && ev.message.user_id !== meId() && !ev.message.system && !open) {
       // сразу +1 в списке, точное число — запросом следом
       const c = notif.chat[ev.channel!] ?? { n: 0, mentions: 0 };
-      const mention = Array.isArray(ev.message.mentions) && ev.message.mentions.includes(meId());
+      const mention = (Array.isArray(ev.message.mentions) && ev.message.mentions.includes(meId())) || (ev.message.reply_user_id === meId() && !ev.channel!.startsWith('dm:'));
       notif.chat[ev.channel!] = { ...c, n: c.n + 1, mentions: c.mentions + (mention ? 1 : 0), marked: false };
       tickSoon(1500);
     } else if (ev.type === 'read' && ev.userId === meId() && !ev.thread_id) tickSoon(100);
