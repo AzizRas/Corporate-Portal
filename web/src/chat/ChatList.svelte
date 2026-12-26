@@ -10,6 +10,7 @@
   import Avatar from '../components/Avatar.svelte';
   import Icon from '../components/Icon.svelte';
   import { DELETED_NAME, firstName, personName } from '../lib/deleted';
+  import { typingLabel } from './typing';
   import { plainText } from './rich';
   import ChatAva from './ChatAva.svelte';
   import { sysText } from './sys';
@@ -340,11 +341,9 @@
   const mUrl = (b: string) => (b?.match(/(https?:\/\/|www\.)[^\s<>"']+/i)?.[0] ?? '');
   const mHost = (u: string) => { try { return new URL(u.startsWith('www.') ? `https://${u}` : u).hostname.replace(/^www\./, ''); } catch { return u; } };
   const openHit = (m: any) => { remember(m.chat.id); closeSearch(); go(`/chat/${encodeURIComponent(m.chat.id)}?message=${m.id}`); };
-  // как в Telegram: в личке — «печатает», в группе — «Имя печатает», если несколько — «N человека печатают»
+  // как в Telegram: в личке — «печатает», в группе — кто именно
   function typingText(c: any) {
-    const t = typing[c.id] ?? [];
-    if (c.kind === 'dm' || !t.length) return wt('ch_typing');
-    return t.length > 1 ? wt('ch_typing_many', { n: t.length }) : wt('ch_typing_one', { n: t[0].split(' ')[0] });
+    return typingLabel(typing[c.id] ?? [], c.kind === 'dm');
   }
 </script>
 

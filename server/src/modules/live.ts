@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { hasRole, isLead, requireAuth } from '../auth.js';
 import { channelsFor, chatAccess } from '../chat-core.js';
 import { hireBus, liveBus } from '../live.js';
-import { chatBus } from './chat.js';
+import { chatBus, eventFor } from './chat.js';
 import type { ArizaEvent } from '../arizalar/notices.js';
 
 export async function liveRoutes(app: FastifyInstance) {
@@ -30,7 +30,7 @@ export async function liveRoutes(app: FastifyInstance) {
     const onChat = async (ev: { channel?: string; type?: string; userId?: number }) => {
       if (!ev?.channel || !(await may(ev.channel))) return;
       if (ev.type === 'typing' && ev.userId === u.id) return;
-      send({ ...ev, scope: 'chat' });
+      send({ ...eventFor(ev, u.id), scope: 'chat' });
     };
     const onChange = async (ch: string, cause?: string) => { if (cause !== 'msg' && await may(ch)) send({ scope: 'chat', type: 'list', channel: ch }); };
     const onReplies = (ev: { userId: number }) => { if (ev.userId === u.id) send({ scope: 'chat', type: 'replies' }); };

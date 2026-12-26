@@ -41,11 +41,12 @@ const MSG_SELECT = `SELECT m.id,m.channel,m.body,m.created_at,m.edited_at,m.user
        CASE WHEN f.id IS NULL THEN NULL ELSE json_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size,'voice',f.voice,'duration_ms',f.duration_ms,'waveform',f.waveform,'as_doc',f.as_doc) END AS file,
        (SELECT json_agg(json_build_object('id',af.id,'name',af.name,'mime',af.mime,'size',af.size,'voice',af.voice,'duration_ms',af.duration_ms,'waveform',af.waveform,'as_doc',af.as_doc) ORDER BY af.id) FROM chat_files af WHERE af.message_id=m.id HAVING count(*) > 1) AS files,
        COALESCE((
-         SELECT json_agg(json_build_object('emoji', r.emoji, 'count', r.cnt, 'users', r.users, 'names', r.names))
+         SELECT json_agg(json_build_object('emoji', r.emoji, 'count', r.cnt, 'users', r.users, 'names', r.names, 'people', r.people))
          FROM (
            SELECT cr.emoji, count(*)::int AS cnt,
                   array_agg(cr.user_id) AS users,
-                  array_agg(ru.name ORDER BY cr.created_at) AS names
+                  array_agg(ru.name ORDER BY cr.created_at) AS names,
+                  to_json((array_agg(json_build_object('id',ru.id,'name',ru.name,'avatar_v',ru.avatar_v) ORDER BY cr.created_at))[1:3]) AS people
            FROM chat_reactions cr JOIN users ru ON ru.id=cr.user_id
            WHERE cr.message_id = m.id
            GROUP BY cr.emoji
@@ -71,11 +72,17 @@ function pollFor(p: any, viewerId: number) {
     by: p.anonymous ? null : (p.options as string[]).map((_, i) => votes.filter((v) => v.o === i).map((v) => v.u))
   };
 }
+/** Реакции глазами читателя. В канале, как в Telegram, видно только число: кто отреагировал, подписчикам не отдаём. */
+const reactionsFor = (ch: string, list: any[] | null, viewerId: number) => (list ?? []).map(({ users, names, people, ...r }: any) =>
+  ({ ...r, ...(ch.startsWith('c:') ? {} : { names, people }), has_mine: users.includes(viewerId) }));
+/** Событие канала перед отправкой слушателю: имена и id отреагировавших заменяются на «моя / не моя» */
+export const eventFor = (ev: any, viewerId: number) => (ev?.message?.reactions?.length && String(ev.channel).startsWith('c:')
+  ? { ...ev, message: { ...ev.message, reactions: reactionsFor(ev.channel, ev.message.reactions, viewerId) } } : ev);
 const shape = (m: any, viewerId: number) => ({
   ...m,
   poll: pollFor(m.poll, viewerId),
   sticker: readSticker(m.sticker),
-  reactions: (m.reactions ?? []).map(({ users, ...reaction }: any) => ({ ...reaction, has_mine: users.includes(viewerId) })),
+  reactions: reactionsFor(m.channel, m.reactions, viewerId),
   reply_body: m.reply_body ? String(m.reply_body).slice(0, 140) : null
 });
 const markRead = async (uid: number, ch: string, id: number) => {
@@ -229,6 +236,18 @@ export async function chatRoutes(app: FastifyInstance) {
       FROM chat_message_reads r JOIN users u ON u.id=r.user_id
       WHERE r.message_id=$1 ORDER BY r.read_at DESC,u.name`, [id])).rows;
     return { readers };
+  });
+  /** Кто какую реакцию поставил — видят все участники переписки; в канале, как в Telegram, список закрыт */
+  app.get('/api/chat/message/:id/reactions', auth, async (req, reply) => {
+    const id = Number((req.params as any).id), u = req.user!;
+    const ch = (await q('SELECT channel FROM chat_messages WHERE id=$1', [id])).rows[0]?.channel;
+    const c = ch ? await chatAccess(u, ch) : null;
+    if (!c) return err(reply, 404, 'not_found');
+    if (c.kind === 'channel') return err(reply, 403, 'forbidden');
+    const people = (await q(`SELECT u.id AS user_id,u.name,u.avatar_v,r.emoji,r.created_at AS at
+      FROM chat_reactions r JOIN users u ON u.id=r.user_id
+      WHERE r.message_id=$1 ORDER BY r.created_at DESC,u.name`, [id])).rows;
+    return { people };
   });
 
   type FileRec = { name: string; mime: string; size: number; path: string; data?: Buffer | null; voice?: boolean; duration_ms?: number | null; waveform?: string | null; as_doc?: boolean };
@@ -609,7 +628,7 @@ export async function chatRoutes(app: FastifyInstance) {
     reply.raw.write(': ping\n\n');
 
     const listener = (event: any) => {
-      reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
+      reply.raw.write(`data: ${JSON.stringify(eventFor(event, req.user!.id))}\n\n`);
     };
     chatBus.on(`chat:${ch}`, listener);
     req.raw.on('close', () => {

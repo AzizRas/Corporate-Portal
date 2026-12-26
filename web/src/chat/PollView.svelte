@@ -1,8 +1,9 @@
 <script lang="ts">
   // Опрос в пузыре (как в Telegram): до голоса — варианты, после — проценты и отметка своего; викторина подсвечивает верный ответ.
+  import type { Snippet } from 'svelte';
   import { wt } from '../lib/w18n';
-  let { poll, canClose, names, onvote, onclose }: {
-    poll: any; canClose: boolean; names: (id: number) => string; onvote: (options: number[]) => void; onclose: () => void;
+  let { poll, canClose, names, onvote, onclose, children }: {
+    poll: any; canClose: boolean; names: (id: number) => string; onvote: (options: number[]) => void; onclose: () => void; children?: Snippet;
   } = $props();
   let picked: number[] = $state([]);
   const voted = $derived(poll.mine.length > 0);
@@ -41,6 +42,7 @@
     {#if !show && poll.multiple}<button type="button" class="pv-link" disabled={!picked.length} onclick={() => onvote(picked)}>{wt('ch_poll_vote')}</button>{/if}
     {#if voted && !poll.closed && !poll.quiz}<button type="button" class="pv-link" onclick={() => { picked = []; onvote([]); }}>{wt('ch_poll_retract')}</button>{/if}
     {#if canClose && !poll.closed}<button type="button" class="pv-link" onclick={onclose}>{wt('ch_poll_close')}</button>{/if}
+    {@render children?.()}
   </div>
 </div>
 
