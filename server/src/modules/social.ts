@@ -32,13 +32,15 @@ export async function socialRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // фото профиля: клиент присылает уже уменьшенный квадрат (data URL)
+  // фото профиля: клиент присылает уже уменьшенный квадрат (data URL) и full — он же до 1280 px, для просмотра во весь экран
   app.post('/api/me/avatar', auth, async (req, reply) => {
-    const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String((req.body as any)?.data ?? ''));
-    if (!m) return reply.code(400).send({ error: 'invalid' });
-    const buf = Buffer.from(m[2], 'base64');
-    if (buf.length > 400_000) return reply.code(413).send({ error: 'too_big' });
-    await q(`INSERT INTO user_avatars(user_id,mime,data) VALUES($1,$2,$3) ON CONFLICT (user_id) DO UPDATE SET mime=$2,data=$3,updated_at=now()`, [req.user!.id, m[1], buf]);
+    const b = (req.body ?? {}) as { data?: unknown; full?: unknown };
+    const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(b.data ?? ''));
+    const big = b.full == null ? null : /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(b.full));
+    if (!m || (b.full != null && !big)) return reply.code(400).send({ error: 'invalid' });
+    const buf = Buffer.from(m[2], 'base64'), full = big ? Buffer.from(big[1], 'base64') : null;
+    if (buf.length > 400_000 || (full && full.length > 700_000)) return reply.code(413).send({ error: 'too_big' });
+    await q(`INSERT INTO user_avatars(user_id,mime,data,"full") VALUES($1,$2,$3,$4) ON CONFLICT (user_id) DO UPDATE SET mime=$2,data=$3,"full"=$4,updated_at=now()`, [req.user!.id, m[1], buf, full]);
     const v = (await q('UPDATE users SET avatar_v=avatar_v+1 WHERE id=$1 RETURNING avatar_v', [req.user!.id])).rows[0].avatar_v;
     return { avatar_v: v };
   });
@@ -48,7 +50,9 @@ export async function socialRoutes(app: FastifyInstance) {
     return { avatar_v: 0 };
   });
   app.get('/api/avatar/:id', auth, async (req, reply) => {
-    const r = (await q('SELECT mime,data FROM user_avatars WHERE user_id=$1', [Number((req.params as any).id)])).rows[0];
+    // ?full=1 — крупное фото; у загруженных раньше его нет, отдаём обычное
+    const sql = (req.query as any).full ? `SELECT CASE WHEN "full" IS NULL THEN mime ELSE 'image/jpeg' END AS mime,COALESCE("full",data) AS data` : 'SELECT mime,data';
+    const r = (await q(`${sql} FROM user_avatars WHERE user_id=$1`, [Number((req.params as any).id)])).rows[0];
     if (!r) return reply.code(404).send({ error: 'not_found' });
     reply.header('content-type', r.mime).header('cache-control', 'private, max-age=86400');
     return reply.send(r.data);

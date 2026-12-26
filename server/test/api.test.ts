@@ -526,6 +526,13 @@ test('Профиль: фото, статус и день рождения; фо�
   assert.equal((await send(op1, 'PATCH', '/api/me/profile', { birthday: 'вчера' })).statusCode, 400);
   const people = (await get(op2, '/api/people')).json().people;
   assert.ok(people.find((p: any) => p.id === me).avatar_v >= 1 && people.find((p: any) => p.id === me).status === 'На линии');
+  // крупная версия: без неё отдаётся обычная, с ней — своя; маленькая не меняется
+  assert.deepEqual((await get(op2, `/api/avatar/${me}?full=1`)).rawPayload, img.rawPayload);
+  assert.equal((await send(op1, 'POST', '/api/me/avatar', { data: png, full: 'не картинка' })).statusCode, 400);
+  assert.equal((await send(op1, 'POST', '/api/me/avatar', { data: png, full: `data:image/jpeg;base64,${Buffer.from('крупное').toString('base64')}` })).statusCode, 200);
+  const full = await get(op2, `/api/avatar/${me}?full=1`);
+  assert.equal(full.headers['content-type'], 'image/jpeg'); assert.equal(full.rawPayload.toString(), 'крупное');
+  assert.deepEqual((await get(op2, `/api/avatar/${me}`)).rawPayload, img.rawPayload);
   assert.equal((await send(op1, 'DELETE', '/api/me/avatar')).json().avatar_v, 0);
 });
 

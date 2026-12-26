@@ -153,6 +153,10 @@ test('Сообщения: ответы, упоминания только уча
   assert.equal((await send(op3, 'POST', `/api/chat/message/${m1.id}/pin`)).statusCode, 403);
   assert.equal((await send(op2, 'POST', `/api/chat/message/${m1.id}/pin`)).json().pinned, true);
   assert.equal((await get(op4, `/api/chat/${G}/pins`)).json().messages.length, 1);
+  const pinSys = () => pool.query(`SELECT system FROM chat_messages WHERE channel=$1 AND system->>'type'='pinned'`, [G]).then((x) => x.rows.map((y) => y.system));
+  assert.deepEqual((await pinSys()).map((s: any) => s.msg), [m1.id], 'в ленте — кто закрепил, со ссылкой на сообщение');
+  await send(op2, 'POST', `/api/chat/message/${m1.id}/pin`, { pinned: true, scope: 'all' });
+  assert.equal((await pinSys()).length, 1, 'уже закреплено — второй записи нет');
   assert.equal((await get(op4, `/api/chat/${G}`)).json().messages.find((m: any) => m.id === m1.id).pinned, true);
   assert.equal((await send(op2, 'POST', `/api/chat/message/${m1.id}/pin`)).json().pinned, false, 'повторно — открепить');
   // поиск по истории: только внутри доступного чата

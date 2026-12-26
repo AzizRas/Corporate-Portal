@@ -42,6 +42,8 @@
   import { bump, reacts } from '../lib/motion';
   import { replay } from '../lib/motion-ui';
   import { grown } from './follow';
+  import { typingLabel } from './typing';
+  import Reactors from './Reactors.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import { live, startLive, useLive, type LiveEvent } from '../lib/live.svelte';
   import Scheduled from './Scheduled.svelte';
@@ -424,7 +426,7 @@
       shownCh = channel;
     });
     last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; panel = 'none'; sq = ''; results = []; msgs = []; readers = []; msgsReady = false;
-    showInfo = false; infoUser = null; typers = {}; unreadFrom = 0; newBelow = 0; atBottom = true; hasMore = false; sel = []; selMode = false; pinIdx = 0; delAsk = null; fwdIds = null; untrack(() => { clearPending(); cancelVoice(); }); mediaTab = null;
+    showInfo = false; infoUser = null; rxFor = null; typers = untrack(() => ({ ...(channel ? listTypers[channel] : {}) })); unreadFrom = 0; newBelow = 0; atBottom = true; hasMore = false; sel = []; selMode = false; pinIdx = 0; delAsk = null; fwdIds = null; untrack(() => { clearPending(); cancelVoice(); }); mediaTab = null;
     pinsOpen = false; pinAsk = null; emojiOpen = false; pins = []; threadFor = null; scheduled = []; sendMenu = null; clipMenu = false;
     void loadScheduled();
     text = channel ? untrack(() => drafts[channel!] ?? '') : '';
@@ -462,8 +464,7 @@
     });
   });
   const typingNow = $derived(Object.entries(typers).filter(([, v]) => Date.now() - v.at < 6000).map(([, v]) => v.name));
-  const typingText = $derived(!typingNow.length ? '' : cur?.kind === 'dm' ? wt('ch_typing')
-    : typingNow.length === 1 ? wt('ch_typing_one', { n: typingNow[0].split(/\s+/)[0] }) : wt('ch_typing_many', { n: typingNow.length }));
+  const typingText = $derived(typingLabel(typingNow, cur?.kind === 'dm'));
   let jumpedFor = '';
   $effect(() => {
     const route = app.route, target = Number(new URLSearchParams(route.split('?')[1] ?? '').get('message'));
@@ -513,6 +514,8 @@
       const target = e.target as HTMLElement | null;
       const row = target?.closest<HTMLElement>('.ch-m[data-id]');
       const message = row ? msgs.find((m) => m.id === Number(row.dataset.id)) : null;
+      const rx = target?.closest<HTMLElement>('.ch-reaction-btn');
+      if (message && rx && !isChan) { e.preventDefault(); rxCancel(); openReactors(rx, message, rx.dataset.rx ?? null); return; }
       if (message) openMessageMenu(e, message);
     };
     const onDocumentClick = (e: MouseEvent) => {
@@ -631,9 +634,11 @@
     const onEsc = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
       if (contextMessageId != null) { contextMessageId = null; stopEsc(e); return; }
+      if (rxFor) { rxFor = null; stopEsc(e); return; }
       if (clipMenu) { clipMenu = false; stopEsc(e); return; }
       if (sendMenu) { sendMenu = null; stopEsc(e); return; }
       if (delAsk) { delAsk = null; stopEsc(e); return; }
+      if (pinAsk) { pinAsk = null; stopEsc(e); return; }
       // окна и меню со своим Esc (сведения, медиа, пересылка, удаление, галерея, меню чата, эмодзи, подтверждения) закрываются сами
       if (document.querySelector('dialog[open], [aria-modal="true"], [role="menu"], .ch-read-pop, .ep, .tr-layer, .cl-archhead, .cl-stabs')) return;
       if (threadFor) { threadFor = null; stopEsc(e); return; }
@@ -901,10 +906,29 @@
   // реакция встаёт сразу, сервер потом присылает точное состояние; при ошибке — откат
   function toggleReaction(list: any[], emoji: string) {
     const me = app.user!.name, r = list.find((x) => x.emoji === emoji);
-    if (!r) return [...list, { emoji, count: 1, names: [me], has_mine: true }];
-    if (r.has_mine) return r.count <= 1 ? list.filter((x) => x !== r) : list.map((x) => (x === r ? { ...x, count: x.count - 1, has_mine: false, names: x.names.filter((n: string) => n !== me) } : x));
-    return list.map((x) => (x === r ? { ...x, count: x.count + 1, has_mine: true, names: [...x.names, me] } : x));
+    const face = { id: meId(), name: me, avatar_v: (app.user as any)?.avatar_v ?? 0 };
+    if (!r) return [...list, { emoji, count: 1, names: [me], people: [face], has_mine: true }];
+    if (r.has_mine) return r.count <= 1 ? list.filter((x) => x !== r) : list.map((x) => (x === r ? { ...x, count: x.count - 1, has_mine: false, names: x.names?.filter((n: string) => n !== me), people: x.people?.filter((p: any) => p.id !== face.id) } : x));
+    return list.map((x) => (x === r ? { ...x, count: x.count + 1, has_mine: true, names: [...(x.names ?? []), me], people: [...(x.people ?? []), face].slice(0, 3) } : x));
   }
+  // кто отреагировал: окно по правой кнопке или долгому нажатию на реакцию и из меню сообщения; в канале — только число
+  let rxFor: { id: number; x: number; y: number; emoji: string | null } | null = $state(null);
+  const rxMsg = $derived(rxFor ? msgs.find((m) => m.id === rxFor!.id && m.reactions?.length) : null);
+  let rxPress: ReturnType<typeof setTimeout> | undefined, rxHeld = false;
+  function openReactors(el: HTMLElement, m: any, emoji: string | null) {
+    if (isChan || m.id < 0) return;
+    const r = el.getBoundingClientRect();
+    closeContext(); readInfoId = null;
+    rxFor = { id: m.id, x: r.left, y: r.bottom + 6, emoji };
+  }
+  const rxCancel = () => clearTimeout(rxPress);
+  function rxDown(e: TouchEvent, m: any, emoji: string) {
+    const el = e.currentTarget as HTMLElement;
+    rxHeld = false; rxCancel();
+    if (!isChan) rxPress = setTimeout(() => { rxHeld = true; navigator.vibrate?.(15); openReactors(el, m, emoji); }, 420);
+  }
+  // палец отпустили после долгого нажатия — это не щелчок: реакцию не ставим и окно не закрываем
+  function rxUp(e: TouchEvent) { rxCancel(); if (rxHeld && e.cancelable) e.preventDefault(); rxHeld = false; }
   // в канале с выключенными реакциями — как в Telegram: ни панели, ни двойного щелчка
   const reactOff = $derived(cur?.kind === 'channel' && cur?.reactions === false);
   async function react(m: any, emoji: string) {
@@ -994,22 +1018,24 @@
     sendMenu = { x: Math.min(e.clientX, window.innerWidth - 250), y: e.clientY };
   }
   let sendPress: ReturnType<typeof setTimeout> | null = null, sendPressed = false;
-  // закрепить: в личке спрашиваем «и у собеседника тоже?», в группе/канале «для всех» могут модераторы, иначе — только для себя
+  // закрепить, как в Telegram: в личке спрашиваем «и у собеседника тоже?», в группе — «уведомить всех?»; без права закреплять — только для себя
   function pin(m: any) {
     contextMessageId = null;
     if (m.pinned) { void unpin(m); return; }
-    pinAsk = { m, all: canPinAll, both: true };
+    pinAsk = { m, all: canPinAll, both: true, tell: true };
   }
+  const canTell = $derived(!!cur && !['dm', 'saved', 'channel'].includes(cur.kind));
   async function doPin() {
     if (!pinAsk) return;
-    const { m, all, both } = pinAsk; pinAsk = null;
+    const { m, all, both, tell } = pinAsk; pinAsk = null;
     const scope = all && both ? 'all' : 'me';
     const i = msgs.findIndex((x) => x.id === m.id);
     if (i >= 0) msgs[i] = { ...msgs[i], pinned: true, pinned_me: scope === 'me' };
-    try { await api.post(`/api/chat/message/${m.id}/pin`, { pinned: true, scope }); } catch (e) { err = sendError(e); }
+    try { await api.post(`/api/chat/message/${m.id}/pin`, { pinned: true, scope, notify: scope === 'all' && canTell && tell }); } catch (e) { err = sendError(e); }
     await loadPins(); pinIdx = 0;
   }
   async function unpin(m: any) {
+    if (!(await confirmBox(wt('ch_unpin_q'), { ok: wt('ch_unpin') }))) return;
     const p = pins.find((x) => x.id === m.id), scope = p?.scope ?? (m.pinned_me ? 'me' : 'all');
     pins = pins.filter((x) => x.id !== m.id);
     const i = msgs.findIndex((x) => x.id === m.id);
@@ -1106,6 +1132,15 @@
   const unread = (id: string) => notif.chat[id]?.n ?? 0;
   const sysText = (s: any) => sysTextOf(s, cur?.kind);
   const sizeL = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
+  const previewOf = (m: any, nodes: RichNode[]) => { const link = m.file ? null : firstUrl(nodes); return link && !internalRoute(link) ? link : null; };
+  /** Где в пузыре стоит время: так под текстом не остаётся пустой строки */
+  function metaPlace(m: any): 'rx' | 'poll' | 'voice' | 'body' | 'over' | 'end' {
+    if (m.reactions?.length) return 'rx';
+    if (m.poll) return 'poll';
+    if (m.body && !m.sticker) return 'body';
+    if (m.file?.voice) return 'voice';
+    return m.file && filesOf(m).every(isImg) && !(isChan && cur?.comments !== false) ? 'over' : 'end';
+  }
   const readN = (m: any) => readers.filter((r) => r.last_id >= m.id).length;
   // окно «Просмотрели» открывается по наведению (и по нажатию на touch); список с временем подгружается с сервера
   let popReaders: any[] = $state([]), popLoading = $state(false), popTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1295,11 +1330,14 @@
         {#if unreadFrom === m.id}<div class="ch-unread">{wt('ch_unread_line')}</div>{/if}
         {#if !prev || dayKey(prev.created_at) !== dayKey(m.created_at)}<div class="ch-day">{dayKey(m.created_at) === todayKey() ? st('c_today') : fmtDate(m.created_at)}</div>{/if}
         {#if m.system}
-          <div class="ch-sys">{sysText(m.system)}</div>
+          {#if m.system.type === 'pinned'}<button type="button" class="ch-sys link" onclick={() => jump(m.system.msg)}>{sysText(m.system)}</button>
+          {:else}<div class="ch-sys">{sysText(m.system)}</div>{/if}
         {:else}
           {@const cont = prev && !prev.system && prev.user_id === m.user_id && dayKey(prev.created_at) === dayKey(m.created_at) && !m.reply_to}
           {@const next = shownMsgs[i + 1]}
           {@const tail = !(next && !next.system && next.user_id === m.user_id && dayKey(next.created_at) === dayKey(m.created_at) && !next.reply_to)}
+          {@const rxs = m.reactions ?? []}
+          {@const metaAt = metaPlace(m)}
           <div class="ch-m" class:me={mine(m) && !isChan && !sf(m)} class:post={isChan} class:sfwd={sf(m)} class:cont={cont && !sf(m)} class:tail={tail || sf(m)} class:hit={hit === m.id} class:ctx-selected={sel.includes(m.id)} class:sending={m.sending} class:fresh={m.fresh} data-id={m.id} role="group" aria-label={wt('ch_message')}>
             {#if selecting}<span class="ch-check" class:on={sel.includes(m.id)} aria-hidden="true">{#if sel.includes(m.id)}<Icon name="check" />{/if}</span>{/if}
             <!-- свои сообщения — без аватара; у собеседника аватар стоит у последнего сообщения серии, как в Telegram -->
@@ -1331,7 +1369,7 @@
                 <img class="ch-sticker-img" src={m.sticker.file_path} alt={m.sticker.emoji || wt('ch_pv_sticker')} />
               {/if}
               {#if m.file?.voice}
-                <VoicePlayer file={m.file} item={voiceItem(m)} queue={voiceQueue} />
+                <VoicePlayer file={m.file} item={voiceItem(m)} queue={voiceQueue}>{#if metaAt === 'voice'}{@render metaRow(m)}{/if}</VoicePlayer>
               {:else if m.file}
                 {@const fs = filesOf(m)}
                 {@const imgs = fs.filter(isImg)}
@@ -1348,48 +1386,28 @@
                 {/each}
               {/if}
               {#if m.poll}
-                <PollView poll={m.poll} canClose={mine(m) || canMod} names={(id) => byId.get(id)?.name ?? ''} onvote={(o) => vote(m, o)} onclose={() => closePoll(m)} />
+                <PollView poll={m.poll} canClose={mine(m) || canMod} names={(id) => byId.get(id)?.name ?? ''} onvote={(o) => vote(m, o)} onclose={() => closePoll(m)}>{#if metaAt === 'poll'}{@render metaRow(m)}{/if}</PollView>
               {:else if m.body && !m.sticker}
                 {@const nodes = rich(m)}
-                <div class="ch-body">{@render richText(nodes)}</div>
-                {#if !m.file}{@const link = firstUrl(nodes)}{#if link && !internalRoute(link)}<LinkPreview url={link} />{/if}{/if}
+                {@const link = previewOf(m, nodes)}
+                <div class="ch-body">{@render richText(nodes)}{#if metaAt === 'body' && !link}{@render metaRow(m)}{/if}</div>
+                {#if link}<LinkPreview url={link} />{#if metaAt === 'body'}{@render metaRow(m)}{/if}{/if}
               {/if}
               
-              <!-- Время, пометка edit и галочки внутри пузыря в стиле Telegram -->
-              <div class="ch-meta">
-                {#if isChan && !m.system && m.id > 0}<span class="ch-views" title={wt('ch_views', { n: m.views ?? 1 })}><Icon name="eye" inline />{shortN(m.views ?? 1)}</span>{/if}
-                {#if m.pinned}<span class="ch-meta-pin" title={m.pinned_me ? wt('ch_pin_mine') : wt('ch_pinned_msg')}><Icon name="pin" /></span>{/if}
-                {#if isChan && cur?.sign_posts}<span class="ch-sign">{personName(m.author)}</span>{/if}
-                {#if m.edited_at}<span class="ch-edited">{wt('ch_edited')}</span>{/if}
-                <span>{fmtTime(m.created_at)}</span>
-                {#if m.sending}<span class="ch-clock" title={wt('ch_sending')} use:bump={{ k: `t${m.client_id ?? m.id}`, v: 0 }}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" /></svg></span>
-                {:else if mine(m) && (multiRead || readers.length)}
-                  {#if cur?.kind === 'dm'}<span class="tick" class:seen={readN(m) > 0} use:bump={{ k: `t${m.client_id ?? m.id}`, v: readN(m) > 0 ? 2 : 1 }}><Icon name={readN(m) ? 'checks' : 'check'} inline /></span>
-                  {:else if multiRead}
-                    <span class="ch-read-wrap" role="group" onmouseenter={() => openReaders(m)} onmouseleave={closeReadersSoon}>
-                      <button type="button" class="tick ch-read-trigger" class:seen={readN(m) > 0} use:bump={{ k: `t${m.client_id ?? m.id}`, v: readN(m) > 0 ? 2 : 1 }} aria-label={app.lang === 'uz' ? `Xabarni ${readN(m)} kishi ko‘rgan` : `Просмотрели: ${readN(m)}`} aria-expanded={readInfoId === m.id} onclick={(e) => { e.stopPropagation(); if (readInfoId === m.id) readInfoId = null; else openReaders(m); }}><Icon name={readN(m) ? 'checks' : 'check'} inline /></button>
-                      {#if readInfoId === m.id}
-                        <div class="ch-read-pop" use:fitMenu role="dialog" aria-label={app.lang === 'uz' ? 'Xabarni ko‘rganlar' : 'Кто прочитал сообщение'}>
-                          <div class="ch-read-title">{app.lang === 'uz' ? `Ko‘rganlar · ${popLoading ? readN(m) : popReaders.length}` : `Просмотрели · ${popLoading ? readN(m) : popReaders.length}`}<button type="button" aria-label={app.lang === 'uz' ? 'Yopish' : 'Закрыть'} onclick={(e) => { e.stopPropagation(); readInfoId = null; }}>×</button></div>
-                          {#if popLoading}<p>{app.lang === 'uz' ? 'Yuklanmoqda…' : 'Загрузка…'}</p>
-                          {:else if popReaders.length}
-                            {#each popReaders as r (r.user_id)}{@render reader(r)}{/each}
-                          {:else}<p>{app.lang === 'uz' ? 'Hozircha hech kim ko‘rmadi' : 'Пока никто не просмотрел'}</p>{/if}
-                        </div>
-                      {/if}
-                    </span>
-                  {/if}
-                {/if}
-              </div>
+              {#if metaAt === 'end' || metaAt === 'over'}{@render metaRow(m, metaAt === 'over')}{/if}
 
               <!-- Реакции эмодзи -->
-              {#if m.reactions && m.reactions.length}
+              {#if rxs.length}
+                {@const few = !isChan && rxs.reduce((n: number, r: any) => n + r.count, 0) <= 3}
                 <div class="ch-reactions">
-                  {#each m.reactions as r}
-                    <button class="ch-reaction-btn" data-rx={r.emoji} class:mine={r.has_mine} title={r.names.join(', ')} onclick={() => react(m, r.emoji)}>
-                      <span>{r.emoji}</span><span>{r.count}</span>
+                  {#each rxs as r (r.emoji)}
+                    <!-- до трёх реакций — лица, дальше — число (как в Telegram); правая кнопка или долгое нажатие — кто отреагировал -->
+                    <button type="button" class="ch-reaction-btn" data-rx={r.emoji} class:mine={r.has_mine} class:faces={few} title={r.names?.join(', ')} aria-label={`${r.emoji} ${r.count}`} onclick={() => react(m, r.emoji)}
+                      ontouchstart={(e) => rxDown(e, m, r.emoji)} ontouchmove={rxCancel} ontouchcancel={rxCancel} ontouchend={rxUp}>
+                      <span>{r.emoji}</span>{#if few && r.people?.length}<span class="ch-rx-avas">{#each r.people as p (p.id)}<Avatar u={p} size={20} />{/each}</span>{:else}<span>{r.count}</span>{/if}
                     </button>
                   {/each}
+                  {@render metaRow(m)}
                 </div>
               {/if}
               {#if cur?.kind === 'channel' && m.id > 0 && cur?.comments !== false}
@@ -1430,6 +1448,11 @@
         {#if forwardable(contextMessage)}<button type="button" role="menuitem" onclick={() => { fwdIds = [contextMessage.id]; contextMessageId = null; }}><Icon name="forward" /><span>{wt('ch_forward')}</span></button>{/if}
         <button type="button" role="menuitem" onclick={() => { sel = [contextMessage.id]; contextMessageId = null; }}><Icon name="check" /><span>{wt('ch_select')}</span></button>
         <button type="button" role="menuitem" class="danger" onclick={() => del(contextMessage)}><Icon name="trash" /><span>{wt('ch_delete')}</span></button>
+        {#if !isChan && contextMessage.reactions?.length}
+          <button type="button" role="menuitem" class="ch-seen-row" aria-haspopup="dialog" onclick={(e) => { e.stopPropagation(); openReactors(e.currentTarget, contextMessage, null); }}>
+            <Icon name="heart" /><span>{wt('ch_rx_n', { n: contextMessage.reactions.reduce((n: number, r: any) => n + r.count, 0) })}</span>
+          </button>
+        {/if}
         {#if cur?.kind === 'dm' && mine(contextMessage) && messageReaders.length}
           <div class="ch-seen-row static"><Icon name="checks" /><span>{wt('ch_seen')}: {readWhen(messageReaders[0].read_at)}</span></div>
         {:else if multiRead && mine(contextMessage)}
@@ -1451,6 +1474,11 @@
           {#each messageReaders as r (r.user_id)}{@render reader(r)}{/each}
         </div>
       {/if}
+    {/if}
+
+    {#if rxFor && rxMsg}
+      {#key rxFor}<Reactors id={rxFor.id} x={rxFor.x} y={rxFor.y} start={rxFor.emoji} stamp={rxMsg.reactions.map((r: any) => r.emoji + r.count).join()} when={readWhen}
+        onperson={(id) => { rxFor = null; openReader(id); }} onclose={() => (rxFor = null)} />{/key}
     {/if}
 
     <div class="ch-form">
@@ -1587,6 +1615,34 @@
 </dialog>
 {#if mediaTab && channel}<ChatMedia channel={channel} start={mediaTab} onclose={() => (mediaTab = null)} onjump={(id) => { mediaTab = null; showInfo = false; void jump(id); }} onphotos={(items, i) => openGallery(items, i)} />{/if}
 
+<!-- Время, «изм.» и галочки: стоят в последней строке текста, в ряду реакций, в подвале опроса или голосового; на фото без подписи — поверх снимка -->
+{#snippet metaRow(m: any, over = false)}
+  <div class="ch-meta" class:over>
+    {#if isChan && !m.system && m.id > 0}<span class="ch-views" title={wt('ch_views', { n: m.views ?? 1 })}><Icon name="eye" inline />{shortN(m.views ?? 1)}</span>{/if}
+    {#if m.pinned}<span class="ch-meta-pin" title={m.pinned_me ? wt('ch_pin_mine') : wt('ch_pinned_msg')}><Icon name="pin" /></span>{/if}
+    {#if isChan && cur?.sign_posts}<span class="ch-sign">{personName(m.author)}</span>{/if}
+    {#if m.edited_at}<span class="ch-edited">{wt('ch_edited')}</span>{/if}
+    <span>{fmtTime(m.created_at)}</span>
+    {#if m.sending}<span class="ch-clock" title={wt('ch_sending')} use:bump={{ k: `t${m.client_id ?? m.id}`, v: 0 }}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" /></svg></span>
+    {:else if mine(m) && (multiRead || readers.length)}
+      {#if cur?.kind === 'dm'}<span class="tick" class:seen={readN(m) > 0} use:bump={{ k: `t${m.client_id ?? m.id}`, v: readN(m) > 0 ? 2 : 1 }}><Icon name={readN(m) ? 'checks' : 'check'} inline /></span>
+      {:else if multiRead}
+        <span class="ch-read-wrap" role="group" onmouseenter={() => openReaders(m)} onmouseleave={closeReadersSoon}>
+          <button type="button" class="tick ch-read-trigger" class:seen={readN(m) > 0} use:bump={{ k: `t${m.client_id ?? m.id}`, v: readN(m) > 0 ? 2 : 1 }} aria-label={app.lang === 'uz' ? `Xabarni ${readN(m)} kishi ko‘rgan` : `Просмотрели: ${readN(m)}`} aria-expanded={readInfoId === m.id} onclick={(e) => { e.stopPropagation(); if (readInfoId === m.id) readInfoId = null; else openReaders(m); }}><Icon name={readN(m) ? 'checks' : 'check'} inline /></button>
+          {#if readInfoId === m.id}
+            <div class="ch-read-pop" use:fitMenu role="dialog" aria-label={app.lang === 'uz' ? 'Xabarni ko‘rganlar' : 'Кто прочитал сообщение'}>
+              <div class="ch-read-title">{app.lang === 'uz' ? `Ko‘rganlar · ${popLoading ? readN(m) : popReaders.length}` : `Просмотрели · ${popLoading ? readN(m) : popReaders.length}`}<button type="button" aria-label={app.lang === 'uz' ? 'Yopish' : 'Закрыть'} onclick={(e) => { e.stopPropagation(); readInfoId = null; }}>×</button></div>
+              {#if popLoading}<p>{app.lang === 'uz' ? 'Yuklanmoqda…' : 'Загрузка…'}</p>
+              {:else if popReaders.length}
+                {#each popReaders as r (r.user_id)}{@render reader(r)}{/each}
+              {:else}<p>{app.lang === 'uz' ? 'Hozircha hech kim ko‘rmadi' : 'Пока никто не просмотрел'}</p>{/if}
+            </div>
+          {/if}
+        </span>
+      {/if}
+    {/if}
+  </div>
+{/snippet}
 {#snippet reader(r: any)}
   <button type="button" class="ch-read-person" onclick={(e) => { e.stopPropagation(); openReader(r.user_id); }}><Avatar u={{ id: r.user_id, name: r.name, avatar_v: r.avatar_v }} size={34} /><span><b>{r.name}</b><small><Icon name="checks" inline />{readWhen(r.read_at)}</small></span></button>
 {/snippet}
@@ -1596,10 +1652,10 @@
 {#if pinAsk}
   <div class="ch-modal-back" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) pinAsk = null; }}>
     <div class="ch-modal" role="dialog" aria-modal="true" aria-label={wt('ch_pin')}>
-      <h4>{wt('ch_pin_q_title')}</h4>
-      <p>{wt('ch_pin_q')}</p>
+      <p class="ch-pin-q">{wt(cur?.kind === 'group' ? 'ch_pin_q_group' : isChan ? 'ch_pin_q_channel' : 'ch_pin_q')}</p>
       {#if pinAsk.all}
-        <label class="ch-chk"><input type="checkbox" bind:checked={pinAsk.both} />{cur?.kind === 'dm' ? wt('ch_pin_for_peer', { n: label(cur) }) : wt('ch_pin_for_all')}</label>
+        {#if cur?.kind === 'dm'}<label class="ch-chk"><input type="checkbox" bind:checked={pinAsk.both} />{wt('ch_pin_for_peer', { n: label(cur) })}</label>
+        {:else if canTell}<label class="ch-chk"><input type="checkbox" bind:checked={pinAsk.tell} />{wt('ch_pin_notify')}</label>{/if}
       {:else}<p class="muted small">{wt('ch_pin_only_me_note')}</p>{/if}
       <div class="ch-modal-acts">
         <button class="btn sm" type="button" onclick={() => (pinAsk = null)}>{st('c_cancel')}</button>

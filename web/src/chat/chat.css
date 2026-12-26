@@ -65,9 +65,20 @@
   margin-left: 10px;
   margin-top: 4px;
   font-size: 11px;
+  line-height: 14px;
+  white-space: nowrap;
   color: var(--muted);
   user-select: none;
 }
+/* время в последней строке текста: влезает — стоит справа от слов, не влезает — уходит под них; лишней строки нет */
+.ch-body { display: flow-root; }
+.ch-body > .ch-meta { margin-top: 8px; margin-bottom: -1px; }
+.ch-reactions > .ch-meta, .pv-foot > .ch-meta, .vp-meta > .ch-meta { float: none; margin: 0 0 0 auto; padding-left: 8px; }
+.ch-reactions > .ch-meta { align-self: flex-end; }
+/* фото без подписи: время поверх снимка */
+.ch-meta.over { position: absolute; right: 20px; bottom: 16px; margin: 0; padding: 2px 8px; border-radius: 99px; background: rgba(0, 0, 0, .5); }
+.ch-m .ch-bub .ch-meta.over, .ch-m.me:not(.post) .ch-bub .ch-meta.over { color: #fff; }
+.ch-m .ch-bub .ch-meta.over .tick { color: #fff; }
 .ch-m.me .ch-meta { color: color-mix(in srgb, var(--text) 60%, transparent); }
 .ch-edited { font-size: 10px; font-style: italic; opacity: .8; }
 .tick { display: inline-grid; vertical-align: -3px; margin-left: 4px; font-size: 14px; }
@@ -121,6 +132,10 @@
   cursor: pointer;
   transition: transform .1s, background .15s;
 }
+.ch-reaction-btn { color: inherit; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+.ch-reaction-btn.faces { padding: 2px 3px 2px 7px; }
+.ch-rx-avas { display: inline-flex; }
+.ch-rx-avas > * + * { margin-left: -6px; }
 .ch-reaction-btn:hover { transform: scale(1.08); background: var(--card-2); }
 .ch-reaction-btn.mine { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, var(--card)); }
 
@@ -173,6 +188,8 @@
 .ch-res button { text-align: left; border: 0; background: none; color: inherit; font: inherit; font-size: 13px; padding: 8px 10px; border-radius: 10px; cursor: pointer; }
 .ch-res button:hover { background: var(--card-2); }
 .ch-sys { align-self: center; font-size: 12px; color: var(--muted); background: var(--card-2); padding: 4px 14px; border-radius: 99px; margin: 8px 0; text-align: center; max-width: 90%; }
+.ch-sys.link { border: 0; font-family: inherit; cursor: pointer; }
+.ch-sys.link:hover { color: var(--text); }
 .ch-who small.former { color: var(--warn); }
 .ch-img { max-width: min(340px, 100%); max-height: 280px; border-radius: 12px; display: block; margin-bottom: 4px; cursor: pointer; transition: opacity .15s; }
 .ch-img:hover { opacity: .95; }
@@ -360,6 +377,7 @@
 .ch-modal p { margin: 0 0 12px; font-size: 14px; }
 .ch-chk { display: flex; align-items: center; gap: 10px; font-size: 14px; margin: 4px 0 14px; cursor: pointer; }
 .ch-chk input { width: 18px; height: 18px; accent-color: var(--accent); }
+.ch-modal .ch-pin-q { font-size: 15.5px; margin-bottom: 14px; }
 .ch-modal-acts { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* --- этап 4: комментарии канала, полоса подписчика, меню отправки и скрепки, отложенные, свайп-ответ --- */

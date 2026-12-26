@@ -67,6 +67,31 @@ test('Реакции: включение/выключение, счёт, «мо�
   assert.equal((await send(outsider, 'PUT', `/api/chat/message/${msgId}/react`, { emoji: '👍' })).statusCode, 403, 'чужая переписка закрыта');
 });
 
+test('Кто отреагировал: в переписке видно всем участникам, посторонним и в канале — нет', async () => {
+  const id = (await send(op1, 'POST', `/api/chat/${ch}`, { body: 'оцените' })).json().id;
+  await send(op2, 'PUT', `/api/chat/message/${id}/react`, { emoji: '👍' });
+  await send(op1, 'PUT', `/api/chat/message/${id}/react`, { emoji: '🔥' });
+  const r = await get(op1, `/api/chat/message/${id}/reactions`);
+  assert.equal(r.statusCode, 200);
+  assert.deepEqual(r.json().people.map((p: any) => [p.user_id, p.emoji]).sort(), [[await uid('op1'), '🔥'], [await uid('op2'), '👍']].sort());
+  const m = (await get(op1, `/api/chat/${ch}`)).json().messages.find((x: any) => x.id === id);
+  assert.deepEqual(m.reactions.find((x: any) => x.emoji === '👍').people.map((p: any) => p.id), [await uid('op2')], 'лица рядом с реакцией');
+  assert.equal((await get(await login('dilnoza'), `/api/chat/message/${id}/reactions`)).statusCode, 404, 'чужая переписка закрыта');
+
+  // канал: только число — ни в ленте, ни в событии, ни списком
+  const { eventFor } = await import('../src/modules/chat.js');
+  const ev = { type: 'reaction', channel: 'c:1', message: { reactions: [{ emoji: '👍', count: 1, users: [7], names: ['A'], people: [{ id: 7 }] }] } };
+  assert.deepEqual(eventFor(ev, 7).message.reactions, [{ emoji: '👍', count: 1, has_mine: true }]);
+  assert.deepEqual(eventFor(ev, 8).message.reactions, [{ emoji: '👍', count: 1, has_mine: false }]);
+  const made = (await send(op1, 'POST', '/api/chat/groups', { kind: 'channel', name: 'Канал реакций', member_ids: [await uid('op2')] })).json();
+  assert.ok(made.channel?.startsWith('c:'), JSON.stringify(made));
+  const post = (await send(op1, 'POST', `/api/chat/${made.channel}`, { body: 'пост' })).json().id;
+  await send(op1, 'PUT', `/api/chat/message/${post}/react`, { emoji: '👍' });
+  assert.equal((await get(op1, `/api/chat/message/${post}/reactions`)).statusCode, 403);
+  const cm = (await get(op1, `/api/chat/${made.channel}`)).json().messages.find((x: any) => x.id === post);
+  assert.deepEqual(cm.reactions, [{ emoji: '👍', count: 1, has_mine: true }]);
+});
+
 test('Стикеры: только из набора; в списке чатов — превью последнего сообщения', async () => {
   assert.equal((await send(op1, 'POST', `/api/chat/${ch}`, { sticker: 'not-real' })).statusCode, 400);
   assert.equal((await send(op1, 'POST', `/api/chat/${ch}`, { sticker: 'party' })).statusCode, 200);

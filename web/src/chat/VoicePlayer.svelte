@@ -1,9 +1,10 @@
 <script lang="ts">
   // Голосовое в пузыре: кнопка и волна. Играет общий плеер (voice.svelte.ts) — сверху чата появляется его полоса.
+  import type { Snippet } from 'svelte';
   import { wt } from '../lib/w18n';
   import { vp, play, seek, cycleRate, type VoiceItem } from './voice.svelte';
 
-  let { file, item, queue }: { file: { id: number; duration_ms?: number | null; waveform?: string | null }; item: VoiceItem; queue: () => VoiceItem[] } = $props();
+  let { file, item, queue, children }: { file: { id: number; duration_ms?: number | null; waveform?: string | null }; item: VoiceItem; queue: () => VoiceItem[]; children?: Snippet } = $props();
   const BARS = 40;
   const active = $derived(vp.item?.id === file.id);
   const dur = $derived(active && vp.dur ? vp.dur : Math.max(0.1, (file.duration_ms ?? 0) / 1000 || 1));
@@ -33,6 +34,7 @@
     <div class="vp-meta">
       <span>{fmt(active && (vp.playing || pos > 0) ? pos : dur)}</span>
       {#if active}<button type="button" class="vp-rate" class:on={vp.rate !== 1} onclick={cycleRate} aria-label={wt('ch_speed')}>{vp.rate}x</button>{/if}
+      {@render children?.()}
     </div>
   </div>
 </div>

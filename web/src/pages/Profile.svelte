@@ -36,17 +36,27 @@
     await api.patch('/api/me/profile', { status, birthday: birthday || null });
     await loadMe(); pmsg = st('pf_saved');
   }
-  // фото: обрезаем до квадрата 256×256 и сжимаем в JPEG прямо в браузере
+  // фото: обрезаем до квадрата и сжимаем в JPEG прямо в браузере — 256×256 для кружков и до 1280×1280 для просмотра во весь экран
   async function pickPhoto(e: Event) {
-    const f = (e.currentTarget as HTMLInputElement).files?.[0]; if (!f) return;
+    const input = e.currentTarget as HTMLInputElement, f = input.files?.[0]; if (!f) return;   // после await currentTarget уже пуст
     perr = ''; busy = true;
     try {
       const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(f); });
-      const side = Math.min(img.width, img.height), c = document.createElement('canvas'); c.width = c.height = 256;
-      c.getContext('2d')!.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 256, 256);
-      await api.post('/api/me/avatar', { data: c.toDataURL('image/jpeg', 0.85) });
+      const side = Math.min(img.width, img.height);
+      const square = (px: number) => {
+        const c = document.createElement('canvas'), x = c.getContext('2d')!; c.width = c.height = px;
+        x.fillStyle = '#fff'; x.fillRect(0, 0, px, px); x.imageSmoothingQuality = 'high';
+        x.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, px, px);
+        return c;
+      };
+      // запрос целиком должен уложиться в 1 МБ — при нужде понижаем качество
+      const big = square(Math.min(side, 1280));
+      let full = '';
+      for (const k of [0.92, 0.85, 0.75, 0.6, 0.4]) { full = big.toDataURL('image/jpeg', k); if (full.length <= 850_000) break; }
+      URL.revokeObjectURL(img.src);
+      await api.post('/api/me/avatar', { data: square(256).toDataURL('image/jpeg', 0.88), full });
       await loadMe();
-    } catch { perr = st('pf_photo_err'); } finally { busy = false; (e.currentTarget as HTMLInputElement).value = ''; }
+    } catch { perr = st('pf_photo_err'); } finally { busy = false; input.value = ''; }
   }
   async function dropPhoto() { await api.del('/api/me/avatar'); await loadMe(); }
   let presence = $state<boolean | null>(null), presenceBusy = $state(false), presenceError = $state(false);
