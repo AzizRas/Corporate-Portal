@@ -12,6 +12,7 @@
   import Icon from '../components/Icon.svelte';
   import { firstName, personName } from '../lib/deleted';
   import ChatAva from './ChatAva.svelte';
+  import PhotoView from '../components/PhotoView.svelte';
   import Invites from './Invites.svelte';
   import { fitMenu } from '../lib/fit';
   import { menuLock } from '../lib/menu-lock';
@@ -27,6 +28,7 @@
   let data: any = $state(null), user: any = $state(null), err = $state(''), busy = $state(false), find = $state(''), picked: number[] = $state([]);
   let name = $state(''), about = $state(''), memberMenu: number | null = $state(null), fileIn: HTMLInputElement | undefined = $state();
   const enc = $derived(encodeURIComponent(chan.id));
+  let photo: { src: string; name: string } | null = $state(null);   // фото человека или группы во весь экран
   const isRoom = $derived(chan.kind === 'group' || chan.kind === 'channel');
   const isChannel = $derived(chan.kind === 'channel');
   // собеседник удалён навсегда: карточки сотрудника нет, остаются только медиа переписки
@@ -142,6 +144,7 @@
     : isChannel ? wt('ch_channel_info') : chan.kind === 'saved' ? label(chan) : wt('ch_chat_info'));
 </script>
 
+{#if photo}<PhotoView {...photo} close={wt('ch_close')} onclose={() => (photo = null)} />{/if}
 {#snippet memberList()}
   <div class="ci-sec">
     {#each members as m (m.id)}
@@ -184,7 +187,8 @@
         {@const p = user.user}
         {@const isPeer = chan.kind === 'dm' && chan.peer?.id === p.id}
         <div class="ci-top">
-          <Avatar u={{ id: p.id, name: p.name, avatar_v: p.avatar_v }} size={96} />
+          {#if p.avatar_v}<button type="button" class="ci-zoom" aria-label={wt('ch_open_photo')} onclick={() => (photo = { src: `/api/avatar/${p.id}?v=${p.avatar_v}&full=1`, name: p.name })}><Avatar u={{ id: p.id, name: p.name, avatar_v: p.avatar_v }} size={96} /></button>
+          {:else}<Avatar u={{ id: p.id, name: p.name, avatar_v: p.avatar_v }} size={96} />{/if}
           <h2>{p.name}</h2>
           <p class="ci-sub" class:online={p.online}>{p.id === app.user?.id ? wt('ch_you') : presence(p)}</p>
         </div>
@@ -219,7 +223,8 @@
 
     {:else if view === 'info'}
       <div class="ci-top">
-        <ChatAva {chan} size={96} />
+        {#if isRoom && chan.photo_v}<button type="button" class="ci-zoom" aria-label={wt('ch_open_photo')} onclick={() => (photo = { src: `/api/chat/${enc}/photo?v=${chan.photo_v}`, name: label(chan) })}><ChatAva {chan} size={96} /></button>
+        {:else}<ChatAva {chan} size={96} />{/if}
         <h2>{label(chan)}</h2>
         <p class="ci-sub">{#if isChannel}{wt('ch_subscribers_n', { n: data.count })}{:else if chan.kind === 'group'}{wt('ch_members_n', { n: data.count })} · {wt('ch_online_n', { n: data.online })}{:else if chan.kind === 'saved'}{sources.length ? wt('ch_saved_chats_n', { n: sources.length }) : wt('ch_saved_sub')}{:else if gone}{:else}{wt('ch_members_n', { n: data.count })}{/if}</p>
       </div>
@@ -413,6 +418,8 @@
   .ci-memhead input { flex: 1; min-width: 0; font-size: 13px; }
   .ci-note { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
   h4 { margin: 6px 0 0; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .ci-zoom { border: 0; padding: 0; background: none; border-radius: 50%; cursor: zoom-in; transition: filter .15s; }
+  .ci-zoom:hover { filter: brightness(1.1); }
   .ci-photo { position: relative; border: 0; padding: 0; background: none; border-radius: 50%; cursor: pointer; }
   .ci-photo > span { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 50%; background: rgba(0,0,0,.35); color: #fff; opacity: 0; transition: opacity .15s; }
   .ci-photo:hover > span { opacity: 1; }
