@@ -5,7 +5,8 @@ export type LiveEvent = { scope?: string; type?: string; channel?: string; [k: s
 type Fn = (ev: LiveEvent) => void;
 const subs = new Map<string, Set<Fn>>();
 export const live = $state({ connected: false });
-let es: EventSource | null = null, wasOpen = false;
+let es: EventSource | null = null, wasOpen = false, fails = 0;
+let again: ReturnType<typeof setTimeout> | undefined;
 
 function emit(scope: string, ev: LiveEvent) {
   for (const f of [...(subs.get(scope) ?? [])]) { try { f(ev); } catch { /* один подписчик не мешает остальным */ } }
@@ -17,7 +18,7 @@ export function startLive() {
     let ev: LiveEvent;
     try { ev = JSON.parse(e.data); } catch { return; }
     if (ev.type === 'hello') {
-      live.connected = true;
+      live.connected = true; fails = 0;
       // переподключились — пропущенное не пришло: все перечитывают своё
       if (wasOpen) for (const s of subs.keys()) emit(s, { scope: s, type: 'resync' });
       wasOpen = true;
@@ -25,9 +26,16 @@ export function startLive() {
     }
     if (ev.scope) emit(ev.scope, ev);
   };
-  es.onerror = () => { live.connected = false; };
+  es.onerror = () => {
+    live.connected = false;
+    // ответ с ошибкой (502 во время выкладки) закрывает поток насовсем, сам браузер больше не подключится — открываем заново: 3 с, 6 с … до минуты
+    if (es?.readyState !== EventSource.CLOSED) return;
+    es = null;
+    clearTimeout(again);
+    again = setTimeout(startLive, Math.min(60_000, 3_000 * 2 ** fails++));
+  };
 }
-export function stopLive() { es?.close(); es = null; live.connected = false; wasOpen = false; }
+export function stopLive() { clearTimeout(again); fails = 0; es?.close(); es = null; live.connected = false; wasOpen = false; }
 /** Подписка на события области ('chat' | 'notify' | 'hire'); возвращает отписку. */
 export function onLive(scope: string, fn: Fn) {
   let set = subs.get(scope);
