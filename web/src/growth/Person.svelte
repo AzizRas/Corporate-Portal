@@ -49,7 +49,7 @@
 {:else if !p || !c360}<div class="u-e60a353"><span class="spin"></span></div>
 {:else}
   <header class="page-head u-d6f2af6">
-    <div class="row u-f6ce4d1"><Avatar u={{ id: p.user.id, name: p.user.name, avatar_v: p.user.avatar_v }} size={64} /><div><h1 class="u-1d6d432">{p.user.name}</h1>
+    <div class="row u-f6ce4d1"><Avatar zoom u={{ id: p.user.id, name: p.user.name, avatar_v: p.user.avatar_v }} size={64} /><div><h1 class="u-1d6d432">{p.user.name}</h1>
       <p class="sub">{posName(p.current)} → <span class="grad-text">{posName(p.target)}</span></p></div></div>
     <div class="head-actions">
       <a class="btn" href="#/growth/talk/{id}">{gt('tab_talk')}</a>

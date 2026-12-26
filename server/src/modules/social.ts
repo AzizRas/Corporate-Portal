@@ -4,6 +4,7 @@ import { q } from '../db.js';
 import { requireAuth, type AuthUser } from '../auth.js';
 import { bdaySql } from '../notify.js';
 import { tzDate } from '../settings.js';
+import { isBirthday } from '../employee.js';
 import { isMuted, channelsFor } from '../chat-core.js';
 import { SYSTEM_USER_SQL, externalRootOf, orgNodes, subtreeIds } from '../org-core.js';
 
@@ -22,11 +23,9 @@ export async function socialRoutes(app: FastifyInstance) {
   app.patch('/api/me/profile', auth, async (req, reply) => {
     const b = (req.body ?? {}) as any;
     const u = req.user!;
+    if (b.birthday && !isBirthday(b.birthday)) return reply.code(400).send({ error: 'invalid' });
     if (b.status !== undefined) await q('UPDATE users SET status=$2 WHERE id=$1', [u.id, String(b.status).trim().slice(0, 80)]);
-    if (b.birthday !== undefined) {
-      if (b.birthday !== null && b.birthday !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(String(b.birthday))) return reply.code(400).send({ error: 'invalid' });
-      await q('UPDATE users SET birthday=$2 WHERE id=$1', [u.id, b.birthday || null]);
-    }
+    if (b.birthday !== undefined) await q('UPDATE users SET birthday=$2 WHERE id=$1', [u.id, b.birthday || null]);
     if (typeof b.wellness === 'boolean') await q('UPDATE users SET wellness=$2 WHERE id=$1', [u.id, b.wellness]);
     if ([30, 45, 60, 90, 120].includes(Number(b.wellness_min))) await q('UPDATE users SET wellness_min=$2 WHERE id=$1', [u.id, Number(b.wellness_min)]);
     return { ok: true };

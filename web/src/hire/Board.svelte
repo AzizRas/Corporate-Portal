@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { esc } from '../lib/esc';
   import { live } from '../lib/live.svelte';
   import { app, has } from '../lib/state.svelte';
   import { api as api, ApiError } from '../lib/api';
@@ -366,7 +367,7 @@
       {#if onSelectVacancy}
         <div class="vacancy-picker">
           <button type="button" class="vacancy-title" aria-expanded={choosingVacancy} aria-label={app.lang === 'uz' ? 'Boshqa vakansiyani tanlash' : 'Выбрать другую вакансию'} onclick={() => choosingVacancy = !choosingVacancy}>{d.vacancy.title} <span aria-hidden="true">⌄</span></button>
-          {#if choosingVacancy}<div class="vacancy-menu" role="group" aria-label={app.lang === 'uz' ? 'Vakansiyalar' : 'Вакансии'}>
+          {#if choosingVacancy}<div class="vacancy-menu" use:esc={() => (choosingVacancy = false)} role="group" aria-label={app.lang === 'uz' ? 'Vakansiyalar' : 'Вакансии'}>
             {#each vacancyOptions as option (option.id)}<button type="button" class:current={option.id === id} onclick={() => { choosingVacancy = false; onSelectVacancy?.(option.id); }}>{option.title}</button>{/each}
           </div>{/if}
         </div>

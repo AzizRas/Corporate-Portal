@@ -46,7 +46,7 @@
     <p class="alert" role="alert">{uz ? 'Bu profil ochilmadi.' : 'Этот профиль недоступен.'}</p>
   {:else if person}
     <header>
-      <Avatar u={person} size={84} />
+      <Avatar zoom u={person} size={84} />
       <h1>{person.name}</h1>
       {#if person.last_active_at}
         <time class="presence small" class:online={now - Date.parse(person.last_active_at) < 120_000} datetime={person.last_active_at}>{presenceText(person.last_active_at, false, app.lang, now)}</time>

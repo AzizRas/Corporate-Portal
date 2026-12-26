@@ -33,7 +33,7 @@
     <div><h3 class="card-title">{L.title} · {items.length}</h3><p class="muted small">{L.hint}</p></div>
     {#each items as p (p.user_id)}
       <div class="hr-row">
-        <span class="row"><Avatar u={{ id: p.user_id, name: p.name, avatar_v: p.avatar_v }} size={34} /><span><a href="#/team/{p.user_id}"><b>{p.name}</b></a><br /><span class="muted xs">{p.position} · {fmtDate(p.starts_on)} — {fmtDate(p.ends_on)}</span></span></span>
+        <span class="row"><Avatar zoom u={{ id: p.user_id, name: p.name, avatar_v: p.avatar_v }} size={34} /><span><a href="#/team/{p.user_id}"><b>{p.name}</b></a><br /><span class="muted xs">{p.position} · {fmtDate(p.starts_on)} — {fmtDate(p.ends_on)}</span></span></span>
         <span class="hr-st st-pending">{(L as any)[p.status]} · {p.days_left >= 0 ? `${p.days_left} ${L.left}` : L.over}</span>
         {#if p.can_decide}
           <button class="btn sm grad" disabled={busy} onclick={() => decide(p, 'passed')}>{L.pass}</button>

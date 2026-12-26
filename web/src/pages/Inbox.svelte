@@ -88,7 +88,7 @@
       </div>
       <article class="card ib-one">
         <button type="button" class="pk-lnk ib-back" onclick={() => (opened = false)}>← {T('К списку', 'Ro‘yxat')}</button>
-        <div class="pk-who-l">{#if cur.uid}<Avatar u={{ id: cur.uid, name: cur.who }} size={44} />{:else}<span class="pk-tile t{cur.tone}"><Icon name={cur.icon} /></span>{/if}<div><b>{cur.who}</b><small>{cur.tag}</small></div></div>
+        <div class="pk-who-l">{#if cur.uid}<Avatar zoom u={{ id: cur.uid, name: cur.who }} size={44} />{:else}<span class="pk-tile t{cur.tone}"><Icon name={cur.icon} /></span>{/if}<div><b>{cur.who}</b><small>{cur.tag}</small></div></div>
         <h2>{cur.title}</h2>
         {#if cur.text}<p>{cur.text}</p>{/if}
         {#if cur.ask?.photo && !photoBad}<img src={cur.ask.photo} alt={T('Фото отметки', 'Belgi surati')} onerror={() => (photoBad = true)} />{/if}

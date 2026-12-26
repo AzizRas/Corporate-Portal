@@ -35,7 +35,7 @@
 
 {#snippet body()}
   <div class="uc-top">
-    <Avatar u={{ id: u.id, name: u.name, avatar_v: info?.avatar_v ?? u.avatar_v }} size={96} />
+    <Avatar zoom u={{ id: u.id, name: u.name, avatar_v: info?.avatar_v ?? u.avatar_v }} size={96} />
     <h2>{u.name}</h2>
     <p class="uc-sub" class:online={info?.online}>{#if !u.active}{T('Учётная запись отключена', 'Hisob o‘chirilgan')}{:else if info}{presence}{:else if failed}@{u.login}{:else}&nbsp;{/if}</p>
   </div>

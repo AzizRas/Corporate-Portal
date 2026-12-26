@@ -123,7 +123,7 @@
         {@const h = hints[p.id]}
         <article class="card pc">
           <div class="who">
-            <Avatar u={{ id: p.id, name: p.name, avatar_v: p.avatar_v }} size={48} />
+            <Avatar zoom u={{ id: p.id, name: p.name, avatar_v: p.avatar_v }} size={48} />
             <div class="nm">
               <b>{p.name}</b>
               <span class="muted xs">{p.position || ''}</span>
@@ -201,7 +201,7 @@
 
 {#if det}
   <Modal onclose={() => (det = null)}>
-    <div class="who u-2b583d7"><Avatar u={{ id: det.p.id, name: det.p.name, avatar_v: det.p.avatar_v }} size={44} /><div class="nm"><b>{det.p.name}</b><span class="muted xs">{det.p.position}</span></div></div>
+    <div class="who u-2b583d7"><Avatar zoom u={{ id: det.p.id, name: det.p.name, avatar_v: det.p.avatar_v }} size={44} /><div class="nm"><b>{det.p.name}</b><span class="muted xs">{det.p.position}</span></div></div>
     {#if det.err}<p class="alert">{det.err}</p>
     {:else if !det.d}<p class="muted"><span class="spin"></span></p>
     {:else}

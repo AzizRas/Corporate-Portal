@@ -112,7 +112,7 @@
       <div class="trv-cards">
         {#each decide as c (c.key)}
           <article class="card trv-card {c.kind}">
-            <div class="row trv-who"><Avatar u={c.r.user} size={44} /><div><b>{c.r.user.name}</b><div class="muted small">{c.sub}</div></div></div>
+            <div class="row trv-who"><Avatar zoom u={c.r.user} size={44} /><div><b>{c.r.user.name}</b><div class="muted small">{c.sub}</div></div></div>
             <p class="small">{c.text}</p>
             <div class="row wrap">
               {#if c.kind === 'lock'}<button class="btn grad" disabled={busy} onclick={() => unlockRow(c.r, c.l)}>{tt('sv_unlock')}</button>
@@ -181,7 +181,7 @@
   <Modal wide onclose={() => (det = null)}>
     {@const r = det.row}
     <div class="tr-mhead">
-      <Avatar u={r.user} size={52} />
+      <Avatar zoom u={r.user} size={52} />
       <div><h2 class="u-1169661">{r.user.name}</h2><div class="muted small">{r.user.position} · {tt('tm_started')} {fmtDate(r.started_at)}</div>
         <div class="muted small">{tt('tm_mentor')}: {r.mentor ? r.mentor.name : tt('no_mentor')}</div></div>
     </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { esc } from '../lib/esc';
   import { api, ApiError } from '../lib/api';
   import Modal from '../components/Modal.svelte';
   import Icon from '../components/Icon.svelte';
@@ -201,7 +202,7 @@
   {/if}
 </section>
 
-{#if immersive && selectedVacancyId}<div class="hf-vacancy-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) selectedVacancyId = 0; }}><div class="hf-vacancy-overlay" bind:this={vacancyOverlay} role="dialog" aria-modal="true" aria-label={tr('Vakansiya nomzodlari','Кандидаты вакансии')}><button type="button" class="hf-overlay-close" aria-label={tr('Yopish','Закрыть')} onclick={() => selectedVacancyId = 0}>×</button>{#key selectedVacancyId}<Board id={selectedVacancyId} immersive onBack={() => selectedVacancyId = 0} vacancyOptions={items} onSelectVacancy={switchVacancy} />{/key}</div></div>{/if}
+{#if immersive && selectedVacancyId}<div class="hf-vacancy-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) selectedVacancyId = 0; }}><div class="hf-vacancy-overlay" use:esc={() => (selectedVacancyId = 0)} bind:this={vacancyOverlay} role="dialog" aria-modal="true" aria-label={tr('Vakansiya nomzodlari','Кандидаты вакансии')}><button type="button" class="hf-overlay-close" aria-label={tr('Yopish','Закрыть')} onclick={() => selectedVacancyId = 0}>×</button>{#key selectedVacancyId}<Board id={selectedVacancyId} immersive onBack={() => selectedVacancyId = 0} vacancyOptions={items} onSelectVacancy={switchVacancy} />{/key}</div></div>{/if}
 
 {#if creating}
   <Modal onclose={() => { if(!busy) creating=false; }}>

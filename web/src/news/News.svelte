@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { esc } from '../lib/esc';
   import Icon from '../components/Icon.svelte';
   import { deferDelete } from '../lib/dialog.svelte';
   import PageHelp from '../components/PageHelp.svelte';
@@ -72,7 +73,7 @@
   <div class="stack u-3922d32">
     <div class="card stack u-ed7b3d8">
       <div class="row u-0486f78">
-        <Avatar u={{ ...app.user!, bday: false }} size={44} />
+        <Avatar zoom u={{ ...app.user!, bday: false }} size={44} />
         <textarea class="u-f15b2e8" placeholder={st('nw_ph')} maxlength="2000" bind:value={body}></textarea>
       </div>
       <div class="row wrap">
@@ -125,7 +126,7 @@
         {#each kudosList.slice(0, 5) as k}
           <div class="kudos-item">
             <div class="row" style="gap: 8px;">
-              <Avatar u={{ id: k.to_user_id, name: k.to_name, avatar_v: k.to_avatar_v, bday: false }} size={32} />
+              <Avatar zoom u={{ id: k.to_user_id, name: k.to_name, avatar_v: k.to_avatar_v, bday: false }} size={32} />
               <div style="flex: 1; min-width: 0;">
                 <b class="small">{k.to_name}</b>
                 <span class="kudos-badge">{badgeLabel(k.badge)}</span>
@@ -144,7 +145,7 @@
         {#each todays as b}
           <a class="row bd today u-38b741b" href="#/chat"><Avatar u={{ ...b, bday: true }} size={40} /><div><b>{b.name}</b><div class="small pill-ok">{st('nw_bday_today')} <Icon inline name="spark" /></div></div></a>
         {/each}
-        {#each soon as b}<div class="row bd"><Avatar u={{ ...b, bday: false }} size={34} /><div class="u-7f784dd"><b class="small">{b.name}</b></div><span class="muted small">{md(b.md)}</span></div>{/each}
+        {#each soon as b}<div class="row bd"><Avatar zoom u={{ ...b, bday: false }} size={34} /><div class="u-7f784dd"><b class="small">{b.name}</b></div><span class="muted small">{md(b.md)}</span></div>{/each}
       </section>
     {/if}
   </aside>
@@ -153,7 +154,7 @@
 <!-- Модальное окно отправки благодарности (Kudos) -->
 {#if showKudosModal}
   <div class="modal-backdrop" onclick={() => (showKudosModal = false)} role="presentation">
-    <div class="modal-box" onclick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+    <div class="modal-box" use:esc={() => (showKudosModal = false)} onclick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
       <div class="modal-head">
         <h3>Сказать спасибо коллеге</h3>
         <button class="g-act" aria-label={app.lang === "uz" ? "Yopish" : "Закрыть"} onclick={() => (showKudosModal = false)}>✕</button>

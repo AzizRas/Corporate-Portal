@@ -303,7 +303,7 @@
         {#if decidable.length > 1}<button class="btn sm grad" onclick={() => decideAll(true)}>{sc('approveAll')}</button><button class="btn sm" onclick={() => decideAll(false)}>{sc('rejectAll')}</button>{/if}</div>
       {#each team.pending as p}
         <div class="row wrap req">
-          <Avatar u={{ id: p.uid, name: p.name, avatar_v: p.avatar_v }} size={36} />
+          <Avatar zoom u={{ id: p.uid, name: p.name, avatar_v: p.avatar_v }} size={36} />
           <div class="u-4ec147c"><b>{p.name}</b> · {dayWord(p.day)}, {shortDate(p.day)}{#if p.note}<div class="muted small">«{p.note}»</div>{/if}
             {#if p.off_that_day}<div class="small pill-warn">{st('s_off_that_day')}: {p.off_that_day}</div>{/if}</div>
           {#if p.can_decide}<button class="btn sm grad" onclick={() => decide(p, true)}>{st('s_approve')}</button><button class="btn sm" onclick={() => decide(p, false)}>{st('s_reject')}</button>{/if}
@@ -336,7 +336,7 @@
                 <td class="nm">
                   <div class="who">
                     {#if r.can_edit}<input type="checkbox" class="rc" checked={rowAllSel(r)} indeterminate={rowAnySel(r) && !rowAllSel(r)} onchange={() => toggleRow(r)} aria-label={r.name} />{/if}
-                    <Avatar u={{ id: r.id, name: r.name, avatar_v: r.avatar_v }} size={30} />
+                    <Avatar zoom u={{ id: r.id, name: r.name, avatar_v: r.avatar_v }} size={30} />
                     <span class="wt">
                       {#if r.can_edit}<button type="button" class="nb" onclick={() => openPat(r)} title={st('s_edit')}>{r.name}</button>{:else}<b class="nb">{r.name}</b>{/if}
                       <span class="muted xs">{r.position}{isFloating(r) ? '' : ` · ${sc('fixed')}`}</span>
