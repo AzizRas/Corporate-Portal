@@ -368,7 +368,7 @@ export async function arizalarRoutes(app: FastifyInstance) {
   const filter = async (req: FastifyRequest) => {
     const q = req.query as Record<string, string | undefined>, u = who(req), rest = q.view === 'rest';   // rest — «Отчёт»: всё, кроме «Не найдена»
     if (rest && !['admin', 'senior'].includes(u.role)) throw new UserError('Ruxsat yo‘q', 'Нет доступа');
-    return { from: q.from, to: q.to, region: num(q.region), brand: num(q.brand), status: rest ? q.status ?? '' : 'notfound', kind: rest ? q.kind ?? '' : '', product: q.product ?? '', noAkt: rest, mark: rest ? '' : q.mark, regions: u.role === 'manager' ? await ownRegions(pool, u) : null, brands: await brandsOf(pool, u) };
+    return { from: q.from, to: q.to, region: num(q.region), brand: num(q.brand), status: rest ? q.status ?? '' : 'notfound', kind: rest ? q.kind ?? '' : '', product: q.product ?? '', q: String(q.q ?? '').trim(), noAkt: rest, mark: rest ? '' : q.mark, regions: u.role === 'manager' ? await ownRegions(pool, u) : null, brands: await brandsOf(pool, u) };
   };
   app.get('/api/ariza/akt', allow(...AKT), h(async (req) => report(pool, await filter(req))));
   app.get('/api/ariza/akt.xlsx', allow(...AKT), h(async (req, reply) => {

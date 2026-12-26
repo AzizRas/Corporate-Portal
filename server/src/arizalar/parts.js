@@ -159,7 +159,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
  * Admin «Hisobot»i va «AKT»i, menejerning «AKT»i shundan; regions berilsa (menejer), faqat shu hududlar.
  * Yopilgan arizaning «Topilmadi» zapchasti hech qayerda ko'rinmaydi (bazada qoladi: ariza qayta ochilsa, qaytadi).
  */
-export async function report(pool, { from, to, region, brand, status, kind, product, regions, noAkt, mark, brands }) {
+export async function report(pool, { from, to, region, brand, status, kind, product, regions, noAkt, mark, brands, q }) {
   if (![from, to].every((d) => !d || DAY.test(d))) throw new UserError('Sana noto‘g‘ri', 'Неверная дата');
   if (status && !PART_STATUS[status]) throw new UserError('Holat noto‘g‘ri', 'Неверный статус');
   if (kind && !['part', 'firmware'].includes(kind)) throw new UserError('Tur noto‘g‘ri', 'Неверный тип');
@@ -178,11 +178,12 @@ export async function report(pool, { from, to, region, brand, status, kind, prod
        AND ($7::int[] IS NULL OR r.id = ANY($7))
        AND ($9::text IS NULL OR n.product = $9)
        AND ($12::int[] IS NULL OR n.brand_id = ANY($12))
+       AND ($13::text IS NULL OR position($13 IN p.request_id::text) > 0)
        AND NOT (p.status = 'notfound' AND n.request_status = ANY($8))
        AND NOT ($10 AND p.status = 'notfound')
        AND ($11::text IS NULL OR p.akt_status = CASE $11 WHEN 'none' THEN '' ELSE $11 END)
      ORDER BY p.created_at DESC, p.id DESC LIMIT 5000`,
-    [from || null, to || null, region ?? null, brand ?? null, status || null, kind || null, regions ?? null, FINISHED, product || null, Boolean(noAkt), mark || null, brands ?? null],
+    [from || null, to || null, region ?? null, brand ?? null, status || null, kind || null, regions ?? null, FINISHED, product || null, Boolean(noAkt), mark || null, brands ?? null, q || null],
   );
   return { rows };
 }
