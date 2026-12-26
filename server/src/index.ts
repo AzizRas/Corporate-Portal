@@ -24,6 +24,7 @@ import { hireSlaDigest } from './modules/hire-workflow.js';
 import { remind as arizaReminders } from './arizalar/notices.js';
 import { dcrmJob } from './arizalar/dcrm.js';
 import { pbxJob } from './arizalar/pbx-job.js';
+import { bridgeJob } from './arizalar/bridge.js';
 
 async function main() {
   if (config.isProd && !(process.env.DATABASE_URL || process.env.POSTGRES_URL)) {
@@ -52,6 +53,9 @@ async function main() {
   // «База кандидатов»: the trash keeps a candidate 30 days, then they go for good
   // заявки: менеджеру — о запросах срока без ответа и об обещанном на сегодня
   every('ariza_reminders', 30_000, () => arizaReminders(), 25_000);
+  // дашборд заявок и портал работают вместе (ARIZALAR_BRIDGE)
+  const bridge = bridgeJob();
+  if (bridge) every('ariza_bridge', bridge.every, bridge.run, 3_000);
   // заявки из DCRM: начинаются только после последней копии дашборда
   const dcrm = dcrmJob();
   if (dcrm) every('ariza_dcrm', dcrm.every, dcrm.run, 12_000);

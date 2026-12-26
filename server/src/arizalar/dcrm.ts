@@ -4,9 +4,9 @@ import { createHash } from 'node:crypto';
 import { liveBus } from '../live.js';
 import { getSetting, setSetting } from '../settings.js';
 import { importRequests, today } from './data.js';
-import { type Draft, fromApi, saveDrafts } from './drafts.js';
+import { type Draft, fromApi, keepSecrets, saveDrafts } from './drafts.js';
 import { UserError } from './errors.js';
-import type { ArizaEvent } from './notices.js';
+import { type ArizaEvent, dataMode } from './notices.js';
 import { arizaPool } from './pool.js';
 import { checkRequests } from './sheet.js';
 
@@ -147,5 +147,9 @@ export function dcrmJob(): { every: number; run: () => Promise<unknown> } | null
   const make = () => (client ??= dcrmClient(dcrmConfig()!));
   let every = 300_000;
   try { every = dcrmConfig()!.every; } catch { /* причину покажет runSync */ }
-  return { every, run: async () => { await runSync(make); await runDrafts(make); } };
+  return { every, run: async () => {
+    // при мосте заявки и запросы приносит дашборд; отсюда нужны только имя и телефон клиента, которых нет ни в одной базе
+    if ((await dataMode()) === 'bridge') { try { keepSecrets(await make().drafts()); } catch (e) { console.error('[ariza_dcrm_drafts]', e instanceof UserError ? (e as any).ru : e); } return; }
+    await runSync(make); await runDrafts(make);
+  } };
 }

@@ -447,3 +447,23 @@ ALTER TABLE ONLY public.user_brands
     ADD CONSTRAINT user_brands_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 ALTER TABLE ONLY public.users
     ADD CONSTRAINT users_manager_id_fkey FOREIGN KEY (manager_id) REFERENCES public.managers(id) ON DELETE SET NULL;
+-- Qadam portali bilan ikki tomonlama sinxron (o'tish davri). Ma'lumotni portal ko'chiradi, bu yerda faqat ikki narsa kerak.
+-- 1) Raqamlar to'qnashmasin: dashboard toq raqam beradi, portal juft. Tartib (kattasi — yangisi) saqlanadi.
+DO $$
+DECLARE t text; top bigint;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['request_parts','part_photos','eta_requests','eta_comments','audit'] LOOP
+    EXECUTE format('LOCK TABLE %I IN SHARE ROW EXCLUSIVE MODE', t);
+    EXECUTE format('SELECT greatest(coalesce(max(id), 0), (SELECT last_value FROM %I)) FROM %I', t || '_id_seq', t) INTO top;
+    EXECUTE format('ALTER SEQUENCE %I INCREMENT BY 2 RESTART WITH %s', t || '_id_seq', top + 1 + top % 2);
+  END LOOP;
+END $$;
+-- 2) Portalda qilingan ish haqida xabar: ochiq sahifalar yangilanadi, push yuboriladi, rasm diskka yoziladi (src/inbox.js). Ishlangan qator o'chadi.
+CREATE TABLE sync_inbox (
+  id serial PRIMARY KEY,
+  at timestamptz NOT NULL DEFAULT now(),
+  kind text NOT NULL,
+  refs int[] NOT NULL DEFAULT '{}', -- so'rov, izoh yoki zapchast raqamlari
+  file text,        -- rasm nomi
+  body bytea        -- rasmning o'zi
+);

@@ -36,7 +36,7 @@ const TABLES: Table[] = [
   T('audit', 'id at user_login action details'),
 ];
 /** Не копируются: сеансы, пароли и push-подписки — свои у портала; игры в дашборде больше нет. Остальные переносятся отдельно, выше общего списка. */
-const NOT_COPIED = ['sessions', 'push_keys', 'push_subscriptions', 'games', 'game_players', 'schema_migrations'];
+const NOT_COPIED = ['sessions', 'push_keys', 'push_subscriptions', 'games', 'game_players', 'schema_migrations', 'sync_inbox'];
 const BY_HAND = ['brands', 'regions', 'managers', 'users', 'user_brands'];
 const BATCH = 5000;
 
@@ -65,6 +65,44 @@ export async function spaceNeeded(source: string): Promise<number> {
   } finally { await c.end().catch(() => {}); }
 }
 
+/** Бренды, регионы и люди дашборда → портал. Возвращает соответствие номеров. */
+export async function matchDirectories(src: pg.ClientBase, dst: pg.ClientBase, userBrands: boolean) {
+  // бренды и регионы сходятся по названию: номера в базах разные
+  const ids: Record<Remap, Map<string, number | null>> = { brand: new Map(), region: new Map(), manager: new Map(), user: new Map() };
+  for (const b of (await src.query('SELECT id,name,active,logo,logo_at::text AS logo_at FROM brands ORDER BY id')).rows) {
+    const found = (await dst.query('UPDATE brands SET name=$1,active=$2,logo=$3,logo_at=$4 WHERE lower(name)=lower($1) RETURNING id', [b.name, b.active, b.logo, b.logo_at])).rows[0]
+      ?? (await dst.query('INSERT INTO brands(name,active,logo,logo_at) VALUES($1,$2,$3,$4) RETURNING id', [b.name, b.active, b.logo, b.logo_at])).rows[0];
+    ids.brand.set(String(b.id), found.id);
+  }
+  for (const r of (await src.query('SELECT id,name,active FROM regions ORDER BY id')).rows) {
+    const found = (await dst.query('INSERT INTO regions(name,active) VALUES($1,$2) ON CONFLICT (name) DO UPDATE SET active=$2 RETURNING id', [r.name, r.active])).rows[0];
+    ids.region.set(String(r.id), found.id);
+  }
+  // люди: кто есть кто, решает администратор портала; здесь только обновляется список
+  for (const m of (await src.query(`SELECT m.id,m.name,m.phone,m.active,ARRAY(SELECT r.name FROM regions r WHERE r.manager_id=m.id ORDER BY r.id) AS regions FROM managers m`)).rows) {
+    const r = await dst.query(`INSERT INTO source_managers(name,phone,active,regions) VALUES($1,$2,$3,$4) ON CONFLICT (name) DO UPDATE SET phone=$2,active=$3,regions=$4 RETURNING user_id`, [m.name, m.phone, m.active, m.regions]);
+    ids.manager.set(String(m.id), r.rows[0].user_id);
+  }
+  const brandsOf = userBrands ? `ARRAY(SELECT b.name FROM user_brands ub JOIN brands b ON b.id=ub.brand_id WHERE ub.user_id=u.id ORDER BY b.id)` : `'{}'::text[]`;
+  for (const u of (await src.query(`SELECT u.id,u.login,u.role,u.active,m.name AS manager,${brandsOf} AS brands FROM users u LEFT JOIN managers m ON m.id=u.manager_id`)).rows) {
+    const r = await dst.query(`INSERT INTO source_users(login,role,active,manager,brands) VALUES($1,$2,$3,$4,$5) ON CONFLICT (login) DO UPDATE SET role=$2,active=$3,manager=$4,brands=$5 RETURNING user_id`, [u.login, u.role, u.active, u.manager, u.brands]);
+    ids.user.set(String(u.id), r.rows[0].user_id);
+  }
+  return ids;
+}
+
+/** Одинаковые подсчёты в обеих базах; расхождение — ошибка. */
+export async function verify(src: pg.ClientBase, dst: pg.ClientBase, log: (s: string) => void = () => {}) {
+  for (const [what, sql] of Object.entries(CHECKS)) {
+    const read = async (c: pg.ClientBase) => (await c.query(sql)).rows.map((r) => String(r.x)).sort();
+    const [a, b] = [await read(src), await read(dst)];
+    const extra = what === 'бренды' ? b.filter((x) => a.includes(x)) : b;   // бренд, которого в дашборде нет, мог появиться в портале раньше
+    const bad = a.find((x, i) => x !== extra[i]);
+    if (bad !== undefined || a.length !== extra.length) throw new Error(`Сверка не сошлась (${what}): ${bad ?? 'лишние строки в портале'}`);
+    log(`сверено: ${what}`);
+  }
+}
+
 export interface CopyResult { day: string | null; rows: Record<string, number>; missing: string[]; unmatched: { managers: string[]; users: string[] }; applied: boolean }
 export interface CopyOptions { source: string; target?: string; apply?: boolean; final?: boolean; /** источник старой версии: каких таблиц в нём может не быть */ allowMissing?: boolean; log?: (s: string) => void }
 
@@ -81,6 +119,7 @@ export async function copyFromDashboard({ source, target = config.databaseUrl, a
     await dst.query('BEGIN');
     await dst.query('SELECT pg_advisory_xact_lock(2)');   // тот же замок, что у загрузки файла
     if ((await dst.query('SELECT 1 FROM copy_runs WHERE final')).rowCount) throw new Error('Последняя копия уже сделана: основной теперь портал, повторное копирование стёрло бы его данные');
+    if ((await dst.query(`SELECT 1 FROM public.settings WHERE key='ariza_bridge' AND value->>'on'='true'`)).rowCount) throw new Error('Включён мост с дашбордом: данные обновляются сами, копия стёрла бы записи портала. Последний обмен — ARIZALAR_BRIDGE=final');
     if ((await dst.query('SELECT 1 FROM imports LIMIT 1')).rowCount && !(await dst.query('SELECT 1 FROM copy_runs LIMIT 1')).rowCount) throw new Error('В портале уже есть заявки, загруженные не копированием');
 
     const have = new Map<string, string[]>((await src.query(
@@ -96,27 +135,7 @@ export async function copyFromDashboard({ source, target = config.databaseUrl, a
       if (diff.length) throw new Error(`Таблица ${t.name} изменилась: ${diff.join(', ')}`);
     }
 
-    // бренды и регионы сходятся по названию: номера в базах разные
-    const ids: Record<Remap, Map<string, number | null>> = { brand: new Map(), region: new Map(), manager: new Map(), user: new Map() };
-    for (const b of (await src.query('SELECT id,name,active,logo,logo_at::text AS logo_at FROM brands ORDER BY id')).rows) {
-      const found = (await dst.query('UPDATE brands SET name=$1,active=$2,logo=$3,logo_at=$4 WHERE lower(name)=lower($1) RETURNING id', [b.name, b.active, b.logo, b.logo_at])).rows[0]
-        ?? (await dst.query('INSERT INTO brands(name,active,logo,logo_at) VALUES($1,$2,$3,$4) RETURNING id', [b.name, b.active, b.logo, b.logo_at])).rows[0];
-      ids.brand.set(String(b.id), found.id);
-    }
-    for (const r of (await src.query('SELECT id,name,active FROM regions ORDER BY id')).rows) {
-      const found = (await dst.query('INSERT INTO regions(name,active) VALUES($1,$2) ON CONFLICT (name) DO UPDATE SET active=$2 RETURNING id', [r.name, r.active])).rows[0];
-      ids.region.set(String(r.id), found.id);
-    }
-    // люди: кто есть кто, решает администратор портала; здесь только обновляется список
-    for (const m of (await src.query(`SELECT m.id,m.name,m.phone,m.active,ARRAY(SELECT r.name FROM regions r WHERE r.manager_id=m.id ORDER BY r.id) AS regions FROM managers m`)).rows) {
-      const r = await dst.query(`INSERT INTO source_managers(name,phone,active,regions) VALUES($1,$2,$3,$4) ON CONFLICT (name) DO UPDATE SET phone=$2,active=$3,regions=$4 RETURNING user_id`, [m.name, m.phone, m.active, m.regions]);
-      ids.manager.set(String(m.id), r.rows[0].user_id);
-    }
-    const brandsOf = have.has('user_brands') ? `ARRAY(SELECT b.name FROM user_brands ub JOIN brands b ON b.id=ub.brand_id WHERE ub.user_id=u.id ORDER BY b.id)` : `'{}'::text[]`;
-    for (const u of (await src.query(`SELECT u.id,u.login,u.role,u.active,m.name AS manager,${brandsOf} AS brands FROM users u LEFT JOIN managers m ON m.id=u.manager_id`)).rows) {
-      const r = await dst.query(`INSERT INTO source_users(login,role,active,manager,brands) VALUES($1,$2,$3,$4,$5) ON CONFLICT (login) DO UPDATE SET role=$2,active=$3,manager=$4,brands=$5 RETURNING user_id`, [u.login, u.role, u.active, u.manager, u.brands]);
-      ids.user.set(String(u.id), r.rows[0].user_id);
-    }
+    const ids = await matchDirectories(src, dst, have.has('user_brands'));
 
     // ссылка руководителя создана в портале: повторная копия не должна её отключить
     const link: string | null = (await dst.query('SELECT token FROM leader')).rows[0]?.token ?? null;
@@ -160,14 +179,7 @@ export async function copyFromDashboard({ source, target = config.databaseUrl, a
 
     if (link) await dst.query('INSERT INTO leader(one,token) VALUES(true,$1) ON CONFLICT (one) DO UPDATE SET token=$1', [link]);
 
-    for (const [what, sql] of Object.entries(CHECKS)) {
-      const read = async (c: pg.ClientBase) => (await c.query(sql)).rows.map((r) => String(r.x)).sort();
-      const [a, b] = [await read(src), await read(dst)];
-      const extra = what === 'бренды' ? b.filter((x) => a.includes(x)) : b;   // бренд, которого в дашборде нет, мог появиться в портале раньше
-      const bad = a.find((x, i) => x !== extra[i]);
-      if (bad !== undefined || a.length !== extra.length) throw new Error(`Сверка не сошлась (${what}): ${bad ?? 'лишние строки в портале'}`);
-      log(`сверено: ${what}`);
-    }
+    await verify(src, dst, log);
 
     const day = (await dst.query('SELECT max(day) AS d FROM imports')).rows[0].d as string | null;
     await dst.query('INSERT INTO copy_runs(source_day,rows,final) VALUES($1,$2,$3)', [day, JSON.stringify(rows), final]);
@@ -188,10 +200,10 @@ export async function copyFromDashboard({ source, target = config.databaseUrl, a
 }
 
 /** Файлы фото запчастей: дашборд отдаёт их по случайному имени без входа, поэтому достаточно его адреса. Уже скачанные пропускаются, повторный запуск докачивает остальное. */
-export async function copyPhotos({ from, target = config.databaseUrl, get = fetch, log = () => {} }: { from: string; target?: string; get?: typeof fetch; log?: (s: string) => void }): Promise<{ saved: number; kept: number; failed: string[] }> {
+export async function copyPhotos({ from, target = config.databaseUrl, get = fetch, only, log = () => {} }: { from: string; target?: string; get?: typeof fetch; /** без списка — все фото из базы */ only?: string[]; log?: (s: string) => void }): Promise<{ saved: number; kept: number; failed: string[] }> {
   const pool = createArizaPool(target), out = { saved: 0, kept: 0, failed: [] as string[] };
   try {
-    const names = (await pool.query('SELECT file FROM part_photos ORDER BY id')).rows.map((r) => r.file as string).filter((n) => NAME.test(n));
+    const names = (only ?? (await pool.query('SELECT file FROM part_photos ORDER BY id')).rows.map((r) => r.file as string)).filter((n) => NAME.test(n));
     const one = async (name: string) => {
       if (await photos.read(name)) { out.kept++; return; }
       try {

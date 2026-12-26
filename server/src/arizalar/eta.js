@@ -160,7 +160,7 @@ export function commentEta(pool, user, etaId, note) {
 }
 
 /** Menejer xabarini oladiganlar (push va SSE uchun): yozishmani yuritayotgan xodim va so‘ragan operator. */
-async function hearers(c, etaId) {
+export async function hearers(c, etaId) {
   const { rows } = await c.query(`SELECT u.id FROM eta_requests e JOIN public.users u ON u.active AND (u.id = ${OWNER} OR (u.id = who(e.requested_by) AND role_of(e.requested_by) = 'operator')) WHERE e.id = $1`, [etaId]);
   return rows.map((r) => r.id);
 }
