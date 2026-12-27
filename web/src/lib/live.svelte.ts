@@ -11,6 +11,7 @@ let again: ReturnType<typeof setTimeout> | undefined;
 function emit(scope: string, ev: LiveEvent) {
   for (const f of [...(subs.get(scope) ?? [])]) { try { f(ev); } catch { /* один подписчик не мешает остальным */ } }
 }
+export const resyncAll = () => { for (const s of subs.keys()) emit(s, { scope: s, type: 'resync' }); };
 export function startLive() {
   if (es || typeof EventSource === 'undefined') return;
   es = new EventSource('/api/live');
@@ -20,7 +21,7 @@ export function startLive() {
     if (ev.type === 'hello') {
       live.connected = true; fails = 0;
       // переподключились — пропущенное не пришло: все перечитывают своё
-      if (wasOpen) for (const s of subs.keys()) emit(s, { scope: s, type: 'resync' });
+      if (wasOpen) resyncAll();
       wasOpen = true;
       return;
     }
