@@ -332,6 +332,8 @@
     return () => ro.disconnect();
   });
   function closeSearch() { sOpen = false; q = ''; sTab = 'chats'; partnersMore = false; sInput?.blur(); }
+  /** «Все чаты» в поиске по чату: тот же текст ищем по всем чатам. */
+  export function searchAll(text: string) { q = text; sTab = 'chats'; openSearch(); sInput?.focus(); }
   function picked(id: string) { remember(id); closeSearch(); }
   function onKey(e: KeyboardEvent) { if (e.key === 'Escape') { e.stopPropagation(); if (q) q = ''; else closeSearch(); } }
   // подпись в поиске: «в сети» / «был(а) недавно» у человека, число подписчиков или участников у канала и группы

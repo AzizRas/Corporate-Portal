@@ -1109,9 +1109,15 @@ export async function chatRoutes(app: FastifyInstance) {
   app.get('/api/chat/:ch/search', auth, async (req, reply) => {
     const ch = (req.params as any).ch, text = String((req.query as any).q ?? '').trim().slice(0, 100);
     if (!(await chatAccess(req.user!, ch))) return err(reply, 403, 'forbidden');
-    if (text.length < 2) return { messages: [] };
+    if (text.length < 2) return { messages: [], total: 0, more: false };
     const pat = `%${text.replace(/[\\%_]/g, (x) => `\\${x}`)}%`;
-    return { messages: (await q(`${MSG_SELECT} WHERE m.channel=$1 AND m.system IS NULL AND (m.body ILIKE $2 OR m.ariza_id::text ILIKE $2 OR EXISTS (SELECT 1 FROM chat_files sf WHERE sf.message_id=m.id AND sf.name ILIKE $2)) AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$3) ORDER BY m.id DESC LIMIT 50`, [ch, pat, req.user!.id])).rows.map((m) => shape(m, req.user!.id)) };
+    const before = Math.min(Number((req.query as any).before) || 2147483647, 2147483647);
+    // комментарии к постам живут в обсуждении: в ленте чата перейти к ним нельзя
+    const where = `m.channel=$1 AND m.system IS NULL AND m.thread_id IS NULL AND (m.body ILIKE $2 OR m.ariza_id::text ILIKE $2 OR EXISTS (SELECT 1 FROM chat_files sf WHERE sf.message_id=m.id AND sf.name ILIKE $2)) AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$3)`;
+    const args = [ch, pat, req.user!.id];
+    const rows = (await q(`${MSG_SELECT} WHERE ${where} AND m.id < $4 ORDER BY m.id DESC LIMIT 50`, [...args, before])).rows;
+    const total = (await q(`SELECT count(*)::int n FROM chat_messages m WHERE ${where}`, args)).rows[0].n;
+    return { messages: rows.map((m) => shape(m, req.user!.id)), total, more: rows.length === 50 };
   });
 
   /* Глобальный поиск по всем чатам пользователя (как в Telegram): текст и имена файлов, фильтр по чату и датам */

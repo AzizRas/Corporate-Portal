@@ -37,7 +37,6 @@
 .ch-m.sticker .ch-bub, .ch-m.sticker.me .ch-bub { background: none; padding: 0; }
 .ch-m.sticker .ch-bub::after { display: none; }
 .ch-m.sticker .ch-time { float: none; display: block; position: relative; background: rgba(0,0,0,.4); color: #fff; opacity: 1; border-radius: 10px; padding: 1px 7px; width: max-content; margin: -22px 6px 0 auto; }
-.ch-m.hit .ch-bub { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
 .ch-who { color: var(--accent-ink, var(--accent)); margin-bottom: 1px; }
 .ch-body { white-space: pre-wrap; word-break: break-word; }
 /* время и галочки внутри пузыря, справа внизу, обтекают текст */

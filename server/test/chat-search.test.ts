@@ -53,3 +53,17 @@ test('Поиск: ссылки по всем чатам без текста, «�
   assert.equal(list.find((c: any) => c.id === g).members_n, 2);
   assert.ok('recently' in list.find((c: any) => c.id === dm).peer);
 });
+
+test('Поиск в одном чате: всего найдено, следующая порция, комментарии к постам не попадают', async () => {
+  const op1 = await login('op1');
+  const g = (await send(op1, 'POST', '/api/chat/groups', { kind: 'channel', name: 'Счётный', member_ids: [await uid('op3')] })).json().channel;
+  const me = await uid('op1');
+  await pool.query(`INSERT INTO chat_messages(channel,user_id,body) SELECT $1,$2,'накладная '||n FROM generate_series(1,60) n`, [g, me]);
+  const first = (await pool.query(`SELECT min(id) id FROM chat_messages WHERE channel=$1 AND system IS NULL`, [g])).rows[0].id;
+  await pool.query(`INSERT INTO chat_messages(channel,user_id,body,thread_id) VALUES($1,$2,'накладная в комментарии',$3)`, [g, me, first]);
+  const url = `/api/chat/${encodeURIComponent(g)}/search?q=${encodeURIComponent('НАКЛАДНАЯ')}`;
+  const a = (await get(op1, url)).json(), b = (await get(op1, `${url}&before=${a.messages[49].id}`)).json();
+  assert.deepEqual([a.messages.length, a.total, a.more, b.messages.length, b.total, b.more], [50, 60, true, 10, 60, false]);
+  assert.equal(new Set([...a.messages, ...b.messages].map((m: any) => m.id)).size, 60, 'порции не пересекаются');
+  assert.deepEqual((await get(op1, `/api/chat/${encodeURIComponent(g)}/search?q=н`)).json(), { messages: [], total: 0, more: false });
+});

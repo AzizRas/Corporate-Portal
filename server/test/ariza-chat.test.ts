@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chatEtas, etaByNo, filterEtas, findEtas, placeEtas, promisedEtas, waitingEtas } from '../../web/src/ariza/eta-line.ts';
+import { hitParts } from '../../web/src/chat/hit.ts';
 
 const day = (iso: string) => iso.slice(0, 10);
 const eta = (id: number, at: string, o: any = {}) => ({ id, request: String(id), status: 'pending', open: true, category: 'info', turn: 'wait', requestedAt: at, comments: [], ...o });
@@ -54,4 +55,11 @@ test('Enter по номеру заявки: точный номер или ед�
   const f = (q: string) => { const x = etaByNo(rows, q); return x && [x.hits.length, x.one?.request ?? null]; };
   assert.deepEqual([f('27684'), f('Заявка 27684'), f('27685'), f('2768'), f('1276')], [[2, '27684'], [2, '27684'], [1, '27685'], [3, null], [1, '127684']]);
   assert.deepEqual([f('99999'), f('ziffler'), f('2')], [null, null, null]);
+});
+
+test('поиск в чате: совпадение выделяется, а далёкое от начала — подтягивается', () => {
+  assert.deepEqual(hitParts('Нечи киши ишлаяпти', 'КИШИ'), ['Нечи ', 'киши', ' ишлаяпти']);
+  assert.deepEqual(hitParts('нет такого', 'иное'), ['нет такого', '', '']);
+  const p = hitParts(`${'а'.repeat(60)} цель\nконец`, 'цель');
+  assert.deepEqual([p[0].length, p[0][0], p[1], p[2]], [17, '…', 'цель', ' конец']);
 });
