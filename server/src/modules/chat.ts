@@ -1174,6 +1174,21 @@ export async function chatRoutes(app: FastifyInstance) {
     return { id: r ? Number(r.id) : null };
   });
 
+  // календарь чата: в какие дни писали и по одному фото на день (не тяжелее 3 МБ — их сразу много)
+  app.get('/api/chat/:ch/calendar', auth, async (req, reply) => {
+    const ch = (req.params as any).ch, { from, to } = req.query as any, ok = (d: any) => /^\d{4}-\d{2}-\d{2}$/.test(String(d)) && !Number.isNaN(Date.parse(d));
+    if (!(await chatAccess(req.user!, ch))) return err(reply, 403, 'forbidden');
+    if (!ok(from) || !ok(to) || Date.parse(to) - Date.parse(from) > 62 * 864e5) return err(reply, 400, 'invalid');
+    const base = `FROM chat_messages m WHERE m.channel=$1 AND m.thread_id IS NULL AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$2)`;
+    const day = `to_char(m.created_at AT TIME ZONE 'Asia/Tashkent','YYYY-MM-DD')`;
+    const [first, days] = await Promise.all([
+      q(`SELECT to_char(min(m.created_at) AT TIME ZONE 'Asia/Tashkent','YYYY-MM-DD') AS d ${base}`, [ch, req.user!.id]),
+      q(`SELECT ${day} AS d, max((SELECT max(f.id) FROM chat_files f WHERE f.message_id=m.id AND f.mime LIKE 'image/%' AND NOT f.as_doc AND f.size <= 3145728)) AS photo ${base}
+           AND m.created_at >= ($3::date::timestamp AT TIME ZONE 'Asia/Tashkent') AND m.created_at < (($4::date + 1)::timestamp AT TIME ZONE 'Asia/Tashkent') GROUP BY 1 ORDER BY 1`, [ch, req.user!.id, from, to]),
+    ]);
+    return { first: first.rows[0]?.d ?? null, days: days.rows.map((r) => ({ d: r.d, photo: r.photo ? Number(r.photo) : null })) };
+  });
+
   /* ----- Пригласительные ссылки и заявки на вступление ----- */
   const inviteOk = (i: any) => i && !i.revoked && !i.archived && (!i.expires_at || new Date(i.expires_at) > new Date()) && (!i.usage_limit || i.uses < i.usage_limit);
   const loadInvite = async (code: string) => (await q(`SELECT i.*, c.kind, c.name, c.about, c.photo_v, c.archived,

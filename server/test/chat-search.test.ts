@@ -67,3 +67,19 @@ test('Поиск в одном чате: всего найдено, следую
   assert.equal(new Set([...a.messages, ...b.messages].map((m: any) => m.id)).size, 60, 'порции не пересекаются');
   assert.deepEqual((await get(op1, `/api/chat/${encodeURIComponent(g)}/search?q=н`)).json(), { messages: [], total: 0, more: false });
 });
+
+test('Календарь чата: дни с сообщениями по Ташкенту, фото дня, чужим закрыто', async () => {
+  const op1 = await login('op1'), me = await uid('op1');
+  const g = (await send(op1, 'POST', '/api/chat/groups', { kind: 'group', name: 'Календарная', member_ids: [await uid('op3')] })).json().channel;
+  await pool.query(`DELETE FROM chat_messages WHERE channel=$1`, [g]);
+  const add = async (at: string) => (await pool.query(`INSERT INTO chat_messages(channel,user_id,body,created_at) VALUES($1,$2,'x',$3) RETURNING id`, [g, me, at])).rows[0].id;
+  const file = async (m: number, mime: string, size: number, doc = false) => (await pool.query(`INSERT INTO chat_files(message_id,name,mime,size,path,as_doc) VALUES($1,'f',$2,$3,'x',$4) RETURNING id`, [m, mime, size, doc])).rows[0].id;
+  await add('2026-10-05T10:00:00Z');
+  const a = await add('2026-11-30T20:00:00Z');                       // в Ташкенте уже 1 декабря
+  const photo = await file(a, 'image/jpeg', 1000); await file(a, 'image/jpeg', 9_000_000); await file(a, 'image/png', 10, true);
+  await file(await add('2026-12-03T10:00:00Z'), 'application/pdf', 10);
+  const url = (f: string, t: string) => `/api/chat/${encodeURIComponent(g)}/calendar?from=${f}&to=${t}`;
+  assert.deepEqual((await get(op1, url('2026-11-30', '2027-01-10'))).json(), { first: '2026-10-05', days: [{ d: '2026-12-01', photo }, { d: '2026-12-03', photo: null }] });
+  assert.equal((await get(await login('op2'), url('2026-11-30', '2027-01-10'))).statusCode, 403);
+  for (const [f, t] of [['2026-01-01', '2026-12-31'], ['x', '2026-12-31'], ['2026-13-45', '2026-12-31']]) assert.equal((await get(op1, url(f, t))).statusCode, 400, f);
+});

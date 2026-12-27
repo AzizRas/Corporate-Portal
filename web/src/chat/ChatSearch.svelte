@@ -17,11 +17,11 @@
 
   let { chan, q = $bindable(''), cards = [], card = null, requests = false, onmsg, oncard, ondate, onall, onclose }: {
     chan: any; q?: string; /** карточки заявок чата региона */ cards?: any[]; /** куда вести по Enter, если набран номер заявки */ card?: any; requests?: boolean;
-    onmsg: (id: number) => void; oncard: (r: any) => void; ondate: (d: string) => void; onall: () => void; onclose: () => void;
+    onmsg: (id: number) => void; oncard: (r: any) => void; ondate: () => void; onall: () => void; onclose: () => void;
   } = $props();
 
   let msgs: any[] = $state([]), total = $state(0), more = $state(false), busy = $state(false), done = $state('');
-  let sel = $state(''), menu = $state(false), input: HTMLInputElement | undefined = $state(), dateIn: HTMLInputElement | undefined = $state(), list: HTMLElement | undefined = $state();
+  let sel = $state(''), menu = $state(false), input: HTMLInputElement | undefined = $state(), list: HTMLElement | undefined = $state();
   const text = $derived(q.trim());
   const shown = $derived(cards.slice(0, 30));
   const rows = $derived([...shown.map((r) => ({ key: `r${r.id}`, open: () => oncard(r) })), ...msgs.map((m) => ({ key: `m${m.id}`, open: () => onmsg(m.id) }))]);
@@ -80,9 +80,8 @@
       <input bind:this={input} bind:value={q} use:focusNow onkeydown={onKey} enterkeyhint="search" autocomplete="off" aria-label={wt('ch_search')}
         placeholder={requests ? at('Номер заявки, товар или текст', 'Ariza raqami, mahsulot yoki matn') : wt('ch_search_ph')} />
       {#if q}<button type="button" title={wt('ch_cs_clear')} aria-label={wt('ch_cs_clear')} onclick={() => { q = ''; input?.focus(); }}><Icon name="close" inline /></button>
-      {:else}<button type="button" title={wt('ch_jump_date')} aria-label={wt('ch_jump_date')} onclick={() => { try { dateIn?.showPicker(); } catch { dateIn?.focus(); } }}><Icon name="calendar" inline /></button>{/if}
+      {:else}<button type="button" title={wt('ch_jump_date')} aria-label={wt('ch_jump_date')} onclick={ondate}><Icon name="calendar" inline /></button>{/if}
     </label>
-    <input type="date" class="cs-date" tabindex="-1" bind:this={dateIn} max={dayKey(new Date())} onchange={(e) => { if (e.currentTarget.value) ondate(e.currentTarget.value); }} aria-label={wt('ch_jump_date')} />
   </div>
   <div class="cs-h">{wt('ch_cs_in')}</div>
   <div class="cs-scope">
@@ -136,7 +135,6 @@
   .cs-in input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; outline: none; box-shadow: none; }
   .cs-in button, .cs-x { flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 16px; cursor: pointer; }
   .cs-in button:hover, .cs-x:hover { background: var(--card-2); color: var(--text); }
-  .cs-date { position: absolute; right: 14px; bottom: 10px; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
   .cs-h { padding: 6px 16px; background: var(--card-2); color: var(--muted); font-size: 13px; font-weight: 600; }
   .cs-scope { position: relative; display: flex; align-items: center; padding: 6px 10px; }
   .cs-sc { display: flex; align-items: center; gap: 10px; padding: 4px 10px 4px 4px; border: 0; border-radius: 12px; background: none; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }

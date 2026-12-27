@@ -23,7 +23,8 @@
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
 
 .ch-list { flex: 1; overflow-y: auto; padding: 18px 22px; display: flex; flex-direction: column; gap: 4px; overflow-anchor: none; background: color-mix(in srgb, var(--card-2) 40%, var(--card)); }
-.ch-day { align-self: center; font-size: 11px; font-weight: 600; color: var(--muted); background: var(--card); border: 1px solid var(--border); padding: 4px 14px; border-radius: 99px; margin: 12px 0 6px; box-shadow: 0 2px 6px rgba(0,0,0,.04); }
+.ch-day { align-self: center; flex: none; font: inherit; font-size: 14px; line-height: 20px; font-weight: 700; color: var(--text); background: var(--card); border: 1px solid var(--border); padding: 5px 16px; border-radius: 99px; margin: 14px 0 8px; box-shadow: 0 2px 6px rgba(0,0,0,.08); cursor: pointer; }
+.ch-day:hover { background: var(--card-2); }
 
 /* Telegram Chat Bubbles */
 .ch-m { display: flex; gap: 10px; align-items: flex-end; max-width: min(80%, 620px); position: relative; margin-top: 8px; }

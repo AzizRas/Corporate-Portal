@@ -17,6 +17,8 @@
   import NewChat from './NewChat.svelte';
   import ChatList from './ChatList.svelte';
   import ChatSearch from './ChatSearch.svelte';
+  import Calendar from '../components/Calendar.svelte';
+  import { dayTitle } from '../lib/cal';
   import ChatInfo from './ChatInfo.svelte';
   import ChatAva from './ChatAva.svelte';
   import JoinDialog from './JoinDialog.svelte';
@@ -585,7 +587,7 @@
       }
       shownCh = channel;
     });
-    last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; panel = 'none'; sq = ''; msgs = []; readers = []; msgsReady = false;
+    last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; panel = 'none'; sq = calAt = ''; msgs = []; readers = []; msgsReady = false;
     showInfo = false; infoUser = null; rxFor = null; typers = untrack(() => ({ ...(channel ? listTypers[channel] : {}) })); unreadFrom = 0; newBelow = 0; mnIds = []; mnSeen.clear(); atBottom = true; hasMore = false; sel = []; selMode = false; pinIdx = 0; delAsk = null; fwdIds = null; untrack(() => { clearPending(); cancelVoice(); }); mediaTab = null;
     pinsOpen = false; pinAsk = null; emojiOpen = false; pins = []; threadFor = null; scheduled = []; sendMenu = null; clipMenu = false;
     void loadScheduled();
@@ -1269,6 +1271,9 @@
   const voiceItem = (m: any): VoiceItem => ({ id: m.file.id, msgId: m.id, channel: channel!, author: personName(m.author), at: m.created_at, duration_ms: m.file.duration_ms, waveform: m.file.waveform });
   const voiceQueue = () => msgs.filter((m) => m.file?.voice).map(voiceItem);
   // переход к дате: первое сообщение выбранного дня
+  // календарь чата: из поиска — на сегодня, с даты в переписке — на этот день
+  let calAt = $state('');
+  const calLoad = (from: string, to: string) => api.get(`/api/chat/${encodeURIComponent(channel!)}/calendar?from=${from}&to=${to}`);
   async function jumpDate(d: string) {
     if (!d || !channel) return;
     try {
@@ -1445,7 +1450,8 @@
 
 <div class="ch" class:has-chat={!!routeCh} class:resizing class:searching style:--cl-w="{searching && !narrow ? Math.max(listW, 300) : listW}px">
   <ChatList bind:this={chatList} channels={listChannels} ariza={etaSum.mine} loading={!loaded} channel={routeCh} {replies} {people} {drafts} typing={listTyping} {folders} {leftChats} compact={listW < 200 && !narrow} onremove={(c) => (removeAsk = c)} onreturn={returnTo} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
-  {#if searching}<ChatSearch chan={cur} bind:q={sq} cards={cardHits} card={byNo ? byNo.one ?? cardHits[0] : null} requests={!!etaData} onmsg={(id) => void jump(id)} oncard={(r) => void openHit(r)} ondate={(d) => void jumpDate(d)} onall={() => void searchAll()} onclose={closeSearch} />{/if}
+  {#if searching}<ChatSearch chan={cur} bind:q={sq} cards={cardHits} card={byNo ? byNo.one ?? cardHits[0] : null} requests={!!etaData} onmsg={(id) => void jump(id)} oncard={(r) => void openHit(r)} ondate={() => (calAt = today())} onall={() => void searchAll()} onclose={closeSearch} />{/if}
+  {#if calAt && channel}<Calendar value={calAt} max={today()} load={calLoad} onpick={(d) => void jumpDate(d)} onclose={() => (calAt = '')} />{/if}
   <div class="ch-resize" role="separator" aria-orientation="vertical" aria-label={wt('ch_resize')} title={wt('ch_resize')} onpointerdown={startResize} ondblclick={resetResize}></div>
   <section class="ch-main" class:selecting class:drag={dragDepth > 0} ondragenter={onDragEnter} ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} aria-label={cur ? label(cur) : ''}>
     {#if isReplies}
@@ -1532,7 +1538,7 @@
         {@const prev = shownMsgs[i - 1]}
         {#if line}{@render etaCards(line.before.get(m.id) ?? [])}{/if}
         {#if unreadFrom === m.id}<div class="ch-unread">{wt('ch_unread_line')}</div>{/if}
-        {#if line ? line.days.has(m.id) : !prev || dayKey(prev.created_at) !== dayKey(m.created_at)}<div class="ch-day">{dayKey(m.created_at) === todayKey() ? st('c_today') : fmtDate(m.created_at)}</div>{/if}
+        {#if line ? line.days.has(m.id) : !prev || dayKey(prev.created_at) !== dayKey(m.created_at)}{@render dayPill(m.created_at)}{/if}
         {#if m.system}
           {#if m.system.type === 'pinned'}<button type="button" class="ch-sys link" onclick={() => jump(m.system.msg)}>{sysText(m.system)}</button>
           {:else}<div class="ch-sys">{sysText(m.system)}</div>{/if}
@@ -1869,7 +1875,8 @@
   <button type="button" class="ch-read-person" onclick={(e) => { e.stopPropagation(); openReader(r.user_id); }}><Avatar u={{ id: r.user_id, name: r.name, avatar_v: r.avatar_v }} size={34} /><span><b>{r.name}</b><small><Icon name="checks" inline />{readWhen(r.read_at)}</small></span></button>
 {/snippet}
 
-{#snippet etaCards(list: Placed[])}{#each list as x (x.r.id)}{#if x.day}<div class="ch-day">{dayKey(x.r.at!) === todayKey() ? st('c_today') : fmtDate(x.r.at!)}</div>{/if}{@render etaRow(x.r, true)}{/each}{/snippet}
+{#snippet dayPill(iso: string)}{@const d = dayKey(iso)}<button type="button" class="ch-day" title={wt('ch_jump_date')} onclick={() => (calAt = d)}>{d === todayKey() ? st('c_today') : dayTitle(d, todayKey(), app.lang === 'uz')}</button>{/snippet}
+{#snippet etaCards(list: Placed[])}{#each list as x (x.r.id)}{#if x.day}{@render dayPill(x.r.at!)}{/if}{@render etaRow(x.r, true)}{/each}{/snippet}
 <!-- pick — строку можно отметить вместе с сообщениями; в списке «Обещано» выбора нет, только «Переслать» -->
 {#snippet etaRow(r: any, pick: boolean)}
   <div class="ch-etarow" class:ctx-selected={pick && sel.includes(etaKey(r.id))} data-id={pick ? etaKey(r.id) : undefined}>
