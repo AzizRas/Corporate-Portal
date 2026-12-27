@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import WideScroll from '../components/WideScroll.svelte';
   // АКТ: запчасти со статусом «Не найдена» по открытым заявкам. Статус ставит администратор заявок, менеджер правит отменённые.
   import { api } from '../lib/api';
@@ -8,19 +9,21 @@
   import ErrorState from '../components/ErrorState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import Copy from './Copy.svelte';
+  import Details from './Details.svelte';
   import Parts from './Parts.svelte';
   import Shots from './Shots.svelte';
   import { CHOICES, aktStatus, dmy, errText, isManager, many, partStatus, partTitle, photoUrl, regionName, requests, role, since, t, toast, viewOnly } from './core.svelte';
   import { enter } from './motion';
 
   let rows: any[] | null = $state(null), error: unknown = $state(null), msg = $state(''), busy = $state(false);
-  let { view }: { view: 'akt' | 'rest' } = $props();
+  let { view, focus = '' }: { view: 'akt' | 'rest'; focus?: string } = $props();
   let region = $state(''), brand = $state(''), mark = $state(''), from = $state(''), to = $state(''), product = $state(''), q = $state(''), kind = $state(''), picked: number[] = $state([]), open: any = $state(null), shown = $state(100);
   const params = () => ({ view, from, to, kind: view === 'rest' ? kind : '' });
   let seq = 0;
   const load = () => { const n = ++seq; return api.get('/api/ariza/akt?' + new URLSearchParams(params())).then((r) => { if (n !== seq) return; rows = r.rows; error = null; const ids = new Set(r.rows.map((x: any) => x.id)); picked = picked.filter((id) => ids.has(id)); }).catch((e) => { if (n !== seq) return; if (!rows) error = e; else msg = errText(e); }); };
   // подсветка новых отмен остаётся до следующего открытия страницы, а счётчик в меню гаснет сразу
-  load().then(() => { if (isManager() && rows?.some((r) => r.aktNew)) api.post('/api/ariza/akt/seen').then(refreshAriza).catch(() => {}); });
+  const first = load();
+  first.then(() => { if (isManager() && rows?.some((r) => r.aktNew)) api.post('/api/ariza/akt/seen').then(refreshAriza).catch(() => {}); });
   useLive('ariza', (ev) => { if (ev.type !== 'eta') void load(); });
 
   const admin = $derived(role() === 'admin' && view === 'akt');
@@ -68,6 +71,19 @@
     msg = '';
     try { open = (await api.get('/api/ariza/requests')).rows.find((x: any) => x.id === r.request) ?? { id: r.request, status: r.request_status, brand: r.brand, product: r.product, model: r.model, filial: r.filial, region: r.region, region_id: r.region_id }; } catch (e) { msg = errText(e); }
   }
+  /** Открыто из уведомления: #/ariza/akt/<номер заявки> или /cancelled. Строки заявки — на экране, у менеджера сразу открыта панель правки; запчасти в АКТе уже нет — карточка заявки. */
+  let card = $state('');
+  async function reveal(f: string) {
+    const one = /^\d+$/.test(f), dated = !!(from || to);
+    region = brand = product = from = to = card = ''; open = null;
+    mark = f === 'cancelled' ? f : ''; q = one ? f : '';
+    await (dated ? load() : first);
+    if (!rows) await load();
+    if (!one || !rows || focus !== f) return;
+    const mine = rows.filter((r) => r.request === f), fix = mine.find((r) => r.aktStatus === 'cancelled');
+    if (!mine.length) card = f; else if (fix && isManager()) await openRow(fix);
+  }
+  $effect(() => { const f = focus; if (f) untrack(() => void reveal(f)); });
 </script>
 
 {#snippet search()}<input type="search" inputmode="numeric" maxlength="20" bind:value={q} placeholder={t('Поиск по ID заявки', 'Ariza ID bo‘yicha qidirish')} aria-label={t('Поиск по ID заявки', 'Ariza ID bo‘yicha qidirish')} />{/snippet}
@@ -131,3 +147,4 @@
 {/if}
 
 {#if open}{#key open.id}<Parts request={open} onclose={(saved) => { open = null; if (saved) load(); }} />{/key}{/if}
+{#if card}{#key card}<Details id={card} onclose={() => { card = ''; q = ''; }} />{/key}{/if}

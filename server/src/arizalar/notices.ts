@@ -13,6 +13,8 @@ export interface ArizaEvent { kind: 'eta' | 'akt' | 'data' | 'calls'; manager: n
 export const ETA_URL = '/#/ariza/eta', AKT_URL = '/#/ariza/akt';
 /** Уведомление открывает сам запрос, а в шторке телефона разные заявки не вытесняют друг друга: там сообщения различаются по ссылке. */
 export const etaUrl = (id: number) => `${ETA_URL}/${id}`;
+/** АКТ, открытый сразу на этой заявке. */
+export const aktUrl = (request: string) => `${AKT_URL}/${request}`;
 
 export async function regionManagers(regionIds: number[]): Promise<{ regionId: number; userId: number }[]> {
   return (await q('SELECT r.id AS "regionId",u.id AS "userId" FROM arizalar.regions r JOIN users u ON u.id=r.user_id AND u.active WHERE r.active AND r.id=ANY($1::int[])', [regionIds])).rows as any;
@@ -95,7 +97,7 @@ interface PartNote { request: string; name: string; regionId: number | null }
 export async function aktNotice(done: (PartNote & { status: string; reason: string })[]) {
   for (const regionId of new Set(done.filter((c) => c.regionId).map((c) => c.regionId))) {
     const manager = await changed('akt', regionId), rows = done.filter((c) => c.regionId === regionId && c.status === 'cancelled');
-    if (manager && rows.length) await tell([manager], AKT_URL, (t) => (rows.length === 1
+    if (manager && rows.length) await tell([manager], new Set(rows.map((r) => r.request)).size === 1 ? aktUrl(rows[0].request) : `${AKT_URL}/cancelled`, (t) => (rows.length === 1
       ? { title: t(`Заявка ${rows[0].request}: запчасть отменена`, `Ariza ${rows[0].request}: zapchast bekor qilindi`), body: `${rows[0].name} · ${rows[0].reason}` }
       : { title: t(`АКТ: отменено запчастей — ${rows.length}`, `AKT: ${rows.length} ta zapchast bekor qilindi`), body: `${rows.slice(0, 5).map((r) => r.request).join(', ')}${rows.length > 5 ? ' …' : ''} · ${rows[0].reason}` }));
   }
@@ -103,7 +105,7 @@ export async function aktNotice(done: (PartNote & { status: string; reason: stri
 /** Отменённую запчасть исправили: администраторы заявок смотрят её заново. */
 export async function fixedNotice(r: PartNote) {
   await changed('akt', r.regionId);
-  await tell(await chiefs('admin'), AKT_URL, (t) => ({ title: t(`Заявка ${r.request}: запчасть исправлена`, `Ariza ${r.request}: zapchast tuzatildi`), body: `${r.name} · ${t('посмотрите ещё раз', 'qayta ko‘rib chiqing')}` }));
+  await tell(await chiefs('admin'), aktUrl(r.request), (t) => ({ title: t(`Заявка ${r.request}: запчасть исправлена`, `Ariza ${r.request}: zapchast tuzatildi`), body: `${r.name} · ${t('посмотрите ещё раз', 'qayta ko‘rib chiqing')}` }));
 }
 
 /* ---------- напоминания ---------- */
@@ -158,8 +160,9 @@ async function brokenPromises(now: Date, day: string, hour: number): Promise<num
        JOIN filials f ON f.name = n.filial JOIN regions r ON r.id = f.region_id AND r.active
      WHERE n.status <> ALL($1) AND (e.status = 'pending' OR e.promised_date < $2::date)
      ORDER BY 8 DESC, (SELECT count(*) FROM eta_asks a WHERE a.request_id = e.request_id) DESC, e.id`, [NOT_OPEN, day])).rows as (Row & { id: number; status: string; asked: Date; told: Date | null; senior: Date | null; broken: number })[];
-  const late = rows.filter((r) => r.status === 'answered'), fresh = late.filter((r) => !r.told), url = `${ETA_URL}/broken`;
+  const late = rows.filter((r) => r.status === 'answered'), fresh = late.filter((r) => !r.told);
   for (const [id, mine] of await byManager(late)) {
+    const url = mine.length === 1 ? etaUrl((mine[0] as any).id) : `${ETA_URL}/broken`;
     const text: Text = (t) => ({ title: t(`Обещанный срок прошёл, заявок: ${mine.length}`, `Va’da muddati o‘tdi: ${mine.length} ta ariza`), body: `${list(mine)} · ${t('назовите новую дату и причину', 'yangi sana va sababini yozing')}` });
     // новое — в колокольчик, повтор о том же — только push
     if (mine.some((r) => !(r as any).told)) await tell([id], url, text, true);
@@ -167,7 +170,7 @@ async function brokenPromises(now: Date, day: string, hour: number): Promise<num
   }
   const askers = new Map<number, Row[]>();
   for (const r of fresh) for (const id of await hearers(pool, r.id)) askers.set(id, [...(askers.get(id) ?? []), r]);
-  for (const [id, mine] of askers) await tell([id], '/#/chat/ariza', (t) => ({ title: t(`Срок прошёл, заявка открыта: ${mine.length}`, `Muddat o‘tdi, ariza ochiq: ${mine.length} ta`), body: `${list(mine)} · ${t('у менеджера запрошена новая дата', 'menejerdan yangi sana so‘raldi')}` }));
+  for (const [id, mine] of askers) await tell([id], mine.length === 1 ? etaUrl((mine[0] as any).id) : '/#/chat/ariza', (t) => ({ title: t(`Срок прошёл, заявка открыта: ${mine.length}`, `Muddat o‘tdi, ariza ochiq: ${mine.length} ta`), body: `${list(mine)} · ${t('у менеджера запрошена новая дата', 'menejerdan yangi sana so‘raldi')}` }));
 
   const silent = (r: (typeof rows)[number]) => { const from = r.status === 'pending' ? r.asked : r.told; return !!from && afterWorkday(from).getTime() <= now.getTime() + 15 * 60_000; };
   const again = rows.filter((r) => !r.senior && r.status === 'answered' && r.broken > 1), quiet = rows.filter((r) => !r.senior && !again.includes(r) && silent(r)), seniors = again.length + quiet.length ? await chiefs('senior') : [];
