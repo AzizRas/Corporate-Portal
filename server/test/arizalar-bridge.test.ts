@@ -119,6 +119,25 @@ test('дашборд → портал: ответ, новый запрос и з
   events = [];
 });
 
+test('нарушенное обещание: повторное обращение и новая дата доходят до дашборда в том же запросе, с уведомлениями; история полная', async () => {
+  const today = (await import('../src/arizalar/data.js')).today();
+  const id = (await one(d, `INSERT INTO eta_requests(request_id,requested_by,requested_at,category,status,answered_by,manager_id,answered_at,promised_date) VALUES (12,'op1',now()-interval '5 days','info','answered','aliev',5,now()-interval '4 days',current_date-2) RETURNING id`)).id;
+  await settle(); await same(); events = []; await d.query('DELETE FROM sync_inbox');
+  const again = await eta.requestEta(p, me('p_new', 'operator'), '12', 'urgent', 'клиент ждёт');
+  assert.deepEqual([again.id, again.again, again.notified, again.asks], [id, true, true, 2]);
+  await settle(); await same();
+  assert.deepEqual((await d.query('SELECT kind,refs FROM sync_inbox')).rows, [{ kind: 'remind', refs: [id] }]);
+  await d.query('DELETE FROM sync_inbox');
+  await eta.answerEta(p, me('p_aliev', 'manager'), id, today, 'деталь пришла');
+  await settle(); await same();
+  assert.deepEqual(await one(d, 'SELECT promised_date=$2::date AS date,reply_note,status,category,answered_at>now()-interval \'1 minute\' AS fresh FROM eta_requests WHERE id=$1', [id, today]), { date: true, reply_note: 'деталь пришла', status: 'answered', category: 'urgent', fresh: true });
+  assert.deepEqual((await d.query('SELECT kind,refs FROM sync_inbox')).rows, [{ kind: 'answered', refs: [id] }], 'операторы дашборда узнают новую дату');
+  assert.equal((await d.query('SELECT 1 FROM eta_requests WHERE request_id=12')).rowCount, 1, 'второго запроса нет');
+  assert.deepEqual((await p.query('SELECT note FROM eta_promises WHERE eta_id=$1 ORDER BY at', [id])).rows.map((r) => r.note), ['', 'деталь пришла']);
+  assert.deepEqual((await p.query('SELECT login FROM eta_asks WHERE eta_id=$1 ORDER BY id', [id])).rows.map((r) => r.login), ['op1', `#${U.p_new}`]);
+  assert.equal(events.length, 0); await d.query('DELETE FROM sync_inbox');
+});
+
 test('фото идут в обе стороны вместе с файлами, удаление — тоже', async () => {
   files[file('a')] = JPEG;
   await d.query(`INSERT INTO part_photos(part_id,file,created_by) VALUES (7,$1,'aliev')`, [file('a')]);

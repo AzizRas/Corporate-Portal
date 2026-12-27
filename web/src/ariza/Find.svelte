@@ -11,7 +11,7 @@
   import EtaCard from './EtaCard.svelte';
   import { useLive } from '../lib/live.svelte';
   import { enter } from './motion';
-  import { dmy, errText, etaFromRow, place, st, t, viewOnly, weekday } from './core.svelte';
+  import { asksText, dmy, errText, etaFromRow, place, st, t, viewOnly, weekday } from './core.svelte';
   /** lead — кнопки слева в той же строке (показатели карты). */
   let { changed, center = false, lead, action, recent = false }: { changed: () => void; /** показывать последние найденные номера */ recent?: boolean; center?: boolean; lead?: Snippet; /** надпись кнопки поиска */ action?: string } = $props();
   let v = $state(''), rows: any[] | null = $state(null), total = $state(0), byPhone = $state(false), msg = $state(''), busy = $state(false), input: HTMLInputElement | undefined = $state(), seq = 0;
@@ -59,7 +59,7 @@
 </script>
 
 <svelte:window onkeydowncapture={key} />
-{#snippet askBox(r: any)}{#if r.canAsk && !r.manager}<p>{t('У этой заявки нет регионального менеджера: запрос никто не получит.', 'Bu arizaga region menejer biriktirilmagan: so‘rovni hech kim olmaydi.')}</p><div><button class="btn grad" disabled={told[r.id]} onclick={() => tellAdmin(r.id)}>{told[r.id] ? t('Администратору сообщили', 'Adminga yuborildi') : t('Сообщить администратору', 'Adminga yuborish')}</button></div>{:else if r.canAsk}<Ask id={r.id} done={again} />{:else}<p class="muted">{t('Запрос отправляет оператор.', 'So‘rovni operator yuboradi.')}</p>{/if}{/snippet}
+{#snippet askBox(r: any, repeat = false)}{#if r.canAsk && !r.manager}<p>{t('У этой заявки нет регионального менеджера: запрос никто не получит.', 'Bu arizaga region menejer biriktirilmagan: so‘rovni hech kim olmaydi.')}</p><div><button class="btn grad" disabled={told[r.id]} onclick={() => tellAdmin(r.id)}>{told[r.id] ? t('Администратору сообщили', 'Adminga yuborildi') : t('Сообщить администратору', 'Adminga yuborish')}</button></div>{:else if r.canAsk}<Ask id={r.id} {repeat} done={again} />{:else}<p class="muted">{t('Запрос отправляет оператор.', 'So‘rovni operator yuboradi.')}</p>{/if}{/snippet}
 <div class="az-findbar" class:center>
   {@render lead?.()}
   <form class="az-line" role="search" onsubmit={(e) => { e.preventDefault(); void find(); }}>
@@ -78,11 +78,11 @@
       <p class="muted">{[[r.filial, r.region && place(r.region)].filter(Boolean).join(', '), t(`принята ${dmy(r.received)}`, `qabul qilingan ${dmy(r.received)}`)].filter(Boolean).join(' · ')}</p>
       {#if r.open && r.eta}
         <div class="stack az-state" class:bad={broken(r)} class:warn={r.eta.status === 'pending'}>
-          {#if r.eta.status === 'pending'}<h3><Icon name="hourglass" inline /> {t('Ожидается ответ', 'Javob kutilmoqda')}</h3><div><span class="az-pill"><Cat c={r.eta.category} /></span></div>
+          {#if r.eta.status === 'pending'}<h3><Icon name="hourglass" inline /> {t('Ожидается ответ', 'Javob kutilmoqda')}</h3><div class="row wrap"><span class="az-pill"><Cat c={r.eta.category} /></span>{#if r.eta.asks > 1}<span class="az-pill warn">{asksText(r.eta.asks)}</span>{/if}</div>
           {:else if broken(r)}<h3>{t('⚠ Обещанный срок прошёл', '⚠ Va‘da qilingan muddat o‘tdi')}</h3>{:else}<small class="muted">{t('Скажите клиенту:', 'Mijozga ayting:')}</small>{/if}
           {#key r.eta.id}<EtaCard bare r={etaFromRow(r)} changed={again} />{/key}
-          {#if r.eta.status === 'pending'}<p><small class="az-sub">{t('Скажите клиенту:', 'Mijozga ayting:')}</small>«{asking()}» <Copy text={asking()} label={t('Скопировать', 'Nusxalash')} title={t('Текст для клиента', 'Mijoz uchun matn')} /></p>
-          {:else if broken(r)}<p class="az-late">{t('Заявка ещё открыта: запросите срок снова.', 'Ariza hali ochiq: muddatni qayta so‘rang.')}</p>{@render askBox(r)}{/if}</div>
+          {#if r.eta.status === 'pending'}<p><small class="az-sub">{t('Скажите клиенту:', 'Mijozga ayting:')}</small>«{asking()}» <Copy text={asking()} label={t('Скопировать', 'Nusxalash')} title={t('Текст для клиента', 'Mijoz uchun matn')} /></p>{@render askBox(r, true)}
+          {:else if broken(r)}<p class="az-late">{t('Заявка ещё открыта: новую дату должен назвать менеджер.', 'Ariza hali ochiq: yangi sanani menejer aytishi kerak.')}{#if r.eta.asks > 1}{' '}{asksText(r.eta.asks)}.{/if}</p>{@render askBox(r, true)}{/if}</div>
       {:else if r.open && r.overdue}
         <div class="stack az-state bad"><h3>{t('⚠ Просрочена', '⚠ Muddati o‘tgan')}</h3><p>{t('Сами назвать дату мы не можем: сначала спросим регионального менеджера.', 'Sanani o‘zimiz ayta olmaymiz: avval region menejerdan so‘raymiz.')}</p>{@render askBox(r)}</div>
       {:else if !r.open}<p class="az-big"><b>{r.status === 'Списание' ? t('Списана', 'Hisobdan chiqarilgan') : t('Закрыта', 'Yopilgan')}</b>{r.closed ? ` · ${dmy(r.closed)}` : ''}</p>

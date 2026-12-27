@@ -26,3 +26,10 @@ test('в ленте только то, где нужно действие; от�
   assert.deepEqual(promisedEtas(lists, today).map((r) => r.id), [4, 3], 'срок сегодня ещё не нарушен');
   assert.ok(chatEtas(lists, today, new Set([3])).some((r) => r.id === 3), 'только что отвеченная ещё видна');
 });
+
+test('очередь: чаще спрашивают — выше; нарушенное обещание с новым запросом поверх в ленту не возвращается', () => {
+  const today = '2026-12-26', rows = [eta(1, '2026-12-20T09:00:00Z'), eta(2, '2026-12-21T09:00:00Z', { asks: 3 }), eta(3, '2026-12-22T09:00:00Z', { category: 'urgent' })];
+  assert.deepEqual(waitingEtas(rows, today).map((r) => r.id), [3, 2, 1]);
+  const old = eta(4, '2026-12-20T09:00:00Z', { status: 'answered', turn: 'done', answeredAt: '2026-12-20T10:00:00Z', promisedDate: '2026-12-22', superseded: true });
+  assert.deepEqual(chatEtas({ pending: [], answered: [old] }, today), []);
+});

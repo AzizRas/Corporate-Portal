@@ -10,6 +10,8 @@ export const canAsk = () => ['admin', 'senior', 'supervisor', 'operator'].includ
 
 export interface ArizaState { role: string; readOnly: boolean; phone: boolean; /** бренды, у которых есть логотип */ brands?: { id: number; name: string; logo: number }[]; day: string | null; today: string; regions: number | null; /** только руководству: идёт ли обмен с DCRM */ sync: { on: boolean; at: string | null; error: { ru: string; uz: string } | null } | null }
 export const st = $state({ cur: null as ArizaState | null });
+/** Вкладка может быть открыта сутками: после полуночи «сегодня» уже другое. */
+export const stale = () => !st.cur || st.cur.today !== new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date());
 export const loadState = async () => { st.cur = await api.get<ArizaState>('/api/ariza/state'); };
 
 export const errText = (e: unknown): string => (e instanceof ApiError
@@ -50,6 +52,11 @@ export const weekday = (d: string) => { const n = new Date(`${d}T00:00:00Z`).get
 /** «1 заявка, 2 заявки, 5 заявок»: в узбекском форма одна. */
 export const many = (n: number, one: string, few: string, lots: string, uz: string) => { const a = n % 100, b = n % 10; return `${n} ${app.lang === 'uz' ? uz : a > 10 && a < 15 ? lots : b === 1 ? one : b > 1 && b < 5 ? few : lots}`; };
 export const requests = (n: number) => many(n, 'заявка', 'заявки', 'заявок', 'ta ariza');
+/** Обещанный день прошёл, а заявка открыта: новую дату менеджер называет в этом же запросе. */
+export const isBroken = (r: any) => (r.open ?? true) && !r.superseded && r.status === 'answered' && r.promisedDate < st.cur!.today;
+/** «Обещание нарушено, прошёл 1 день, 2-й раз». */
+export const brokenText = (r: any) => { const n = Math.round((Date.parse(st.cur!.today) - Date.parse(r.promisedDate)) / 864e5); return `${t('Обещание нарушено', 'Va’da buzildi')}, ${app.lang === 'uz' ? `${n} kun o‘tdi` : `${n % 10 === 1 && n % 100 !== 11 ? 'прошёл' : 'прошло'} ${many(n, 'день', 'дня', 'дней', '')}`}${r.broken > 1 ? `, ${t(`${r.broken}-й раз`, `${r.broken}-marta`)}` : ''}`; };
+export const asksText = (n: number) => t(`Клиент спрашивал ${many(n, 'раз', 'раза', 'раз', '')}`, `Mijoz ${n} marta so‘radi`);
 /** Короткое сообщение в углу экрана, как в дашборде. */
 let toastId = 0;
 export function toast(title: string) { const id = --toastId; notif.toasts.push({ id, title, body: '', link: null }); setTimeout(() => { notif.toasts = notif.toasts.filter((x) => x.id !== id); }, 4000); }

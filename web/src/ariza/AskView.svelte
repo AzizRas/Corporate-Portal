@@ -12,7 +12,7 @@
   import Copy from './Copy.svelte';
   import EtaCard from './EtaCard.svelte';
   import Find from './Find.svelte';
-  import { dmy, loadState, regionName, st, t, waited } from './core.svelte';
+  import { asksText, dmy, isBroken, loadState, regionName, st, t, waited } from './core.svelte';
   let { onback, onchanged }: { onback: () => void; onchanged: () => void } = $props();
   let data: Record<string, any[]> | null = $state(null), error: unknown = $state(null), open = $state(0), shown = $state(20);
   const load = async () => { try { if (!st.cur) await loadState(); data = await api.get('/api/ariza/eta?mine=1'); error = null; } catch (e) { if (!data) error = e; } };
@@ -23,7 +23,7 @@
   const rank = (r: any) => (r.unread || r.turn === 'reply' ? 0 : r.status === 'pending' ? 1 : 2);
   const mine = $derived(data ? [...data.pending, ...data.answered].sort((a, b) => rank(a) - rank(b)) : []);
   const target = $derived(open && data ? [...mine, ...data.closed].find((r) => r.id === open) : null);
-  const late = (r: any) => r.promisedDate < st.cur!.today;
+  const late = isBroken;
 </script>
 
 <div class="av">
@@ -41,7 +41,7 @@
             <span class="r1"><Copy text={r.request} />{#if r.unread}<em>{t('Новый ответ', 'Yangi javob')}</em>{/if}</span>
             <span class="bn"><Brand name={r.brand} /></span><small>{[r.product, regionName(r)].filter(Boolean).join(' · ')}</small>
             {#if r.turn === 'reply'}<span class="s warn"><Icon name="chat" inline />{t('Ждут вашего ответа', 'Sizdan javob kutilyapti')}</span>
-            {:else if r.status === 'pending'}<span class="s warn"><Icon name="hourglass" inline />{t(`Ждём ответа ${waited(r.requestedAt)}`, `Javob kutilmoqda: ${waited(r.requestedAt)}`)}</span>
+            {:else if r.status === 'pending'}<span class="s warn"><Icon name="hourglass" inline />{t(`Ждём ответа ${waited(r.requestedAt)}`, `Javob kutilmoqda: ${waited(r.requestedAt)}`)}</span>{#if r.asks > 1}<small>{asksText(r.asks)}</small>{/if}
             {:else}<span class="s" class:bad={late(r)}><Icon name={late(r) ? 'hourglass' : 'check'} inline />{late(r) ? t('Срок прошёл', 'Muddat o‘tdi') : t('Срок', 'Muddat')}: {dmy(r.promisedDate)}</span>{/if}
           </div>
         {:else}<p class="muted">{t('Вы пока ничего не запрашивали. Найдите заявку по телефону клиента или номеру.', 'Hali so‘rov yubormagansiz. Arizani mijoz telefoni yoki raqami bo‘yicha toping.')}</p>{/each}

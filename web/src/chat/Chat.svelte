@@ -40,7 +40,7 @@
   import Lazy from '../components/Lazy.svelte';
   import EtaBubble from '../ariza/EtaBubble.svelte';
   import { chatEtas, placeEtas, promisedEtas, waitingEtas, type EtaLists, type Placed } from '../ariza/eta-line';
-  import { catName, loadState as loadArizaState, st as arizaSt, t as at } from '../ariza/core.svelte';
+  import { catName, loadState as loadArizaState, st as arizaSt, stale as arizaStale, t as at } from '../ariza/core.svelte';
   import { fitMenu } from '../lib/fit';
   import { afterMenus, menuLock } from '../lib/menu-lock';
   import { bump, reacts } from '../lib/motion';
@@ -137,7 +137,7 @@
     const ch = channel;
     if (!ch?.startsWith('reg:') || !inAriza()) return;
     try {
-      if (!arizaSt.cur) await loadArizaState();
+      if (arizaStale()) await loadArizaState();
       const r = await api.get(`/api/ariza/eta?region=${ch.slice(4)}`);
       if (ch !== channel) return;
       // ответили — карточка ещё 6 секунд показывает срок и уходит из ленты

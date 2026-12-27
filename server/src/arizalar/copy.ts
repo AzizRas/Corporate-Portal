@@ -139,7 +139,7 @@ export async function copyFromDashboard({ source, target = config.databaseUrl, a
 
     // ссылка руководителя создана в портале: повторная копия не должна её отключить
     const link: string | null = (await dst.query('SELECT token FROM leader')).rows[0]?.token ?? null;
-    await dst.query(`TRUNCATE ${TABLES.filter((t) => t.name !== BY_DIFF).map((t) => t.name).join(',')} RESTART IDENTITY`);
+    await dst.query(`TRUNCATE ${TABLES.filter((t) => t.name !== BY_DIFF).map((t) => t.name).join(',')},eta_asks,eta_promises RESTART IDENTITY`);
     const rows: Record<string, number> = {};
     for (const t of TABLES) {
       if (missing.includes(t.name)) continue;
