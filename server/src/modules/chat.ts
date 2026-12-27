@@ -593,8 +593,8 @@ export async function chatRoutes(app: FastifyInstance) {
      Потом это обычные папки пользователя — их можно переименовать, переставить и удалить. */
   const PRESETS: { preset: string; name: string; kinds: string[]; exclude_read: boolean }[] = [
     { preset: 'dm', name: 'Личные', kinds: ['dm'], exclude_read: false },
-    { preset: 'group', name: 'Группы', kinds: ['group'], exclude_read: false },
-    { preset: 'channel', name: 'Каналы', kinds: ['channel', 'company'], exclude_read: false },
+    { preset: 'group', name: 'Группы', kinds: ['group', 'company'], exclude_read: false },
+    { preset: 'channel', name: 'Каналы', kinds: ['channel'], exclude_read: false },
     { preset: 'unread', name: 'Непрочитанные', kinds: ['dm', 'group', 'channel', 'company'], exclude_read: true },
   ];
   async function seedFolders(uid: number) {
