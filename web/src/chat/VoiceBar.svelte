@@ -1,5 +1,6 @@
 <script lang="ts">
   // Полоса сверху чата, пока играет голосовое (как в Telegram Desktop): назад, пауза, вперёд, автор и когда, время, звук, скорость, закрыть.
+  import { dtf } from '../lib/dtf';
   import { app } from '../lib/state.svelte';
   import { wt } from '../lib/w18n';
   import { fmtDay } from '../lib/format';
@@ -9,8 +10,8 @@
   const idx = $derived(vp.item ? vp.queue.findIndex((x) => x.id === vp.item!.id) : -1);
   function when(iso: string) {
     const d = new Date(iso), loc = app.lang === 'uz' ? 'uz' : 'ru';
-    const key = (x: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(x);
-    const t = new Intl.DateTimeFormat(loc, { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' }).format(d);
+    const key = (x: Date) => dtf('en-CA', { timeZone: 'Asia/Tashkent' }).format(x);
+    const t = dtf(loc, { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' }).format(d);
     if (key(d) === key(new Date())) return wt('ch_today_at', { t });
     return `${fmtDay(iso)}, ${t}`;
   }

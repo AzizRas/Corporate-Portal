@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dtf } from '../lib/dtf';
   import WideScroll from '../components/WideScroll.svelte';
   import Icon from '../components/Icon.svelte';
   import { confirmBox } from '../lib/dialog.svelte';
@@ -22,7 +23,7 @@
   // Своего ряда вкладок у страницы нет: вкладки раздела рисует HubTabs, а старый адрес /schedule/team перенаправляется (REDIRECTS).
   let { view = undefined }: { view?: 'my' | 'team' } = $props();
   const tab = $derived(view ?? 'my');
-  const tz = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date());
+  const tz = () => dtf('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date());
   let ym = $state(tz().slice(0, 7));
   let my: any = $state(null), team: any = $state(null), err = $state(''), msg = $state(''), loadErr: unknown = $state(null);
   let reqDay: any = $state(null), note = $state(''), editPat: any = $state(null);

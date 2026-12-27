@@ -1,6 +1,7 @@
 <script lang="ts">
   // Список чатов в духе Telegram: один ряд на чат (аватар, имя, время, превью последнего сообщения или черновик,
   // счётчики непрочитанного и упоминаний), сортировка по последней активности, поиск по чатам и людям.
+  import { dtf } from '../lib/dtf';
   import { api } from '../lib/api';
   import { app, go } from '../lib/state.svelte';
   import { st } from '../lib/s18n';
@@ -113,6 +114,15 @@
   const pinPos = (c: any) => (c.pinned_pos == null ? 1e9 : localOrder ? (localOrder.indexOf(c.id) + 1 || 1e8) : c.pinned_pos);
   const sorted = $derived([...channels, ...(repliesChat && !folder ? [repliesChat] : [])].filter((c) => !isArch(c) && inFolder(folder, c) && listed(c)).sort((a, b) =>
     pinPos(a) - pinPos(b) || ts2(b) - ts2(a)));
+  // разметка идёт по номерам чатов: пока порядок прежний, список не сверяется и не измеряется целиком — меняется только сам ряд
+  const orderKey = $derived(sorted.map((c) => c.id).join('\n'));
+  const order = $derived(orderKey ? orderKey.split('\n') : []);
+  const rowOf = $derived(new Map<string, any>(sorted.map((c) => [c.id, c])));
+  // ряды за пределами экрана переставляются без анимации
+  const glide = (node: Element, r: { from: DOMRect; to: DOMRect }) => {
+    const seen = (b: DOMRect) => b.bottom > 0 && b.top < window.innerHeight;
+    return seen(r.from) || seen(r.to) ? flip(node, r, { duration: 160 }) : { duration: 0 };
+  };
   const pinnedIds = () => channels.filter((c) => c.pinned_pos != null).sort((a, b) => a.pinned_pos - b.pinned_pos).map((c) => c.id as string);
   // список с сервера пришёл уже в новом порядке — свой порядок больше не нужен
   $effect(() => { const ids = pinnedIds().join(); if (untrack(() => localOrder?.join() === ids)) localOrder = null; });
@@ -215,12 +225,15 @@
     const i = body.toLowerCase().indexOf(needle);
     return i > 40 ? '…' + body.slice(i - 30) : body;
   }
-  const dayKey = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(d);
+  const dayKey = (d: Date) => dtf('en-CA', { timeZone: 'Asia/Tashkent' }).format(d);
+  // ряды без изменений не перерисовываются, поэтому смену суток отмечаем сами: вчерашнее «10:02» станет днём недели
+  let today = $state(dayKey(new Date()));
+  $effect(() => { const t = setInterval(() => { today = dayKey(new Date()); }, 60_000); return () => clearInterval(t); });
   function when(iso: string | null) {
     if (!iso) return '';
     const d = new Date(iso), now = new Date(), loc = app.lang === 'uz' ? 'uz' : 'ru';
-    const opts = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(loc, { timeZone: 'Asia/Tashkent', ...o }).format(d);
-    if (dayKey(d) === dayKey(now)) return opts({ hour: '2-digit', minute: '2-digit' });
+    const opts = (o: Intl.DateTimeFormatOptions) => dtf(loc, { timeZone: 'Asia/Tashkent', ...o }).format(d);
+    if (dayKey(d) === today) return opts({ hour: '2-digit', minute: '2-digit' });
     const days = (now.getTime() - d.getTime()) / 86_400_000;
     if (days < 6) return fmtWeekday(iso);
     if (d.getFullYear() === now.getFullYear()) return fmtDay(iso);
@@ -541,7 +554,7 @@
         </button>
       {/if}
       {#if ariza && !folder}{@render arizaRow(ariza)}{/if}
-      {#each sorted as c (c.id)}<div class="cl-it" animate:flip={{ duration: 160 }}>{#if c.kind === 'replies'}{@render repliesRow()}{:else}{@render row(c)}{/if}</div>{:else}{#if loading}<Skeleton chats={8} />{:else}<p class="cl-empty">{folder ? wt('ch_folder_empty') : wt('ch_no_chats')}</p>{/if}{/each}
+      {#each order as id (id)}{@const c = rowOf.get(id)}<div class="cl-it" animate:glide>{#if c?.kind === 'replies'}{@render repliesRow()}{:else if c}{@render row(c)}{/if}</div>{:else}{#if loading}<Skeleton chats={8} />{:else}<p class="cl-empty">{folder ? wt('ch_folder_empty') : wt('ch_no_chats')}</p>{/if}{/each}
       {#if leftChats.length && !folder}
         <!-- свои группы и каналы, из которых вышли: создатель может вернуться с правами владельца -->
         <button type="button" class="cl-arch" aria-expanded={showLeft} onclick={() => (showLeft = !showLeft)}>
@@ -623,7 +636,8 @@
   .cl-stabs, .cl-fbar, .cl-archhead { animation: cl-drop var(--dur-3) var(--ease-out); }
   @keyframes cl-pop { from { scale: .4; opacity: 0; } }
   @keyframes cl-drop { from { opacity: 0; translate: 0 -6px; } }
-  .cl-scroll { flex: 1; overflow-y: auto; padding: 0 6px 8px; display: flex; flex-direction: column; gap: 1px; }
+  /* непрозрачный фон — браузер прокручивает готовый слой, а не рисует ряды заново на каждом кадре */
+  .cl-scroll { flex: 1; background: var(--card); overflow-y: auto; padding: 0 6px 8px; display: flex; flex-direction: column; gap: 1px; }
   h4 { margin: 10px 10px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
   .cl-row { display: flex; align-items: center; gap: 12px; padding: 7px 10px; border-radius: 12px; color: var(--text); text-decoration: none; border: 0; background: none; font: inherit; text-align: left; width: 100%; cursor: pointer; }
   .cl-row:hover { background: var(--card-2); text-decoration: none; }

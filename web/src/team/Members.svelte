@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dtf } from '../lib/dtf';
   import { untrack } from 'svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/state.svelte';
@@ -29,7 +30,7 @@
   $effect(() => { if (give && untrack(() => needle)) { needle = ''; void load(); } });
   /* ---- кто где прямо сейчас ---- */
   const U = (ru: string, uz: string) => (app.lang === 'uz' ? uz : ru);
-  const hm = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+  const hm = dtf('en-GB', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
   type St = 'in' | 'later' | 'none' | 'leave' | 'off';
   const stOf = (m: any): St => (m.today?.kind === 'leave' ? 'leave' : m.today?.marked_at ? 'in' : m.today?.kind !== 'work' ? 'off' : (m.today.shift ?? '').slice(0, 5) > hm ? 'later' : 'none');
   const ST: Record<St, () => string> = { in: () => U('Пришли', 'Ishda'), later: () => U('Позже', 'Keyinroq'), none: () => U('Нет отметки', 'Belgisi yo‘q'), leave: () => U('Отпуск, больничный', 'Ta’tilda'), off: () => U('Выходной', 'Dam olishda') };
