@@ -33,7 +33,7 @@
   }
   const cleanTitle = (t: string) => t.replace(/^[\p{Extended_Pictographic}\uFE0F\s]+/u, '') || t;
   function toggle() { if (!open) place(); open = !open; }
-  async function openItem(i: any) { open = false; if (!i.read) await markRead([i.id]); if (i.link) go(i.link.replace(/^#/, '')); }
+  async function openItem(i: any) { open = false; if (!i.read) await markRead([i.id]); if (i.link) go(i.link); }
   async function markOne(e: Event, i: any) { e.stopPropagation(); await markRead([i.id]); }
 </script>
 

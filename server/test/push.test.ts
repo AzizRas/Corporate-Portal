@@ -126,3 +126,29 @@ test('Закрепление: push всем участникам группы т
   assert.ok(sent.some((s) => s.endpoint === sub('pin2').endpoint && s.payload.body === '📌 важное' && s.payload.url.includes(`message=${id}`)), JSON.stringify(sent));
   assert.ok(!sent.some((s) => s.endpoint === sub('pin1').endpoint), JSON.stringify(sent));
 });
+
+test('Ссылка в push всегда с корня сайта: «#/…» иначе открылась бы относительно /sw.js', async () => {
+  const id = await uid('op2');
+  await app.inject({ method: 'POST', url: '/api/push/subscribe', payload: sub('links'), ...(await login('op2')) });
+  for (const url of ['#/news', '/#/news']) {
+    sent.length = 0;
+    await push.pushTo([id], { title: 't', body: 'b', url }, { kind: 'other' });
+    assert.ok(sent.length > 0);
+    assert.ok(sent.every((s) => s.payload.url === '/#/news'), JSON.stringify(sent));
+  }
+});
+
+test('Нажатие на push: открытая вкладка переходит по ссылке, а если перейти в ней нельзя — открывается новая', async () => {
+  const vm = await import('node:vm'), { readFileSync } = await import('node:fs');
+  const code = readFileSync(new URL('../../web/public/sw.js', import.meta.url), 'utf8');
+  for (const can of [true, false]) {
+    const on: Record<string, (e: any) => void> = {}, went: string[] = [], opened: string[] = [];
+    const tab: any = { focus: async () => tab, navigate: async (u: string) => { if (!can) throw new TypeError('not controlled'); went.push(u); return tab; } };
+    const self = { addEventListener: (n: string, f: (e: any) => void) => { on[n] = f; }, clients: { matchAll: async () => [tab], openWindow: async (u: string) => { opened.push(u); } } };
+    vm.runInNewContext(code, { self, caches: {}, location: { origin: 'https://p.example' }, URL, fetch: async () => ({ ok: true }) });
+    let done: Promise<unknown> = Promise.resolve();
+    on.notificationclick({ notification: { close() {}, data: { url: '/#/news' } }, action: '', waitUntil: (p: Promise<unknown>) => { done = p; } });
+    await done;
+    assert.deepEqual([went, opened], can ? [['/#/news'], []] : [[], ['/#/news']]);
+  }
+});

@@ -66,7 +66,8 @@ self.addEventListener('notificationclick', (e) => {
     return;
   }
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-    for (const c of list) { if ('focus' in c) { c.navigate(url).catch(() => {}); return c.focus(); } }
+    // вкладкой управляет не этот worker — перейти в ней нельзя, открываем новую
+    for (const c of list) { if ('focus' in c) { return c.focus().then((w) => w.navigate(url)).catch(() => self.clients.openWindow(url)); } }
     return self.clients.openWindow(url);
   }));
 });

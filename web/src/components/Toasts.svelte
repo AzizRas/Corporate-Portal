@@ -27,7 +27,7 @@
     if (moved) { moved = false; return; }
     if (x.offer) return;
     closeToast(x.key);
-    if (x.link) go(x.link.replace(/^#/, ''));
+    if (x.link) go(x.link);
   }
   function down(e: PointerEvent, x: Toast) { moved = false; if (e.pointerType === 'mouse') return; from = { x: e.clientX, y: e.clientY }; drag = { key: x.key, dx: 0 }; }
   function move(e: PointerEvent) {

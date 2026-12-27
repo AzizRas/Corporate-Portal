@@ -85,7 +85,8 @@ window.addEventListener('hashchange', () => {
     doc.startViewTransition(async () => { apply(); await tick(); }).finished.finally(() => { delete document.documentElement.dataset.nav; });
   } catch { delete document.documentElement.dataset.nav; apply(); }
 });
-export const go = (p: string) => { location.hash = p; };
+/** Переход внутри портала. Ссылки уведомлений бывают «#/…» и «/#/…» (как в push) — обе ведут на одну страницу. */
+export const go = (p: string) => { location.hash = p.replace(/^\/?#/, ''); };
 
 export async function loadMe() {
   try {
