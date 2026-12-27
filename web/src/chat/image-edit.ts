@@ -2,14 +2,18 @@
 // Штрихи хранятся в пикселях исходного фото, кадр — в пикселях уже повёрнутого: поворот рисунок не сбивает.
 export type Pt = { x: number; y: number };
 export type Rect = { x: number; y: number; w: number; h: number };
-export type Tool = 'pen' | 'marker' | 'arrow' | 'eraser';
+export type Tool = 'pen' | 'marker' | 'arrow' | 'blur' | 'eraser';
 export type Stroke = { tool: Tool; color: string; size: number; pts: Pt[] };
-export type Edit = { rot: number; flip: boolean; crop: Rect; ratio: number | null; strokes: Stroke[] };
+export type Shape = 'rect' | 'ellipse' | 'star' | 'bubble';
+/** Текст, эмодзи, стикер или фигура. x, y — центр, w, h, size — в пикселях исходного фото; rot и flip — как было повёрнуто фото при добавлении:
+ *  от этого положения отсчитывается angle, поэтому надпись стоит прямо и на повёрнутом фото. size — кегль текста или толщина линии фигуры. */
+export type Obj = { id: number; kind: 'text' | 'emoji' | 'sticker' | Shape; x: number; y: number; w: number; h: number; size: number; color: string; angle: number; rot: number; flip: boolean; text?: string; /** 0 — без фона, 1 — на цвете, 2 — на тёмной подложке */ look?: number; src?: string };
+export type Edit = { rot: number; flip: boolean; crop: Rect; ratio: number | null; strokes: Stroke[]; objs: Obj[] };
 export type Handle = 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'w' | 'e' | 'move';
 type M = [number, number, number, number, number, number];
 
-export const freshEdit = (W: number, H: number): Edit => ({ rot: 0, flip: false, crop: { x: 0, y: 0, w: W, h: H }, ratio: null, strokes: [] });
-export const isFresh = (e: Edit, W: number, H: number) => !e.rot && !e.flip && !e.strokes.length && e.crop.x < 1 && e.crop.y < 1 && e.crop.w > W - 1 && e.crop.h > H - 1;
+export const freshEdit = (W: number, H: number): Edit => ({ rot: 0, flip: false, crop: { x: 0, y: 0, w: W, h: H }, ratio: null, strokes: [], objs: [] });
+export const isFresh = (e: Edit, W: number, H: number) => !e.rot && !e.flip && !e.strokes.length && !e.objs.length && e.crop.x < 1 && e.crop.y < 1 && e.crop.w > W - 1 && e.crop.h > H - 1;
 /** Размер фото после поворота */
 export const turned = (e: Pick<Edit, 'rot'>, W: number, H: number) => (e.rot % 2 ? { w: H, h: W } : { w: W, h: H });
 
@@ -25,8 +29,86 @@ export function toSource(e: Pick<Edit, 'rot' | 'flip'>, W: number, H: number, p:
   return { x: (d * x - c * y) / det, y: (a * y - b * x) / det };
 }
 
+/** Поворот объекта на экране: [a, b, c, d] для CSS matrix(); обратная матрица — транспонированная */
+export function objMatrix(e: Pick<Edit, 'rot' | 'flip'>, o: Obj): [number, number, number, number] {
+  const [a, b, c, d] = srcMatrix(o), v = matrix(e, 0, 0);
+  const n = (x: number) => x + 0;
+  return [n(v[0] * a + v[2] * b), n(v[1] * a + v[3] * b), n(v[0] * c + v[2] * d), n(v[1] * c + v[3] * d)];
+}
+/** То же в осях исходного фото */
+function srcMatrix(o: Obj): [number, number, number, number] {
+  const m = matrix(o, 0, 0), cos = Math.cos(o.angle), sin = Math.sin(o.angle);
+  return [m[0] * cos + m[1] * sin, m[2] * cos + m[3] * sin, -m[0] * sin + m[1] * cos, -m[2] * sin + m[3] * cos];
+}
+/** Точка исходного фото → повёрнутого */
+export function toView(e: Pick<Edit, 'rot' | 'flip'>, W: number, H: number, p: Pt): Pt {
+  const [a, b, c, d, tx, ty] = matrix(e, W, H);
+  return { x: a * p.x + c * p.y + tx, y: b * p.x + d * p.y + ty };
+}
+/** Точка исходного фото в осях объекта, от его центра */
+export function toLocal(o: Obj, p: Pt): Pt {
+  const [a, b, c, d] = srcMatrix(o), x = p.x - o.x, y = p.y - o.y;
+  return { x: a * x + b * y, y: c * x + d * y };
+}
+
+const FONT = "Manrope, system-ui, sans-serif", EMOJI = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+export const LINE = 1.25;
+let ruler: CanvasRenderingContext2D | null = null;
+/** Надпись занимает место по тексту — пересчитываем после каждой правки текста и кегля */
+export function fitText(o: Obj): Obj {
+  if (o.kind !== 'text') return o;
+  ruler ??= document.createElement('canvas').getContext('2d')!;
+  ruler.font = `600 100px ${FONT}`;
+  const lines = (o.text ?? '').split('\n'), w = Math.max(60, ...lines.map((t) => ruler!.measureText(t).width)) / 100;
+  return { ...o, w: (w + 0.7) * o.size, h: (lines.length * LINE + 0.3) * o.size };
+}
+const pics = new Map<string, HTMLImageElement>();
+/** Стикер надо загрузить до добавления: рисуем сразу, без ожидания */
+export async function loadSticker(src: string) {
+  if (pics.has(src)) return;
+  const im = new Image(); im.src = src; await im.decode(); pics.set(src, im);
+}
+const luma = (hex: string) => { const n = parseInt(hex.slice(1), 16); return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255); };
+
+function drawObj(ctx: CanvasRenderingContext2D, o: Obj) {
+  const [a, b, c, d] = srcMatrix(o), { w, h } = o;
+  ctx.save();
+  ctx.transform(a, b, c, d, o.x, o.y);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ctx.fillStyle = ctx.strokeStyle = o.color; ctx.lineWidth = o.size;
+  if (o.kind === 'text') {
+    if (o.look) {
+      ctx.fillStyle = o.look === 1 ? o.color : 'rgba(0,0,0,.55)';
+      ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, o.size * 0.3); ctx.fill();
+      ctx.fillStyle = o.look === 1 ? (luma(o.color) > 150 ? '#000000' : '#ffffff') : o.color;
+    }
+    ctx.font = `600 ${o.size}px ${FONT}`;
+    const lines = (o.text ?? '').split('\n');
+    lines.forEach((t, i) => ctx.fillText(t, 0, (i - (lines.length - 1) / 2) * LINE * o.size));
+  } else if (o.kind === 'emoji') { ctx.fillStyle = '#000'; ctx.font = `${h * 0.8}px ${EMOJI}`; ctx.fillText(o.text ?? '', 0, h * 0.05); }
+  else if (o.kind === 'sticker') { const im = pics.get(o.src ?? ''); if (im) ctx.drawImage(im, -w / 2, -h / 2, w, h); }
+  else {
+    ctx.beginPath();
+    if (o.kind === 'rect') ctx.rect(-w / 2, -h / 2, w, h);
+    else if (o.kind === 'ellipse') ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2);
+    else if (o.kind === 'star') {
+      for (let i = 0; i < 10; i++) { const t = -Math.PI / 2 + (i * Math.PI) / 5, q = i % 2 ? 0.4 : 1; ctx.lineTo((Math.cos(t) * q * w) / 2, (Math.sin(t) * q * h) / 2); }
+      ctx.closePath();
+    } else {
+      // «облачко»: скруглённый прямоугольник с хвостиком снизу слева
+      const l = -w / 2, t = -h / 2, x = w / 2, y = h * 0.3, q = Math.min(w, h * 0.8) * 0.2;
+      ctx.moveTo(l + q, t); ctx.arcTo(x, t, x, y, q); ctx.arcTo(x, y, l, y, q); ctx.lineTo(l + w * 0.4, y); ctx.lineTo(l + w * 0.15, h / 2); ctx.lineTo(l + w * 0.2, y);
+      ctx.arcTo(l, y, l, t, q); ctx.arcTo(l, t, x, t, q); ctx.closePath();
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 export function flipped(e: Edit, W: number, H: number): Edit {
-  return { ...e, flip: !e.flip, crop: { ...e.crop, x: turned(e, W, H).w - e.crop.x - e.crop.w } };
+  // надписи и стикеры переезжают вместе с фото, но сами не зеркалятся: наклон меняет знак
+  const objs = e.objs.map((o) => { const [a, b] = objMatrix(e, o); return { ...o, rot: e.rot, flip: !e.flip, angle: -Math.atan2(b, a) }; });
+  return { ...e, objs, flip: !e.flip, crop: { ...e.crop, x: turned(e, W, H).w - e.crop.x - e.crop.w } };
 }
 export function rotated(e: Edit, W: number, H: number): Edit {
   const c = e.crop, h = turned(e, W, H).h;
@@ -57,6 +139,7 @@ function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke) {
   ctx.save();
   ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = s.size; ctx.strokeStyle = s.color;
   if (s.tool === 'eraser') { ctx.globalCompositeOperation = 'destination-out'; ctx.strokeStyle = '#000'; ctx.lineWidth = s.size * 2.5; }
+  if (s.tool === 'blur') ctx.lineWidth = s.size * 4;
   if (s.tool === 'marker') { ctx.globalAlpha = 0.45; ctx.lineWidth = s.size * 2.5; }
   ctx.beginPath(); ctx.moveTo(a.x, a.y);
   if (s.tool === 'arrow') {
@@ -72,20 +155,45 @@ function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke) {
   ctx.stroke(); ctx.restore();
 }
 
-/** Рисует область area повёрнутого фото на весь холст. Рисунок — отдельным слоем, чтобы ластик стирал его, а не фото. */
-export function render(cv: HTMLCanvasElement, layer: HTMLCanvasElement, img: HTMLImageElement, e: Edit, area: Rect) {
+// Размытие — сильно уменьшенная копия фото: подробностей в ней нет, поэтому закрашенный номер или имя по готовой картинке не восстановить
+const lows = new WeakMap<HTMLImageElement, HTMLCanvasElement>();
+function low(img: HTMLImageElement) {
+  let c = lows.get(img);
+  if (!c) {
+    const W = img.naturalWidth, H = img.naturalHeight, q = Math.min(1 / 8, 64 / Math.max(W, H));
+    c = document.createElement('canvas'); c.width = Math.max(1, Math.round(W * q)); c.height = Math.max(1, Math.round(H * q));
+    const x = c.getContext('2d')!; x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, c.width, c.height);
+    lows.set(img, c);
+  }
+  return c;
+}
+const sized = (c: HTMLCanvasElement, w: number, h: number) => { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } const x = c.getContext('2d')!; x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, w, h); return x; };
+export type Layers = { ink: HTMLCanvasElement; mask: HTMLCanvasElement };
+export const layers = (): Layers => ({ ink: document.createElement('canvas'), mask: document.createElement('canvas') });
+
+/** Рисует область area повёрнутого фото на весь холст. Рисунок — отдельным слоем, чтобы ластик стирал его, а не фото; надписи, стикеры и фигуры — сверху.
+ *  skip — надпись, которую сейчас правят в поле ввода. */
+export function render(cv: HTMLCanvasElement, tmp: Layers, img: HTMLImageElement, e: Edit, area: Rect, skip = 0) {
   const W = img.naturalWidth, H = img.naturalHeight, kx = cv.width / area.w, ky = cv.height / area.h;
   const [a, b, c, d, tx, ty] = matrix(e, W, H);
   const place = (ctx: CanvasRenderingContext2D) => ctx.setTransform(a * kx, b * ky, c * kx, d * ky, (tx - area.x) * kx, (ty - area.y) * ky);
   const ctx = cv.getContext('2d')!;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
   place(ctx); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, 0, 0, W, H);
-  if (!e.strokes.length) return;
-  if (layer.width !== cv.width || layer.height !== cv.height) { layer.width = cv.width; layer.height = cv.height; }
-  const l = layer.getContext('2d')!;
-  l.setTransform(1, 0, 0, 1, 0, 0); l.clearRect(0, 0, layer.width, layer.height);
-  place(l); for (const s of e.strokes) drawStroke(l, s);
-  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(layer, 0, 0);
+  if (e.strokes.length) {
+    const l = sized(tmp.ink, cv.width, cv.height), list = e.strokes;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].tool !== 'blur') { place(l); drawStroke(l, list[i]); continue; }
+      // подряд идущее размытие — одной маской
+      const m = sized(tmp.mask, cv.width, cv.height);
+      place(m); drawStroke(m, list[i]);
+      while (list[i + 1]?.tool === 'blur') drawStroke(m, list[++i]);
+      m.globalCompositeOperation = 'source-in'; m.drawImage(low(img), 0, 0, W, H);
+      l.setTransform(1, 0, 0, 1, 0, 0); l.drawImage(tmp.mask, 0, 0);
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(tmp.ink, 0, 0);
+  }
+  place(ctx); for (const o of e.objs) if (o.id !== skip) drawObj(ctx, o);
 }
 
 const MAX_SIDE = 4096, MAX_BYTES = 10 * 1024 * 1024;
@@ -94,7 +202,7 @@ export async function exportEdit(img: HTMLImageElement, e: Edit, name: string, t
   const k = Math.min(1, MAX_SIDE / Math.max(e.crop.w, e.crop.h));
   const cv = document.createElement('canvas');
   cv.width = Math.max(1, Math.round(e.crop.w * k)); cv.height = Math.max(1, Math.round(e.crop.h * k));
-  render(cv, document.createElement('canvas'), img, e, e.crop);
+  render(cv, layers(), img, e, e.crop);
   const blob = (t: string, q?: number) => new Promise<Blob | null>((ok) => cv.toBlob(ok, t, q));
   let out = type === 'image/png' ? await blob('image/png') : null;
   if (!out || out.size > MAX_BYTES) {
