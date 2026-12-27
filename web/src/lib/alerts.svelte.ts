@@ -101,7 +101,7 @@ function deliver(id: string, x: Toast) {
     if (granted()) {
       try {
         const n = new Notification(x.title, { body: x.body, icon: '/icon-192.png', tag: x.channel ?? id });
-        n.onclick = () => { window.focus(); if (x.link) go(x.link.replace(/^#/, '')); n.close(); };
+        n.onclick = () => { window.focus(); if (x.link) go(x.link); n.close(); };
         return;
       } catch { /* телефон: только через service worker */ }
     }

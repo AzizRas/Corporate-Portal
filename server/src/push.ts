@@ -55,7 +55,7 @@ export async function pushTo(userIds: number[], p: { title: string; body: string
     const rows = (await q(
       `SELECT s.id, s.endpoint, s.keys, ${PREFS}
          FROM user_push_subs s LEFT JOIN notify_prefs p ON p.user_id=s.user_id WHERE s.user_id = ANY($1::int[])`, [[...new Set(userIds)]])).rows;
-    const payload = JSON.stringify({ title: p.title.slice(0, 80), body: p.body.slice(0, 160), url: p.url, silent: !!p.silent, ...(p.sticky ? { sticky: true } : {}), ...(p.reply ? { reply: p.reply } : {}) });
+    const payload = JSON.stringify({ title: p.title.slice(0, 80), body: p.body.slice(0, 160), url: p.url.replace(/^#/, '/#'), silent: !!p.silent, ...(p.sticky ? { sticky: true } : {}), ...(p.reply ? { reply: p.reply } : {}) });
     let sent = 0;
     for (const r of rows) {
       if (!allowed(r, o)) continue;

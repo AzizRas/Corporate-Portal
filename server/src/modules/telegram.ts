@@ -60,7 +60,7 @@ export async function importPack(packId: number) {
 export async function tgNotify(userIds: number[], title: string, body: string, link: string | null) {
   if (!tgConfigured() || !userIds.length) return;
   const rows = (await q('SELECT tg_chat_id FROM users WHERE id = ANY($1::int[]) AND tg_chat_id IS NOT NULL AND active', [userIds])).rows;
-  const url = process.env.PUBLIC_URL ? `${process.env.PUBLIC_URL.replace(/\/+$/, '')}/${link ?? ''}` : '';
+  const url = process.env.PUBLIC_URL ? `${process.env.PUBLIC_URL.replace(/\/+$/, '')}/${(link ?? '').replace(/^\//, '')}` : '';
   for (const r of rows) await tgApi('sendMessage', { chat_id: r.tg_chat_id, text: `${title}\n${body}${url ? `\n${url}` : ''}`.slice(0, 4000), disable_web_page_preview: true }).catch(() => {});
 }
 

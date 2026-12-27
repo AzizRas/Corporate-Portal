@@ -120,3 +120,22 @@ test('Стабилизация A4: /people/:id — рабочий вид рук�
   assert.match(router, /personRich = \$derived\(parts\[0\] === 'people' && !!parts\[1\] && query\.get\('tab'\) !== 'growth' && num\(parts\[1\]\) !== app\.user\?\.id/);
   assert.match(router, /\{:else if personRich\}<Lazy load=\{memberLoader\} id=\{num\(parts\[1\]\)\} \/>\s*\{:else\}<Lazy load=\{personLoader\} id=\{num\(parts\[1\]\)\} \/>/);
 });
+
+test('Ссылки уведомлений: каждый адрес «#/…» и «/#/…» из server/src открывает ветку роутера, а go() понимает обе записи', () => {
+  const heads = new Set([...web('Router.svelte').matchAll(/head === '([\w-]+)'/g)].map((m) => m[1]));
+  const links = new Map<string, string>();
+  for (const f of walk(dirOf(new URL('../src/', import.meta.url))).filter((x) => x.endsWith('.ts')))
+    for (const m of fs.readFileSync(f, 'utf8').matchAll(/['"`]\/?#(\/[A-Za-z][^'"`\s]*)/g)) links.set(m[1].replace(/\$\{[^}]*\}/g, '1').replace(/\$\{.*$/, ''), path.basename(f));
+  assert.ok(links.size >= 40, `найдено ссылок: ${links.size}`);
+  const bad: string[] = [];
+  for (const [l, file] of links) for (const c of CTXS) {
+    let cur = l;
+    for (let i = 0; i < 6; i++) { const [p, q = ''] = cur.split('?'), to = nav.REDIRECTS(p, q, c); if (!to || to === cur) break; cur = to; }
+    const first = cur.split('?')[0].split('/').filter(Boolean)[0];
+    if (first && !heads.has(first)) bad.push(`${l} (${file}) → ${cur}`);
+  }
+  assert.deepEqual(bad, []);
+  const strip = /export const go = .*?p\.replace\(\/(.+)\/, ''\)/.exec(web('lib/state.svelte.ts'));
+  assert.ok(strip, 'go() убирает начало ссылки');
+  for (const l of ['#/ariza/eta/5', '/#/ariza/eta/5', '/ariza/eta/5']) assert.equal(l.replace(new RegExp(strip[1]), ''), '/ariza/eta/5');
+});
