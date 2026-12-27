@@ -298,11 +298,11 @@ export function remindEta(pool, user, etaId) {
 export async function requestHistory(pool, id, until) {
   const [more, promises, asks, comments] = await Promise.all([
     pool.query('SELECT model, description FROM history WHERE request_id = $1 ORDER BY day DESC LIMIT 1', [id]),
-    pool.query(`SELECT x.id, x.date, x.note, name_of(x.login) AS by, x.at,
+    pool.query(`SELECT x.id, x.date, x.note, name_of(x.login) AS by, who(x.login) AS "userId", x.at,
         x.date < coalesce((lead(x.at) OVER (ORDER BY x.at, x.id) AT TIME ZONE 'Asia/Tashkent')::date, $2::date) AS broken
       FROM eta_promises x WHERE x.request_id = $1 ORDER BY x.at, x.id`, [id, until]),
-    pool.query('SELECT id, name_of(login) AS by, role_of(login) AS role, category, note, at FROM eta_asks WHERE request_id = $1 ORDER BY at, id', [id]),
-    pool.query(`SELECT k.id, k.eta_id AS "etaId", coalesce(name_of(k.login), k.author) AS author, role_of(k.login) AS role, k.body AS text, k.created_at AS at
+    pool.query('SELECT id, name_of(login) AS by, who(login) AS "userId", role_of(login) AS role, category, note, at FROM eta_asks WHERE request_id = $1 ORDER BY at, id', [id]),
+    pool.query(`SELECT k.id, k.eta_id AS "etaId", coalesce(name_of(k.login), k.author) AS author, who(k.login) AS "userId", role_of(k.login) AS role, k.body AS text, k.created_at AS at
       FROM eta_comments k JOIN eta_requests e ON e.id = k.eta_id WHERE e.request_id = $1 ORDER BY k.id`, [id]),
   ]);
   return { ...more.rows[0], promises: promises.rows, asks: asks.rows, comments: comments.rows };

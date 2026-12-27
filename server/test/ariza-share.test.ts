@@ -56,6 +56,8 @@ test('подробнее: история сроков, все комментар
   const d = (await details('oper')).body;
   assert.deepEqual(d.promises.map((p: any) => [p.date, p.note, p.broken, p.by]), [[plus(-1), '', true, 'Имя rm1'], [plus(1), 'ждём деталь', false, 'Имя rm1']]);
   assert.deepEqual([d.manager, d.asks.length, d.comments.map((c: any) => c.text), d.eta.promisedDate], ['Имя rm1', 1, ['клиент ждёт'], plus(1)]);
+  // по нажатию на имя открывается профиль
+  assert.deepEqual([d.managerId, d.eta.requesterId, d.asks[0].userId, d.promises[0].userId, d.comments[0].userId], [id.rm1, id.oper, id.oper, id.rm1, id.oper]);
   for (const [who, sees] of [['oper', false], ['sup', false], ['rm2', false], ['rm1', true], ['big', true]] as const) assert.equal(Array.isArray((await details(who)).body.parts), sees, who);
   for (const who of ['bm', 'plain', 'admin']) assert.equal((await details(who)).status, 403, who);
   assert.deepEqual([d.eta.lastAsk.userId, d.eta.managerId, d.eta.comments[0].userId], [id.oper, id.rm1, id.oper], 'имена в карточке открывают карточку сотрудника');

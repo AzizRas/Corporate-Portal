@@ -265,7 +265,7 @@ export async function estimate(pool, id) {
   const day = (await pool.query('SELECT max(day) AS day FROM imports WHERE day <= $1', [now])).rows[0].day;
   const r = (await pool.query(
     `SELECT h.request_id::text AS id, h.status, h.received, h.deadline, h.closed, h.filial, h.product, b.name AS brand,
-       upper(h.kind) = 'P0' AS p0, r.name AS region, m.name AS manager, m.phone, $3::date - h.received AS age
+       upper(h.kind) = 'P0' AS p0, r.name AS region, m.name AS manager, m.id AS "managerId", m.phone, $3::date - h.received AS age
      FROM history h JOIN brands b ON b.id = h.brand_id JOIN filials f ON f.name = h.filial
        LEFT JOIN regions r ON r.id = f.region_id AND r.active LEFT JOIN public.users m ON m.id = r.user_id AND m.active
      WHERE h.request_id = $1 AND h.day <= $2 ORDER BY h.day DESC LIMIT 1`,

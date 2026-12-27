@@ -606,7 +606,7 @@
       shownCh = channel;
     });
     last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; panel = 'none'; sq = calAt = floatDay = ''; floatOn = false; msgs = []; readers = []; msgsReady = false;
-    showInfo = false; infoUser = null; rxFor = null; typers = untrack(() => ({ ...(channel ? listTypers[channel] : {}) })); unreadFrom = 0; newBelow = 0; mnIds = []; mnSeen.clear(); atBottom = true; hasMore = false; sel = []; selMode = false; pinIdx = 0; delAsk = null; fwdIds = null; untrack(() => { clearPending(); cancelVoice(); }); mediaTab = null;
+    showInfo = false; infoUser = null; arizaOpen = ''; rxFor = null; typers = untrack(() => ({ ...(channel ? listTypers[channel] : {}) })); unreadFrom = 0; newBelow = 0; mnIds = []; mnSeen.clear(); atBottom = true; hasMore = false; sel = []; selMode = false; pinIdx = 0; delAsk = null; fwdIds = null; untrack(() => { clearPending(); cancelVoice(); }); mediaTab = null;
     pinsOpen = false; pinAsk = null; emojiOpen = false; pins = []; threadFor = null; scheduled = []; sendMenu = null; clipMenu = false;
     void loadScheduled();
     text = channel ? untrack(() => drafts[channel!] ?? '') : '';
@@ -1521,7 +1521,7 @@
     {#if isReplies}
       <RepliesView bump={repliesBump} onback={() => go('/chat')} onopen={openThread} onuser={(id) => go(`/people/${id}?tab=profile`)} onread={() => (replies = { ...replies, unread: 0 })} />
     {:else if isAriza}
-      <Lazy load={askLoader} onback={() => go('/chat')} onchanged={etaChanged} />
+      <Lazy load={askLoader} onback={() => go('/chat')} onchanged={etaChanged} onuser={(id: number) => go(`/people/${id}?tab=profile`)} known={(id: number) => byId.has(id)} />
     {:else if !channel}
       <div class="ch-pickone"><span>{wt('ch_pick_chat')}</span></div>
     {:else}
@@ -1966,7 +1966,7 @@
     </div>
   </div>
 {/if}
-{#if arizaOpen}{#key arizaOpen}<Lazy load={detailsLoader} id={arizaOpen} changed={etaChanged} onclose={() => (arizaOpen = '')} />{/key}{/if}
+{#if arizaOpen}{#key arizaOpen}<Lazy load={detailsLoader} id={arizaOpen} changed={etaChanged} onuser={openReader} known={(id: number) => byId.has(id)} onclose={() => { if (!showInfo) arizaOpen = ''; /* Esc закрывает сначала профиль поверх окна */ }} />{/key}{/if}
 {#if bulk}<BulkAnswer rows={bulk} onclose={() => (bulk = null)} done={(left) => { sel = left.map(etaKey); selMode = false; etaChanged(); }} />{/if}
 {#if fwdIds}<ForwardDialog {channels} ids={fwdIds} onclose={() => { fwdIds = null; fwdChange = false; }} ondone={forwardDone} />{/if}
 {#if fwdOpts && fwdHere}<FwdOptions items={fwdHere.items} hide={fwdHere.hide} onclose={() => (fwdOpts = false)}
