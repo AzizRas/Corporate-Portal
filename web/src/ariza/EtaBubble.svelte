@@ -1,12 +1,13 @@
 <script lang="ts">
   // Запрос срока карточкой в чате региона: менеджер отвечает кнопкой, не выходя из переписки. Полная карточка — EtaCard в разделе «Заявки».
+  import { untrack } from 'svelte';
   import { api } from '../lib/api';
   import Icon from '../components/Icon.svelte';
   import Ask from './Ask.svelte';
   import Brand from './Brand.svelte';
   import Copy from './Copy.svelte';
   import { addDays, asksText, brokenText, canAsk, catName, isBroken, dmy, errText, isManager, regionName, reminded, roleShort, st, t, toast, viewOnly, waited, weekday, when } from './core.svelte';
-  let { r, changed, onopen, onuser, known = () => true, hit = false }: { r: any; changed: () => void; /** карточка сотрудника по нажатию на имя */ onuser?: (id: number) => void; /** у бывших сотрудников карточки нет */ known?: (id: number) => boolean; /** окно «Подробнее» */ onopen?: (id: string) => void; /** к карточке привела полоса «Ждут ответа» */ hit?: boolean } = $props();
+  let { r, changed, onopen, onuser, known = () => true, hit = false, compact = false }: { r: any; changed: () => void; /** карточка сотрудника по нажатию на имя */ onuser?: (id: number) => void; /** у бывших сотрудников карточки нет */ known?: (id: number) => boolean; /** окно «Подробнее» */ onopen?: (id: string) => void; /** к карточке привела полоса «Ждут ответа» */ hit?: boolean; /** в ленте карточка свёрнута в две строки и раскрывается нажатием */ compact?: boolean } = $props();
 
   const MAX_AHEAD = 7, REASON_AFTER = 3;   // те же пределы проверяет сервер
   let all = $state(false), more = $state(false), asking = $state(false), talk = $state(false), date = $state(''), note = $state(''), text = $state(''), msg = $state(''), busy = $state(false);
@@ -26,17 +27,26 @@
   }
   const send = async () => { if (await run(() => api.post(`/api/ariza/eta/${r.id}/comments`, { text }))) { text = ''; talk = false; } };
   /** Нажатие по карточке открывает «Подробнее»; кнопки, поля и выделение текста работают как обычно. */
-  const open = (e: MouseEvent) => { if (!(e.target as Element).closest('button, a, input, .days') && !getSelection()?.toString()) onopen?.(r.request); };
+  // сразу раскрыты карточки с вопросом или новым комментарием и та, к которой привела полоса; запрос срока ждёт свёрнутым
+  const fresh = $derived(r.comments.some((c: any) => c.new));
+  const talking = $derived(fresh || (r.turn === 'reply' && r.status === 'answered' && !late));
+  let full = $state(untrack(() => !compact || talking));
+  $effect(() => { if (hit || talking) full = true; });
+  const open = (e: MouseEvent) => { if (!full) { if (!(e.target as Element).closest('.az-copy, .who.link')) full = true; return; } if (!(e.target as Element).closest('button, a, input, .days') && !getSelection()?.toString()) onopen?.(r.request); };
   // карточка на экране — значит прочитана
   let told = '';
-  $effect(() => { const key = r.unread ? `${r.answeredAt}|${r.comments.length}` : ''; if (key && key !== told && !st.cur!.readOnly && !document.hidden) { told = key; api.post(`/api/ariza/eta/${r.id}/seen`).then(changed).catch(() => {}); } });
+  $effect(() => { const key = r.unread && (full || !fresh) ? `${r.answeredAt}|${r.comments.length}` : ''; if (key && key !== told && !st.cur!.readOnly && !document.hidden) { told = key; api.post(`/api/ariza/eta/${r.id}/seen`).then(changed).catch(() => {}); } });
 </script>
 
 {#snippet person(id: number | null, name: string)}{#if onuser && id && known(id)}<button type="button" class="who link" onclick={() => onuser(id)}>{name}</button>{:else}<b class="who">{name}</b>{/if}{/snippet}
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<article class="eb" class:tap={!!onopen} onclick={open} class:wait={r.open && r.status === 'pending'} class:broken={late} class:hit data-eta={r.id} aria-label={t(`Заявка ${r.request}`, `Ariza ${r.request}`)}>
-  <header><b class="no">{t('Заявка', 'Ariza')} <Copy text={r.request} /></b><span class="cat c-{r.category}">{#if r.open}<small>{t(`${r.age} дн.`, `${r.age} kun`)}</small>{/if}<i aria-hidden="true"></i>{catName(r.category)}</span>{#if onopen}<button type="button" class="rest" onclick={() => onopen(r.request)}>{t('Подробнее', 'Batafsil')}</button>{/if}</header>
+<article class="eb" class:tap={!!onopen || !full} class:min={!full} onclick={open} class:wait={r.open && r.status === 'pending'} class:broken={late} class:hit data-eta={r.id} aria-label={t(`Заявка ${r.request}`, `Ariza ${r.request}`)}>
+  <header><b class="no">{t('Заявка', 'Ariza')} <Copy text={r.request} /></b><span class="cat c-{r.category}">{#if r.open}<small>{t(`${r.age} дн.`, `${r.age} kun`)}</small>{/if}<i aria-hidden="true"></i>{catName(r.category)}</span>{#if full && onopen}<button type="button" class="rest" onclick={() => onopen(r.request)}>{t('Подробнее', 'Batafsil')}</button>{/if}{#if compact}<button type="button" class="tgl" class:up={full} aria-expanded={full} aria-label={full ? t('Свернуть', 'Yig‘ish') : t('Развернуть', 'Ochish')} onclick={(e) => { e.stopPropagation(); full = !full; }}><Icon name="chev" /></button>{/if}</header>
+  {#if !full}
+    <p class="item mini"><Brand name={r.brand} />{#if r.product}<span>{r.product}</span>{/if}{#if r.open && r.asks > 1}<span class="n"><Icon name="users" inline /> {r.asks}</span>{/if}
+      <span class="state" class:bad={late} class:ok={r.status === 'answered' && !late}><Icon name={!r.open ? 'lock' : r.status === 'answered' && !late ? 'check' : 'hourglass'} inline />{!r.open ? t('Закрыта', 'Yopilgan') : late ? brokenText(r) : r.status === 'answered' ? `${t('Срок', 'Muddat')}: ${dmy(r.promisedDate)}` : t(`Ждём ${waited(r.requestedAt)}`, `${waited(r.requestedAt)} kutmoqda`)}</span></p>
+  {:else}
   <p class="item"><Brand name={r.brand} />{#if r.product}<span class="bar" aria-hidden="true"></span>{r.product}{/if}</p>
   <p class="sub">{[r.filial, r.received && t(`принята ${dmy(r.received)}`, `qabul qilingan ${dmy(r.received)}`)].filter(Boolean).join(' · ')}</p>
   <p>{@render person(said.userId, said.by)}: {said.note || t('когда закроем?', 'qachon yopiladi?')} <time>{when(said.at)}</time></p>
@@ -73,11 +83,17 @@
   {#if asking && canAsk() && r.open && (late || r.status === 'pending')}<Ask id={r.request} repeat done={() => { asking = false; changed(); }} />{/if}
   {#if talk}<div class="line"><input bind:value={text} maxlength="200" placeholder={t('Комментарий без номера телефона', 'Izoh, telefon raqamsiz')} aria-label={t('Новый комментарий', 'Yangi izoh')} onkeydown={(e) => e.key === 'Enter' && text.trim() && !busy && send()} /><button type="button" class="btn grad" disabled={busy || !text.trim()} onclick={send}>{t('Отправить', 'Yuborish')}</button></div>{/if}
   {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
+  {/if}
 </article>
 
 <style>
   .eb { align-self: flex-start; width: min(520px, 100%); margin-top: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--border); border-radius: 6px 16px 16px 16px; background: var(--card-2); font-size: 14px; }
   .eb.tap { cursor: pointer; } .eb.tap:hover { border-color: var(--accent); }
+  .eb.min { gap: 6px; padding: 9px 12px; }
+  .mini { font-size: 13.5px; } .mini .n { display: flex; align-items: center; gap: 4px; font-weight: 700; color: var(--warning); }
+  .state { margin-left: auto; display: flex; align-items: center; gap: 5px; font-weight: 700; font-size: 13px; color: var(--warning); } .state.bad { color: var(--danger); } .state.ok { color: var(--success); }
+  .tgl { display: grid; place-items: center; width: 32px; height: 28px; margin: -4px -6px -4px 0; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; } .tgl:hover { color: var(--accent); }
+  .tgl :global(svg) { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transform: rotate(90deg); } .tgl.up :global(svg) { transform: rotate(-90deg); }
   .eb.wait { border-color: color-mix(in srgb, var(--warning) 45%, var(--border)); }
   .eb.broken { border-color: color-mix(in srgb, var(--danger) 60%, var(--border)); }
   .eb.hit { outline: 2px solid var(--accent); outline-offset: 2px; }

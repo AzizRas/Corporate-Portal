@@ -54,6 +54,21 @@ export async function answeredNotice(e: EtaNote & { date: string; note: string; 
   await tell(e.to, etaUrl(e.id), (t) => ({ title: t(`Заявка ${e.request}: срок ${dmy(e.date)}`, `Ariza ${e.request}: muddat ${dmy(e.date)}`), body: `${e.filial}${e.note.trim() ? ` · ${e.note.trim()}` : ''}` }));
 }
 /** Комментарий сотрудника — менеджеру региона, комментарий менеджера — тем, кто ведёт переписку. */
+/** Один срок сразу по нескольким заявкам: каждому получателю одно сообщение, сколько бы его заявок там ни было. */
+export async function answeredManyNotice(list: (EtaNote & { to: number[] })[], date: string, note: string) {
+  const regions = new Map<number | null, Set<number>>(), people = new Map<number, typeof list>();
+  for (const e of list) for (const u of [...e.to, 0]) {
+    if (!regions.has(e.regionId)) regions.set(e.regionId, new Set());
+    if (!u) continue;
+    regions.get(e.regionId)!.add(u); people.set(u, [...(people.get(u) ?? []), e]);
+  }
+  for (const [region, to] of regions) await changed('eta', region, [...to]);
+  for (const [u, mine] of people) {
+    if (mine.length === 1) { const e = mine[0]; await tell([u], etaUrl(e.id), (t) => ({ title: t(`Заявка ${e.request}: срок ${dmy(date)}`, `Ariza ${e.request}: muddat ${dmy(date)}`), body: `${e.filial}${note.trim() ? ` · ${note.trim()}` : ''}` })); continue; }
+    const nums = mine.slice(0, 8).map((e) => e.request).join(', ') + (mine.length > 8 ? '…' : '');
+    await tell([u], ETA_URL, (t) => ({ title: t(`Срок ${dmy(date)}, заявок: ${mine.length}`, `Muddat ${dmy(date)}, arizalar: ${mine.length}`), body: `${nums}${note.trim() ? ` · ${note.trim()}` : ''}` }));
+  }
+}
 export async function commentNotice(e: EtaNote & { author: string; text: string; byManager: boolean; to: number[] }) {
   const manager = await changed('eta', e.regionId, e.to);
   await tell(e.byManager ? e.to : manager ? [manager] : [], etaUrl(e.id), (t) => ({ title: t(`Заявка ${e.request}: новый комментарий`, `Ariza ${e.request}: yangi izoh`), body: `${e.filial} · ${e.author}: ${e.text}` }));
