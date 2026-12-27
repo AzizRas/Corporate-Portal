@@ -20,7 +20,7 @@
 
 <style>
   .br { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-  .pl { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--accent); color: var(--grad-ink); font-size: 13px; font-weight: 800; overflow: hidden; }
+  .pl { flex: none; display: grid; grid-template: 100% / 100%; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--accent); color: var(--grad-ink); font-size: 13px; font-weight: 800; overflow: hidden; }
   .pl.pic { width: 54px; background: #fff; }
   img { display: block; width: 100%; height: 100%; object-fit: contain; }
 </style>

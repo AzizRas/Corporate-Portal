@@ -43,7 +43,7 @@
   import EtaBubble from '../ariza/EtaBubble.svelte';
   import BulkAnswer from '../ariza/BulkAnswer.svelte';
   import ArizaMsg from '../ariza/ArizaMsg.svelte';
-  import { chatEtas, filterEtas, findEtas, placeEtas, promisedEtas, waitingEtas, type EtaFilter, type EtaLists, type Placed } from '../ariza/eta-line';
+  import { chatEtas, etaByNo, filterEtas, findEtas, placeEtas, promisedEtas, waitingEtas, type EtaFilter, type EtaLists, type Placed } from '../ariza/eta-line';
   import { canAsk as arizaCanAsk, catName, errText as arizaErr, reminded as etaReminded, toast as arizaToast, viewOnly as arizaViewOnly, isBroken as etaBroken, isManager as arizaManager, loadState as loadArizaState, st as arizaSt, stale as arizaStale, t as at } from '../ariza/core.svelte';
   import { fitMenu } from '../lib/fit';
   import { afterMenus, menuLock } from '../lib/menu-lock';
@@ -206,8 +206,16 @@
   }
   /** Найденная карточка: ждущая — в ленте, обещанная — в списке «Обещано». */
   const cardHits = $derived(panel === 'search' ? findEtas([...waitingAll, ...promised], sq) : []);
+  // набран номер заявки — список не показываем: Enter ведёт сразу к карточке; номер неполный и подходит нескольким — Enter покажет их
+  const byNo = $derived(panel === 'search' ? etaByNo([...waitingAll, ...promised], sq) : null);
+  let noList = $state('');
+  function enterSearch() {
+    if (byNo) { if (byNo.one) void openHit(byNo.one); else if (noList === sq) void openHit(cardHits[0]); else noList = sq; return; }
+    if (cardHits.length) void openHit(cardHits[0]);
+    else if (results.length && searched === sq.trim()) void jump(results[0].id);
+  }
   async function openHit(r: any) {
-    panel = 'none'; sq = ''; results = [];
+    panel = 'none'; sq = noList = ''; results = [];
     if (allEtas.some((x) => x.id === r.id)) { etaWant = 'all'; await tick(); await showEta(r.id); return; }
     etaList = true; etaHit = r.id;
     if (hitTimer) clearTimeout(hitTimer);
@@ -1482,12 +1490,12 @@
 
     {#if panel === 'search'}
       <div class="ch-panel"><div class="ch-srow"><input placeholder={etaData ? at('Номер заявки, товар, сотрудник или текст', 'Ariza raqami, mahsulot, xodim yoki matn') : wt('ch_search_ph')} bind:value={sq} oninput={search} use:focusNow
-          onkeydown={(e) => { if (e.key !== 'Enter' || e.isComposing) return; if (cardHits.length) void openHit(cardHits[0]); else if (results.length && searched === sq.trim()) void jump(results[0].id); }} />
+          onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) enterSearch(); }} enterkeyhint="search" />
         <button type="button" class="ch-ib" title={wt('ch_jump_date')} aria-label={wt('ch_jump_date')} onclick={() => { try { dateIn?.showPicker(); } catch { dateIn?.focus(); } }}><Icon name="calendar" /></button>
         <input type="date" class="ch-datein" bind:this={dateIn} max={today()} onchange={(e) => jumpDate(e.currentTarget.value)} aria-label={wt('ch_jump_date')} /></div>
-        <div class="ch-res">{#each cardHits.slice(0, 30) as r (r.id)}<button class="ch-hit" onclick={() => openHit(r)}><Icon name="request" inline /><b>{at('Заявка', 'Ariza')} {r.request}</b><span>{[r.brand, r.product].filter(Boolean).join(' · ')}</span>
+        {#if !byNo || noList === sq}<div class="ch-res">{#each cardHits.slice(0, 30) as r (r.id)}<button class="ch-hit" onclick={() => openHit(r)}><Icon name="request" inline /><b>{at('Заявка', 'Ariza')} {r.request}</b><span>{[r.brand, r.product].filter(Boolean).join(' · ')}</span>
             <em class:bad={etaBroken(r)} class:ok={r.status === 'answered' && !etaBroken(r)}>{etaBroken(r) ? at('обещание нарушено', 'va’da buzilgan') : r.status === 'answered' ? `${at('срок', 'muddat')} ${String(r.promisedDate).split('-').reverse().slice(0, 2).join('.')}` : at('ждёт ответа', 'javob kutmoqda')}</em></button>{/each}
-          {#each results as m (m.id)}<button onclick={() => jump(m.id)}><b>{personName(m.author)}</b> <span class="muted xs">{fmtDate(m.created_at)} {fmtTime(m.created_at)}</span><br />{plainText(m.body) || `📎 ${m.file?.name ?? ''}`}</button>{:else}{#if sq.trim().length >= 2 && searched === sq.trim() && !cardHits.length}<p class="muted small">{wt('ch_none_found')}</p>{/if}{/each}</div></div>
+          {#each results as m (m.id)}<button onclick={() => jump(m.id)}><b>{personName(m.author)}</b> <span class="muted xs">{fmtDate(m.created_at)} {fmtTime(m.created_at)}</span><br />{plainText(m.body) || `📎 ${m.file?.name ?? ''}`}</button>{:else}{#if sq.trim().length >= 2 && searched === sq.trim() && !cardHits.length}<p class="muted small">{wt('ch_none_found')}</p>{/if}{/each}</div>{/if}</div>
     {/if}
     <VoiceBar onopen={(id, ch) => { if (ch === channel) void jump(id); else go(`/chat/${encodeURIComponent(ch)}?message=${id}`); }} />
     {#if pinned && panel !== 'search'}

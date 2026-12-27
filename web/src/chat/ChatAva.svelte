@@ -20,7 +20,7 @@
 {/if}
 
 <style>
-  .ca { width: var(--s); height: var(--s); flex: none; border-radius: 50%; display: grid; place-items: center; overflow: hidden; color: #fff; font-weight: 700; font-size: calc(var(--s) * .36);
+  .ca { width: var(--s); height: var(--s); flex: none; border-radius: 50%; display: grid; grid-template: 100% / 100%; place-items: center; overflow: hidden; color: #fff; font-weight: 700; font-size: calc(var(--s) * .36);
     background: linear-gradient(160deg, hsl(var(--h, 210) 70% 62%), hsl(var(--h, 210) 60% 48%)); }
   .ca.chan { background: var(--grad); font-size: calc(var(--s) * .44); }
   .ca.saved { background: linear-gradient(160deg, #4fb3ff, #2a84e0); }
