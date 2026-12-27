@@ -659,7 +659,7 @@ async function openActModal(id) {
             const url = `/uploads/${encodeURIComponent(a.stored_name)}`;
             let preview = `<div style="padding:24px 8px;text-align:center;">📄 Документ</div>`;
             if (a.mime_type.startsWith('image/')) {
-              preview = `<a href="${url}" target="_blank"><img src="${url}" alt="${esc(a.original_name)}" /></a>`;
+              preview = `<button type="button" class="att-open" data-photo="${url}" title="Открыть фото"><img src="${url}" alt="${esc(a.original_name)}" /></button>`;
             } else if (a.mime_type.startsWith('video/')) {
               preview = `<video src="${url}" controls></video>`;
             }
@@ -910,6 +910,26 @@ $('#act-modal').addEventListener('click', (e) => {
   if (e.target === $('#act-modal')) closeModal();
 });
 $('#print-act-btn').addEventListener('click', () => window.print());
+
+// Фото вложения открывается поверх карточки акта, а не в новой вкладке
+$('#modal-body').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-photo]');
+  if (!btn) return;
+  const view = document.createElement('dialog');
+  view.className = 'photo-view no-print';
+  const img = document.createElement('img');
+  img.src = btn.dataset.photo;
+  img.alt = btn.querySelector('img').alt;
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.textContent = '✕';
+  close.setAttribute('aria-label', 'Закрыть');
+  view.append(img, close);
+  view.addEventListener('click', () => view.close());
+  view.addEventListener('close', () => view.remove());
+  document.body.append(view);
+  view.showModal();
+});
 
 // --- Analytics ---
 function renderBars(containerId, items) {

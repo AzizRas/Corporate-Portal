@@ -6,6 +6,7 @@
   import ErrorState from '../components/ErrorState.svelte';
   import Icon from '../components/Icon.svelte';
   import Modal from '../components/Modal.svelte';
+  import Shots from './Shots.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import Ask from './Ask.svelte';
   import Brand from './Brand.svelte';
@@ -48,7 +49,7 @@
         {#each older as c (c.id)}<p class="az-quote"><span class="az-sub"><b>{c.author}</b>{#if c.role}{' · '}{roleShort(c.role)}{/if} · {when(c.at)}</span>{c.text}</p>{/each}</section>{/if}
       {#if r.parts}<section class="stack"><h3>{t('Запчасти', 'Zapchastlar')}</h3>
         {#each r.parts as p (p.id)}<div class="pt"><b>{partTitle(p)}</b>{#if p.kind === 'part'}<span class="az-pill">{partStatus(p.status)}</span>{/if}{#if p.aktStatus}<span class="az-pill">{t('АКТ', 'AKT')}: {aktStatus(p.aktStatus)}</span>{/if}{#if p.reason || p.note}<small class="muted">{[p.reason, p.note].filter(Boolean).join(' · ')}</small>{/if}
-          {#each p.photos as f (f.id)}<a href={photoUrl(f.file)} target="_blank" rel="noreferrer"><img src={photoUrl(f.file)} alt={t('Фото запчасти', 'Zapchast rasmi')} loading="lazy" /></a>{/each}</div>
+          {#if p.photos.length}<Shots urls={p.photos.map((f) => photoUrl(f.file))} />{/if}</div>
         {:else}<p class="muted">{t('Запчасти не запрашивали.', 'Zapchast so‘ralmagan.')}</p>{/each}</section>{/if}
     </div>
   {/if}
@@ -59,5 +60,5 @@
   .st { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
   .st li { display: flex; gap: 12px; padding-left: 10px; border-left: 3px solid var(--border); overflow-wrap: anywhere; } .st li.bad { border-color: var(--danger); }
   .st time { flex: 0 0 96px; color: var(--muted); font-size: 13px; } .st em { font-style: normal; font-weight: 700; color: var(--danger); }
-  .pt { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; } .pt img { width: 52px; height: 52px; object-fit: cover; border-radius: 8px; }
+  .pt { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 </style>

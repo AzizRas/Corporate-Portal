@@ -484,6 +484,12 @@ body {
   border-radius: 6px;
   margin-bottom: 6px;
 }
+.att-open { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.photo-view { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: none; cursor: zoom-out; }
+.photo-view[open] { display: grid; place-items: center; }
+.photo-view::backdrop { background: rgba(0, 0, 0, .86); }
+.photo-view img { max-width: 94vw; max-height: 90dvh; object-fit: contain; }
+.photo-view button { position: absolute; top: 14px; right: 16px; width: 42px; height: 42px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .16); color: #fff; font-size: 18px; cursor: pointer; }
 .history-list { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
 .history-item {
   padding: 8px 10px;

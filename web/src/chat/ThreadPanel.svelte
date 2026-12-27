@@ -15,7 +15,7 @@
   import VoicePlayer from './VoicePlayer.svelte';
   import type { VoiceItem } from './voice.svelte';
   import { canRecord, startRecording, uploadWithProgress, type Recording } from './recorder';
-  let { channel, postId, bump, focus = 0, onclose, onerror, onuser }: { channel: string; postId: number; bump: number; focus?: number; onclose: () => void; onerror: (e: unknown) => string; onuser?: (id: number) => void } = $props();
+  let { channel, postId, bump, focus = 0, onclose, onerror, onuser, onphotos }: { channel: string; postId: number; bump: number; focus?: number; onclose: () => void; onerror: (e: unknown) => string; onuser?: (id: number) => void; onphotos: (items: { url: string; name: string }[], index: number) => void } = $props();
   let post: any = $state(null), comments: any[] = $state([]), canMod = $state(false), text = $state(''), busy = $state(false), err = $state(''), replyTo: any = $state(null);
   let box: HTMLElement | undefined = $state(), ta: HTMLTextAreaElement | undefined = $state(), hit = $state(0), focused = 0;
   async function load(scroll = false) {
@@ -93,6 +93,11 @@
   $effect(() => { text; queueMicrotask(grow); });
   const filesOf = (m: any): any[] => m.files ?? (m.file ? [m.file] : []);
   const isImg = (f: any) => /^image\//.test(f.mime ?? '') && !f.as_doc;
+  // фото поста и комментариев листаются в том же окне, что и фото чата
+  function openImage(id: number) {
+    const all = [post, ...comments].filter(Boolean).flatMap((m) => filesOf(m).filter(isImg));
+    onphotos(all.map((f) => ({ url: `/api/chat/file/${f.id}`, name: f.name })), Math.max(0, all.findIndex((f) => f.id === id)));
+  }
   const voiceItem = (m: any): VoiceItem => ({ id: m.file.id, msgId: m.id, channel, author: personName(m.author), at: m.created_at, duration_ms: m.file.duration_ms, waveform: m.file.waveform });
   const voiceQueue = () => comments.filter((x) => x.file?.voice).map(voiceItem);
   const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
@@ -119,9 +124,9 @@
 {#snippet media(m: any)}
   {#if m.file?.voice}<VoicePlayer file={m.file} item={voiceItem(m)} queue={voiceQueue} />
   {:else}{#each filesOf(m) as f (f.id)}
-    {#if isImg(f)}<a class="tp-img" href="/api/chat/file/{f.id}" target="_blank" rel="noopener"><img src="/api/chat/file/{f.id}?s=m" alt={f.name} loading="lazy" /></a>
+    {#if isImg(f)}<button type="button" class="tp-img" aria-label={f.name} onclick={() => openImage(f.id)}><img src="/api/chat/file/{f.id}?s=m" alt={f.name} loading="lazy" /></button>
     {:else if /^video\//.test(f.mime ?? '') && !f.as_doc}<video class="tp-video" src="/api/chat/file/{f.id}" controls preload="metadata"><track kind="captions" /></video>
-    {:else}<a class="tp-doc" href="/api/chat/file/{f.id}" target="_blank" rel="noopener"><span class="tp-doc-ic"><Icon name="file" inline /></span><span>{f.name}</span></a>{/if}
+    {:else}<a class="tp-doc" href="/api/chat/file/{f.id}" download={f.name}><span class="tp-doc-ic"><Icon name="file" inline /></span><span>{f.name}</span></a>{/if}
   {/each}{/if}
 {/snippet}
 
@@ -221,7 +226,7 @@
   .tp-c.hit .tp-bub { box-shadow: 0 0 0 2px var(--accent); transition: box-shadow .3s; }
   .tp-meta { align-self: flex-end; display: flex; align-items: center; gap: 8px; margin-top: 2px; font-size: 11.5px; color: var(--muted); }
   .tp-views { display: inline-flex; align-items: center; gap: 3px; }
-  .tp-img { display: block; margin: 4px 0; } .tp-img img { display: block; max-width: 100%; max-height: 320px; border-radius: 10px; }
+  .tp-img { display: block; max-width: 100%; margin: 4px 0; padding: 0; border: 0; background: none; cursor: zoom-in; } .tp-img img { display: block; max-width: 100%; max-height: 320px; border-radius: 10px; }
   .tp-video { display: block; max-width: 100%; max-height: 320px; border-radius: 10px; margin: 4px 0; }
   .tp-doc { display: flex; align-items: center; gap: 10px; margin: 4px 0; color: inherit; text-decoration: none; font-size: 13.5px; }
   .tp-doc-ic { width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--grad-ink); display: grid; place-items: center; font-size: 18px; flex: none; }
