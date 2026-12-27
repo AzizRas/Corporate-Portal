@@ -41,7 +41,8 @@
   let folderId = $state(Number(localStorage.getItem('chat-folder') ?? 0) || 0);
   $effect(() => { try { localStorage.setItem('chat-folder', String(folderId)); } catch { /* приватный режим */ } });
   const folder = $derived(folders.find((f) => f.id === folderId) ?? null);
-  const kindOf = (c: any) => (c.kind === 'dept' || c.kind === 'ext' || c.kind === 'region' ? 'company' : c.kind === 'saved' ? 'dm' : c.kind);
+  // чат региона — группа: в нём пишут все участники, поэтому его место в «Группах», а не в «Каналах»
+  const kindOf = (c: any) => (c.kind === 'dept' || c.kind === 'ext' ? 'company' : c.kind === 'region' ? 'group' : c.kind === 'saved' ? 'dm' : c.kind);
   const inFolder = (f: any, c: any) => {
     if (!f) return true;
     if (f.exclude_muted && c.muted) return false;
