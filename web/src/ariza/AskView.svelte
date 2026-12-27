@@ -12,7 +12,7 @@
   import Details from './Details.svelte';
   import Find from './Find.svelte';
   import { asksText, dmy, isBroken, loadState, regionName, st, t, waited } from './core.svelte';
-  let { onback, onchanged }: { onback: () => void; onchanged: () => void } = $props();
+  let { onback, onchanged, onuser, known }: { onuser?: (id: number) => void; known?: (id: number) => boolean; onback: () => void; onchanged: () => void } = $props();
   let data: Record<string, any[]> | null = $state(null), error: unknown = $state(null), open = $state(''), shown = $state(20);
   const load = async () => { try { if (!st.cur) await loadState(); data = await api.get('/api/ariza/eta?mine=1'); error = null; } catch (e) { if (!data) error = e; } };
   void load();
@@ -48,7 +48,7 @@
     {/if}
   </div>
 </div>
-{#if open}{#key open}<Details id={open} {changed} onclose={() => (open = '')} />{/key}{/if}
+{#if open}{#key open}<Details id={open} {changed} {onuser} {known} onclose={() => (open = '')} />{/key}{/if}
 
 <style>
   .av { flex: 1; display: flex; flex-direction: column; min-height: 0; }

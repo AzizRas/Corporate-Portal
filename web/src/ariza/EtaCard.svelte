@@ -6,10 +6,11 @@
   import Brand from './Brand.svelte';
   import Cat from './Cat.svelte';
   import Copy from './Copy.svelte';
+  import Who from './Who.svelte';
   import { addDays, asksText, brokenText, canAsk, dmy, errText, isBroken, isManager, longWait, regionName, reminded, roleShort, st, t, toast, viewOnly, waited, weekday, when } from './core.svelte';
   /** onread — карточка в общем списке: новый ответ читают по кнопке. Без него карточка уже открыта, и ответ прочитан.
    * bare — внутри результата поиска: заявка уже описана рядом, шапка не нужна. */
-  let { r, changed, onread, bare = false }: { r: any; changed: () => void; onread?: () => void; bare?: boolean } = $props();
+  let { r, changed, onread, bare = false, onuser, known }: { /** профиль по нажатию на имя */ onuser?: (id: number) => void; known?: (id: number) => boolean; r: any; changed: () => void; onread?: () => void; bare?: boolean } = $props();
 
   const MAX_AHEAD = 7, REASON_AFTER = 3;   // те же пределы проверяет сервер
   let date = $state(''), note = $state(''), text = $state(''), msg = $state(''), busy = $state(false), asking = $state(false);
@@ -48,8 +49,8 @@
   <p class="row wrap">{#if r.brand}<Brand name={r.brand} />{/if}{#if r.product}<span class="muted" aria-hidden="true">|</span>{r.product}{/if}</p>
   <p class="muted">{regionName(r)}, {r.filial}{#if r.received}{' · '}{t(`принята ${dmy(r.received)}`, `qabul qilingan ${dmy(r.received)}`)}{/if}</p>{/if}
   <ol class="az-steps">
-    <li><i>1</i><span><b>{t('Запросил', 'So‘radi')}</b> {r.requestedBy} <em>({roleShort(r.requesterRole ?? 'operator')})</em></span><time>{when(r.requestedAt)}</time></li>
-    {#if r.status === 'answered'}<li><i>2</i><span><b>{t('Ответил', 'Javob berdi')}</b> {r.manager} <em>({roleShort('manager')})</em></span><time>{when(r.answeredAt)}{#if !r.broken} <small>{took(r.requestedAt, r.answeredAt)}</small>{/if}</time></li>
+    <li><i>1</i><span><b>{t('Запросил', 'So‘radi')}</b> <Who id={r.requesterId} name={r.requestedBy} {onuser} {known} /> <em>({roleShort(r.requesterRole ?? 'operator')})</em></span><time>{when(r.requestedAt)}</time></li>
+    {#if r.status === 'answered'}<li><i>2</i><span><b>{t('Ответил', 'Javob berdi')}</b> <Who id={r.managerId} name={r.manager} {onuser} {known} /> <em>({roleShort('manager')})</em></span><time>{when(r.answeredAt)}{#if !r.broken} <small>{took(r.requestedAt, r.answeredAt)}</small>{/if}</time></li>
     {:else}<li class="wait"><i>2</i><span>{t('Ответ регионального менеджера', 'Region menejer javobi')} <b>{t('ожидается', 'kutilmoqda')}</b></span></li>{/if}
   </ol>
   {#if r.note && (!bare || r.status === 'pending')}<p class="az-quote"><span class="az-sub">{t('Комментарий оператора', 'Operator izohi')}</span>{r.note}</p>{/if}
@@ -69,7 +70,7 @@
       <div class="az-line"><label class="row az-nowrap">{t('Другая дата', 'Boshqa sana')}&nbsp;<input class="az-date" type="date" min={today} max={addDays(today, MAX_AHEAD)} bind:value={date} /></label><input bind:value={note} maxlength="200" placeholder={redo ? t('Причина новой даты (обязательно)', 'Yangi sananing sababi (majburiy)') : t('Комментарий (если дольше 3 дней, причина обязательна)', 'Izoh (3 kundan uzoq bo‘lsa sababi majburiy)')} aria-label={t('Комментарий менеджера', 'Menejer izohi')} /><button class="btn grad" disabled={busy} onclick={() => save(date)}>{t('Сохранить', 'Saqlash')}</button></div>
     </div>
   {/if}
-  {#each r.comments as c (c.at + c.author)}<p class="az-quote" class:new={c.new}><span class="az-sub"><b>{c.author}</b>{#if c.role}{' · '}{roleShort(c.role)}{/if} · {when(c.at)}{#if c.new}&nbsp;<span class="az-pill new">{t('Новое', 'Yangi')}</span>{/if}</span>{c.text}</p>{/each}
+  {#each r.comments as c (c.at + c.author)}<p class="az-quote" class:new={c.new}><span class="az-sub"><b><Who id={c.userId} name={c.author} {onuser} {known} /></b>{#if c.role}{' · '}{roleShort(c.role)}{/if} · {when(c.at)}{#if c.new}&nbsp;<span class="az-pill new">{t('Новое', 'Yangi')}</span>{/if}</span>{c.text}</p>{/each}
   {#if turn}<div class="az-turn"><span><b>{last.author} {t('пишет:', 'yozdi:')}</b> {last.text}</span><button class="btn sm" disabled={busy} onclick={() => run(() => api.post(`/api/ariza/eta/${r.id}/no-reply`))}>{t('Ответ не нужен', 'Javob shart emas')}</button></div>{/if}
   {#if r.canComment && !answer}<div class="az-line"><input bind:value={text} maxlength="200" placeholder={t('Напишите комментарий', 'Izoh yozing')} aria-label={t('Новый комментарий', 'Yangi izoh')} onkeydown={(e) => e.key === 'Enter' && text.trim() && !busy && send()} /><button class="btn" disabled={busy || !text.trim()} onclick={send}>{t('Отправить', 'Yuborish')}</button></div>{/if}
   {#if msg}<p class="alert" role="alert">{msg}</p>{/if}

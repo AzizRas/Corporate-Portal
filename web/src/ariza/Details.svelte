@@ -12,9 +12,10 @@
   import Brand from './Brand.svelte';
   import Copy from './Copy.svelte';
   import EtaCard from './EtaCard.svelte';
+  import Who from './Who.svelte';
   import ShareDialog from './ShareDialog.svelte';
   import { aktStatus, asksText, catName, dmy, etaFromRow, isBroken, loadState, partStatus, partTitle, photoUrl, place, roleShort, stale, t, weekday, when } from './core.svelte';
-  let { id, onclose, changed = () => {} }: { id: string; onclose: () => void; changed?: () => void } = $props();
+  let { id, onclose, changed = () => {}, onuser, known }: { /** профиль по нажатию на имя */ onuser?: (id: number) => void; /** у бывших сотрудников профиля нет */ known?: (id: number) => boolean; id: string; onclose: () => void; changed?: () => void } = $props();
   let r: any = $state(null), error: unknown = $state(null), sharing = $state(false);
   const load = async () => { try { if (stale()) await loadState(); r = await api.get(`/api/ariza/requests/${id}/details`); error = null; } catch (e) { if (!r) error = e; } };
   void load();
@@ -39,14 +40,14 @@
       <p class="row wrap"><Brand name={r.brand} />{#each [r.product, r.model].filter(Boolean) as x (x)}<span class="muted" aria-hidden="true">|</span>{x}{/each}</p>
       {#if r.description}<p>{r.description}</p>{/if}
       <p class="muted">{[r.region && place(r.region), r.filial, t(`принята ${dmy(r.received)}`, `qabul qilingan ${dmy(r.received)}`)].filter(Boolean).join(' · ')}</p>
-      <p>{t('Региональный менеджер', 'Region menejer')}: {#if r.manager}<b>{r.manager}</b>{#if r.phone}&nbsp;<a href="tel:{r.phone.replace(/[^\d+]/g, '')}">{r.phone}</a>{/if}{:else}{t('не назначен', 'biriktirilmagan')}{/if}</p>
-      {#if eta}{#key eta.id}<EtaCard bare r={eta} changed={done} />{/key}{/if}
+      <p>{t('Региональный менеджер', 'Region menejer')}: {#if r.manager}<b><Who id={r.managerId} name={r.manager} {onuser} {known} /></b>{#if r.phone}&nbsp;<a href="tel:{r.phone.replace(/[^\d+]/g, '')}">{r.phone}</a>{/if}{:else}{t('не назначен', 'biriktirilmagan')}{/if}</p>
+      {#if eta}{#key eta.id}<EtaCard bare r={eta} changed={done} {onuser} {known} />{/key}{/if}
       {#if canRepeat}<Ask {id} repeat={!!eta} {done} />{/if}
 
       {#if story.length}<section class="stack"><h3>{t('История сроков', 'Muddat tarixi')}</h3>
-        <ol class="st">{#each story as x (x.k)}<li class:bad={x.broken}><time>{when(x.at)}</time><span>{#if x.ask}<b>{x.by}</b> {t('спрашивает', 'so‘radi')}: {catName(x.category)}{:else}<b>{x.by}</b> {t('назвал срок', 'muddat berdi')}: <b>{dmy(x.date)}</b>, {weekday(x.date)}{#if x.broken}{' · '}<em>{t('нарушено', 'buzilgan')}</em>{/if}{/if}{#if x.note}<br />{x.note}{/if}</span></li>{/each}</ol></section>{/if}
+        <ol class="st">{#each story as x (x.k)}<li class:bad={x.broken}><time>{when(x.at)}</time><span>{#if x.ask}<b><Who id={x.userId} name={x.by} {onuser} {known} /></b> {t('спрашивает', 'so‘radi')}: {catName(x.category)}{:else}<b><Who id={x.userId} name={x.by} {onuser} {known} /></b> {t('назвал срок', 'muddat berdi')}: <b>{dmy(x.date)}</b>, {weekday(x.date)}{#if x.broken}{' · '}<em>{t('нарушено', 'buzilgan')}</em>{/if}{/if}{#if x.note}<br />{x.note}{/if}</span></li>{/each}</ol></section>{/if}
       {#if older.length}<section class="stack"><h3>{t('Комментарии прежних запросов', 'Oldingi so‘rovlar izohlari')}</h3>
-        {#each older as c (c.id)}<p class="az-quote"><span class="az-sub"><b>{c.author}</b>{#if c.role}{' · '}{roleShort(c.role)}{/if} · {when(c.at)}</span>{c.text}</p>{/each}</section>{/if}
+        {#each older as c (c.id)}<p class="az-quote"><span class="az-sub"><b><Who id={c.userId} name={c.author} {onuser} {known} /></b>{#if c.role}{' · '}{roleShort(c.role)}{/if} · {when(c.at)}</span>{c.text}</p>{/each}</section>{/if}
       {#if r.parts}<section class="stack"><h3>{t('Запчасти', 'Zapchastlar')}</h3>
         {#each r.parts as p (p.id)}<div class="pt"><b>{partTitle(p)}</b>{#if p.kind === 'part'}<span class="az-pill">{partStatus(p.status)}</span>{/if}{#if p.aktStatus}<span class="az-pill">{t('АКТ', 'AKT')}: {aktStatus(p.aktStatus)}</span>{/if}{#if p.reason || p.note}<small class="muted">{[p.reason, p.note].filter(Boolean).join(' · ')}</small>{/if}
           {#if p.photos.length}<Shots urls={p.photos.map((f) => photoUrl(f.file))} />{/if}</div>
