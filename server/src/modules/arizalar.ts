@@ -13,7 +13,7 @@ import { announce, canImport, draftStatus, syncStatus } from '../arizalar/dcrm.j
 import { fromSheet, listDrafts, saveDrafts } from '../arizalar/drafts.js';
 import { tx } from '../arizalar/db.js';
 import { AKT_STATUS, PART_STATUS, addPhoto, aktNews, aktSeen, brandsOf, listParts, ownRegions, partNames, partsSummary, removePhoto, report, saveParts, setAktStatus, setPartStatus } from '../arizalar/parts.js';
-import { answerEta, commentEta, etaLists, REMIND_HOURS, etaSpeed, getEta, isBroken, isOverdue, latest, pendingCount, remindEta, requestEta, seeEta, skipEta } from '../arizalar/eta.js';
+import { answerEta, commentEta, etaLists, REMIND_HOURS, etaSpeed, getEta, isBroken, isOverdue, latest, pendingCount, remindEta, requestEta, requestHistory, seeEta, skipEta } from '../arizalar/eta.js';
 import { MAX_BYTES, MAX_PHOTOS, photos } from '../arizalar/photos.js';
 import { againNotice, aktNotice, answeredNotice, askedNotice, changed, chiefs, commentNotice, dataMode, fixedNotice, readOnly, remindNotice, tell } from '../arizalar/notices.js';
 import { phoneSearch } from '../arizalar/phone.js';
@@ -414,6 +414,13 @@ export async function arizalarRoutes(app: FastifyInstance) {
     return rows.map((r) => ({ ...r, overdue: r.open && isOverdue(r.received), canAsk: ASK.includes(u.role), eta: mark(etas.get(r.id), r.open) }));
   };
   app.get('/api/ariza/requests/:id', allow(...ETA), h(async (req) => (await withEta(who(req), [await estimate(pool, reqId(req))]))[0]));
+  /** Окно «Подробнее»: заявка, менеджер, история сроков, все комментарии. Запчасти — тем, кому они видны и в разделе (руководству и менеджеру своего региона). */
+  app.get('/api/ariza/requests/:id/details', allow(...ETA), h(async (req) => {
+    const u = who(req), id = reqId(req), [row] = await withEta(u, [await estimate(pool, id)]);
+    const history = await requestHistory(pool, id, row.closed ?? today());
+    const parts = ['admin', 'senior', 'manager'].includes(u.role) ? await listParts(pool, u, id).then((r: any) => r.rows, (e: unknown) => { if (e instanceof UserError) return null; throw e; }) : null;
+    return { ...row, ...history, parts };
+  }));
   // POST: номер телефона не должен попасть в адрес и журналы
   app.post('/api/ariza/by-phone', allow(...ETA), h(async (req) => { const r = await estimateByPhone(pool, str((req.body as any)?.phone, 40)); return { ...r, rows: await withEta(who(req), r.rows) }; }));
 

@@ -39,6 +39,7 @@
   import RepliesView from './RepliesView.svelte';
   import Lazy from '../components/Lazy.svelte';
   import EtaBubble from '../ariza/EtaBubble.svelte';
+  import ArizaMsg from '../ariza/ArizaMsg.svelte';
   import { chatEtas, placeEtas, promisedEtas, waitingEtas, type EtaLists, type Placed } from '../ariza/eta-line';
   import { catName, loadState as loadArizaState, st as arizaSt, stale as arizaStale, t as at } from '../ariza/core.svelte';
   import { fitMenu } from '../lib/fit';
@@ -128,6 +129,10 @@
   let folders: any[] = $state([]), folderEdit: any = $state(undefined), pollNew = $state(false), threadFor: number | null = $state(null), threadBump = $state(0);
   let schedMode: 'pick' | 'list' | null = $state(null), scheduled: any[] = $state([]), sendMenu: { x: number; y: number } | null = $state(null), clipMenu = $state(false), toast = $state('');
   /* Запросы срока по заявкам: сводка для списка чатов и карточки открытого чата региона. Данные — в разделе «Заявки», здесь только показ. */
+  const detailsLoader = () => import('../ariza/Details.svelte');
+  let arizaOpen = $state('');   // окно «Подробнее» о заявке
+  /** Карточка заявки без комментария: в тексте только служебный номер. */
+  const bareAriza = (m: any) => m.ariza && m.body === `Заявка ${m.ariza}`;
   const askLoader = () => import('../ariza/AskView.svelte');
   const inAriza = () => !!app.user?.arizalar_role && app.user.arizalar_role !== 'brand';
   let etaSum: { regions: any[]; mine: any } = $state({ regions: [], mine: null }), etaData: EtaLists | null = $state(null), etaKeep = $state(new Set<number>()), etaCur = $state(0), etaIdx = $state(0), etaHit = $state(0), etaPad = $state(0), etaList = $state(false);
@@ -1228,7 +1233,7 @@
   function metaPlace(m: any): 'rx' | 'poll' | 'voice' | 'body' | 'over' | 'end' {
     if (m.reactions?.length) return 'rx';
     if (m.poll) return 'poll';
-    if (m.body && !m.sticker) return 'body';
+    if (m.body && !m.sticker && !bareAriza(m)) return 'body';
     if (m.file?.voice) return 'voice';
     return m.file && filesOf(m).every(isImg) && !(isChan && cur?.comments !== false) ? 'over' : 'end';
   }
@@ -1414,7 +1419,7 @@
         {#if waiting.length}<button type="button" onclick={nextEta}><Icon name="hourglass" inline /><b>{at(`Ждут ответа: ${waiting.length}`, `Javob kutmoqda: ${waiting.length}`)}</b>{#if waiting.some((r) => r.id === etaCur)}<span>{waiting.findIndex((r) => r.id === etaCur) + 1} / {waiting.length} · {at('дальше', 'keyingisi')}</span>{:else}<span>{at('Сначала', 'Avval')}: {waiting[0].request}, {catName(waiting[0].category).toLowerCase()}</span>{/if}</button>{/if}
         {#if promised.length}<button type="button" class="ok" aria-expanded={etaList} onclick={() => (etaList = !etaList)}><Icon name="check" inline /><b>{at(`Обещано: ${promised.length}`, `Va’da berilgan: ${promised.length}`)}</b></button>{/if}
       </div>
-      {#if etaList && promised.length}<div class="ch-etalist">{#each promised as r (r.id)}<EtaBubble {r} changed={etaChanged} />{/each}</div>{/if}
+      {#if etaList && promised.length}<div class="ch-etalist">{#each promised as r (r.id)}<EtaBubble {r} changed={etaChanged} onopen={(x) => (arizaOpen = x)} />{/each}</div>{/if}
     {/if}
     {#if threadFor && channel}<ThreadPanel {channel} postId={threadFor} bump={threadBump} focus={threadFocus} onclose={() => { threadFor = null; threadFocus = 0; }} onerror={(e) => sendError(e)} onuser={(id) => { infoUser = id; showInfo = true; }} />{/if}
     {#if pinsOpen}<PinsPanel {pins} canAll={canPinAll} onclose={() => (pinsOpen = false)} onjump={(id) => { pinsOpen = false; void jump(id); }} onunpin={(m) => unpin(m)} onclear={unpinAll} />{/if}
@@ -1486,9 +1491,10 @@
                   {:else}<a class="ch-file" href="/api/chat/file/{f.id}" download={f.name}>📎 <span><b>{f.name}</b><small>{sizeL(f.size)}</small></span></a>{/if}
                 {/each}
               {/if}
+              {#if m.ariza}<ArizaMsg id={m.id} request={m.ariza} onopen={(x) => { if (!selecting) arizaOpen = x; }} />{/if}
               {#if m.poll}
                 <PollView poll={m.poll} canClose={mine(m) || canMod} names={(id) => byId.get(id)?.name ?? ''} onvote={(o) => vote(m, o)} onclose={() => closePoll(m)}>{#if metaAt === 'poll'}{@render metaRow(m)}{/if}</PollView>
-              {:else if m.body && !m.sticker}
+              {:else if m.body && !m.sticker && !bareAriza(m)}
                 {@const nodes = rich(m)}
                 {@const link = previewOf(m, nodes)}
                 <div class="ch-body">{@render richText(nodes)}{#if metaAt === 'body' && !link}{@render metaRow(m)}{/if}</div>
@@ -1755,7 +1761,7 @@
   <button type="button" class="ch-read-person" onclick={(e) => { e.stopPropagation(); openReader(r.user_id); }}><Avatar u={{ id: r.user_id, name: r.name, avatar_v: r.avatar_v }} size={34} /><span><b>{r.name}</b><small><Icon name="checks" inline />{readWhen(r.read_at)}</small></span></button>
 {/snippet}
 
-{#snippet etaCards(list: Placed[])}{#each list as x (x.r.id)}{#if x.day}<div class="ch-day">{dayKey(x.r.at!) === todayKey() ? st('c_today') : fmtDate(x.r.at!)}</div>{/if}<EtaBubble r={x.r} hit={etaHit === x.r.id} changed={etaChanged} />{/each}{/snippet}
+{#snippet etaCards(list: Placed[])}{#each list as x (x.r.id)}{#if x.day}<div class="ch-day">{dayKey(x.r.at!) === todayKey() ? st('c_today') : fmtDate(x.r.at!)}</div>{/if}<EtaBubble r={x.r} hit={etaHit === x.r.id} changed={etaChanged} onopen={(id) => (arizaOpen = id)} />{/each}{/snippet}
 {#snippet richText(nodes: RichNode[])}{#each nodes as n}{#if n.t === 'text'}{n.s}{:else if n.t === 'url'}<a class="ch-link" href={n.href} target={internalRoute(n.href ?? n.s) ? undefined : '_blank'} rel="noopener noreferrer" onclick={(e) => openLink(e, n.href ?? n.s)}>{n.s}</a>{:else if n.t === 'mn'}{@const uid = mnId(n.s)}{#if uid}<a class="mn" href="#/people/{uid}?tab=profile" onclick={(e) => { e.preventDefault(); e.stopPropagation(); infoUser = uid; showInfo = true; }}>{n.s}</a>{:else}<span class="mn">{n.s}</span>{/if}{:else if n.t === 'code'}<code class="ch-code">{n.s}</code>{:else if n.t === 'pre'}<pre class="ch-pre">{n.s}</pre>{:else if n.t === 'b'}<b>{@render richText(n.c)}</b>{:else if n.t === 'i'}<i>{@render richText(n.c)}</i>{:else if n.t === 's'}<s>{@render richText(n.c)}</s>{:else if n.t === 'spoiler'}<span class="ch-spoiler" role="button" tabindex="0" title={wt('ch_fmt_spoiler')} onclick={(e) => e.currentTarget.classList.add('open')} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.currentTarget.classList.add('open'); }}>{@render richText(n.c)}</span>{/if}{/each}{/snippet}
 
 {#if pinAsk}
@@ -1773,6 +1779,7 @@
     </div>
   </div>
 {/if}
+{#if arizaOpen}{#key arizaOpen}<Lazy load={detailsLoader} id={arizaOpen} changed={etaChanged} onclose={() => (arizaOpen = '')} />{/key}{/if}
 {#if fwdIds}<ForwardDialog {channels} ids={fwdIds} onclose={() => { fwdIds = null; fwdChange = false; }} ondone={forwardDone} />{/if}
 {#if fwdOpts && fwdHere}<FwdOptions items={fwdHere.items} hide={fwdHere.hide} onclose={() => (fwdOpts = false)}
   onsave={(h) => { if (fwdDraft) fwdDraft = { ...fwdDraft, hide: h }; fwdOpts = false; ta?.focus(); }}

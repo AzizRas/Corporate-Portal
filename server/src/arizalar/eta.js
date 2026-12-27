@@ -294,6 +294,30 @@ export function remindEta(pool, user, etaId) {
   });
 }
 
+/** Batafsil oyna uchun tarix: aytilgan muddatlar, murojaatlar va arizaning hamma so'rovlaridagi izohlar. until — yopilgan kun yoki bugun. */
+export async function requestHistory(pool, id, until) {
+  const [more, promises, asks, comments] = await Promise.all([
+    pool.query('SELECT model, description FROM history WHERE request_id = $1 ORDER BY day DESC LIMIT 1', [id]),
+    pool.query(`SELECT x.id, x.date, x.note, name_of(x.login) AS by, x.at,
+        x.date < coalesce((lead(x.at) OVER (ORDER BY x.at, x.id) AT TIME ZONE 'Asia/Tashkent')::date, $2::date) AS broken
+      FROM eta_promises x WHERE x.request_id = $1 ORDER BY x.at, x.id`, [id, until]),
+    pool.query('SELECT id, name_of(login) AS by, role_of(login) AS role, category, note, at FROM eta_asks WHERE request_id = $1 ORDER BY at, id', [id]),
+    pool.query(`SELECT k.id, k.eta_id AS "etaId", coalesce(name_of(k.login), k.author) AS author, role_of(k.login) AS role, k.body AS text, k.created_at AS at
+      FROM eta_comments k JOIN eta_requests e ON e.id = k.eta_id WHERE e.request_id = $1 ORDER BY k.id`, [id]),
+  ]);
+  return { ...more.rows[0], promises: promises.rows, asks: asks.rows, comments: comments.rows };
+}
+
+/** Chatda ulashilgan qisqa karta: hammaga ko'rinadigan ma'lumot — izohlarsiz, telefonsiz va xodimlar ismisiz. */
+export async function shortCard(pool, id) {
+  const r = (await pool.query(`SELECT h.request_id::text AS request, h.status, h.filial, h.product, b.name AS brand, h.received, h.closed
+    FROM history h JOIN brands b ON b.id = h.brand_id WHERE h.request_id = $1 ORDER BY h.day DESC LIMIT 1`, [id])).rows[0];
+  if (!r) return null;
+  const open = !NOT_OPEN.includes(r.status), eta = open ? (await latest(pool, [id])).get(String(id)) : null;
+  const state = !open ? 'closed' : !eta ? 'none' : eta.status === 'pending' ? 'wait' : isBroken(eta) ? 'broken' : 'promised';
+  return { ...r, open, state, date: eta?.promisedDate ?? null, broken: eta?.broken ?? 0, days: state === 'broken' ? number(today()) - number(eta.promisedDate) : 0 };
+}
+
 /** Menejerlarning javob tezligi: oxirgi 90 kunda javob bergan so'rovlar bo'yicha birinchi javobgacha o'rtacha soat. */
 export async function etaSpeed(pool) {
   const { rows } = await pool.query(

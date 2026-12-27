@@ -23,13 +23,15 @@ const MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', pn
 
 import { EventEmitter } from 'node:events';
 import { RM_CHAT, arizaChatMembers } from '../arizalar-access.js';
+import { shortCard } from '../arizalar/eta.js';
+import { arizaPool } from '../arizalar/pool.js';
 export const chatBus = new EventEmitter();
 let dispatchScheduledRef: (() => Promise<void>) | null = null;
 /** Отправить созревшие отложенные сообщения сейчас (для тестов и ручного запуска). */
 export const dispatchScheduledChat = () => dispatchScheduledRef?.();
 chatBus.setMaxListeners(1000);
 
-const MSG_SELECT = `SELECT m.id,m.channel,m.body,m.created_at,m.edited_at,m.user_id,m.reply_to,m.mentions,m.system,m.sticker,m.fwd_from,m.thread_id,m.silent,
+const MSG_SELECT = `SELECT m.id,m.channel,m.body,m.created_at,m.edited_at,m.user_id,m.reply_to,m.mentions,m.system,m.sticker,m.ariza_id::text AS ariza,m.fwd_from,m.thread_id,m.silent,
        m.fwd_channel,m.fwd_msg_id,m.fwd_user_id,(SELECT avatar_v FROM users fu WHERE fu.id=m.fwd_user_id) AS fwd_avatar_v,
        (SELECT json_build_object('kind',fc.kind,'name',fc.name,'photo_v',fc.photo_v) FROM chats fc WHERE fc.channel=m.fwd_channel) AS fwd_chat,
        (SELECT count(*) FROM chat_messages t WHERE t.thread_id=m.id)::int AS comments,
@@ -55,6 +57,9 @@ const MSG_SELECT = `SELECT m.id,m.channel,m.body,m.created_at,m.edited_at,m.user
   FROM chat_messages m LEFT JOIN users u ON u.id=m.user_id
   LEFT JOIN chat_messages rp ON rp.id=m.reply_to LEFT JOIN users ru ON ru.id=rp.user_id
   LEFT JOIN LATERAL (SELECT * FROM chat_files cf WHERE cf.message_id=m.id ORDER BY cf.id LIMIT 1) f ON true`;
+/** Роли, которым открыты сами заявки и запросы срока (бренд-менеджеру — нет). */
+const ARIZA_VIEW: string[] = ['admin', 'senior', 'supervisor', 'operator', 'manager'];
+const finalAriza = (id: string) => `Заявка ${id}`;
 function readSticker(value: unknown) {
   if (typeof value !== 'string' || !value.startsWith('{')) return value;
   try { return JSON.parse(value); } catch { return null; }
@@ -233,6 +238,13 @@ export async function chatRoutes(app: FastifyInstance) {
     return { messages: msgs, updated, now, last_read: lastRead, mention_ids: mentionIds, typing: activeTyping, peer, has_more: more, readers, channel: c, can_moderate: canModerate(u, c), can_post: canPost(u, c) };
   });
 
+  /** Карточка заявки из сообщения: видна всем, кто видит сообщение. full — человеку доступно и окно «Подробнее». */
+  app.get('/api/chat/message/:id/ariza', auth, async (req, reply) => {
+    const m = (await q('SELECT channel,ariza_id::text AS ariza FROM chat_messages WHERE id=$1 AND ariza_id IS NOT NULL', [Number((req.params as any).id) || 0])).rows[0];
+    if (!m || !(await chatAccess(req.user!, m.channel))) return err(reply, 404, 'not_found');
+    const card = await shortCard(arizaPool(), m.ariza);
+    return card ? { ...card, full: ARIZA_VIEW.includes(req.user!.arizalar_role ?? '') } : err(reply, 404, 'not_found');
+  });
   app.get('/api/chat/message/:id/readers', auth, async (req, reply) => {
     const id = Number((req.params as any).id), u = req.user!;
     const message = (await q('SELECT channel,user_id,system FROM chat_messages WHERE id=$1', [id])).rows[0];
@@ -260,7 +272,7 @@ export async function chatRoutes(app: FastifyInstance) {
 
   type FileRec = { name: string; mime: string; size: number; path: string; data?: Buffer | null; voice?: boolean; duration_ms?: number | null; waveform?: string | null; as_doc?: boolean };
   type PostFields = { body: string; reply_to?: number; mentions?: number[]; sticker?: any; fwd_from?: string; fwd?: { channel: string; msg: number; user: number | null }; client_id?: string; thread_id?: number; silent?: boolean;
-    poll?: { question: string; options: string[]; multiple: boolean; anonymous: boolean; correct: number | null }; moderated?: boolean };
+    poll?: { question: string; options: string[]; multiple: boolean; anonymous: boolean; correct: number | null }; moderated?: boolean; /** номер заявки, которой делятся */ ariza?: string };
   async function post(req: any, reply: any, ch: string, fields: PostFields, fileArg?: FileRec | FileRec[]) {
     const files = !fileArg ? [] : Array.isArray(fileArg) ? fileArg : [fileArg];
     const file = files[0];
@@ -304,7 +316,7 @@ export async function chatRoutes(app: FastifyInstance) {
     } else if (fields.sticker && typeof fields.sticker === 'object') {
       sticker = JSON.stringify(fields.sticker);
     }
-    if (!body && !file && !sticker && !fields.poll) return err(reply, 400, 'empty');
+    if (!body && !file && !sticker && !fields.poll && !fields.ariza) return err(reply, 400, 'empty');
     // «Избранное» видит только сам человек — проверку текста не делаем; отложенное уже проверено при постановке
     if (c.kind !== 'saved' && !fields.moderated) {
       const blocked = await moderationError(reply, fields.poll ? [body, ...fields.poll.options].join('\n') : body);
@@ -326,15 +338,16 @@ export async function chatRoutes(app: FastifyInstance) {
     if (c.kind === 'region') mentions = mentions.filter((id) => region.some((m) => m.id === id));
     if (c.kind === 'region' && !region.some((m) => m.id === replyOwner)) replyOwner = null;   // автор уже не в чате (регион передан) — ответ ему не уходит
     // служебный текст — только у стикера (для поиска и старых клиентов); файл без подписи остаётся без текста
-    const finalBody = body || (!sticker ? '' : fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : '🎨 [Стикер]');
+    // карточка заявки без комментария подписана номером: он нужен поиску, списку чатов и ответам
+    const finalBody = body || (fields.ariza ? finalAriza(fields.ariza) : !sticker ? '' : fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : '🎨 [Стикер]');
     const silent = !!fields.silent;
-    const id = Number((await q('INSERT INTO chat_messages(channel,user_id,body,reply_to,mentions,sticker,fwd_from,thread_id,silent,fwd_channel,fwd_msg_id,fwd_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id', [ch, u.id, finalBody, replyTo, mentions, sticker, fields.fwd_from?.slice(0, 80) ?? null, threadId, silent, fields.fwd?.channel ?? null, fields.fwd?.msg ?? null, fields.fwd?.user ?? null])).rows[0].id);
+    const id = Number((await q('INSERT INTO chat_messages(channel,user_id,body,reply_to,mentions,sticker,fwd_from,thread_id,silent,fwd_channel,fwd_msg_id,fwd_user_id,ariza_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id', [ch, u.id, finalBody, replyTo, mentions, sticker, fields.fwd_from?.slice(0, 80) ?? null, threadId, silent, fields.fwd?.channel ?? null, fields.fwd?.msg ?? null, fields.fwd?.user ?? null, fields.ariza ?? null])).rows[0].id);
     if (fields.poll) await q('INSERT INTO chat_polls(message_id,question,options,multiple,anonymous,correct) VALUES($1,$2,$3,$4,$5,$6)',
       [id, fields.poll.question, JSON.stringify(fields.poll.options), fields.poll.multiple, fields.poll.anonymous, fields.poll.correct]);
     for (const f of files) await q('INSERT INTO chat_files(message_id,name,mime,size,path,data,voice,duration_ms,waveform,as_doc) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
       [id, f.name, f.mime, f.size, f.path, f.data ?? null, !!f.voice, f.duration_ms ?? null, f.waveform ?? null, !!f.as_doc]);
     if (!threadId) await markRead(u.id, ch, id);
-    const link = `#/chat/${encodeURIComponent(ch)}${threadId ? `?message=${threadId}&thread=${threadId}&comment=${id}` : ''}`, preview = (fields.poll ? `📊 ${fields.poll.question}` : body || (fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : file?.voice ? '🎤 Голосовое сообщение' : files.length > 1 ? `📎 Файлы: ${files.length}` : `📎 ${file?.name ?? ''}`)).slice(0, 160);
+    const link = `#/chat/${encodeURIComponent(ch)}${threadId ? `?message=${threadId}&thread=${threadId}&comment=${id}` : ''}`, preview = (fields.poll ? `📊 ${fields.poll.question}` : fields.ariza ? (body && body !== finalAriza(fields.ariza) ? `${finalAriza(fields.ariza)}: ${body}` : finalAriza(fields.ariza)) : body || (fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : file?.voice ? '🎤 Голосовое сообщение' : files.length > 1 ? `📎 Файлы: ${files.length}` : `📎 ${file?.name ?? ''}`)).slice(0, 160);
     await notify(mentions, 'mention', `@ ${u.name}`, preview, link, { silent });
     // ответ в комментариях не тревожит, если «Ответы» заглушены (кнопка внизу «Ответов», как в Telegram)
     const repliesMuted = threadId && replyOwner ? !!(await q('SELECT chat_replies_muted FROM users WHERE id=$1', [replyOwner])).rows[0]?.chat_replies_muted : false;
@@ -362,10 +375,14 @@ export async function chatRoutes(app: FastifyInstance) {
     return { ok: true, id };
   }
   app.post('/api/chat/:ch', auth, async (req, reply) => {
-    const b = (req.body ?? {}) as { body?: string; reply_to?: number; mentions?: number[]; sticker?: any; client_id?: string; thread_id?: number; silent?: boolean; send_at?: string };
+    const b = (req.body ?? {}) as { body?: string; reply_to?: number; mentions?: number[]; sticker?: any; client_id?: string; thread_id?: number; silent?: boolean; send_at?: string; ariza?: string };
     const ch = (req.params as any).ch;
-    if (b.send_at) return schedule(req, reply, ch, b);
-    return post(req, reply, ch, { body: String(b.body ?? ''), reply_to: b.reply_to, mentions: b.mentions, sticker: b.sticker, client_id: b.client_id, thread_id: b.thread_id, silent: !!b.silent });
+    // делиться заявкой могут те, кто видит её в «Заявках»; дальше карточку можно переслать, но в ней только короткие сведения
+    if (b.ariza != null) {
+      if (!ARIZA_VIEW.includes(req.user!.arizalar_role ?? '')) return err(reply, 403, 'forbidden');
+      if (!/^\d{1,15}$/.test(String(b.ariza)) || !(await shortCard(arizaPool(), String(b.ariza)))) return err(reply, 404, 'not_found');
+    } else if (b.send_at) return schedule(req, reply, ch, b);
+    return post(req, reply, ch, { ariza: b.ariza != null ? String(b.ariza) : undefined, body: String(b.body ?? ''), reply_to: b.reply_to, mentions: b.mentions, sticker: b.sticker, client_id: b.client_id, thread_id: b.thread_id, silent: !!b.silent });
   });
 
   /* ----- отложенные сообщения: проверяются при постановке, уходят в назначенное время (проверка раз в 15 с) ----- */
@@ -693,7 +710,7 @@ export async function chatRoutes(app: FastifyInstance) {
     const u = req.user as AuthUser;
     ids = [...new Set(ids.map(Number).filter((x) => Number.isInteger(x) && x > 0))].slice(0, 100);
     if (!ids.length || !to) return err(reply, 400, 'invalid');
-    const rows = (await q(`SELECT m.id,m.channel,m.user_id,m.body,m.sticker,m.fwd_from,m.fwd_channel,m.fwd_msg_id,m.fwd_user_id,COALESCE(u.name,${DELETED_SQL}) AS author,c.kind AS src_kind,c.name AS src_name
+    const rows = (await q(`SELECT m.id,m.channel,m.user_id,m.body,m.sticker,m.ariza_id::text AS ariza,m.fwd_from,m.fwd_channel,m.fwd_msg_id,m.fwd_user_id,COALESCE(u.name,${DELETED_SQL}) AS author,c.kind AS src_kind,c.name AS src_name
                              FROM chat_messages m LEFT JOIN users u ON u.id=m.user_id LEFT JOIN chats c ON c.channel=m.channel
                             WHERE m.id = ANY($1::bigint[]) AND m.system IS NULL ORDER BY m.id`, [ids])).rows;
     const filesOf = new Map<number, FileRec[]>();
@@ -711,7 +728,7 @@ export async function chatRoutes(app: FastifyInstance) {
       const origin = m.fwd_from ? (m.fwd_channel ? { channel: m.fwd_channel, msg: Number(m.fwd_msg_id), user: m.fwd_user_id } : undefined)
         : { channel: m.channel as string, msg: Number(m.id), user: m.src_kind === 'channel' ? null : m.user_id as number };
       const from = m.fwd_from ?? (m.src_kind === 'channel' && m.src_name ? m.src_name : m.author);
-      const r = await post(req, reply, to, { body: m.sticker ? '' : m.body ?? '', sticker: readSticker(m.sticker) ?? undefined, fwd_from: hide ? undefined : from, fwd: hide ? undefined : origin }, file);
+      const r = await post(req, reply, to, { body: m.sticker ? '' : m.body ?? '', sticker: readSticker(m.sticker) ?? undefined, ariza: m.ariza ?? undefined, fwd_from: hide ? undefined : from, fwd: hide ? undefined : origin }, file);
       if (reply.sent) return r;
       out.push(r.id);
     }
