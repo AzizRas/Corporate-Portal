@@ -27,7 +27,7 @@
   }
   const send = async () => { if (await run(() => api.post(`/api/ariza/eta/${r.id}/comments`, { text }))) { text = ''; talk = false; } };
   /** Нажатие по карточке открывает «Подробнее»; кнопки, поля и выделение текста работают как обычно. */
-  // сразу раскрыты карточки с вопросом или новым комментарием и та, к которой привела полоса; запрос срока ждёт свёрнутым
+  // сразу раскрыты карточки с вопросом или новым комментарием и найденная поиском; запрос срока ждёт свёрнутым
   const fresh = $derived(r.comments.some((c: any) => c.new));
   const talking = $derived(fresh || (r.turn === 'reply' && r.status === 'answered' && !late));
   let full = $state(untrack(() => !compact || talking));

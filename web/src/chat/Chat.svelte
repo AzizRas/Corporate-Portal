@@ -163,7 +163,7 @@
   const bareAriza = (m: any) => m.ariza && m.body === `Заявка ${m.ariza}`;
   const askLoader = () => import('../ariza/AskView.svelte');
   const inAriza = () => !!app.user?.arizalar_role && app.user.arizalar_role !== 'brand';
-  let etaSum: { regions: any[]; mine: any } = $state({ regions: [], mine: null }), etaData: EtaLists | null = $state(null), etaKeep = $state(new Set<number>()), etaCur = $state(0), etaIdx = $state(0), etaHit = $state(0), etaPad = $state(0), etaList = $state(false);
+  let etaSum: { regions: any[]; mine: any } = $state({ regions: [], mine: null }), etaData: EtaLists | null = $state(null), etaKeep = $state(new Set<number>()), etaCur = $state(0), etaIdx = $state(0), etaHit = $state(0), etaUnfold = $state(false), etaList = $state(false);
   const etaDay = $derived(arizaSt.cur?.today ?? ''), allEtas = $derived(etaData ? chatEtas(etaData, etaDay, etaKeep) : []), promised = $derived(etaData ? promisedEtas(etaData, etaDay) : []);
   const loadEtaSum = async () => { if (inAriza()) try { const r = await api.get('/api/ariza/eta/chats'); if (!same(etaSum, r)) etaSum = { ...r, regions: keepRows(etaSum.regions, r.regions, (x: any) => x.id) }; } catch { /* временно нет связи */ } };
   async function loadEtas() {
@@ -181,7 +181,7 @@
   }
   let etaTimer: ReturnType<typeof setTimeout> | null = null;
   const etaChanged = () => { if (etaTimer) clearTimeout(etaTimer); etaTimer = setTimeout(() => { etaTimer = null; void loadEtaSum(); void loadEtas(); }, 200); };
-  $effect(() => { channel; untrack(() => { etaData = null; etaKeep = new Set(); etaCur = etaIdx = etaHit = etaPad = 0; etaList = false; etaWant = 'all'; void loadEtas(); }); });
+  $effect(() => { channel; untrack(() => { etaData = null; etaKeep = new Set(); etaCur = etaIdx = etaHit = 0; etaList = false; etaWant = 'all'; void loadEtas(); }); });
   $effect(() => () => { if (etaTimer) clearTimeout(etaTimer); });
   useLive('ariza', (ev) => { if (ev.type !== 'akt' && ev.type !== 'calls') etaChanged(); });
   const waitingAll = $derived(waitingEtas(allEtas, etaDay));
@@ -213,28 +213,28 @@
   const byNo = $derived(panel === 'search' ? etaByNo([...waitingAll, ...promised], sq) : null);
   async function openHit(r: any) {
     if (narrow) panel = 'none';   // на телефоне поиск закрывает переписку
-    if (allEtas.some((x) => x.id === r.id)) { etaWant = 'all'; await tick(); await showEta(r.id); return; }
+    if (allEtas.some((x) => x.id === r.id)) { etaWant = 'all'; await tick(); await showEta(r.id, true); return; }
     etaList = true; etaHit = r.id;
     if (hitTimer) clearTimeout(hitTimer);
     hitTimer = setTimeout(() => (etaHit = 0), 1800);
     await tick();
     document.querySelector(`.ch-etalist [data-eta="${r.id}"]`)?.scrollIntoView({ block: 'nearest' });
   }
-  async function showEta(id: number) {
+  /** Как в Telegram: видимая карточка отмечается на месте, лента едет только к той, что не видна целиком. unfold — раскрыть найденную поиском. */
+  async function showEta(id: number, unfold = false) {
+    etaHit = 0; etaUnfold = unfold; await tick();   // повторное нажатие — отметка вспыхивает заново
     etaCur = etaHit = id; etaList = false;
     if (hitTimer) clearTimeout(hitTimer);
-    hitTimer = setTimeout(() => (etaHit = 0), 1800);
+    hitTimer = setTimeout(() => (etaHit = 0), 2300);
+    hold = null;
     await tick();
-    const el = box?.querySelector<HTMLElement>(`[data-eta="${etaCur}"]`);
+    const el = box?.querySelector<HTMLElement>(`[data-eta="${id}"]`);
     if (!box || !el) return;
-    // верх карточки — сразу под полосой; последним карточкам для этого не хватает высоты ленты: добавляем снизу ровно недостающее
-    hold = null; etaPad = box.clientHeight;
-    await tick();
-    if (!box) return;
-    const top = Math.max(0, box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 12);
-    etaPad = Math.max(0, Math.ceil(top + box.clientHeight - (box.scrollHeight - etaPad)));
-    await tick();
-    box?.scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    const b = box.getBoundingClientRect(), c = el.getBoundingClientRect();
+    if (c.top >= b.top && c.bottom <= b.bottom) return;
+    // не помещается целиком — показываем её начало, иначе ставим посередине
+    const gap = c.height + 24 > b.height ? 12 : (b.height - c.height) / 2;
+    box.scrollTo({ top: Math.max(0, box.scrollTop + c.top - b.top - gap), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
   // чат региона поднимается в списке и с новым запросом, а не только с сообщением
   // ряд региона собран из чата и сводки; те же чат и сводка — тот же объект, ряд не перерисовывается
@@ -360,7 +360,6 @@
   // под открытым меню лента не двигается — досматриваем, когда его закроют
   const keepCalm = () => afterMenus(keep);
   const scroll = async (smooth = false) => {
-    etaPad = 0;
     await tick();
     if (!box) return;
     hold = 'end';
@@ -1701,7 +1700,6 @@
         {/if}
       {:else}{#if !msgsReady && channel && !err}<Skeleton bubbles={7} />{:else if loaded && !hasMore && !allEtas.length}<p class="muted" style="text-align: center; margin: 40px 0;">{st('c_empty')}</p>{/if}{/each}
       {#if line}{@render etaCards(line.tail)}{/if}
-      {#if etaPad && waiting.length}<div class="ch-etapad" style:height="{etaPad}px" aria-hidden="true"></div>{/if}
     </div>
 
     {#if mnIds.length}
@@ -1945,9 +1943,9 @@
 {#snippet etaCards(list: Placed[])}{#each list as x (x.r.id)}{#if x.day}{@render dayPill(x.r.at!)}{/if}{@render etaRow(x.r, true)}{/each}{/snippet}
 <!-- pick — строку можно отметить вместе с сообщениями; в списке «Обещано» выбора нет, только «Переслать» -->
 {#snippet etaRow(r: any, pick: boolean)}
-  <div class="ch-etarow" class:ctx-selected={pick && sel.includes(etaKey(r.id))} data-id={pick ? etaKey(r.id) : undefined}>
+  <div class="ch-etarow" class:hit={pick && etaHit === r.id} class:ctx-selected={pick && sel.includes(etaKey(r.id))} data-id={pick ? etaKey(r.id) : undefined}>
     {#if pick && selecting}<span class="ch-check" class:on={sel.includes(etaKey(r.id))} aria-hidden="true">{#if sel.includes(etaKey(r.id))}<Icon name="check" />{/if}</span>{/if}
-    <EtaBubble {r} compact hit={etaHit === r.id} changed={etaChanged} onopen={(id) => (arizaOpen = id)} onuser={openReader} known={(id) => byId.has(id)} />
+    <EtaBubble {r} compact hit={etaHit === r.id && (!pick || etaUnfold)} changed={etaChanged} onopen={(id) => (arizaOpen = id)} onuser={openReader} known={(id) => byId.has(id)} />
     {#if !selecting}<button type="button" class="ch-share" title={wt('ch_forward')} aria-label={wt('ch_forward')} onclick={() => fwdCard(r)}><Icon name="forward" /></button>{/if}
   </div>
 {/snippet}
