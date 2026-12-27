@@ -28,6 +28,11 @@ const ORDER = ['urgent', 'repeat', 'overdue', 'info', 'other'];
 export const waitingEtas = (rows: EtaRow[], today: string): EtaRow[] => rows.filter((r) => active(r, today))
   .sort((a, b) => Number(broken(b, today)) - Number(broken(a, today)) || Number(b.category === 'urgent') - Number(a.category === 'urgent') || (b.asks ?? 1) - (a.asks ?? 1) || ORDER.indexOf(a.category) - ORDER.indexOf(b.category) || ms(a.requestedAt) - ms(b.requestedAt));
 
+export type EtaFilter = 'all' | 'urgent' | 'broken' | 'mine';
+/** Отбор в ленте: срочные, с нарушенным обещанием, свои (о которых спрашивал сам). Только что отвеченная остаётся на месте, пока её держит keep. */
+export const filterEtas = (rows: EtaRow[], f: EtaFilter, today: string, me: number, keep: ReadonlySet<number> = new Set()): EtaRow[] => (f === 'all' ? rows : rows.filter((r) =>
+  f === 'urgent' ? r.category === 'urgent' : f === 'mine' ? !!r.askers?.includes(me) : broken(r, today) || (keep.has(r.id) && !!r.broken)));
+
 /** Место карточек между сообщениями; старше первого загруженного сообщения — сверху. */
 export function placeEtas(msgs: { id: number; created_at: string }[], etas: EtaRow[], dayKey: (iso: string) => string) {
   const before = new Map<number, Placed[]>(), tail: Placed[] = [], days = new Set<number>(), at = (r: EtaRow) => r.at ?? r.requestedAt;

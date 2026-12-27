@@ -1,7 +1,7 @@
 // Карточки запросов срока в ленте чата региона: отбор, порядок и плашки дат (web/src/ariza/eta-line.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chatEtas, placeEtas, promisedEtas, waitingEtas } from '../../web/src/ariza/eta-line.ts';
+import { chatEtas, filterEtas, placeEtas, promisedEtas, waitingEtas } from '../../web/src/ariza/eta-line.ts';
 
 const day = (iso: string) => iso.slice(0, 10);
 const eta = (id: number, at: string, o: any = {}) => ({ id, request: String(id), status: 'pending', open: true, category: 'info', turn: 'wait', requestedAt: at, comments: [], ...o });
@@ -32,4 +32,12 @@ test('очередь: чаще спрашивают — выше; нарушен
   assert.deepEqual(waitingEtas(rows, today).map((r) => r.id), [3, 2, 1]);
   const old = eta(4, '2026-12-20T09:00:00Z', { status: 'answered', turn: 'done', answeredAt: '2026-12-20T10:00:00Z', promisedDate: '2026-12-22', superseded: true });
   assert.deepEqual(chatEtas({ pending: [], answered: [old] }, today), []);
+});
+
+test('отбор карточек: срочные, нарушенные, свои; только что отвеченная держится на месте', () => {
+  const today = '2026-12-26', at = '2026-12-20T09:00:00Z';
+  const late = eta(3, at, { status: 'answered', promisedDate: '2026-12-25', broken: 1, askers: [7, 8] }), done = eta(4, at, { status: 'answered', promisedDate: '2026-12-28', broken: 1, askers: [] });
+  const rows = [eta(1, at, { category: 'urgent', askers: [7] }), eta(2, at, { askers: [8] }), late, done], pick = (f: any, me = 7, keep?: Set<number>) => filterEtas(rows, f, today, me, keep).map((r) => r.id);
+  assert.deepEqual([pick('all'), pick('urgent'), pick('broken'), pick('mine'), pick('mine', 9)], [[1, 2, 3, 4], [1], [3], [1, 3], []]);
+  assert.deepEqual(pick('broken', 7, new Set([4])), [3, 4]);
 });

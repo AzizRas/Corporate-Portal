@@ -41,7 +41,7 @@
   import EtaBubble from '../ariza/EtaBubble.svelte';
   import BulkAnswer from '../ariza/BulkAnswer.svelte';
   import ArizaMsg from '../ariza/ArizaMsg.svelte';
-  import { chatEtas, placeEtas, promisedEtas, waitingEtas, type EtaLists, type Placed } from '../ariza/eta-line';
+  import { chatEtas, filterEtas, placeEtas, promisedEtas, waitingEtas, type EtaFilter, type EtaLists, type Placed } from '../ariza/eta-line';
   import { catName, isBroken as etaBroken, isManager as arizaManager, loadState as loadArizaState, st as arizaSt, stale as arizaStale, t as at } from '../ariza/core.svelte';
   import { fitMenu } from '../lib/fit';
   import { afterMenus, menuLock } from '../lib/menu-lock';
@@ -81,7 +81,7 @@
   const selecting = $derived(sel.length > 0 || selMode);
   // Карточки запросов выбираются вместе с сообщениями. Они не сообщения, поэтому их ключ дробный: с номером сообщения не совпадёт.
   const etaKey = (id: number) => id + 0.5, isEtaKey = (k: number) => k > 0 && !Number.isInteger(k);
-  const etaOf = (k: number) => [...etas, ...promised].find((r: any) => etaKey(r.id) === k) as any;
+  const etaOf = (k: number) => [...allEtas, ...promised].find((r: any) => etaKey(r.id) === k) as any;
   /** Менеджер региона может дать срок: заявка ждёт ответа или обещание нарушено. */
   const canAnswer = (r: any) => !!r && arizaManager() && r.canComment && r.open && (r.status === 'pending' || etaBroken(r));
   let bulk: any[] | null = $state(null);
@@ -145,7 +145,7 @@
   const askLoader = () => import('../ariza/AskView.svelte');
   const inAriza = () => !!app.user?.arizalar_role && app.user.arizalar_role !== 'brand';
   let etaSum: { regions: any[]; mine: any } = $state({ regions: [], mine: null }), etaData: EtaLists | null = $state(null), etaKeep = $state(new Set<number>()), etaCur = $state(0), etaIdx = $state(0), etaHit = $state(0), etaPad = $state(0), etaList = $state(false);
-  const etaDay = $derived(arizaSt.cur?.today ?? ''), etas = $derived(etaData ? chatEtas(etaData, etaDay, etaKeep) : []), promised = $derived(etaData ? promisedEtas(etaData, etaDay) : []);
+  const etaDay = $derived(arizaSt.cur?.today ?? ''), allEtas = $derived(etaData ? chatEtas(etaData, etaDay, etaKeep) : []), promised = $derived(etaData ? promisedEtas(etaData, etaDay) : []);
   const loadEtaSum = async () => { if (inAriza()) try { etaSum = await api.get('/api/ariza/eta/chats'); } catch { /* временно нет связи */ } };
   async function loadEtas() {
     const ch = channel;
@@ -155,17 +155,32 @@
       const r = await api.get(`/api/ariza/eta?region=${ch.slice(4)}`);
       if (ch !== channel) return;
       // ответили — карточка ещё 6 секунд показывает срок и уходит из ленты
-      const was = new Set(waiting.map((x) => x.id)), done = promisedEtas(r as EtaLists, etaDay).filter((x) => was.has(x.id)).map((x) => x.id);
+      const was = new Set(waitingAll.map((x) => x.id)), done = promisedEtas(r as EtaLists, etaDay).filter((x) => was.has(x.id)).map((x) => x.id);
       if (done.length) { etaKeep = new Set([...etaKeep, ...done]); setTimeout(() => { etaKeep = new Set([...etaKeep].filter((id) => !done.includes(id))); }, 6000); }
       etaData = r;
     } catch { /* переписка работает и без карточек */ }
   }
   let etaTimer: ReturnType<typeof setTimeout> | null = null;
   const etaChanged = () => { if (etaTimer) clearTimeout(etaTimer); etaTimer = setTimeout(() => { etaTimer = null; void loadEtaSum(); void loadEtas(); }, 200); };
-  $effect(() => { channel; untrack(() => { etaData = null; etaKeep = new Set(); etaCur = etaIdx = etaHit = etaPad = 0; etaList = false; void loadEtas(); }); });
+  $effect(() => { channel; untrack(() => { etaData = null; etaKeep = new Set(); etaCur = etaIdx = etaHit = etaPad = 0; etaList = false; etaWant = 'all'; void loadEtas(); }); });
   $effect(() => () => { if (etaTimer) clearTimeout(etaTimer); });
   useLive('ariza', (ev) => { if (ev.type !== 'akt' && ev.type !== 'calls') etaChanged(); });
+  const waitingAll = $derived(waitingEtas(allEtas, etaDay));
+  /* отбор карточек: кнопка есть, только если она что-то отсеивает; закончились подходящие — снова видны все */
+  let etaWant: EtaFilter = $state('all');
+  const etaChips = $derived((arizaManager() ? ['urgent', 'broken'] as const : ['urgent', 'broken', 'mine'] as const).map((f) => ({ f, n: filterEtas(waitingAll, f, etaDay, app.user!.id).length })).filter((x) => x.n > 0 && (x.n < waitingAll.length || x.f === etaWant)));
+  $effect(() => { if (etaWant !== 'all' && etaData && !etaChips.some((x) => x.f === etaWant)) etaWant = 'all'; });
+  const etas = $derived(filterEtas(allEtas, etaWant, etaDay, app.user!.id, etaKeep));
   const waiting = $derived(waitingEtas(etas, etaDay));
+  const chipName = (f: EtaFilter) => (f === 'urgent' ? at('Срочные', 'Shoshilinch') : f === 'broken' ? at('Обещание нарушено', 'Va’da buzilgan') : f === 'mine' ? at('Мои', 'Meniki') : at('Все', 'Hammasi'));
+  async function pickEtas(f: EtaFilter) {
+    etaWant = f; etaCur = etaIdx = 0;
+    // скрытая карточка не должна остаться выбранной: её переслали бы или ответили на неё не глядя
+    const shown = new Set(filterEtas(allEtas, f, etaDay, app.user!.id).map((r) => etaKey(r.id)));
+    if (sel.some(isEtaKey)) sel = sel.filter((k) => !isEtaKey(k) || shown.has(k));
+    await tick();
+    if (f !== 'all' && waiting.length && !selecting) void nextEta();
+  }
   /** Полоса «Ждут ответа»: по кругу от срочных к остальным. */
   let hitTimer: ReturnType<typeof setTimeout> | null = null;
   async function nextEta() {
@@ -1446,12 +1461,15 @@
         {/if}
       </div>
     {/if}
-    {#if waiting.length || promised.length}
+    {#if waitingAll.length || promised.length}
       <div class="ch-etabar">
         {#if waiting.length}<button type="button" onclick={nextEta}><Icon name="hourglass" inline /><b>{at(`Ждут ответа: ${waiting.length}`, `Javob kutmoqda: ${waiting.length}`)}</b>{#if waiting.some((r) => r.id === etaCur)}<span>{waiting.findIndex((r) => r.id === etaCur) + 1} / {waiting.length} · {at('дальше', 'keyingisi')}</span>{:else}<span>{at('Сначала', 'Avval')}: {waiting[0].request}, {catName(waiting[0].category).toLowerCase()}</span>{/if}</button>{/if}
         {#if !selecting && waiting.filter(canAnswer).length > 1}<button type="button" class="many" onclick={() => (selMode = true)}><Icon name="check" inline />{at('Ответить на несколько', 'Bir nechtasiga javob')}</button>{/if}
         {#if promised.length}<button type="button" class="ok" aria-expanded={etaList} onclick={() => (etaList = !etaList)}><Icon name="check" inline /><b>{at(`Обещано: ${promised.length}`, `Va’da berilgan: ${promised.length}`)}</b></button>{/if}
       </div>
+      {#if waitingAll.length > 3 && etaChips.length}<div class="ch-etachips" role="group" aria-label={at('Какие запросы показать', 'Qaysi so‘rovlar ko‘rinsin')}>
+        {#each [{ f: 'all' as const, n: waitingAll.length }, ...etaChips] as x (x.f)}<button type="button" class:on={etaWant === x.f} aria-pressed={etaWant === x.f} onclick={() => pickEtas(etaWant === x.f ? 'all' : x.f)}>{chipName(x.f)} <b>{x.n}</b></button>{/each}
+      </div>{/if}
       {#if etaList && promised.length}<div class="ch-etalist">{#each promised as r (r.id)}{@render etaRow(r, false)}{/each}</div>{/if}
     {/if}
     {#if threadFor && channel}<ThreadPanel {channel} postId={threadFor} bump={threadBump} focus={threadFocus} onclose={() => { threadFor = null; threadFocus = 0; }} onerror={(e) => sendError(e)} onuser={(id) => { infoUser = id; showInfo = true; }} />{/if}
@@ -1562,7 +1580,7 @@
 
           </div>
         {/if}
-      {:else}{#if !msgsReady && channel && !err}<Skeleton bubbles={7} />{:else if loaded && !hasMore && !etas.length}<p class="muted" style="text-align: center; margin: 40px 0;">{st('c_empty')}</p>{/if}{/each}
+      {:else}{#if !msgsReady && channel && !err}<Skeleton bubbles={7} />{:else if loaded && !hasMore && !allEtas.length}<p class="muted" style="text-align: center; margin: 40px 0;">{st('c_empty')}</p>{/if}{/each}
       {#if line}{@render etaCards(line.tail)}{/if}
       {#if etaPad && waiting.length}<div class="ch-etapad" style:height="{etaPad}px" aria-hidden="true"></div>{/if}
     </div>
@@ -1579,12 +1597,13 @@
     {/if}
     </div>
     {#if etaMenu}
+      <!-- r читается из etaMenu в момент обращения: меню закрываем последним действием -->
       {@const r = etaMenu.r}
       <div class="ch-context-menu" role="menu" style={`left:${etaMenu.x}px;top:${etaMenu.y}px`} use:fitMenu use:menuLock={closeContext}>
-        <button type="button" role="menuitem" onclick={() => { etaMenu = null; arizaOpen = r.request; }}><Icon name="info" /><span>{at('Подробнее', 'Batafsil')}</span></button>
+        <button type="button" role="menuitem" onclick={() => { arizaOpen = r.request; etaMenu = null; }}><Icon name="info" /><span>{at('Подробнее', 'Batafsil')}</span></button>
         <button type="button" role="menuitem" onclick={() => fwdCard(r)}><Icon name="forward" /><span>{wt('ch_forward')}</span></button>
-        <button type="button" role="menuitem" onclick={() => { etaMenu = null; void navigator.clipboard.writeText(r.request); }}><Icon name="copy" /><span>{at('Скопировать номер', 'Raqamini nusxalash')}</span></button>
-        <button type="button" role="menuitem" onclick={() => { etaMenu = null; sel = [etaKey(r.id)]; }}><Icon name="check" /><span>{wt('ch_select')}</span></button>
+        <button type="button" role="menuitem" onclick={() => { void navigator.clipboard.writeText(r.request); etaMenu = null; }}><Icon name="copy" /><span>{at('Скопировать номер', 'Raqamini nusxalash')}</span></button>
+        <button type="button" role="menuitem" onclick={() => { sel = [etaKey(r.id)]; etaMenu = null; }}><Icon name="check" /><span>{wt('ch_select')}</span></button>
       </div>
     {/if}
     {#if contextMessage}

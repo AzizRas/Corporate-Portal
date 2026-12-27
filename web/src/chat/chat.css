@@ -559,3 +559,8 @@ button.ch-fwd.link:hover { text-decoration: underline; }
 .ch-main.selecting .ch-etarow.ctx-selected { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .ch-etarow .ch-share { margin-bottom: 2px; }
 .ch-etarow .ch-share svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* отбор карточек: одна строка под полосой, на телефоне прокручивается вбок */
+.ch-etachips { display: flex; gap: 8px; padding: 8px 18px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border); background: var(--card); }
+.ch-etachips button { flex: none; min-height: 32px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 99px; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.ch-etachips button:hover { border-color: var(--accent); } .ch-etachips b { color: var(--muted); }
+.ch-etachips .on { background: var(--accent); border-color: var(--accent); color: var(--grad-ink); } .ch-etachips .on b { color: inherit; }
