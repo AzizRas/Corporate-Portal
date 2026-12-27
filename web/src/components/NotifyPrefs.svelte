@@ -3,7 +3,7 @@
   import { app } from '../lib/state.svelte';
   import { wt } from '../lib/w18n';
   import { refreshNotify } from '../lib/notify.svelte';
-  import { disablePush, enablePush, pushState } from '../lib/push';
+  import { pushState } from '../lib/push';
 
   let p: any = $state(null), quiet = $state(false), msg = $state(''), busy = $state(false);
   api.get('/api/me/notify-prefs').then((r) => { p = { ...r.prefs, quiet_from: r.prefs.quiet_from ?? '22:00', quiet_to: r.prefs.quiet_to ?? '07:00' }; quiet = !!r.prefs.quiet_from; });
@@ -11,7 +11,7 @@
   pushState().then((s) => (ps = s)).catch(() => {});
   async function togglePush() {
     pbusy = true;
-    try { if (ps === 'on') { await disablePush(); ps = 'idle'; } else { const r = await enablePush(); ps = r === 'on' ? 'on' : r === 'denied' ? 'denied' : 'off'; } }
+    try { ps = (await (await import('../lib/alerts.svelte')).togglePush(ps !== 'on')); }
     catch { msg = wt('ch_err'); } finally { pbusy = false; }
   }
   async function save() {

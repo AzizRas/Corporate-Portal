@@ -6,7 +6,7 @@ const ru: Record<string, string> = {
   c_msg_short: 'сообщение', nw_post_short: 'запись', pg_short: 'цель', n_collapse: 'Свернуть меню', n_expand: 'Развернуть меню',
   // уведомления
   nt_title: 'Уведомления', nt_none: 'Пока ничего нового', nt_read_all: 'Прочитать все', nt_enable: 'Включить уведомления в браузере', nt_enabled: 'Уведомления в браузере включены',
-  nt_new_msgs: 'Новые сообщения в чате', nt_mention: 'Вас отметили', nt_news: 'Новости',
+  nt_mention: 'Вас отметили', nt_news: 'Новости',
   // отметка
   ci_text: 'Не забудьте отметиться — смена уже скоро или идёт.', ci_btn: 'Я пришёл(а)', ci_ok: 'Отмечено. Хорошей смены!', ci_later: 'Позже', ci_open: 'Отметиться', ci_err: 'Не получилось отметиться. Попробуйте ещё раз.',
   // чат
@@ -32,7 +32,7 @@ const ru: Record<string, string> = {
 const uz: Record<string, string> = {
   c_msg_short: 'xabar', nw_post_short: 'yozuv', pg_short: 'maqsad', n_collapse: 'Menyuni yig‘ish', n_expand: 'Menyuni yoyish',
   nt_title: 'Bildirishnomalar', nt_none: 'Hozircha yangilik yo‘q', nt_read_all: 'Hammasini o‘qilgan qilish', nt_enable: 'Brauzerda bildirishnomalarni yoqish', nt_enabled: 'Brauzer bildirishnomalari yoqilgan',
-  nt_new_msgs: 'Chatda yangi xabarlar', nt_mention: 'Sizni belgilashdi', nt_news: 'Yangiliklar',
+  nt_mention: 'Sizni belgilashdi', nt_news: 'Yangiliklar',
   ci_text: 'Kelganingizni belgilashni unutmang — smena yaqin yoki boshlangan.', ci_btn: 'Keldim', ci_ok: 'Belgilandi. Ish kuningiz yaxshi o‘tsin!', ci_later: 'Keyinroq', ci_open: 'Belgilash', ci_err: 'Belgilab bo‘lmadi. Qayta urinib ko‘ring.',
   c_ph: 'Xabar… (@ — hamkasbni belgilash)', c_empty: 'Hozircha jim — birinchi bo‘lib yozing.', c_err: 'Chat bilan aloqa yo‘q', c_reply: 'Javob berish', c_replying: 'Javob:', c_cancel: 'Bekor qilish', c_mention: 'Belgilash', c_del: 'O‘chirish', c_del_q: 'Xabar o‘chirilsinmi?',
   c_channels: 'Kanallar', c_new: 'yangi', c_birthday: 'bugun tug‘ilgan kun', c_status: 'Holat', c_people: 'Qatnashchilar', c_send: 'Yuborish', c_today: 'Bugun', c_you: 'Siz',

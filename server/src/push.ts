@@ -6,6 +6,7 @@ import webpush from 'web-push';
 import type { FastifyInstance } from 'fastify';
 import { q } from './db.js';
 import { requireAuth } from './auth.js';
+import { liveBus } from './live.js';
 
 const pub = process.env.VAPID_PUBLIC_KEY, priv = process.env.VAPID_PRIVATE_KEY;
 if (pub && priv) webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:admin@qadam.local', pub, priv);
@@ -26,21 +27,38 @@ export function inQuietHours(from: string | null, to: string | null, now = new D
 }
 
 export interface PushOpts { kind: string; channel?: string }
+type Prefs = { chat: boolean | null; mentions: boolean | null; news: boolean | null; qf: string | null; qt: string | null; muted: string[] | null; mute_until: Record<string, string> | null };
+const PREFS = `p.chat, p.mentions, p.news, to_char(p.quiet_from,'HH24:MI') AS qf, to_char(p.quiet_to,'HH24:MI') AS qt, p.muted, p.mute_until`;
+/** Можно ли сейчас тревожить: тип уведомления включён, чат не заглушён, не тихие часы. */
+function allowed(r: Prefs, o: PushOpts): boolean {
+  if (r.chat === false && o.kind === 'chat') return false;
+  if (r.mentions === false && (o.kind === 'mention' || o.kind === 'reply')) return false;
+  if (r.news === false && o.kind === 'news') return false;
+  if (o.channel && isMuted(r, o.channel)) return false;
+  return !inQuietHours(r.qf, r.qt);
+}
+
+export interface ChatAlert { channel: string; id: number; name_ru: string; name_uz: string; author: { id: number; name: string; avatar_v: number } | null; photo_v?: number; body: string; link: string }
+/** Карточка нового сообщения в открытом портале (событие alert в /api/live): адресаты и настройки те же, что у push, поэтому карточка и push не расходятся. */
+export async function alertTo(userIds: number[], a: ChatAlert, o: PushOpts): Promise<void> {
+  if (!userIds.length) return;
+  try {
+    const rows = (await q(`SELECT u.id, ${PREFS} FROM users u LEFT JOIN notify_prefs p ON p.user_id=u.id WHERE u.active AND u.id = ANY($1::int[])`, [[...new Set(userIds)]])).rows;
+    const ids = rows.filter((r) => allowed(r, o)).map((r) => r.id as number);
+    if (ids.length) liveBus.emit('alert', ids, { ...a, kind: o.kind });
+  } catch { /* карточка не должна мешать отправке сообщения */ }
+}
 /** Шлёт уведомление подписанным устройствам сотрудников с учётом их настроек (тип, тихие часы, отключённый чат). Ошибки не пробрасывает. */
 export async function pushTo(userIds: number[], p: { title: string; body: string; url: string; silent?: boolean; sticky?: boolean; reply?: { channel: string; id: number } }, o: PushOpts): Promise<number> {
   if (!sender || !userIds.length) return 0;
   try {
     const rows = (await q(
-      `SELECT s.id, s.endpoint, s.keys, p.chat, p.mentions, p.news, to_char(p.quiet_from,'HH24:MI') AS qf, to_char(p.quiet_to,'HH24:MI') AS qt, p.muted, p.mute_until
+      `SELECT s.id, s.endpoint, s.keys, ${PREFS}
          FROM user_push_subs s LEFT JOIN notify_prefs p ON p.user_id=s.user_id WHERE s.user_id = ANY($1::int[])`, [[...new Set(userIds)]])).rows;
     const payload = JSON.stringify({ title: p.title.slice(0, 80), body: p.body.slice(0, 160), url: p.url, silent: !!p.silent, ...(p.sticky ? { sticky: true } : {}), ...(p.reply ? { reply: p.reply } : {}) });
     let sent = 0;
     for (const r of rows) {
-      if (r.chat === false && o.kind === 'chat') continue;
-      if (r.mentions === false && (o.kind === 'mention' || o.kind === 'reply')) continue;
-      if (r.news === false && o.kind === 'news') continue;
-      if (o.channel && isMuted(r, o.channel)) continue;
-      if (inQuietHours(r.qf, r.qt)) continue;
+      if (!allowed(r, o)) continue;
       try { await sender({ endpoint: r.endpoint, keys: r.keys }, payload); sent++; }
       catch (e: any) { if (e?.statusCode === 404 || e?.statusCode === 410) await q('DELETE FROM user_push_subs WHERE id=$1', [r.id]); }
     }

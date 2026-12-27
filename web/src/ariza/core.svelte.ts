@@ -2,7 +2,7 @@
 import { dtf } from '../lib/dtf';
 import { api, ApiError } from '../lib/api';
 import { app } from '../lib/state.svelte';
-import { notif } from '../lib/notify.svelte';
+import { addToast } from '../lib/alerts.svelte';
 
 export const t = (ru: string, uz: string) => (app.lang === 'uz' ? uz : ru);
 export const role = () => app.user?.arizalar_role ?? '';
@@ -60,7 +60,7 @@ export const brokenText = (r: any) => { const n = Math.round((Date.parse(st.cur!
 export const asksText = (n: number) => t(`Клиент спрашивал ${many(n, 'раз', 'раза', 'раз', '')}`, `Mijoz ${n} marta so‘radi`);
 /** Короткое сообщение в углу экрана, как в дашборде. */
 let toastId = 0;
-export function toast(title: string) { const id = --toastId; notif.toasts.push({ id, title, body: '', link: null }); setTimeout(() => { notif.toasts = notif.toasts.filter((x) => x.id !== id); }, 4000); }
+export const toast = (title: string) => { addToast({ key: `t${++toastId}`, title, ms: 4000 }); };
 /** С какого дня стоит статус; у незавершённых — и сколько дней. */
 export const since = (r: { statusDay: string; status: string; statusDays: number }) => `${dmy(r.statusDay)}${['given', 'cancelled'].includes(r.status) ? '' : ` · ${r.statusDays ? many(r.statusDays, 'день', 'дня', 'дней', 'kundan beri') : t('с сегодняшнего дня', 'bugundan')}`}`;
 const HOUR = 36e5;

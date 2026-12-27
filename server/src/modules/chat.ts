@@ -6,7 +6,7 @@ import { allowedUrl, fetchPreview } from '../link-preview.js';
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { q, tx } from '../db.js';
-import { pushTo } from '../push.js';
+import { alertTo, pushTo } from '../push.js';
 import { checkChatText, strictChatModeration } from '../chat-moderation.js';
 import { STICKERS } from '../stickers.js';
 import { audit, hasRole, loadUserById, requireAuth, type AuthUser } from '../auth.js';
@@ -348,24 +348,35 @@ export async function chatRoutes(app: FastifyInstance) {
       [id, f.name, f.mime, f.size, f.path, f.data ?? null, !!f.voice, f.duration_ms ?? null, f.waveform ?? null, !!f.as_doc]);
     if (!threadId) await markRead(u.id, ch, id);
     const link = `#/chat/${encodeURIComponent(ch)}${threadId ? `?message=${threadId}&thread=${threadId}&comment=${id}` : ''}`, preview = (fields.poll ? `📊 ${fields.poll.question}` : fields.ariza ? (body && body !== finalAriza(fields.ariza) ? `${finalAriza(fields.ariza)}: ${body}` : finalAriza(fields.ariza)) : body || (fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : file?.voice ? '🎤 Голосовое сообщение' : files.length > 1 ? `📎 Файлы: ${files.length}` : `📎 ${file?.name ?? ''}`)).slice(0, 160);
-    await notify(mentions, 'mention', `@ ${u.name}`, preview, link, { silent });
+    // пост канала без подписи — от имени канала: автора не называем ни в push, ни в карточке
+    const unsigned = c.kind === 'channel' && !threadId && !c.sign_posts, pushTitle = unsigned ? c.name_ru : `${c.name_ru} · ${u.name}`;
+    const alert = (ids: number[], kind: string) => void alertTo(ids, { channel: ch, id, name_ru: c.kind === 'dm' ? '' : c.name_ru, name_uz: c.kind === 'dm' ? '' : c.name_uz,
+      author: unsigned ? null : { id: u.id, name: u.name, avatar_v: u.avatar_v }, photo_v: c.photo_v, body: preview, link }, { kind, ...(kind === 'chat' ? { channel: ch } : {}) });
+    alert(mentions, 'mention');
+    await notify(mentions, 'mention', `@ ${unsigned ? c.name_ru : u.name}`, preview, link, { silent });
     // ответ в комментариях не тревожит, если «Ответы» заглушены (кнопка внизу «Ответов», как в Telegram)
     const repliesMuted = threadId && replyOwner ? !!(await q('SELECT chat_replies_muted FROM users WHERE id=$1', [replyOwner])).rows[0]?.chat_replies_muted : false;
-    if (replyOwner && replyOwner !== u.id && !mentions.includes(replyOwner) && !repliesMuted) await notify([replyOwner], 'reply', `↩ ${u.name}`, preview, link, { silent });
+    if (replyOwner && replyOwner !== u.id && !mentions.includes(replyOwner) && !repliesMuted) {
+      alert([replyOwner], 'reply');
+      await notify([replyOwner], 'reply', `↩ ${u.name}`, preview, link, { silent });
+    }
     if (c.kind === 'dm' && c.peer?.id != null && c.peer.id !== replyOwner && !mentions.includes(c.peer.id)) {
+      alert([c.peer.id], 'chat');
       void pushTo([c.peer.id], { title: u.name, body: preview, url: `/${link}`, silent, reply: { channel: ch, id } }, { kind: 'chat', channel: ch });
     }
     // группы и посты каналов: push всем участникам (кроме автора и тех, кто уже получил упоминание/ответ); общие чаты и отделы — только по упоминанию, иначе шторка завалена
     if ((c.kind === 'group' || c.kind === 'channel') && !threadId) {
       const skip = new Set<number>([u.id, ...mentions, ...(replyOwner ? [replyOwner] : [])]);
       const to = (await q('SELECT user_id FROM chat_members WHERE channel=$1 AND left_at IS NULL', [ch])).rows.map((r) => r.user_id as number).filter((x) => !skip.has(x));
-      void pushTo(to, { title: `${c.name_ru} · ${u.name}`, body: preview, url: `/${link}`, silent, reply: { channel: ch, id } }, { kind: 'chat', channel: ch });
+      alert(to, 'chat');
+      void pushTo(to, { title: pushTitle, body: preview, url: `/${link}`, silent, reply: { channel: ch, id } }, { kind: 'chat', channel: ch });
     }
     // чаты заявок: в чате региона push — его менеджеру, в общем чате — всем участникам; остальным хватает счётчика
     if (c.kind === 'region' && !threadId) {
       const skip = new Set<number>([u.id, ...mentions, ...(replyOwner ? [replyOwner] : [])]);
       const to = region.filter((m) => (m.own || ch === RM_CHAT) && !skip.has(m.id)).map((m) => m.id);
-      void pushTo(to, { title: `${c.name_ru} · ${u.name}`, body: preview, url: `/${link}`, silent, reply: { channel: ch, id } }, { kind: 'chat', channel: ch });
+      alert(to, 'chat');
+      void pushTo(to, { title: pushTitle, body: preview, url: `/${link}`, silent, reply: { channel: ch, id } }, { kind: 'chat', channel: ch });
     }
     // ответ на чужой комментарий и «@» в комментарии попадают в «Ответы» адресата, как в Telegram
     if (threadId) for (const id of new Set([...mentions, ...(replyOwner ? [replyOwner] : [])])) if (id !== u.id) chatBus.emit('replies', { userId: id });

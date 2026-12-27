@@ -78,3 +78,31 @@ test('/api/live: свои чаты — с сообщением, чужие — �
     assert.equal(s2.events.filter((e) => e.type === 'list' && e.channel === dm).length, listBefore, 'новое сообщение не дублируется событием списка');
   } finally { s2.close(); s3.close(); }
 });
+
+test('/api/live: карточка нового сообщения (alert) — тем же, кому push: собеседнику и участникам группы; в «Общем» — только по «@»; настройки учитываются', async () => {
+  const addr = `http://127.0.0.1:${(app.server.address() as any).port}`;
+  const op1 = await login('op1'), op2 = await login('op2'), op3 = await login('op3'), id2 = await uid('op2');
+  const s1 = await stream(op1, addr), s2 = await stream(op2, addr), s3 = await stream(op3, addr);
+  const alerts = (s: { events: any[] }) => s.events.filter((e) => e.scope === 'alert');
+  // «ничего не пришло» проверяем не по времени: следом шлём сообщение, которое точно придёт
+  try {
+    assert.ok(await until(() => [s1, s2, s3].every((s) => s.events.some((e) => e.type === 'hello'))));
+    const dm = (await send(op1, 'POST', '/api/chat/dm', { user_id: id2 })).json().channel;
+    await send(op1, 'POST', `/api/chat/${dm}`, { body: 'раз' });
+    assert.ok(await until(() => alerts(s2).length === 1), 'собеседник получил карточку');
+    const a = alerts(s2)[0];
+    assert.deepEqual([a.channel, a.body, a.kind, a.name_ru, a.author.id], [dm, 'раз', 'chat', '', await uid('op1')]);
+    await pool.query(`INSERT INTO notify_prefs(user_id,muted) VALUES($1,ARRAY[$2]) ON CONFLICT (user_id) DO UPDATE SET muted=ARRAY[$2]`, [id2, dm]);
+    await send(op1, 'POST', `/api/chat/${dm}`, { body: 'заглушён' });
+    await new Promise((r) => setTimeout(r, 200));   // карточка решается после ответа: настройки не меняем раньше
+    await pool.query(`UPDATE notify_prefs SET muted='{}' WHERE user_id=$1`, [id2]);
+    const common = 'general';
+    assert.equal((await send(op1, 'POST', `/api/chat/${common}`, { body: 'всем привет' })).statusCode, 200);
+    assert.equal((await send(op1, 'POST', `/api/chat/${common}`, { body: 'вопрос', mentions: [id2] })).statusCode, 200);
+    assert.ok(await until(() => alerts(s2).length >= 2));
+    assert.deepEqual(alerts(s2).map((e) => e.body), ['раз', 'вопрос'], 'заглушённый чат и обычное сообщение «Общего» карточки не дают');
+    assert.equal(alerts(s2)[1].kind, 'mention');
+    assert.equal(alerts(s1).length, 0, 'автору карточка не нужна');
+    assert.equal(alerts(s3).length, 0, 'чужая личка и чужое упоминание не видны');
+  } finally { s1.close(); s2.close(); s3.close(); }
+});

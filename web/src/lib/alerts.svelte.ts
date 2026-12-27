@@ -1,0 +1,131 @@
+// Карточки справа вверху и уведомления браузера. Правило одно: сообщение показывается один раз.
+//   портал в фокусе, открыт этот же чат — ничего; открыт другой раздел — карточка;
+//   человек в другой вкладке или программе — уведомление браузера (service worker, public/sw.js), а если push на устройстве не подключён — отсюда.
+// Кому и что показать, решает сервер (push.ts, alertTo): состав чата, заглушённые чаты, тихие часы.
+import { app, go } from './state.svelte';
+import { onLive } from './live.svelte';
+import { personName } from './deleted';
+import { disablePush, enablePush, pushState } from './push';
+
+export type Toast = {
+  key: string; title: string; body?: string; link?: string | null; icon?: 'bell';
+  author?: { id: number; name: string; avatar_v: number } | null; photo?: string | null;
+  /** сообщений из этого чата в одной карточке */ n?: number; mention?: boolean;
+  channel?: string; offer?: boolean;
+  ms?: number; left?: number;
+};
+const MAX = 3, MS = 6000, STEP = 200;
+export const toasts = $state({ list: [] as Toast[], more: 0 });
+/** Карточку держат: курсор, фокус с клавиатуры или палец (задаёт Toasts.svelte). */
+export const hold = { on: () => false };
+const uz = () => app.lang === 'uz';
+
+let timer: ReturnType<typeof setInterval> | undefined;
+// время идёт, только пока карточку видно и на неё не навели курсор
+function step() {
+  if (hold.on() || document.hidden) return;
+  let gone = false;
+  for (const x of toasts.list) if (x.left !== undefined && (x.left -= STEP) <= 0) gone = true;
+  if (gone) toasts.list = toasts.list.filter((x) => x.left === undefined || x.left > 0);
+  settle();
+}
+function settle() {
+  if (toasts.list.every((x) => x.offer)) toasts.more = 0;
+  if (!toasts.list.length) { clearInterval(timer); timer = undefined; }
+}
+export function addToast(x: Toast) {
+  const old = x.channel ? toasts.list.find((y) => y.key === x.key) : undefined;
+  const card: Toast = { ...x, n: (old?.n ?? 0) + 1, mention: x.mention || old?.mention, left: x.offer ? undefined : x.ms ?? MS };
+  const rest = toasts.list.filter((y) => y.key !== x.key);
+  // новое — сверху; лишнее уходит в строку «Ещё N». Предложение включить уведомления не вытесняется
+  const list = x.offer ? [...rest, card] : [card, ...rest];
+  while (list.length > MAX) {
+    let i = list.length - 1;
+    if (list[i].offer) i--;
+    const [out] = list.splice(i, 1);
+    if (out.channel) toasts.more += out.n ?? 1;
+  }
+  toasts.list = list;
+  timer ??= setInterval(step, STEP);
+}
+export function closeToast(key: string) { toasts.list = toasts.list.filter((x) => x.key !== key); settle(); }
+export function closeAll() { toasts.list = []; settle(); }
+
+/* ---- уведомления браузера ---- */
+let push: Awaited<ReturnType<typeof pushState>> = 'off';
+const granted = () => 'Notification' in window && Notification.permission === 'granted';
+const away = () => document.hidden || !document.hasFocus();
+const OFF = 'push-offer';
+/** Включить на этом устройстве; без ключей push на сервере остаётся уведомление, пока портал открыт. */
+export async function enableAlerts(): Promise<'on' | 'denied'> {
+  push = await enablePush().catch(() => 'off' as const);
+  if (push === 'off' && 'Notification' in window && Notification.permission === 'default') await Notification.requestPermission();
+  return granted() ? 'on' : 'denied';
+}
+export async function togglePush(on: boolean) { if (on) return (push = await enablePush()); await disablePush(); try { localStorage.setItem(OFF, '1'); } catch { /* */ } return (push = 'idle'); }   // выключил сам — не предлагаем
+const asked = () => { try { return !!localStorage.getItem(OFF); } catch { return true; } };
+export function answerOffer(yes: boolean) {
+  try { localStorage.setItem(OFF, '1'); } catch { /* приватный режим */ }
+  closeToast('offer');
+  if (yes) void enableAlerts().then((r) => addToast({ key: 'offer-r', icon: 'bell', title: r === 'on'
+    ? (uz() ? 'Bildirishnomalar yoqildi' : 'Уведомления включены')
+    : (uz() ? 'Brauzer sozlamalarida bloklangan' : 'Запрещены в настройках браузера') }));
+}
+function offer() {
+  if (asked() || !('Notification' in window) || Notification.permission === 'denied') return;
+  if (push !== 'idle' && !(push === 'off' && Notification.permission === 'default')) return;
+  if (toasts.list.some((x) => x.offer)) return;
+  addToast({ key: 'offer', offer: true, icon: 'bell', title: uz() ? 'Yangi xabarlarni o‘tkazib yubormang' : 'Не пропускайте новые сообщения',
+    body: uz() ? 'Boshqa oyna yoki dasturda bo‘lsangiz ham bildirishnoma keladi' : 'Уведомление придёт, даже если вы в другом окне или программе' });
+}
+
+// вкладок портала бывает несколько: та, что в фокусе, сообщает остальным «показано», и они молчат
+const bc = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('qadam-alerts');
+const shown = new Set<string>();
+const seenElsewhere = (id: string) => { shown.add(id); if (shown.size > 200) shown.delete(shown.values().next().value!); };
+if (bc) bc.onmessage = (e) => seenElsewhere(String(e.data));
+
+const openChat = () => { const m = /^#\/chat\/([^?]+)/.exec(location.hash); try { return m ? decodeURIComponent(m[1]) : null; } catch { return null; } };
+/** id — общий для всех вкладок номер события. */
+function deliver(id: string, x: Toast) {
+  if (!away()) {
+    bc?.postMessage(id);
+    if (x.channel && openChat() === x.channel) return;
+    addToast(x);
+    if (x.channel) offer();
+    return;
+  }
+  if (push === 'on' && granted()) return;   // покажет service worker
+  setTimeout(() => {
+    if (shown.has(id)) return;
+    if (granted()) {
+      try {
+        const n = new Notification(x.title, { body: x.body, icon: '/icon-192.png', tag: x.channel ?? id });
+        n.onclick = () => { window.focus(); if (x.link) go(x.link.replace(/^#/, '')); n.close(); };
+        return;
+      } catch { /* телефон: только через service worker */ }
+    }
+    // уведомление показать нельзя — карточка дождётся возвращения
+    if (!(x.channel && !document.hidden && openChat() === x.channel)) addToast(x);
+  }, 300);
+}
+
+/** Уведомление из колокольчика (или «@» и ответ, когда потока событий нет). */
+export function notice(i: { id: number; title: string; body: string; link: string | null }) {
+  deliver(`n${i.id}`, { key: `n${i.id}`, icon: 'bell', title: i.title, body: i.body?.startsWith('#') ? '' : i.body, link: i.link });
+}
+let started = false;
+export function startAlerts() {
+  if (started) return;
+  started = true;
+  void pushState().then((s) => (push = s)).catch(() => {});
+  onLive('alert', (a) => {
+    const room = uz() ? a.name_uz || a.name_ru : a.name_ru, who = a.author ? personName(a.author.name) : '';
+    deliver(`m${a.id}`, { key: `c${a.channel}`, channel: a.channel, title: [room, who].filter(Boolean).join(' · '), body: a.body, link: a.link,
+      author: a.author ?? { id: 0, name: room, avatar_v: 0 }, photo: !a.author && a.photo_v ? `/api/chat/${encodeURIComponent(a.channel!)}/photo?v=${a.photo_v}` : null, mention: a.kind !== 'chat' });
+  });
+  // чат открыли или прочитали в другой вкладке — его карточка больше не нужна
+  const drop = (ch: string | null | undefined) => { if (ch) closeToast(`c${ch}`); };
+  onLive('chat', (ev) => { if (ev.type === 'read' && ev.userId === app.user?.id && !ev.thread_id) drop(ev.channel); });
+  addEventListener('hashchange', () => drop(openChat()));
+}

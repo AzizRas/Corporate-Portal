@@ -35,6 +35,8 @@ export async function liveRoutes(app: FastifyInstance) {
     const onChange = async (ch: string, cause?: string) => { if (cause !== 'msg' && await may(ch)) send({ scope: 'chat', type: 'list', channel: ch }); };
     const onReplies = (ev: { userId: number }) => { if (ev.userId === u.id) send({ scope: 'chat', type: 'replies' }); };
     const onNotify = (ids: number[]) => { if (ids.includes(u.id)) send({ scope: 'notify' }); };
+    // карточка нового сообщения: кому показать, уже решено по составу чата и настройкам (push.ts, alertTo)
+    const onAlert = (ids: number[], a: object) => { if (ids.includes(u.id)) send({ ...a, scope: 'alert' }); };
     const hireOk = isLead(u) || hasRole(u, 'hr', 'recruiter');
     let ht: ReturnType<typeof setTimeout> | undefined;
     const onHire = () => { if (!hireOk || ht) return; ht = setTimeout(() => { ht = undefined; send({ scope: 'hire' }); }, 150); };
@@ -47,14 +49,14 @@ export async function liveRoutes(app: FastifyInstance) {
       if (ar && (wide[ev.kind].includes(ar) || ev.manager === u.id || ev.to.includes(u.id))) send({ scope: ev.kind === 'calls' ? 'ariza_calls' : 'ariza', type: ev.kind });
       else if (ev.kind === 'eta' || ev.kind === 'data') send({ scope: 'ariza_card' });
     };
-    liveBus.on('notify', onNotify); liveBus.on('ariza', onAriza); hireBus.on('change', onHire);
+    liveBus.on('notify', onNotify); liveBus.on('alert', onAlert); liveBus.on('ariza', onAriza); hireBus.on('change', onHire);
     // состав чатов меняется (исключили, вышел) — кэш доступа освежаем раз в минуту
     const refresh = setInterval(() => { void channelsFor(u).then((l) => { allowed = new Set(l.map((c) => c.id)); denied.clear(); }).catch(() => {}); }, 60_000);
     const beat = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 25_000);
     res.on('close', () => {
       clearInterval(refresh); clearInterval(beat); clearTimeout(ht);
       chatBus.off('chat:*', onChat); chatBus.off('change', onChange); chatBus.off('replies', onReplies);
-      liveBus.off('notify', onNotify); liveBus.off('ariza', onAriza); hireBus.off('change', onHire);
+      liveBus.off('notify', onNotify); liveBus.off('alert', onAlert); liveBus.off('ariza', onAriza); hireBus.off('change', onHire);
     });
   });
 }
