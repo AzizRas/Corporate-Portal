@@ -39,9 +39,10 @@
   import RepliesView from './RepliesView.svelte';
   import Lazy from '../components/Lazy.svelte';
   import EtaBubble from '../ariza/EtaBubble.svelte';
+  import BulkAnswer from '../ariza/BulkAnswer.svelte';
   import ArizaMsg from '../ariza/ArizaMsg.svelte';
   import { chatEtas, placeEtas, promisedEtas, waitingEtas, type EtaLists, type Placed } from '../ariza/eta-line';
-  import { catName, loadState as loadArizaState, st as arizaSt, stale as arizaStale, t as at } from '../ariza/core.svelte';
+  import { catName, isBroken as etaBroken, isManager as arizaManager, loadState as loadArizaState, st as arizaSt, stale as arizaStale, t as at } from '../ariza/core.svelte';
   import { fitMenu } from '../lib/fit';
   import { afterMenus, menuLock } from '../lib/menu-lock';
   import { bump, reacts } from '../lib/motion';
@@ -81,6 +82,10 @@
   // Карточки запросов выбираются вместе с сообщениями. Они не сообщения, поэтому их ключ дробный: с номером сообщения не совпадёт.
   const etaKey = (id: number) => id + 0.5, isEtaKey = (k: number) => k > 0 && !Number.isInteger(k);
   const etaOf = (k: number) => [...etas, ...promised].find((r: any) => etaKey(r.id) === k) as any;
+  /** Менеджер региона может дать срок: заявка ждёт ответа или обещание нарушено. */
+  const canAnswer = (r: any) => !!r && arizaManager() && r.canComment && r.open && (r.status === 'pending' || etaBroken(r));
+  let bulk: any[] | null = $state(null);
+  const toAnswer = $derived(sel.filter(isEtaKey).map(etaOf).filter(canAnswer));
   let etaMenu: { r: any; x: number; y: number } | null = $state(null);
   let editingMsg: any = $state(null);
   let mentionQ: string | null = $state(null), mIdx = $state(0), hit = $state(0);
@@ -150,7 +155,7 @@
       const r = await api.get(`/api/ariza/eta?region=${ch.slice(4)}`);
       if (ch !== channel) return;
       // ответили — карточка ещё 6 секунд показывает срок и уходит из ленты
-      const was = new Set(etaData?.pending.map((x) => x.id)), done = (r as EtaLists).answered.filter((x) => was.has(x.id)).map((x) => x.id);
+      const was = new Set(waiting.map((x) => x.id)), done = promisedEtas(r as EtaLists, etaDay).filter((x) => was.has(x.id)).map((x) => x.id);
       if (done.length) { etaKeep = new Set([...etaKeep, ...done]); setTimeout(() => { etaKeep = new Set([...etaKeep].filter((id) => !done.includes(id))); }, 6000); }
       etaData = r;
     } catch { /* переписка работает и без карточек */ }
@@ -1390,6 +1395,7 @@
         <button class="ch-ib" type="button" title={wt('ch_close')} aria-label={wt('ch_close')} onclick={() => { sel = []; selMode = false; }}><Icon name="close" /></button>
         <b class="ch-selcount">{wt('ch_selected_n', { n: sel.length })}</b>
         <span class="sp"></span>
+        {#if toAnswer.length}<button class="btn sm grad" type="button" onclick={() => (bulk = toAnswer)}>{at(`Дать срок: ${toAnswer.length}`, `Muddat berish: ${toAnswer.length}`)}</button>{/if}
         <button class="btn sm" type="button" onclick={copySelected}>{wt('ch_copy')}</button>
         <button class="btn sm" type="button" onclick={() => (fwdIds = [...sel].sort((a, b) => a - b))}>{wt('ch_forward')}</button>
         {#if !sel.some(isEtaKey)}<button class="btn sm ch-danger" type="button" onclick={() => askDelete(sel)}>{wt('ch_delete')}</button>{/if}
@@ -1443,6 +1449,7 @@
     {#if waiting.length || promised.length}
       <div class="ch-etabar">
         {#if waiting.length}<button type="button" onclick={nextEta}><Icon name="hourglass" inline /><b>{at(`Ждут ответа: ${waiting.length}`, `Javob kutmoqda: ${waiting.length}`)}</b>{#if waiting.some((r) => r.id === etaCur)}<span>{waiting.findIndex((r) => r.id === etaCur) + 1} / {waiting.length} · {at('дальше', 'keyingisi')}</span>{:else}<span>{at('Сначала', 'Avval')}: {waiting[0].request}, {catName(waiting[0].category).toLowerCase()}</span>{/if}</button>{/if}
+        {#if !selecting && waiting.filter(canAnswer).length > 1}<button type="button" class="many" onclick={() => (selMode = true)}><Icon name="check" inline />{at('Ответить на несколько', 'Bir nechtasiga javob')}</button>{/if}
         {#if promised.length}<button type="button" class="ok" aria-expanded={etaList} onclick={() => (etaList = !etaList)}><Icon name="check" inline /><b>{at(`Обещано: ${promised.length}`, `Va’da berilgan: ${promised.length}`)}</b></button>{/if}
       </div>
       {#if etaList && promised.length}<div class="ch-etalist">{#each promised as r (r.id)}{@render etaRow(r, false)}{/each}</div>{/if}
@@ -1801,7 +1808,7 @@
 {#snippet etaRow(r: any, pick: boolean)}
   <div class="ch-etarow" class:ctx-selected={pick && sel.includes(etaKey(r.id))} data-id={pick ? etaKey(r.id) : undefined}>
     {#if pick && selecting}<span class="ch-check" class:on={sel.includes(etaKey(r.id))} aria-hidden="true">{#if sel.includes(etaKey(r.id))}<Icon name="check" />{/if}</span>{/if}
-    <EtaBubble {r} hit={pick && etaHit === r.id} changed={etaChanged} onopen={(id) => (arizaOpen = id)} onuser={openReader} known={(id) => byId.has(id)} />
+    <EtaBubble {r} compact hit={pick && etaHit === r.id} changed={etaChanged} onopen={(id) => (arizaOpen = id)} onuser={openReader} known={(id) => byId.has(id)} />
     {#if !selecting}<button type="button" class="ch-share" title={wt('ch_forward')} aria-label={wt('ch_forward')} onclick={() => fwdCard(r)}><Icon name="forward" /></button>{/if}
   </div>
 {/snippet}
@@ -1823,6 +1830,7 @@
   </div>
 {/if}
 {#if arizaOpen}{#key arizaOpen}<Lazy load={detailsLoader} id={arizaOpen} changed={etaChanged} onclose={() => (arizaOpen = '')} />{/key}{/if}
+{#if bulk}<BulkAnswer rows={bulk} onclose={() => (bulk = null)} done={(left) => { sel = left.map(etaKey); selMode = false; etaChanged(); }} />{/if}
 {#if fwdIds}<ForwardDialog {channels} ids={fwdIds} onclose={() => { fwdIds = null; fwdChange = false; }} ondone={forwardDone} />{/if}
 {#if fwdOpts && fwdHere}<FwdOptions items={fwdHere.items} hide={fwdHere.hide} onclose={() => (fwdOpts = false)}
   onsave={(h) => { if (fwdDraft) fwdDraft = { ...fwdDraft, hide: h }; fwdOpts = false; ta?.focus(); }}

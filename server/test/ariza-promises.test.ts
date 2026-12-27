@@ -145,3 +145,22 @@ test('рабочий день считается без выходных и но
   assert.deepEqual([f('2026-06-08T12:00:00'), f('2026-06-06T12:00:00'), f('2026-06-07T12:00:00'), f('2026-06-08T20:00:00'), f('2026-06-08T07:00:00')],
     ['2026-06-09T12:00', '2026-06-08T12:00', '2026-06-09T09:00', '2026-06-10T09:00', '2026-06-09T09:00']);
 });
+
+test('один срок нескольким: чужая и уже отвеченная не мешают остальным, оператору — одно сообщение, без роли нельзя', async () => {
+  const many = (who: string, ids: unknown, date: string, note = '') => call(who, 'POST', '/api/ariza/eta/answers', { ids, date, note });
+  const a = (await ask('oper', 101)).body.id, b = (await ask('oper', 102)).body.id, other = (await ask('oper2', 201)).body.id;
+  await pool.query('DELETE FROM notifications');
+  for (const who of ['oper', 'big', 'sup']) assert.equal((await many(who, [a], plus(1))).status, 403, who);
+  for (const bad of [[], 'x', [1.5], Array.from({ length: 51 }, (_, i) => i + 1)]) assert.equal((await many('rm1', bad, plus(1))).status, 400);
+  const far = (await many('rm1', [a, b], plus(5))).body; assert.deepEqual([far.done, far.failed.length], [[], 2], 'дольше 3 дней — с причиной');
+  const r = (await many('rm1', [a, b, b, other], plus(1), 'деталь едет')).body;
+  assert.deepEqual([r.done, r.failed.map((f: any) => f.id)], [[a, b], [other]]);
+  const rows = (await pool.query('SELECT id,status,promised_date AS d,reply_note AS n,user_id AS u FROM arizalar.eta_requests ORDER BY id')).rows;
+  assert.deepEqual(rows.map((x) => [x.id, x.status, x.d, x.u]), [[a, 'answered', plus(1), id.rm1], [b, 'answered', plus(1), id.rm1], [other, 'pending', null, null]]);
+  const got = await bell('oper'); assert.equal(got.length, 1); assert.match(got[0].title, /заявок: 2$/); assert.match(got[0].body, /101, 102 · деталь едет/);
+  assert.equal((await bell('oper2')).length, 0);
+  // нарушенное обещание: без причины отказ только по нему
+  const c = (await ask('oper', 201)).body.id; assert.equal(c, other);
+  await pool.query(`UPDATE arizalar.eta_requests SET promised_date=$2 WHERE id=$1`, [a, plus(-1)]);
+  assert.deepEqual((await many('rm1', [a], plus(1))).body.done, []); assert.deepEqual((await many('rm1', [a], plus(1), 'ждём склад')).body.done, [a]);
+});
