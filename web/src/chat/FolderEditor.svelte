@@ -14,7 +14,7 @@
   const KINDS: [string, string][] = [['dm', 'ch_k_dm'], ['group', 'ch_k_group'], ['channel', 'ch_k_channel'], ['company', 'ch_k_company']];
   const PRESETS: { key: string; d: () => Draft }[] = [
     { key: 'ch_f_personal', d: () => ({ ...blank(), name: wt('ch_f_personal'), kinds: ['dm'] }) },
-    { key: 'ch_f_groups', d: () => ({ ...blank(), name: wt('ch_f_groups'), kinds: ['group'] }) },
+    { key: 'ch_f_groups', d: () => ({ ...blank(), name: wt('ch_f_groups'), kinds: ['group', 'company'] }) },
     { key: 'ch_f_unread', d: () => ({ ...blank(), name: wt('ch_f_unread'), kinds: ['dm', 'group', 'channel', 'company'], exclude_read: true }) }
   ];
   const label = (c: any) => (app.lang === 'uz' ? c.name_uz : c.name_ru) || c.name_ru;

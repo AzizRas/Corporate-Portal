@@ -42,6 +42,7 @@ test('Стандартные папки создаются каждому оди
   const fs = (await get(op3, '/api/chat/folders')).json().folders;
   assert.deepEqual(fs.map((f: any) => f.preset), ['dm', 'group', 'channel', 'unread']);
   assert.equal(fs[3].exclude_read, true);
+  assert.deepEqual([fs[1].kinds, fs[2].kinds], [['group', 'company'], ['channel']], '«Общий» и отделы — группы: пишут все');
   await send(op3, 'DELETE', `/api/chat/folders/${fs[0].id}`);
   assert.equal((await get(op3, '/api/chat/folders')).json().folders.length, 3, 'не пересоздаётся');
   await send(op3, 'PUT', `/api/chat/folders/${fs[1].id}`, { name: 'Мои группы', kinds: ['group'] });
