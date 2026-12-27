@@ -41,7 +41,7 @@
   import EtaBubble from '../ariza/EtaBubble.svelte';
   import BulkAnswer from '../ariza/BulkAnswer.svelte';
   import ArizaMsg from '../ariza/ArizaMsg.svelte';
-  import { chatEtas, filterEtas, placeEtas, promisedEtas, waitingEtas, type EtaFilter, type EtaLists, type Placed } from '../ariza/eta-line';
+  import { chatEtas, filterEtas, findEtas, placeEtas, promisedEtas, waitingEtas, type EtaFilter, type EtaLists, type Placed } from '../ariza/eta-line';
   import { catName, isBroken as etaBroken, isManager as arizaManager, loadState as loadArizaState, st as arizaSt, stale as arizaStale, t as at } from '../ariza/core.svelte';
   import { fitMenu } from '../lib/fit';
   import { afterMenus, menuLock } from '../lib/menu-lock';
@@ -183,9 +183,24 @@
   }
   /** Полоса «Ждут ответа»: по кругу от срочных к остальным. */
   let hitTimer: ReturnType<typeof setTimeout> | null = null;
-  async function nextEta() {
+  function nextEta() {
     const i = waiting.findIndex((r) => r.id === etaCur);
-    etaIdx = (i < 0 ? etaIdx : i + 1) % waiting.length; etaCur = etaHit = waiting[etaIdx].id; etaList = false;
+    etaIdx = (i < 0 ? etaIdx : i + 1) % waiting.length;
+    return showEta(waiting[etaIdx].id);
+  }
+  /** Найденная карточка: ждущая — в ленте, обещанная — в списке «Обещано». */
+  const cardHits = $derived(panel === 'search' ? findEtas([...waitingAll, ...promised], sq) : []);
+  async function openHit(r: any) {
+    panel = 'none'; sq = ''; results = [];
+    if (allEtas.some((x) => x.id === r.id)) { etaWant = 'all'; await tick(); await showEta(r.id); return; }
+    etaList = true; etaHit = r.id;
+    if (hitTimer) clearTimeout(hitTimer);
+    hitTimer = setTimeout(() => (etaHit = 0), 1800);
+    await tick();
+    document.querySelector(`.ch-etalist [data-eta="${r.id}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+  async function showEta(id: number) {
+    etaCur = etaHit = id; etaList = false;
     if (hitTimer) clearTimeout(hitTimer);
     hitTimer = setTimeout(() => (etaHit = 0), 1800);
     await tick();
@@ -1235,10 +1250,15 @@
     } catch { err = st('c_err'); }
   }
   const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date());
+  // ответы приходят не по порядку: показываем только для того, что набрано сейчас
+  let searched = $state('');
   async function search() {
-    const t = sq.trim();
-    results = t.length < 2 ? [] : (await api.get(`/api/chat/${encodeURIComponent(channel)}/search?q=${encodeURIComponent(t)}`)).messages;
+    const t = sq.trim(), ch = channel;
+    if (t.length < 2 || !ch) { results = []; searched = ''; return; }
+    const found = await api.get(`/api/chat/${encodeURIComponent(ch)}/search?q=${encodeURIComponent(t)}`).then((r) => r.messages, () => []);
+    if (ch === channel && t === sq.trim()) { results = found; searched = t; }
   }
+  const focusNow = (el: HTMLInputElement) => { el.focus(); el.select(); };
   async function jump(id: number) {
     // сообщение раньше загруженного — догружаем историю до него одним запросом
     if (channel && msgs.length && msgs[0].id > id && hasMore && !msgs.some((m) => m.id === id)) {
@@ -1438,10 +1458,13 @@
     {/if}
 
     {#if panel === 'search'}
-      <div class="ch-panel"><div class="ch-srow"><input placeholder={wt('ch_search_ph')} bind:value={sq} oninput={search} />
+      <div class="ch-panel"><div class="ch-srow"><input placeholder={etaData ? at('Номер заявки, товар, сотрудник или текст', 'Ariza raqami, mahsulot, xodim yoki matn') : wt('ch_search_ph')} bind:value={sq} oninput={search} use:focusNow
+          onkeydown={(e) => { if (e.key !== 'Enter' || e.isComposing) return; if (cardHits.length) void openHit(cardHits[0]); else if (results.length && searched === sq.trim()) void jump(results[0].id); }} />
         <button type="button" class="ch-ib" title={wt('ch_jump_date')} aria-label={wt('ch_jump_date')} onclick={() => { try { dateIn?.showPicker(); } catch { dateIn?.focus(); } }}><Icon name="calendar" /></button>
         <input type="date" class="ch-datein" bind:this={dateIn} max={today()} onchange={(e) => jumpDate(e.currentTarget.value)} aria-label={wt('ch_jump_date')} /></div>
-        <div class="ch-res">{#each results as m (m.id)}<button onclick={() => jump(m.id)}><b>{personName(m.author)}</b> <span class="muted xs">{fmtDate(m.created_at)} {fmtTime(m.created_at)}</span><br />{plainText(m.body) || `📎 ${m.file?.name ?? ''}`}</button>{:else}{#if sq.trim().length >= 2}<p class="muted small">{wt('ch_none_found')}</p>{/if}{/each}</div></div>
+        <div class="ch-res">{#each cardHits.slice(0, 30) as r (r.id)}<button class="ch-hit" onclick={() => openHit(r)}><Icon name="request" inline /><b>{at('Заявка', 'Ariza')} {r.request}</b><span>{[r.brand, r.product].filter(Boolean).join(' · ')}</span>
+            <em class:bad={etaBroken(r)} class:ok={r.status === 'answered' && !etaBroken(r)}>{etaBroken(r) ? at('обещание нарушено', 'va’da buzilgan') : r.status === 'answered' ? `${at('срок', 'muddat')} ${String(r.promisedDate).split('-').reverse().slice(0, 2).join('.')}` : at('ждёт ответа', 'javob kutmoqda')}</em></button>{/each}
+          {#each results as m (m.id)}<button onclick={() => jump(m.id)}><b>{personName(m.author)}</b> <span class="muted xs">{fmtDate(m.created_at)} {fmtTime(m.created_at)}</span><br />{plainText(m.body) || `📎 ${m.file?.name ?? ''}`}</button>{:else}{#if sq.trim().length >= 2 && searched === sq.trim() && !cardHits.length}<p class="muted small">{wt('ch_none_found')}</p>{/if}{/each}</div></div>
     {/if}
     <VoiceBar onopen={(id, ch) => { if (ch === channel) void jump(id); else go(`/chat/${encodeURIComponent(ch)}?message=${id}`); }} />
     {#if pinned && panel !== 'search'}
@@ -1827,7 +1850,7 @@
 {#snippet etaRow(r: any, pick: boolean)}
   <div class="ch-etarow" class:ctx-selected={pick && sel.includes(etaKey(r.id))} data-id={pick ? etaKey(r.id) : undefined}>
     {#if pick && selecting}<span class="ch-check" class:on={sel.includes(etaKey(r.id))} aria-hidden="true">{#if sel.includes(etaKey(r.id))}<Icon name="check" />{/if}</span>{/if}
-    <EtaBubble {r} compact hit={pick && etaHit === r.id} changed={etaChanged} onopen={(id) => (arizaOpen = id)} onuser={openReader} known={(id) => byId.has(id)} />
+    <EtaBubble {r} compact hit={etaHit === r.id} changed={etaChanged} onopen={(id) => (arizaOpen = id)} onuser={openReader} known={(id) => byId.has(id)} />
     {#if !selecting}<button type="button" class="ch-share" title={wt('ch_forward')} aria-label={wt('ch_forward')} onclick={() => fwdCard(r)}><Icon name="forward" /></button>{/if}
   </div>
 {/snippet}
