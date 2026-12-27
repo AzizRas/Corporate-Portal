@@ -1,3 +1,4 @@
+import { breakAccess, isLocked } from '../breaks.js';
 import type { FastifyInstance } from 'fastify';
 import { q } from '../db.js';
 import { config } from '../config.js';
@@ -79,7 +80,7 @@ export async function authRoutes(app: FastifyInstance) {
     // onboarding нужен меню и Главной (персона «новичок»); publicUser он не меняет — другие ответы его не получают
     // региональному менеджеру «Оценка» видна, только если его позвали в цикл
     const in_review = u.arizalar_role === 'manager' && (await q('SELECT 1 FROM review_assignments WHERE rater_id=$1 OR target_id=$1 LIMIT 1', [u.id])).rows.length > 0;
-    return { user: { ...publicUser(u), onboarding: await onboardingOf(u), in_review }, consents };
+    return { user: { ...publicUser(u), onboarding: await onboardingOf(u), in_review, breaks: await breakAccess(u), on_break: await isLocked(u, req.headers['user-agent']) }, consents };
   });
 
   app.patch('/api/me', { preHandler: requireAuth }, async (req, reply) => {

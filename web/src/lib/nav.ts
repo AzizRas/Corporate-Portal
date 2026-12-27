@@ -44,6 +44,7 @@ export const ITEMS: NavItemDef[] = [
   { id: 'team_hire', hub: 'team', href: '/team/hire', icon: 'user-plus', label: () => wt('i2_team_hire'), visible: vis('team_hire') },
   // Моя работа
   { id: 'schedule', hub: 'work', href: '/schedule', icon: 'schedule', label: () => wt('i2_schedule'), visible: vis('schedule') },
+  { id: 'breaks', hub: 'work', href: '/breaks', icon: 'att', label: () => wt('i2_breaks'), visible: vis('breaks') },
   { id: 'requests', hub: 'work', href: '/requests', icon: 'request', label: () => wt('i2_requests'), visible: vis('requests') },
   { id: 'pay', hub: 'work', href: '/pay', icon: 'pay', label: () => wt('i2_pay'), visible: vis('pay') },
   // Обучение

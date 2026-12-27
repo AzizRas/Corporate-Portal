@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { hasRole, isLead, requireAuth } from '../auth.js';
 import { channelsFor, chatAccess } from '../chat-core.js';
 import { hireBus, liveBus } from '../live.js';
+import { isControl, isLocked } from '../breaks.js';
 import { chatBus, eventFor } from './chat.js';
 import type { ArizaEvent } from '../arizalar/notices.js';
 
@@ -17,7 +18,10 @@ export async function liveRoutes(app: FastifyInstance) {
     const res = reply.raw;
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     res.write('retry: 2000\n\n');
-    const send = (ev: unknown) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`); };
+    // экран перерыва: сообщения чатов и уведомления на закрытый экран не идут, после возвращения вкладка перечитывает всё сама
+    const ua = req.headers['user-agent'];
+    let quiet = await isLocked(u, ua).catch(() => false);
+    const send = (ev: { scope?: string; [k: string]: unknown }) => { if (quiet && ev.scope && ev.scope !== 'breaks') return; if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`); };
     send({ type: 'hello' });
     // чат, которого нет в кэше (новая личка или группа), проверяем один раз; отказ помним минуту
     const may = async (ch: string) => {
@@ -49,14 +53,16 @@ export async function liveRoutes(app: FastifyInstance) {
       if (ar && (wide[ev.kind].includes(ar) || ev.manager === u.id || ev.to.includes(u.id))) send({ scope: ev.kind === 'calls' ? 'ariza_calls' : 'ariza', type: ev.kind });
       else if (ev.kind === 'eta' || ev.kind === 'data') send({ scope: 'ariza_card' });
     };
-    liveBus.on('notify', onNotify); liveBus.on('alert', onAlert); liveBus.on('ariza', onAriza); hireBus.on('change', onHire);
+    // перерывы: сигнал «перечитать» — самому сотруднику и тем, кто видит доску
+    const onBreaks = async (ids: number[]) => { if (ids.includes(u.id)) quiet = await isLocked(u, ua).catch(() => false); if (ids.includes(u.id) || await isControl(u).catch(() => false)) send({ scope: 'breaks' }); };
+    liveBus.on('breaks', onBreaks); liveBus.on('notify', onNotify); liveBus.on('alert', onAlert); liveBus.on('ariza', onAriza); hireBus.on('change', onHire);
     // состав чатов меняется (исключили, вышел) — кэш доступа освежаем раз в минуту
     const refresh = setInterval(() => { void channelsFor(u).then((l) => { allowed = new Set(l.map((c) => c.id)); denied.clear(); }).catch(() => {}); }, 60_000);
     const beat = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 25_000);
     res.on('close', () => {
       clearInterval(refresh); clearInterval(beat); clearTimeout(ht);
       chatBus.off('chat:*', onChat); chatBus.off('change', onChange); chatBus.off('replies', onReplies);
-      liveBus.off('notify', onNotify); liveBus.off('alert', onAlert); liveBus.off('ariza', onAriza); hireBus.off('change', onHire);
+      liveBus.off('breaks', onBreaks); liveBus.off('notify', onNotify); liveBus.off('alert', onAlert); liveBus.off('ariza', onAriza); hireBus.off('change', onHire);
     });
   });
 }

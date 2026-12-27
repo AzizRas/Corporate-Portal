@@ -7,6 +7,10 @@ export interface User {
   is_lead?: boolean; team_nodes?: number; dept_head?: boolean;
   /** Роль в заявках (с ролями портала не связана); in_review — регионального менеджера позвали в цикл 360°. */
   arizalar_role?: string | null; in_review?: boolean;
+  /** Перерывы: control — видит доску (админ, контролёр), member — отмечает свои. */
+  breaks?: 'control' | 'member' | null;
+  /** Страница открыта во время перерыва: портал не рисуется, пока сотрудник не вернётся (breaks/Lock.svelte). */
+  on_break?: boolean;
   /** Служебная учётная запись (техническая учётка администратора, не человек в штате): ей не показываются «Моя работа», «Обучение», «Рост». */
   is_system?: boolean;
   /** Признак «новичок» (GET /api/me): пока не выдан допуск на линию; day / days_total — день плана «Мой старт». */
