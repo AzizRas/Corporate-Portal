@@ -89,6 +89,7 @@
               <div class="sm-tile">
                 <div class="sm-pic" class:spoil={x.spoiler}>{#if isVid(x)}<video src={urlOf(x)} muted preload="metadata"></video>{:else}<img src={urlOf(x)} alt={x.file.name} />{/if}</div>
                 {#if isVid(x)}<span class="sm-play">▶</span>{/if}
+                {#if canEdit(x)}<button type="button" class="sm-open" title={wt('ch_sm_edit')} aria-label={wt('ch_sm_edit')} disabled={busy} onclick={() => (editing = i)}></button>{/if}
                 {@render acts(x, i, false)}
               </div>
             {/if}
@@ -151,6 +152,9 @@
   .sm-dots { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 18px; cursor: pointer; }
   .sm-dots:hover:not(:disabled) { background: var(--card-2); color: var(--text); }
   .sm-pic { width: 100%; height: 100%; }
+  /* нажатие на само фото открывает редактор, как в Telegram */
+  .sm-open { position: absolute; inset: 0; padding: 0; border: 0; background: none; cursor: pointer; }
+  .sm-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
   .sm-acts { position: absolute; top: 6px; right: 6px; display: flex; border-radius: 99px; background: rgba(0,0,0,.55); color: #fff; }
   .sm-acts button { width: 30px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 99px; background: none; color: inherit; cursor: pointer; }
   .sm-acts button:hover:not(:disabled) { background: rgba(255,255,255,.18); }
