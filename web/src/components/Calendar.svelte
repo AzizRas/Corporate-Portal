@@ -37,9 +37,29 @@
   const isOn = (d: string) => (pair ? d === a || (!!end && d === end) : d === picked);
   const sum = $derived(a && end ? `${dayTitle(a, today, app.lang === 'uz')} – ${dayTitle(end, today, app.lang === 'uz')} · ${daysIn(a, end)} ${t(daysWord(daysIn(a, end)), 'kun')}` : step === 'to' && a ? t(`С ${dayTitle(a, today, false)} — выберите конец`, `${dayTitle(a, today, true)}dan — oxirini tanlang`) : t('Выберите начало периода', 'Davr boshini tanlang'));
   const ready = $derived(presets(today).map((p) => ({ ...p, from: clamp(p.from, lo, hi), to: clamp(p.to, lo, hi) })));
-  let cur = $state(start), ym = $state(start.slice(0, 7)), dir = $state(1), wheel = $state(monthly);
+  let cur = $state(start), ym = $state(start.slice(0, 7)), wheel = $state(monthly);
   let time = $state(untrack(() => raw.slice(11, 16)) || '09:00');
   const days = $derived(cells(ym));
+  /* Месяцы — одна лента недель: при листании она едет, а не подменяется. top — какая неделя (дробно) сейчас у верхнего края;
+     каждый кадр проходит долю остатка, поэтому быстрые повторные прокрутки сливаются в одно движение. */
+  const weekOf = (d: string) => Math.round((Date.parse(d) / 864e5 + 3) / 7), aim = $derived(weekOf(days[0]));
+  let top = $state(untrack(() => aim)), raf = 0;
+  const w0 = $derived(Math.min(Math.floor(top), aim)), strip = $derived(Array.from({ length: (Math.max(Math.ceil(top), aim) + 6 - w0) * 7 }, (_, i) => new Date((w0 * 7 - 3 + i) * 864e5).toISOString().slice(0, 10)));
+  $effect(() => {
+    const to = aim;
+    untrack(() => {
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) { top = to; return; }
+      if (Math.abs(to - top) > 12) top = to + (to > top ? -6 : 6);   // далёкий месяц: доезжаем только последний экран
+      let was = performance.now();
+      const step = (now: number) => {
+        const left = (to - top) * Math.exp(-Math.max(0, now - was) / 110); was = now;
+        top = Math.abs(left) < .01 ? to : to - left;
+        if (top !== to) raf = requestAnimationFrame(step);
+      };
+      if (top !== to) raf = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(raf);
+  });
   const off = (d: string) => (!!lo && d < lo) || (!!hi && d > hi);
   const canPrev = $derived(!lo || ym > lo.slice(0, 7)), canNext = $derived(!hi || ym < hi.slice(0, 7));
 
@@ -53,10 +73,10 @@
     load(d[0], d[41]).then((r) => { if (r.first) first = r.first; for (const x of r.days) marks[x.d] = x.photo; loaded[m] = true; }).catch(() => asked.delete(m));
   });
 
-  function turn(n: number) { if (n < 0 ? !canPrev : !canNext) return; dir = n; ym = addMonth(ym, n); cur = clamp(sameDay(cur, n), lo, hi); }
+  function turn(n: number) { if (n < 0 ? !canPrev : !canNext) return; ym = addMonth(ym, n); cur = clamp(sameDay(cur, n), lo, hi); }
   function pick(d: string) {
     if (off(d)) return;
-    cur = d; if (d.slice(0, 7) !== ym) { dir = d > `${ym}-15` ? 1 : -1; ym = d.slice(0, 7); }
+    cur = d; if (d.slice(0, 7) !== ym) ym = d.slice(0, 7);
     if (pair) {
       over = '';
       if (step === 'from' || d < a) { a = d; if (b && (b < d || step === 'to')) b = ''; step = 'to'; onpick(a, b); return; }
@@ -68,8 +88,8 @@
   let grid: HTMLElement | undefined = $state();
   function move(d: string) {
     cur = clamp(d, lo, hi);
-    if (cur.slice(0, 7) !== ym) { dir = cur > `${ym}-15` ? 1 : -1; ym = cur.slice(0, 7); }
-    void tick().then(() => grid?.querySelector<HTMLElement>(`[data-d="${cur}"]`)?.focus());
+    if (cur.slice(0, 7) !== ym) ym = cur.slice(0, 7);
+    void tick().then(() => grid?.querySelector<HTMLElement>(`[data-d="${cur}"]`)?.focus({ preventScroll: true }));
   }
   function onGrid(e: KeyboardEvent) {
     const to: Record<string, () => string> = { ArrowLeft: () => addDay(cur, -1), ArrowRight: () => addDay(cur, 1), ArrowUp: () => addDay(cur, -7), ArrowDown: () => addDay(cur, 7), PageUp: () => sameDay(cur, -1), PageDown: () => sameDay(cur, 1) };
@@ -105,7 +125,7 @@
   function show() {
     const v = clamp(`${years[wy]}-${String(wm + 1).padStart(2, '0')}`, lo.slice(0, 7), hi.slice(0, 7));
     if (monthly) { onpick(v); onclose(); return; }
-    dir = v > ym ? 1 : -1; ym = v; cur = clamp(`${v}-${cur.slice(8)}` > addDay(`${addMonth(v, 1)}-01`, -1) ? `${v}-01` : `${v}-${cur.slice(8)}`, lo, hi); wheel = false;
+    ym = v; cur = clamp(`${v}-${cur.slice(8)}` > addDay(`${addMonth(v, 1)}-01`, -1) ? `${v}-01` : `${v}-${cur.slice(8)}`, lo, hi); wheel = false;
   }
   function clear() { raw = a = b = ''; onpick('', ''); onclose(); }
 
@@ -119,7 +139,7 @@
   }
   onMount(() => {
     if (near) { box!.showPopover?.(); place(); }
-    else { (box as HTMLDialogElement).showModal(); if (!wheel) grid?.querySelector<HTMLElement>(`[data-d="${cur}"]`)?.focus(); }
+    else { (box as HTMLDialogElement).showModal(); if (!wheel) grid?.querySelector<HTMLElement>(`[data-d="${cur}"]`)?.focus({ preventScroll: true }); }
     let eat = false;
     // календарь — верхний слой: Esc и нажатие мимо закрывают только его, а не окно под ним
     const key = (e: KeyboardEvent) => {
@@ -167,23 +187,22 @@
       <button type="button" class="cal-ar" disabled={!canNext} aria-label={t('Следующий месяц', 'Keyingi oy')} onclick={() => turn(1)}><Icon name="chev" inline /></button>
     </div>
     <div class="cal-week" aria-hidden="true">{#each week as w (w)}<span>{w}</span>{/each}</div>
-    {#key ym}
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-      <div class="cal-grid" class:back={dir < 0} class:rng={!!pair && !!a && !!end && end > a} onpointerleave={() => (over = '')} role="group" aria-label="{months[Number(ym.slice(5)) - 1]} {ym.slice(0, 4)}" bind:this={grid} onkeydown={onGrid} use:wheelOn ontouchstart={(e) => (ty = e.touches[0].clientY)} ontouchend={onSwipe}>
-        {#each days as d (d)}{@const p = marks[d]}
-          <button type="button" data-d={d} tabindex={d === cur ? 0 : -1} disabled={off(d)} class:out={d.slice(0, 7) !== ym} class:none={!!load && loaded[ym] && !(d in marks)} class:now={d === today} class:on={isOn(d)} class:in={!!pair && !!end && d >= a && d <= end} class:a={d === a} class:b={d === end} onpointerenter={(e) => { if (pair && e.pointerType === 'mouse') over = d; }} class:pic={!!p}
+      <div class="cal-view" onpointerleave={() => (over = '')} role="group" aria-label="{months[Number(ym.slice(5)) - 1]} {ym.slice(0, 4)}" bind:this={grid} onkeydown={onGrid} use:wheelOn ontouchstart={(e) => (ty = e.touches[0].clientY)} ontouchend={onSwipe}>
+      <div class="cal-grid" class:rng={!!pair && !!a && !!end && end > a} style:--at={top - w0}>
+        {#each strip as d (d)}{@const p = marks[d]}
+          <button type="button" data-d={d} tabindex={d === cur ? 0 : -1} disabled={off(d)} class:out={d.slice(0, 7) !== ym} class:none={!!load && loaded[ym] && d >= days[0] && d <= days[41] && !(d in marks)} class:now={d === today} class:on={isOn(d)} class:in={!!pair && !!end && d >= a && d <= end} class:a={d === a} class:b={d === end} onpointerenter={(e) => { if (pair && e.pointerType === 'mouse') over = d; }} class:pic={!!p}
             aria-pressed={isOn(d)} aria-current={d === today ? 'date' : undefined} aria-label="{Number(d.slice(8))} {months[Number(d.slice(5, 7)) - 1]} {d.slice(0, 4)}" onclick={() => pick(d)}>
             {#if p}<img src="/api/chat/file/{p}?s=s" alt="" loading="lazy" decoding="async" />{/if}<span>{Number(d.slice(8))}</span></button>
         {/each}
-      </div>
-    {/key}
+      </div></div>
     {#if timed}<label class="cal-time">{t('Время', 'Vaqt')}<input type="time" bind:value={time} oninput={() => { if (time && raw) { raw = `${picked}T${time}`; onpick(raw); } }} /></label>{/if}
     {#if pair}
       {#if field?.dataset.past != null}<div class="cal-pre">{#each ready as p (p.ru)}<button type="button" class:on={p.from === a && p.to === b} onclick={() => { a = p.from; b = p.to; onpick(a, b); onclose(); }}>{t(p.ru, p.uz)}</button>{/each}</div>{/if}
       <p class="cal-sum" aria-live="polite">{sum}</p>
     {/if}
     <div class="cal-foot">
-      {#if !pair}<button type="button" disabled={off(today)} onclick={() => { if (load) { dir = today > ym ? 1 : -1; move(today); } else pick(today); }}>{t('Сегодня', 'Bugun')}</button>{/if}<span></span>
+      {#if !pair}<button type="button" disabled={off(today)} onclick={() => { if (load) move(today); else pick(today); }}>{t('Сегодня', 'Bugun')}</button>{/if}<span></span>
       {#if field && (raw || a || b) && !field.required}<button type="button" onclick={clear}>{t('Очистить', 'Tozalash')}</button>{/if}
       <button type="button" onclick={onclose}>{timed || pair ? t('Готово', 'Tayyor') : t('Закрыть', 'Yopish')}</button>
     </div>
@@ -210,8 +229,10 @@
   .cal .cal-ar:disabled { opacity: .35; cursor: default; }
   .cal-week, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); justify-items: center; }
   .cal-week { padding: 8px 0 10px; color: var(--muted); font-size: 13.5px; }
-  .cal-grid { gap: var(--g) 0; animation: cal-next var(--dur-2) var(--ease-out); touch-action: none; } .cal-grid.back { animation-name: cal-prev; }
-  .cal .cal-grid button { position: relative; display: grid; place-items: center; width: var(--c); height: var(--c); padding: 0; border-radius: 50%; font-size: 15.5px; font-variant-numeric: tabular-nums; }
+  /* окно на шесть недель; поля — чтобы не срезались рамка фокуса и полоса периода */
+  .cal-view { height: calc(var(--c) * 6 + var(--g) * 5); margin: -4px -8px; padding: 4px 8px; overflow: hidden; overflow: clip; touch-action: none; }
+  .cal-grid { gap: var(--g) 0; transform: translateY(calc((var(--c) + var(--g)) * -1 * var(--at))); }
+  .cal .cal-grid button { position: relative; display: grid; place-items: center; width: var(--c); height: var(--c); padding: 0; border-radius: 50%; font-size: 15.5px; font-variant-numeric: tabular-nums; transition: color var(--dur-2); }
   .cal .cal-grid button:not(:disabled):hover { background: var(--card-2); }
   .cal .cal-grid :is(.out, .none) { color: var(--muted); }
   .cal .cal-grid button:disabled { color: var(--muted); opacity: .45; cursor: default; }
@@ -240,8 +261,7 @@
   .cal-col::-webkit-scrollbar { display: none; }
   .cal .cal-col button { display: block; width: 100%; height: var(--row); padding: 0; scroll-snap-align: center; color: var(--muted); font-size: 16px; transition: color var(--dur-1), scale var(--dur-1); }
   .cal .cal-col [aria-selected='true'] { color: var(--text); font-weight: 700; scale: 1.06; } .cal .cal-col .bad { opacity: .35; }
-  @keyframes cal-next { from { opacity: 0; transform: translateY(14px); } } @keyframes cal-prev { from { opacity: 0; transform: translateY(-14px); } }
   @keyframes cal-pop { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
   @media (max-width: 400px) { .cal:not(.near) { --c: 40px; } .cal-in { padding: 16px 12px 10px; } }
-  @media (prefers-reduced-motion: reduce) { .cal.near, .cal-grid { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .cal.near { animation: none; } }
 </style>
