@@ -34,8 +34,8 @@
 </script>
 
 <div class="row wrap u-7525ddd">
-  <label class="f">{ht('hFromD')}<input type="date" bind:value={from} /></label>
-  <label class="f">{ht('hToD')}<input type="date" bind:value={to} /></label>
+  <label class="f">{ht('hFromD')}<input type="date" data-range="from" data-past bind:value={from} /></label>
+  <label class="f">{ht('hToD')}<input type="date" data-range="to" data-past bind:value={to} /></label>
   <button class="btn grad" onclick={load}>{ht('hApply')}</button>
 </div>
 

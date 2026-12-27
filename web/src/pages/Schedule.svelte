@@ -417,7 +417,7 @@
     <div class="stack">
       <h3 class="u-ef0e8f9">{sc('autoTitle')}</h3>
       <p class="muted small">{sc('autoHint')}</p>
-      <div class="row u-f3d7ce7"><label class="f u-0935c1f">{sc('from')}<input type="date" bind:value={auto.from} onchange={() => (auto.preview = null)} /></label><label class="f u-0935c1f">{sc('to')}<input type="date" bind:value={auto.to} onchange={() => (auto.preview = null)} /></label></div>
+      <div class="row u-f3d7ce7"><label class="f u-0935c1f">{sc('from')}<input type="date" data-range="from" bind:value={auto.from} onchange={() => (auto.preview = null)} /></label><label class="f u-0935c1f">{sc('to')}<input type="date" data-range="to" bind:value={auto.to} onchange={() => (auto.preview = null)} /></label></div>
       {#if auto.preview}
         {#if auto.preview.planned}
           <div class="alert info"><b>{sc('willAssign', { n: auto.preview.planned, p: auto.preview.people })}</b>

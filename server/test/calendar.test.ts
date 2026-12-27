@@ -1,7 +1,7 @@
 // Расчёты календаря: сетка месяца, переходы, подпись дня. Без базы.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addDay, addMonth, cells, clamp, dayTitle, sameDay } from '../../web/src/lib/cal.ts';
+import { addDay, addMonth, cells, clamp, daysIn, daysWord, dayTitle, presets, sameDay } from '../../web/src/lib/cal.ts';
 
 test('сетка: шесть недель с понедельника', () => {
   const c = cells('2026-12');
@@ -17,4 +17,11 @@ test('переходы через год и короткие месяцы', () =
 test('подпись дня: год — только у прошлых лет', () => {
   assert.deepEqual([dayTitle('2026-12-24', '2026-12-27', false), dayTitle('2025-03-08', '2026-12-27', false)], ['24 декабря', '8 марта 2025']);
   assert.deepEqual([dayTitle('2026-12-24', '2026-12-27', true), dayTitle('2025-03-08', '2026-12-27', true)], ['24-dekabr', '2025-yil 8-mart']);
+});
+test('период: число дней и готовые периоды', () => {
+  assert.deepEqual([daysIn('2026-12-12', '2026-12-25'), daysIn('2026-12-27', '2026-12-27'), daysIn('2026-12-30', '2027-01-02')], [14, 1, 4]);
+  assert.deepEqual([1, 2, 5, 11, 12, 21, 22, 112].map(daysWord), ['день', 'дня', 'дней', 'дней', 'дней', 'день', 'дня', 'дней']);
+  const p = (d: string) => presets(d).map((x) => `${x.from}/${x.to}`);
+  assert.deepEqual(p('2026-12-27'), ['2026-12-27/2026-12-27', '2026-12-21/2026-12-27', '2026-12-14/2026-12-20', '2026-12-01/2026-12-27', '2026-11-01/2026-11-30']);
+  assert.deepEqual(p('2026-01-01').slice(1), ['2025-12-29/2026-01-01', '2025-12-22/2025-12-28', '2026-01-01/2026-01-01', '2025-12-01/2025-12-31']);
 });

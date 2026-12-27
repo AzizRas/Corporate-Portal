@@ -28,3 +28,18 @@ export function dayTitle(day: string, today: string, uz: boolean) {
   const [y, m, d] = day.split('-').map(Number), old = day.slice(0, 4) !== today.slice(0, 4);
   return uz ? `${old ? `${y}-yil ` : ''}${d}-${MONTHS.uz[m - 1].toLowerCase()}` : `${d} ${OF_RU[m - 1]}${old ? ` ${y}` : ''}`;
 }
+
+/** Сколько дней в периоде, считая оба края. */
+export const daysIn = (from: string, to: string) => Math.round((utc(to).getTime() - utc(from).getTime()) / 864e5) + 1;
+export const daysWord = (n: number) => (n % 10 === 1 && n % 100 !== 11 ? 'день' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'дня' : 'дней');
+/** Готовые периоды для отчётов; текущие неделя и месяц — по сегодняшний день. */
+export function presets(today: string): { ru: string; uz: string; from: string; to: string }[] {
+  const mon = addDay(today, -((utc(today).getUTCDay() + 6) % 7)), first = `${today.slice(0, 7)}-01`;
+  return [
+    { ru: 'Сегодня', uz: 'Bugun', from: today, to: today },
+    { ru: 'Эта неделя', uz: 'Bu hafta', from: mon, to: today },
+    { ru: 'Прошлая неделя', uz: 'O‘tgan hafta', from: addDay(mon, -7), to: addDay(mon, -1) },
+    { ru: 'Этот месяц', uz: 'Bu oy', from: first, to: today },
+    { ru: 'Прошлый месяц', uz: 'O‘tgan oy', from: `${addMonth(today.slice(0, 7), -1)}-01`, to: addDay(first, -1) },
+  ];
+}

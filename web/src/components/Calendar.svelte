@@ -8,12 +8,13 @@
   import { onMount, tick, untrack } from 'svelte';
   import { app } from '../lib/state.svelte';
   import { dtf } from '../lib/dtf';
-  import { addDay, addMonth, cells, clamp, MONTHS, sameDay, WEEK } from '../lib/cal';
+  import { addDay, addMonth, cells, clamp, daysIn, daysWord, dayTitle, MONTHS, presets, sameDay, WEEK } from '../lib/cal';
   import Icon from './Icon.svelte';
 
-  let { value = '', min = '', max = '', field, load, onpick, onclose }: {
+  let { value = '', min = '', max = '', field, pair, load, onpick, onclose }: {
     value?: string; min?: string; max?: string; /** поле, у которого открыт календарь */ field?: HTMLInputElement;
-    load?: (from: string, to: string) => Promise<Marks>; onpick: (v: string) => void; onclose: () => void;
+    /** период: два поля «с — по», выбираются в одном календаре; значения календарь пишет через onpick(с, по) */ pair?: { from: HTMLInputElement; to: HTMLInputElement };
+    load?: (from: string, to: string) => Promise<Marks>; onpick: (v: string, to?: string) => void; onclose: () => void;
   } = $props();
 
   const kind = untrack(() => field?.type ?? 'date'), timed = kind === 'datetime-local', monthly = kind === 'month';
@@ -23,12 +24,19 @@
   // 9999 — технический предел из date-year.ts, для календаря это «без предела»
   const lim = (v: string, tail: string) => (!v || v.startsWith('9999') ? '' : v.length === 7 ? v + tail : v.slice(0, 10));
   let first = $state('');
-  const lo = $derived(lim(field?.min ?? min, '-01') || first), hi = $derived(lim(field?.max ?? max, '-31'));
+  const lo = $derived(lim(pair?.from.min ?? field?.min ?? min, '-01') || first), hi = $derived(lim(pair?.to.max ?? field?.max ?? max, '-31'));
   const near = untrack(() => !!field && innerWidth > 600);   // панель у поля; на узком экране — окно
 
   let raw = $state(untrack(() => field?.value ?? value));
   const picked = $derived(raw.slice(0, 10));
   const start = untrack(() => clamp(raw ? (raw.length === 7 ? `${raw}-01` : raw.slice(0, 10)) : today, lo, hi));
+  // период: сначала начало, потом конец; открыли поле «по» при готовом начале — сразу конец
+  let a = $state(untrack(() => pair?.from.value ?? '')), b = $state(untrack(() => pair?.to.value ?? '')), over = $state('');
+  let step: 'from' | 'to' = $state(untrack(() => (pair && field === pair.to && pair.from.value ? 'to' : 'from')));
+  const end = $derived(step === 'to' && over && a && over >= a ? over : b);
+  const isOn = (d: string) => (pair ? d === a || (!!end && d === end) : d === picked);
+  const sum = $derived(a && end ? `${dayTitle(a, today, app.lang === 'uz')} – ${dayTitle(end, today, app.lang === 'uz')} · ${daysIn(a, end)} ${t(daysWord(daysIn(a, end)), 'kun')}` : step === 'to' && a ? t(`С ${dayTitle(a, today, false)} — выберите конец`, `${dayTitle(a, today, true)}dan — oxirini tanlang`) : t('Выберите начало периода', 'Davr boshini tanlang'));
+  const ready = $derived(presets(today).map((p) => ({ ...p, from: clamp(p.from, lo, hi), to: clamp(p.to, lo, hi) })));
   let cur = $state(start), ym = $state(start.slice(0, 7)), dir = $state(1), wheel = $state(monthly);
   let time = $state(untrack(() => raw.slice(11, 16)) || '09:00');
   const days = $derived(cells(ym));
@@ -49,6 +57,11 @@
   function pick(d: string) {
     if (off(d)) return;
     cur = d; if (d.slice(0, 7) !== ym) { dir = d > `${ym}-15` ? 1 : -1; ym = d.slice(0, 7); }
+    if (pair) {
+      over = '';
+      if (step === 'from' || d < a) { a = d; if (b && (b < d || step === 'to')) b = ''; step = 'to'; onpick(a, b); return; }
+      b = d; onpick(a, b); onclose(); return;
+    }
     if (timed) { raw = `${d}T${time}`; onpick(raw); return; }
     raw = d; onpick(d); onclose();
   }
@@ -94,7 +107,7 @@
     if (monthly) { onpick(v); onclose(); return; }
     dir = v > ym ? 1 : -1; ym = v; cur = clamp(`${v}-${cur.slice(8)}` > addDay(`${addMonth(v, 1)}-01`, -1) ? `${v}-01` : `${v}-${cur.slice(8)}`, lo, hi); wheel = false;
   }
-  function clear() { raw = ''; onpick(''); onclose(); }
+  function clear() { raw = a = b = ''; onpick('', ''); onclose(); }
 
   let box: HTMLElement | undefined = $state();
   function place() {
@@ -122,7 +135,7 @@
       }
       if (eat) { e.stopPropagation(); e.preventDefault(); }
     };
-    const typed = () => { raw = field!.value; const d = raw.length === 7 ? `${raw}-01` : raw.slice(0, 10); if (d && d >= '1900') { cur = clamp(d, lo, hi); ym = cur.slice(0, 7); } if (raw.length > 11) time = raw.slice(11, 16); };
+    const typed = () => { raw = field!.value; if (pair) { a = pair.from.value; b = pair.to.value; } const d = raw.length === 7 ? `${raw}-01` : raw.slice(0, 10); if (d && d >= '1900') { cur = clamp(d, lo, hi); ym = cur.slice(0, 7); } if (raw.length > 11) time = raw.slice(11, 16); };
     addEventListener('keydown', key, true); addEventListener('pointerdown', down, true); addEventListener('mousedown', down, true);
     addEventListener('scroll', place, true); addEventListener('resize', place); addEventListener('hashchange', onclose);
     if (near) field!.addEventListener('input', typed);
@@ -156,19 +169,23 @@
     <div class="cal-week" aria-hidden="true">{#each week as w (w)}<span>{w}</span>{/each}</div>
     {#key ym}
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-      <div class="cal-grid" class:back={dir < 0} role="group" aria-label="{months[Number(ym.slice(5)) - 1]} {ym.slice(0, 4)}" bind:this={grid} onkeydown={onGrid} use:wheelOn ontouchstart={(e) => (ty = e.touches[0].clientY)} ontouchend={onSwipe}>
+      <div class="cal-grid" class:back={dir < 0} class:rng={!!pair && !!a && !!end && end > a} onpointerleave={() => (over = '')} role="group" aria-label="{months[Number(ym.slice(5)) - 1]} {ym.slice(0, 4)}" bind:this={grid} onkeydown={onGrid} use:wheelOn ontouchstart={(e) => (ty = e.touches[0].clientY)} ontouchend={onSwipe}>
         {#each days as d (d)}{@const p = marks[d]}
-          <button type="button" data-d={d} tabindex={d === cur ? 0 : -1} disabled={off(d)} class:out={d.slice(0, 7) !== ym} class:none={!!load && loaded[ym] && !(d in marks)} class:now={d === today} class:on={d === picked} class:pic={!!p}
-            aria-pressed={d === picked} aria-current={d === today ? 'date' : undefined} aria-label="{Number(d.slice(8))} {months[Number(d.slice(5, 7)) - 1]} {d.slice(0, 4)}" onclick={() => pick(d)}>
+          <button type="button" data-d={d} tabindex={d === cur ? 0 : -1} disabled={off(d)} class:out={d.slice(0, 7) !== ym} class:none={!!load && loaded[ym] && !(d in marks)} class:now={d === today} class:on={isOn(d)} class:in={!!pair && !!end && d >= a && d <= end} class:a={d === a} class:b={d === end} onpointerenter={(e) => { if (pair && e.pointerType === 'mouse') over = d; }} class:pic={!!p}
+            aria-pressed={isOn(d)} aria-current={d === today ? 'date' : undefined} aria-label="{Number(d.slice(8))} {months[Number(d.slice(5, 7)) - 1]} {d.slice(0, 4)}" onclick={() => pick(d)}>
             {#if p}<img src="/api/chat/file/{p}?s=s" alt="" loading="lazy" decoding="async" />{/if}<span>{Number(d.slice(8))}</span></button>
         {/each}
       </div>
     {/key}
     {#if timed}<label class="cal-time">{t('Время', 'Vaqt')}<input type="time" bind:value={time} oninput={() => { if (time && raw) { raw = `${picked}T${time}`; onpick(raw); } }} /></label>{/if}
+    {#if pair}
+      {#if field?.dataset.past != null}<div class="cal-pre">{#each ready as p (p.ru)}<button type="button" class:on={p.from === a && p.to === b} onclick={() => { a = p.from; b = p.to; onpick(a, b); onclose(); }}>{t(p.ru, p.uz)}</button>{/each}</div>{/if}
+      <p class="cal-sum" aria-live="polite">{sum}</p>
+    {/if}
     <div class="cal-foot">
-      <button type="button" disabled={off(today)} onclick={() => { if (load) { dir = today > ym ? 1 : -1; move(today); } else pick(today); }}>{t('Сегодня', 'Bugun')}</button><span></span>
-      {#if field && raw && !field.required}<button type="button" onclick={clear}>{t('Очистить', 'Tozalash')}</button>{/if}
-      <button type="button" onclick={onclose}>{timed ? t('Готово', 'Tayyor') : t('Закрыть', 'Yopish')}</button>
+      {#if !pair}<button type="button" disabled={off(today)} onclick={() => { if (load) { dir = today > ym ? 1 : -1; move(today); } else pick(today); }}>{t('Сегодня', 'Bugun')}</button>{/if}<span></span>
+      {#if field && (raw || a || b) && !field.required}<button type="button" onclick={clear}>{t('Очистить', 'Tozalash')}</button>{/if}
+      <button type="button" onclick={onclose}>{timed || pair ? t('Готово', 'Tayyor') : t('Закрыть', 'Yopish')}</button>
     </div>
   {/if}
 {/snippet}
@@ -200,6 +217,14 @@
   .cal .cal-grid button:disabled { color: var(--muted); opacity: .45; cursor: default; }
   .cal .cal-grid .now { box-shadow: inset 0 0 0 2px var(--accent); font-weight: 700; }
   .cal .cal-grid .on, .cal .cal-grid .on:not(:disabled):hover { background: var(--accent); color: var(--grad-ink); font-weight: 700; }
+  /* полоса периода: непрозрачная и под кругами, поэтому стыки соседних дней не видны */
+  .cal-grid { isolation: isolate; }
+  .cal-grid.rng .in::before { content: ''; position: absolute; z-index: -1; inset: 2px -6px; background: color-mix(in srgb, var(--accent) 18%, var(--card)); }
+  .cal-grid.rng .a::before { left: 50%; } .cal-grid.rng .b::before { right: 50%; }
+  .cal-grid.rng .in:nth-child(7n + 1):not(.a)::before { left: 0; border-radius: 99px 0 0 99px; } .cal-grid.rng .in:nth-child(7n):not(.b)::before { right: 0; border-radius: 0 99px 99px 0; }
+  .cal-pre { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .cal .cal-pre button { padding: 6px 11px; border-radius: 99px; background: var(--card-2); font-size: 13px; font-weight: 600; } .cal .cal-pre button:hover, .cal .cal-pre .on { background: var(--accent); color: var(--grad-ink); }
+  .cal-sum { margin: 10px 0 0; color: var(--muted); font-size: 13.5px; font-weight: 600; text-align: left; }
   .cal .cal-grid .pic { color: #fff; font-weight: 700; }
   .cal-grid img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; filter: brightness(.6); }
   .cal-grid :is(.now, .on) img { inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); }
