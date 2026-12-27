@@ -1308,7 +1308,36 @@
     const days = [...(box?.querySelectorAll<HTMLElement>('.ch-day') ?? [])].map((el) => el.dataset.day ?? '');
     const to = days.find((x) => x >= d) ?? days[days.length - 1];
     if (!to) return;
-    hold = 'day'; holdDay = to; glideTo = 0; keep();
+    glideDay(to);
+  }
+  /* Плавно к плашке дня. Далеко — сразу подходим на экран от неё и доезжаем остаток: листать месяцы насквозь долго и рябит.
+     Цель пересчитывается на каждом кадре — догрузка фото и истории не сбивает; человек тронул ленту — отпускаем. */
+  let glideRun = 0;
+  function glideDay(day: string) {
+    const el = box, run = ++glideRun;
+    if (!el) return;
+    const pill = () => el.querySelector<HTMLElement>(`.ch-day[data-day="${day}"]`);
+    const goal = () => { const p = pill(); return p ? Math.max(0, Math.min(p.offsetTop - 8, el.scrollHeight - el.clientHeight)) : null; };
+    const land = () => { hold = 'day'; holdDay = day; glideTo = 0; keep(); };
+    const g = goal();
+    if (g == null) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { land(); return; }
+    const max = el.clientHeight, off = Math.max(-max, Math.min(max, el.scrollTop - g)), ms = 320 + 280 * Math.abs(off) / max;
+    const ends = ['wheel', 'touchstart', 'pointerdown', 'keydown'], stop = () => { if (run === glideRun) { glideRun++; glideTo = 0; } };
+    const done = () => ends.forEach((n) => removeEventListener(n, stop, true));
+    ends.forEach((n) => addEventListener(n, stop, { capture: true, passive: true }));
+    hold = null; glideTo = Date.now() + ms + 200;   // пока едем, ленту никто не держит
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const to = goal();
+      if (run !== glideRun || to == null || el !== box) { done(); return; }
+      const k = Math.min(1, Math.max(0, (now - t0) / ms));
+      el.scrollTop = to + off * (1 - k) ** 3;
+      if (k < 1) { requestAnimationFrame(step); return; }
+      done(); land();
+      pill()?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.14)' }, { transform: 'scale(1)' }], { duration: 360, easing: 'ease-out' });
+    };
+    step(t0);
   }
   /** Догружает историю до сообщения (сервер отдаёт не больше 1500 за раз). */
   async function reach(id: number) {
