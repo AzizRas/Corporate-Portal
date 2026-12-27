@@ -1,0 +1,53 @@
+// Карточки и уведомления браузера (web/src/lib/alerts.svelte.ts) на настоящем потоке live.svelte.ts: без БД, модули собираются esbuild + svelte.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const load = createRequire(import.meta.url), LIB = fileURLToPath(new URL('../../web/src/lib/', import.meta.url));
+
+async function bundle(): Promise<string> {
+  const esbuild = load('esbuild'), { compileModule } = load('svelte/compiler');
+  const stubs: Record<string, string> = {
+    './state.svelte': 'export const app = { lang: "ru", user: { id: 1 } }; export const go = (p) => { globalThis.went.push(p); };',
+    './push': 'export const pushState = async () => "off"; export const enablePush = pushState; export const disablePush = async () => {};',
+  };
+  const r = await esbuild.build({
+    stdin: { contents: 'export * from "./alerts.svelte"; export { startLive } from "./live.svelte";', resolveDir: LIB }, bundle: true, write: false, format: 'iife', globalName: 'M', platform: 'browser', logLevel: 'silent',
+    plugins: [{ name: 'svelte-ts', setup(b: any) {
+      b.onResolve({ filter: /^\.\/(state\.svelte|push)$/ }, (a: any) => ({ path: a.path, namespace: 'stub' }));
+      b.onLoad({ filter: /.*/, namespace: 'stub' }, (a: any) => ({ contents: stubs[a.path] }));
+      b.onResolve({ filter: /^\.\/.*\.svelte$/ }, (a: any) => (existsSync(`${LIB}${a.path}.ts`) ? { path: `${LIB}${a.path.slice(2)}.ts` } : undefined));
+      b.onLoad({ filter: /\.svelte\.ts$/ }, async (a: any) => {
+        const js = (await esbuild.transform(readFileSync(a.path, 'utf8'), { loader: 'ts', target: 'esnext' })).code;
+        return { contents: compileModule(js, { generate: 'client', filename: a.path }).js.code, loader: 'js' };
+      });
+    } }],
+  });
+  return r.outputFiles[0].text;
+}
+
+test('Восстановление связи не показывает пустое уведомление; настоящее сообщение показывается и ведёт в чат', async (t) => {
+  const g = globalThis as any, shown: any[] = [];
+  let stream: any;
+  g.went = [];
+  g.window = g; g.addEventListener = () => {}; g.focus = () => {}; g.location = { hash: '#/chat' };
+  g.document = { hidden: true, hasFocus: () => false };
+  g.EventSource = class { static CLOSED = 2; readyState = 1; onmessage: any; constructor() { stream = this; } close() {} };
+  g.Notification = class { static permission = 'granted'; onclick: any; constructor(public title: string, public o: any) { shown.push(this); } close() {} };
+  g.BroadcastChannel = undefined;
+  const M = new Function(`${await bundle()}; return M;`)();
+  t.after(() => M.closeAll());
+  const send = (ev: object) => stream.onmessage({ data: JSON.stringify(ev) }), wait = () => new Promise((r) => setTimeout(r, 400));
+  M.startLive(); M.startAlerts();
+  send({ type: 'hello' }); send({ type: 'hello' });   // второй hello — переподключение, например после выкладки
+  await wait();
+  assert.equal(shown.length, 0, `пустое уведомление: ${JSON.stringify(shown)}`);
+  assert.equal(M.toasts.list.length, 0);
+  send({ scope: 'alert', channel: 'region:5', id: 7, name_ru: 'Jizzax', name_uz: 'Jizzax', author: { id: 2, name: 'Ali', avatar_v: 0 }, body: 'Заявка 28083', link: '#/chat/region%3A5', kind: 'chat' });
+  await wait();
+  assert.deepEqual(shown.map((n) => [n.title, n.o.body]), [['Jizzax · Ali', 'Заявка 28083']]);
+  shown[0].onclick();
+  assert.deepEqual(g.went, ['#/chat/region%3A5']);
+});

@@ -120,6 +120,7 @@ export function startAlerts() {
   started = true;
   void pushState().then((s) => (push = s)).catch(() => {});
   onLive('alert', (a) => {
+    if (a.type === 'resync') return;   // связь восстановилась: это не сообщение, иначе выйдет пустое уведомление без ссылки
     const room = uz() ? a.name_uz || a.name_ru : a.name_ru, who = a.author ? personName(a.author.name) : '';
     deliver(`m${a.id}`, { key: `c${a.channel}`, channel: a.channel, title: [room, who].filter(Boolean).join(' · '), body: a.body, link: a.link,
       author: a.author ?? { id: 0, name: room, avatar_v: 0 }, photo: !a.author && a.photo_v ? `/api/chat/${encodeURIComponent(a.channel!)}/photo?v=${a.photo_v}` : null, mention: a.kind !== 'chat' });
