@@ -31,6 +31,9 @@
   const enc = $derived(encodeURIComponent(chan.id));
   let photo: { src: string; name: string } | null = $state(null);   // фото человека или группы во весь экран
   const isRegion = $derived(chan.kind === 'region');
+  /** Состав задают структура компании или роли в заявках: список только для просмотра. */
+  const isVirtual = $derived(['region', 'company', 'dept', 'ext'].includes(chan.kind));
+  let shownN = $state(60);
   const isRoom = $derived(chan.kind === 'group' || chan.kind === 'channel');
   const isChannel = $derived(chan.kind === 'channel');
   // собеседник удалён навсегда: карточки сотрудника нет, остаются только медиа переписки
@@ -54,7 +57,7 @@
   async function load() {
     err = '';
     try {
-      data = await api.get(`/api/chat/${enc}/members`);
+      data = await api.get(`/api/chat/${enc}/members?list=1`);
       // у общих каналов и «Избранного» счётчики медиа берём отдельно
       if (!data.media) data = { ...data, media: (await api.get(`/api/chat/${enc}/media-counts`)).media };
       if (who) user = await api.get(`/api/chat/user/${who}`);
@@ -149,11 +152,11 @@
 {#if photo}<PhotoView {...photo} close={wt('ch_close')} onclose={() => (photo = null)} />{/if}
 {#snippet memberList()}
   <div class="ci-sec">
-    {#each members as m (m.id)}
+    {#each isVirtual ? members.slice(0, shownN) : members as m (m.id)}
       <div class="ci-mem">
         <button type="button" class="ci-row link" onclick={() => openUser(m.id)}>
           <Avatar u={{ ...m, bday: false }} size={40} />
-          <span><b>{m.name}{m.id === app.user?.id ? ` (${wt('ch_you')})` : ''}</b><small class:online={m.online}>{m.ariza ? `${roleShort(m.ariza)} · ` : ''}{presence(m)}</small></span>
+          <span><b>{m.name}{m.id === app.user?.id ? ` (${wt('ch_you')})` : ''}</b><small class:online={m.online}>{m.ariza ? `${roleShort(m.ariza)} · ` : isVirtual && m.position ? `${m.position} · ` : ''}{presence(m)}</small></span>
           {#if m.role !== 'member'}<em class="ci-role">{wt(`ch_role_${m.role}`)}</em>{/if}
         </button>
         {#if admin && m.id !== app.user?.id && m.role !== 'owner' && !(m.role === 'admin' && mine !== 'owner')}
@@ -228,7 +231,7 @@
         {#if isRoom && chan.photo_v}<button type="button" class="ci-zoom" aria-label={wt('ch_open_photo')} onclick={() => (photo = { src: `/api/chat/${enc}/photo?v=${chan.photo_v}`, name: label(chan) })}><ChatAva {chan} size={96} /></button>
         {:else}<ChatAva {chan} size={96} />{/if}
         <h2>{label(chan)}</h2>
-        <p class="ci-sub">{#if isChannel}{wt('ch_subscribers_n', { n: data.count })}{:else if chan.kind === 'group' || isRegion}{wt('ch_members_n', { n: data.count })} · {wt('ch_online_n', { n: data.online })}{:else if chan.kind === 'saved'}{sources.length ? wt('ch_saved_chats_n', { n: sources.length }) : wt('ch_saved_sub')}{:else if gone}{:else}{wt('ch_members_n', { n: data.count })}{/if}</p>
+        <p class="ci-sub">{#if isChannel}{wt('ch_subscribers_n', { n: data.count })}{:else if chan.kind === 'group' || isVirtual}{wt('ch_members_n', { n: data.count })} · {wt('ch_online_n', { n: data.online })}{:else if chan.kind === 'saved'}{sources.length ? wt('ch_saved_chats_n', { n: sources.length }) : wt('ch_saved_sub')}{:else if gone}{:else}{wt('ch_members_n', { n: data.count })}{/if}</p>
       </div>
       {#if chan.kind !== 'saved' && !gone}
         <div class="ci-acts">
@@ -259,12 +262,13 @@
           {/each}
         </div>
       {/if}
-      {#if isRoom || isRegion}
+      {#if isRoom || isVirtual}
         <div class="ci-memhead">
           <b>{isChannel && !admin ? wt('ch_admins') : isChannel ? wt('ch_subscribers_n', { n: data.count }) : wt('ch_members_n', { n: data.count })}</b>
           <input type="search" placeholder={wt('ch_search_ppl')} bind:value={find} />
         </div>
         {@render memberList()}
+        {#if isVirtual && members.length > shownN}<button type="button" class="ci-link" onclick={() => (shownN += 100)}>{wt('ch_more_n', { n: members.length - shownN })}</button>{:else if !members.length}<p class="ci-note">{wt('ch_none_found')}</p>{/if}
       {/if}
 
     {:else if view === 'edit'}

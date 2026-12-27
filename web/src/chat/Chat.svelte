@@ -42,7 +42,7 @@
   import BulkAnswer from '../ariza/BulkAnswer.svelte';
   import ArizaMsg from '../ariza/ArizaMsg.svelte';
   import { chatEtas, filterEtas, findEtas, placeEtas, promisedEtas, waitingEtas, type EtaFilter, type EtaLists, type Placed } from '../ariza/eta-line';
-  import { catName, isBroken as etaBroken, isManager as arizaManager, loadState as loadArizaState, st as arizaSt, stale as arizaStale, t as at } from '../ariza/core.svelte';
+  import { canAsk as arizaCanAsk, catName, errText as arizaErr, reminded as etaReminded, toast as arizaToast, viewOnly as arizaViewOnly, isBroken as etaBroken, isManager as arizaManager, loadState as loadArizaState, st as arizaSt, stale as arizaStale, t as at } from '../ariza/core.svelte';
   import { fitMenu } from '../lib/fit';
   import { afterMenus, menuLock } from '../lib/menu-lock';
   import { bump, reacts } from '../lib/motion';
@@ -85,6 +85,20 @@
   /** Менеджер региона может дать срок: заявка ждёт ответа или обещание нарушено. */
   const canAnswer = (r: any) => !!r && arizaManager() && r.canComment && r.open && (r.status === 'pending' || etaBroken(r));
   let bulk: any[] | null = $state(null);
+  /** Напомнить менеджеру можно о заявке, которая ещё ждёт срока и о которой не напоминали последние 3 часа. */
+  const canWait = (r: any) => !!r && arizaCanAsk() && r.open && r.status === 'pending';
+  const toRemind = $derived(sel.filter(isEtaKey).map(etaOf).filter(canWait)), fresh = $derived(toRemind.filter((r) => !etaReminded(r.remindedAt)));
+  let reminding = $state(false);
+  async function remindMany() {
+    if (reminding || !fresh.length || arizaViewOnly()) return;
+    reminding = true;
+    const rows = fresh, no = (id: number) => rows.find((r) => r.id === id)?.request;
+    try {
+      const r = await api.post('/api/ariza/eta/reminders', { ids: rows.map((x) => x.id) });
+      arizaToast([r.done.length ? at(`Напоминание отправлено, заявок: ${r.done.length}`, `Eslatma yuborildi, arizalar: ${r.done.length}`) : '', ...r.failed.map((f: any) => `${no(f.id)}: ${f.message}`)].filter(Boolean).join('. '));
+      sel = []; selMode = false; etaChanged();
+    } catch (e) { err = arizaErr(e); } finally { reminding = false; }
+  }
   const toAnswer = $derived(sel.filter(isEtaKey).map(etaOf).filter(canAnswer));
   let etaMenu: { r: any; x: number; y: number } | null = $state(null);
   let editingMsg: any = $state(null);
@@ -533,13 +547,13 @@
   }
 
   // число участников берём у сервера: подписчики канала получают только список админов, у общих каналов списка нет вовсе
-  let memberCount = $state(0);
+  let memberCount = $state(0), memberOnline = $state(0);
   async function loadMembers() {
-    if (!cur || cur.kind === 'saved' || !channel) { members = []; memberCount = 0; return; }
+    if (!cur || cur.kind === 'saved' || !channel) { members = []; memberCount = memberOnline = 0; return; }
     const ch = channel;
     const r = await api.get(`/api/chat/${encodeURIComponent(ch)}/members`).catch(() => ({ members: [], count: 0 }));
     if (ch !== channel) return;
-    members = r.members ?? []; memberCount = Number(r.count ?? members.length);
+    members = r.members ?? []; memberCount = Number(r.count ?? members.length); memberOnline = Number(r.online ?? 0);
   }
   async function loadPins() {
     if (!channel) { pins = []; return; }
@@ -1431,6 +1445,7 @@
         <b class="ch-selcount">{wt('ch_selected_n', { n: sel.length })}</b>
         <span class="sp"></span>
         {#if toAnswer.length}<button class="btn sm grad" type="button" onclick={() => (bulk = toAnswer)}>{at(`Дать срок: ${toAnswer.length}`, `Muddat berish: ${toAnswer.length}`)}</button>{/if}
+        {#if toRemind.length}<button class="btn sm grad" type="button" disabled={reminding || !fresh.length} title={fresh.length ? undefined : at('Напоминали меньше 3 часов назад', '3 soatdan kam vaqt oldin eslatilgan')} onclick={remindMany}><Icon name="bell" inline /> {at(`Напомнить: ${fresh.length}`, `Eslatish: ${fresh.length}`)}</button>{/if}
         <button class="btn sm" type="button" onclick={copySelected}>{wt('ch_copy')}</button>
         <button class="btn sm" type="button" onclick={() => (fwdIds = [...sel].sort((a, b) => a - b))}>{wt('ch_forward')}</button>
         {#if !sel.some(isEtaKey)}<button class="btn sm ch-danger" type="button" onclick={() => askDelete(sel)}>{wt('ch_delete')}</button>{/if}
@@ -1448,7 +1463,7 @@
           {:else if cur?.kind === 'saved'}<span class="ch-subtitle">{wt('ch_saved_sub')}</span>
           {:else if cur?.kind === 'group' || cur?.kind === 'region'}<span class="ch-subtitle">{wt('ch_members_n', { n: memberCount })} · {wt('ch_online_n', { n: onlineMembers })}</span>
           {:else if cur?.kind === 'dm' && dmPeer}<span class="ch-subtitle" class:ch-online={dmPeer.online}>{presenceLabel(dmPeer)}</span>
-          {:else if cur && cur.kind !== 'dm'}<span class="ch-subtitle">{wt('ch_members_n', { n: memberCount })}</span>{/if}
+          {:else if cur && cur.kind !== 'dm'}<span class="ch-subtitle">{wt('ch_members_n', { n: memberCount })}{#if memberOnline}{' · '}{wt('ch_online_n', { n: memberOnline })}{/if}</span>{/if}
         </span>
       </button>
       {#if cur?.muted}<span class="ch-muted-ic" title={wt('ch_muted_forever')}><Icon name="mute" /></span>{/if}
@@ -1487,7 +1502,8 @@
     {#if waitingAll.length || promised.length}
       <div class="ch-etabar">
         {#if waiting.length}<button type="button" onclick={nextEta}><Icon name="hourglass" inline /><b>{at(`Ждут ответа: ${waiting.length}`, `Javob kutmoqda: ${waiting.length}`)}</b>{#if waiting.some((r) => r.id === etaCur)}<span>{waiting.findIndex((r) => r.id === etaCur) + 1} / {waiting.length} · {at('дальше', 'keyingisi')}</span>{:else}<span>{at('Сначала', 'Avval')}: {waiting[0].request}, {catName(waiting[0].category).toLowerCase()}</span>{/if}</button>{/if}
-        {#if !selecting && waiting.filter(canAnswer).length > 1}<button type="button" class="many" onclick={() => (selMode = true)}><Icon name="check" inline />{at('Ответить на несколько', 'Bir nechtasiga javob')}</button>{/if}
+        {#if !selecting && waiting.filter(canAnswer).length > 1}<button type="button" class="many" onclick={() => (selMode = true)}><Icon name="check" inline />{at('Ответить на несколько', 'Bir nechtasiga javob')}</button>
+        {:else if !selecting && waiting.filter((r) => canWait(r) && !etaReminded(r.remindedAt)).length > 1}<button type="button" class="many" onclick={() => (selMode = true)}><Icon name="bell" inline />{at('Напомнить о нескольких', 'Bir nechtasini eslatish')}</button>{/if}
         {#if promised.length}<button type="button" class="ok" aria-expanded={etaList} onclick={() => (etaList = !etaList)}><Icon name="check" inline /><b>{at(`Обещано: ${promised.length}`, `Va’da berilgan: ${promised.length}`)}</b></button>{/if}
       </div>
       {#if waitingAll.length > 3 && etaChips.length}<div class="ch-etachips" role="group" aria-label={at('Какие запросы показать', 'Qaysi so‘rovlar ko‘rinsin')}>

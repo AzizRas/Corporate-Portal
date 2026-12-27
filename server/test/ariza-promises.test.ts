@@ -164,3 +164,18 @@ test('один срок нескольким: чужая и уже отвече�
   await pool.query(`UPDATE arizalar.eta_requests SET promised_date=$2 WHERE id=$1`, [a, plus(-1)]);
   assert.deepEqual((await many('rm1', [a], plus(1))).body.done, []); assert.deepEqual((await many('rm1', [a], plus(1), 'ждём склад')).body.done, [a]);
 });
+
+test('напомнить о нескольких: менеджеру одно сообщение, недавние и отвеченные пропускаются, чужой запрос оператору не виден', async () => {
+  const many = (who: string, ids: unknown) => call(who, 'POST', '/api/ariza/eta/reminders', { ids });
+  const a = (await ask('oper', 101)).body.id, b = (await ask('oper', 102)).body.id, c = (await ask('oper2', 201)).body.id;
+  await pool.query('DELETE FROM notifications');
+  assert.equal((await many('rm1', [a])).status, 403, 'менеджер сам себе не напоминает');
+  for (const bad of [[], 'x', [0], [1.5]]) assert.equal((await many('sup', bad)).status, 400);
+  const one = (await many('oper', [a, c])).body; assert.deepEqual([one.done, one.failed.map((f: any) => f.id)], [[a], [c]]);
+  assert.match((await bell('rm1'))[0].title, /заявка 101$/);
+  await pool.query(`DELETE FROM notifications; UPDATE arizalar.eta_requests SET reminded_at=NULL`);
+  const r = (await many('sup', [a, b, c])).body; assert.deepEqual([r.done, r.failed], [[a, b, c], []]);
+  const got = await bell('rm1'); assert.equal(got.length, 1); assert.match(got[0].title, /заявок: 2$/); assert.match(got[0].body, /101, 102/);
+  assert.equal((await bell('rm2')).length, 1);
+  assert.deepEqual((await many('sup', [a, b])).body.done, [], 'не чаще раза в 3 часа'); assert.equal((await bell('rm1')).length, 1);
+});

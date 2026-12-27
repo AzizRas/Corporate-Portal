@@ -15,7 +15,7 @@ import { tx } from '../arizalar/db.js';
 import { AKT_STATUS, PART_STATUS, addPhoto, aktNews, aktSeen, brandsOf, listParts, ownRegions, partNames, partsSummary, removePhoto, report, saveParts, setAktStatus, setPartStatus } from '../arizalar/parts.js';
 import { answerEta, commentEta, etaLists, REMIND_HOURS, etaSpeed, getEta, isBroken, isOverdue, latest, pendingCount, remindEta, requestEta, requestHistory, seeEta, skipEta } from '../arizalar/eta.js';
 import { MAX_BYTES, MAX_PHOTOS, photos } from '../arizalar/photos.js';
-import { againNotice, aktNotice, answeredManyNotice, answeredNotice, askedNotice, changed, chiefs, commentNotice, dataMode, fixedNotice, readOnly, remindNotice, tell } from '../arizalar/notices.js';
+import { againNotice, aktNotice, answeredManyNotice, answeredNotice, askedNotice, changed, chiefs, commentNotice, dataMode, fixedNotice, readOnly, remindManyNotice, remindNotice, tell } from '../arizalar/notices.js';
 import { phoneSearch } from '../arizalar/phone.js';
 import { checkLeader, importLeader, leaderData, leaderToken, renewLeaderLink } from '../arizalar/leader.js';
 import { saveLogo } from '../arizalar/brands.js';
@@ -492,6 +492,19 @@ export async function arizalarRoutes(app: FastifyInstance) {
     const u = who(req), done = await commentEta(pool, u, intId(req), str((req.body as any)?.text, 200));
     await commentNotice({ ...done, id: intId(req), byManager: u.role === 'manager' });
     return { ok: true };
+  }));
+  /** Напомнить о нескольких: пропущенные (уже ответили, напоминали недавно) возвращаются с причиной. */
+  app.post('/api/ariza/eta/reminders', write(...ASK), h(async (req, reply) => {
+    const ids = Array.isArray((req.body as any)?.ids) ? [...new Set<number>((req.body as any).ids)] : [];
+    if (!ids.length || ids.length > 200 || !ids.every((x) => Number.isInteger(x) && x > 0 && x <= 2147483647)) return reply.code(400).send({ error: 'invalid' });
+    const done: any[] = [], failed: { id: number; message: string }[] = [];
+    try {
+      for (const id of ids) {
+        try { done.push({ ...await remindEta(pool, who(req), id), id }); }
+        catch (e) { if (!(e instanceof UserError)) throw e; failed.push({ id, message: req.user!.lang === 'uz' ? e.message : (e as any).ru }); }
+      }
+    } finally { if (done.length) await remindManyNotice(done); }
+    return { done: done.map((x) => x.id), failed };
   }));
   app.post('/api/ariza/eta/:id/remind', write(...ASK), h(async (req) => {
     await remindNotice({ ...await remindEta(pool, who(req), intId(req)), id: intId(req) });

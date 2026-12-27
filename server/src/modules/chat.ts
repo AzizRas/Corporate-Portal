@@ -13,7 +13,7 @@ import { audit, hasRole, loadUserById, requireAuth, type AuthUser } from '../aut
 import { bdaySql, notify } from '../notify.js';
 import { channelsFor, chatAccess, DELETED_SQL, dmChannel, DEFAULT_PERMS, isRoom, type Channel, type ChatPerms, repliesWhere, repliesUnread } from '../chat-core.js';
 import { every } from '../jobs.js';
-import { externalRootOf, orgHooks, orgNodes, subtreeIds } from '../org-core.js';
+import { externalRootOf, orgHooks, orgNodes, subtreeIds, SYSTEM_USER_SQL } from '../org-core.js';
 
 const ALLOWED_EXT = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'zip', 'mp3', 'ogg', 'wav', 'mp4', 'webm', 'm4a']);
 // голосовые пишет браузер: Chrome — webm/opus, Firefox — ogg/opus, Safari — mp4/aac
@@ -1319,24 +1319,19 @@ export async function chatRoutes(app: FastifyInstance) {
       return { virtual: false, about, role: c.role, can_manage: admin, requests, count: r.rows.length, online: r.rows.filter((m) => m.online).length, members: shown, media, settings };
     }
     if (c.kind === 'saved') return { virtual: false, count: 1, members: [], media: null };
-    // чат заявок: состав виден всем, кто в чате; сверху тот, кто отвечает за регион
-    if (c.kind === 'region') {
-      const roles = new Map((await arizaChatMembers(ch)).map((m) => [m.id, m.role]));
-      const rows = (await q(`SELECT u.id,u.name,u.position,u.avatar_v,'member' AS role,
-                                    (u.show_presence AND u.activity_at > now() - interval '2 minutes') AS online,
-                                    NOT u.show_presence AS recently,
-                                    CASE WHEN u.show_presence THEN date_trunc('minute',COALESCE(u.last_active_at,u.activity_at)) END AS last_active_at
-                               FROM users u WHERE u.id = ANY($1::int[]) ORDER BY u.name`, [[...roles.keys()]])).rows.map((m) => ({ ...m, ariza: roles.get(m.id)! }));
-      const order = ['manager', 'senior', 'supervisor', 'admin'];
-      rows.sort((a, b) => order.indexOf(a.ariza) - order.indexOf(b.ariza));
-      return { virtual: true, count: rows.length, online: rows.filter((m) => m.online).length, members: rows };
-    }
-    // общий канал, отдел, внешнее подразделение: состав задаёт дерево компании
-    let count: number;
-    if (c.kind === 'company') count = (await q(`SELECT count(*)::int n FROM users WHERE active AND node_id NOT IN (SELECT id FROM org_nodes WHERE kind='external')`)).rows[0].n;
-    else if (c.kind === 'dept') count = (await q(`SELECT count(*)::int n FROM users u JOIN departments d ON d.id=u.dept_id WHERE u.active AND 'dept:'||d.code=$1`, [ch])).rows[0].n;
-    else { const all = await orgNodes(); count = (await q(`SELECT count(*)::int n FROM users WHERE active AND node_id = ANY($1::int[])`, [subtreeIds(all, Number(ch.split(':')[1]))])).rows[0].n; }
-    return { virtual: true, count, members: [] };
+    // состав чатов компании и заявок не хранится: его задают структура и роли. Полный список — только окну сведений (list=1), шапке хватает чисел.
+    const roles = c.kind === 'region' ? new Map((await arizaChatMembers(ch)).map((m) => [m.id, m.role])) : null;
+    const rows = (await q(`SELECT u.id,u.name,u.position,u.avatar_v,'member' AS role,
+                                  (u.show_presence AND u.activity_at > now() - interval '2 minutes') AS online,
+                                  NOT u.show_presence AS recently,
+                                  CASE WHEN u.show_presence THEN date_trunc('minute',COALESCE(u.last_active_at,u.activity_at)) END AS last_active_at
+                             FROM users u WHERE u.id = ANY($1::int[]) AND NOT ${SYSTEM_USER_SQL} ORDER BY u.name`, [roles ? [...roles.keys()] : await audience(c)])).rows;
+    const online = rows.filter((m) => m.online).length;
+    if (!roles) return { virtual: true, count: rows.length, online, members: (req.query as any).list === '1' ? rows : [] };
+    // чат заявок: сверху тот, кто отвечает за регион
+    const order = ['manager', 'senior', 'supervisor', 'admin'], members = rows.map((m) => ({ ...m, ariza: roles.get(m.id)! }));
+    members.sort((a, b) => order.indexOf(a.ariza) - order.indexOf(b.ariza));
+    return { virtual: true, count: rows.length, online, members };
   });
 
   app.post('/api/chat/:ch/members', auth, async (req, reply) => {
