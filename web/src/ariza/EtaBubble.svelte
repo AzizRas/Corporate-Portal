@@ -90,6 +90,8 @@
   .eb { align-self: flex-start; width: min(520px, 100%); margin-top: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--border); border-radius: 6px 16px 16px 16px; background: var(--card-2); font-size: 14px; }
   .eb.tap { cursor: pointer; } .eb.tap:hover { border-color: var(--accent); }
   .eb.min { gap: 6px; padding: 9px 12px; }
+  .eb.min header { flex-wrap: nowrap; } .eb.min .no { flex: none; } .eb.min .cat { min-width: 0; overflow: hidden; white-space: nowrap; } .eb.min .cat i, .tgl { flex: none; }
+  @media (max-width: 480px) { .eb.min .cat small { display: none; } }
   .mini { font-size: 13.5px; } .mini .n { display: flex; align-items: center; gap: 4px; font-weight: 700; color: var(--warning); }
   .state { margin-left: auto; display: flex; align-items: center; gap: 5px; font-weight: 700; font-size: 13px; color: var(--warning); } .state.bad { color: var(--danger); } .state.ok { color: var(--success); }
   .tgl { display: grid; place-items: center; width: 32px; height: 28px; margin: -4px -6px -4px 0; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; } .tgl:hover { color: var(--accent); }

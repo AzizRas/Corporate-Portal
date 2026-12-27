@@ -73,6 +73,19 @@ export async function commentNotice(e: EtaNote & { author: string; text: string;
   const manager = await changed('eta', e.regionId, e.to);
   await tell(e.byManager ? e.to : manager ? [manager] : [], etaUrl(e.id), (t) => ({ title: t(`Заявка ${e.request}: новый комментарий`, `Ariza ${e.request}: yangi izoh`), body: `${e.filial} · ${e.author}: ${e.text}` }));
 }
+/** Напоминание сразу о нескольких заявках: менеджеру одно сообщение на все. */
+export async function remindManyNotice(list: EtaNote[]) {
+  const people = new Map<number, EtaNote[]>();
+  for (const region of new Set(list.map((e) => e.regionId))) {
+    const manager = await changed('eta', region);
+    if (manager) people.set(manager, [...(people.get(manager) ?? []), ...list.filter((e) => e.regionId === region)]);
+  }
+  for (const [manager, mine] of people) {
+    const nums = mine.slice(0, 8).map((e) => e.request).join(', ') + (mine.length > 8 ? '…' : '');
+    await tell([manager], mine.length === 1 ? etaUrl(mine[0].id) : ETA_URL, (t) => ({ title: mine.length === 1 ? t(`Напоминание: заявка ${mine[0].request}`, `Eslatma: ariza ${mine[0].request}`) : t(`Напоминание: ждут срока, заявок: ${mine.length}`, `Eslatma: muddat kutilmoqda, arizalar: ${mine.length}`),
+      body: `${mine.length === 1 ? mine[0].filial : nums} · ${t('ждут ответа о сроке', 'muddat javobi kutilmoqda')}` }), true);
+  }
+}
 export async function remindNotice(e: EtaNote) {
   const manager = await changed('eta', e.regionId);
   if (manager) await tell([manager], etaUrl(e.id), (t) => ({ title: t(`Напоминание: заявка ${e.request}`, `Eslatma: ariza ${e.request}`), body: `${e.filial} · ${t('ждут ответа о сроке', 'muddat javobi kutilmoqda')}` }), true);

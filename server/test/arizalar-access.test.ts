@@ -129,6 +129,13 @@ test('чаты заявок: состав из карточек, упомина�
   assert.deepEqual(list.map((m: any) => [m.id, m.ariza]), [[id.rm1, 'manager'], [id.oper, 'supervisor']], 'первым — менеджер региона');
   assert.ok(list.every((m: any) => !('phone' in m)));
   assert.equal((await call(other, 'GET', '/api/chat/reg:1/members')).status, 403, 'состав видят только участники');
+  // общие чаты и отделы: числа — всегда, список — по запросу окна сведений, без телефонов
+  const gen = (await call(rm1, 'GET', '/api/chat/general/members')).body, full = (await call(rm1, 'GET', '/api/chat/general/members?list=1')).body;
+  assert.deepEqual(gen.members, []); assert.ok(gen.count > 1); assert.equal(full.members.length, gen.count); assert.ok(full.members.every((m: any) => m.name && !('phone' in m)));
+  const own = (await call(other, 'GET', '/api/chat/channels')).body.channels.find((c: any) => c.kind === 'dept'), dept = (await call(other, 'GET', `/api/chat/${own.id}/members?list=1`)).body;
+  assert.ok(dept.members.some((m: any) => m.id === id.op3 || m.name) && dept.members.length === dept.count);
+  const foreign = (await pool.query(`SELECT 'dept:'||code AS ch FROM departments WHERE 'dept:'||code<>$1 LIMIT 1`, [own.id])).rows[0].ch;
+  assert.equal((await call(other, 'GET', `/api/chat/${foreign}/members?list=1`)).status, 403, 'чужой отдел закрыт');
 
   await put('rm2', { role: 'manager', regions: [1, 2], takeover: true });
   assert.equal((await call(rm1, 'GET', '/api/chat/reg:1')).status, 403); assert.equal((await call(rm2, 'GET', '/api/chat/reg:1')).status, 200);
