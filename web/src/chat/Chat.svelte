@@ -1590,7 +1590,7 @@
       </div>{/if}
       {#if etaList && promised.length}<div class="ch-etalist">{#each promised as r (r.id)}{@render etaRow(r, false)}{/each}</div>{/if}
     {/if}
-    {#if threadFor && channel}<ThreadPanel {channel} postId={threadFor} bump={threadBump} focus={threadFocus} onclose={() => { threadFor = null; threadFocus = 0; }} onerror={(e) => sendError(e)} onuser={(id) => { infoUser = id; showInfo = true; }} />{/if}
+    {#if threadFor && channel}<ThreadPanel {channel} postId={threadFor} bump={threadBump} focus={threadFocus} onclose={() => { threadFor = null; threadFocus = 0; }} onerror={(e) => sendError(e)} onuser={(id) => { infoUser = id; showInfo = true; }} onphotos={(items, i) => openGallery(items, i)} />{/if}
     {#if pinsOpen}<PinsPanel {pins} canAll={canPinAll} onclose={() => (pinsOpen = false)} onjump={(id) => { pinsOpen = false; void jump(id); }} onunpin={(m) => unpin(m)} onclear={unpinAll} />{/if}
 
     <div class="ch-listwrap">
