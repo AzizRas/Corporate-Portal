@@ -15,7 +15,7 @@
   let date = $state(''), note = $state(''), text = $state(''), msg = $state(''), busy = $state(false), asking = $state(false);
   const today = $derived(st.cur!.today);
   const late = $derived(isBroken(r));
-  const answer = $derived(isManager() && r.open && (r.status === 'pending' || late));
+  const answer = $derived(isManager() && r.canComment && r.open && (r.status === 'pending' || late));
   /** Обещание уже нарушали: новая дата — только с причиной. */
   const redo = $derived(r.broken > 0);
   const days = $derived(r.promisedDate ? Math.round((Date.parse(r.promisedDate) - Date.parse(today)) / 864e5) : 0);
