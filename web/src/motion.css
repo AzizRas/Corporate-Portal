@@ -13,7 +13,8 @@
 :where(button, .btn, [role='button'], [role='menuitem'], [role='menuitemcheckbox'], [role='tab'], a.cl-row, a.nv, .tabbar a, .ci-row.link, summary) {
   transition: scale var(--dur-1) var(--ease-out), background-color var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out);
 }
-:where(button, .btn, [role='button'], [role='tab'], .tabbar a, summary):not(:disabled):active { scale: .96; }
+/* внутри SVG scale считается от угла рисунка: элемент уезжает из-под курсора и click не срабатывает */
+:where(button, .btn, [role='button'], [role='tab'], .tabbar a, summary):not(:disabled, svg *):active { scale: .96; }
 /* длинные ряды (чаты, пункты меню) проседают едва заметно, иначе «прыгает» текст */
 :where([role='menuitem'], [role='menuitemcheckbox'], a.cl-row, a.nv, .ci-row.link, .cl-row):not(:disabled):active { scale: .985; }
 /* у пунктов и рядов подсветка наведения появляется плавно */

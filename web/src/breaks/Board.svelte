@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   // Доска контролёра: план залов, отметки выхода и возвращения, перестановка людей перетаскиванием (мышь, палец) или кнопкой «Переместить» (клавиатура).
   import { api } from '../lib/api';
   import { fmtTime } from '../lib/format';
@@ -57,7 +58,7 @@
   const waiting = $derived(toCheck(cur?.items));
   const goBack = () => act(() => api.post('/api/breaks/control/stop', { user_id: cur!.user_id, minutes_ago: ago }));
   const saveFix = (e: Event) => { e.preventDefault(); const f = fix!; void act(() => api.patch(`/api/breaks/${f.id}`, f)); };
-  const pick = (s: { seat?: number; user?: number }) => { sel = s; ago = 0; msg = ''; fix = null; moving = false; };
+  const pick = (s: { seat?: number; user?: number }) => { sel = s; ago = 0; msg = ''; fix = null; moving = false; picker = null; };
 
   /* ---------- перестановка ---------- */
   interface Move { user_id: number; from: number | null; to: number | null; other_id: number | null }
@@ -83,8 +84,44 @@
   const curFrom = () => (curSeat?.user_id ? curSeat.id : null);
   function clickSeat(s: Seat) {
     if (skipClick) { skipClick = false; return; }
-    if (edit && moving && cur) drop({ user: cur.user_id, from: curFrom() }, s.id);
-    else pick({ seat: s.id });
+    const vacant = !s.user_id && !s.closed;
+    if (edit && cur && (moving || (vacant && !curSeat))) { drop({ user: cur.user_id, from: curFrom() }, s.id); return; }
+    pick({ seat: s.id });
+    if (vacant) openPicker(s.id); else void showCard();
+  }
+
+  /* ---------- окно «Кого посадить?» у свободного места ---------- */
+  const PW = 320, PH = 400;
+  let picker: { seat: number; x: number; y: number } | null = $state(null), who = $state(''), box: HTMLElement | undefined = $state(), card: HTMLElement | undefined = $state();
+  const norm = (x: string) => x.toLowerCase().replace(/[‘’ʻʼ`]/g, "'");
+  /** Сначала люди без места; уже сидящие находятся поиском, выбор пересаживает их. */
+  const options = $derived.by(() => {
+    const t = norm(who.trim()), hit = (p: Partial<Person>) => norm(p.name!).includes(t);
+    return [...pool.filter(hit), ...(t || !pool.length ? seats.filter((s) => s.user_id && hit(s)) : [])].slice(0, 30) as (Person & Partial<Seat>)[];
+  });
+  function openPicker(id: number) { who = ''; picker = { seat: id, x: 0, y: 0 }; follow(); }
+  /** Окно держится у своего места при прокрутке и изменении размера. */
+  function follow() {
+    const r = picker && document.querySelector(`[data-seat="${picker.seat}"] .disc`)?.getBoundingClientRect();
+    if (!picker || !r) return;
+    picker.x = Math.max(12, Math.min(innerWidth - PW - 12, r.left + r.width / 2 - PW / 2));
+    picker.y = Math.max(12, r.bottom + 12 + PH <= innerHeight ? r.bottom + 12 : r.top - 12 - PH >= 0 ? r.top - 12 - PH : innerHeight - PH - 12);
+  }
+  function closePicker(refocus = false) {
+    if (refocus && picker) document.querySelector<SVGGElement>(`[data-seat="${picker.seat}"]`)?.focus();
+    picker = null;
+  }
+  $effect(() => { if (picker?.seat && box && !matchMedia('(pointer: coarse)').matches) box.querySelector('input')?.focus({ preventScroll: true }); });
+  function seatHere(p: Person & Partial<Seat>) {
+    if (busy || !picker) return;
+    const to = picker.seat; closePicker();
+    drop({ user: p.user_id, from: p.room ? p.id! : null }, to);
+  }
+  /** На узком экране карточка стоит под планом: показываем её после выбора. */
+  async function showCard() {
+    await tick();
+    const r = card?.getBoundingClientRect();
+    if (r && (r.top > innerHeight - 120 || r.bottom < 120)) card!.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
 
   let drag: { user: number; from: number | null; name: string; x: number; y: number; over: number | 'pool' | null } | null = $state(null);
@@ -107,17 +144,19 @@
     if (!press || e.pointerId !== press.id) return;
     const g = drag; press = null; drag = null;
     if (!g) return;
-    skipClick = true; setTimeout(() => (skipClick = false));   // click после отпускания не должен выбрать место
     const to = target(e.clientX, e.clientY);
+    if (to === (g.from ?? 'pool')) return;   // отпустили там же, где нажали: это обычный выбор
+    skipClick = true; setTimeout(() => (skipClick = false));   // click после отпускания не должен выбрать место
     if (to !== null) drop(g, to);
   }
   const stopDrag = () => { press = null; drag = null; };
-  const toggleEdit = () => { edit = !edit; moving = false; undo = null; msg = ''; fix = null; stopDrag(); };
+  const toggleEdit = () => { edit = !edit; moving = false; picker = null; undo = null; msg = ''; fix = null; stopDrag(); };
   const hm = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tashkent' });
   const startFix = (i: Item) => (fix = { id: i.id, kind: i.kind, from: hm(i.started_at), to: hm(i.ended_at!) });
 </script>
 
-<svelte:window onpointermove={moveTo} onpointerup={up} onpointercancel={stopDrag} onblur={stopDrag} onkeydown={(e) => { if (e.key === 'Escape') { stopDrag(); moving = false; } }} />
+<svelte:window onpointermove={moveTo} onpointerup={up} onpointercancel={stopDrag} onblur={stopDrag} onresize={follow} onscrollcapture={follow}
+  onpointerdown={(e) => { if (picker && !(e.target as Element).closest?.('.picker, [data-seat]')) closePicker(); }} onkeydown={(e) => { if (e.key === 'Escape') { stopDrag(); moving = false; closePicker(true); } }} />
 
 {#snippet agoRow(title: string)}
   <div class="q">{title}</div>
@@ -169,7 +208,7 @@
     </div>
 
     <aside>
-      <section class="card box">
+      <section class="card box" bind:this={card}>
         {#if msg}<p class="bad" role="alert">{msg}</p>{/if}
         {#if undo}<div class="undo" role="status"><span>{undo.text}</span><button class="btn sm" disabled={busy} onclick={() => place(undo!.back, true)}>{bt('undo')}</button></div>{/if}
         {#if curSeat || cur}
@@ -247,6 +286,18 @@
   </div>
 {/if}
 
+{#if picker}
+  {@const z = seatOf(picker.seat)}
+  <div class="picker" bind:this={box} role="dialog" aria-label={bt('seatWho')} style:left="{picker.x}px" style:top="{picker.y}px">
+    <div class="ph"><h3>{bt('seatWho')}<small>{roomName(z?.room)}, {seatNo(z?.no ?? 0)}</small></h3><button class="x" aria-label={bt('cancel')} onclick={() => closePicker(true)}><Icon name="close" /></button></div>
+    <input type="search" placeholder={bt('find')} aria-label={bt('find')} bind:value={who} onkeydown={(e) => { if (e.key === 'Enter' && options[0]) { e.preventDefault(); seatHere(options[0]); } }} />
+    <div class="opts">
+      {#each options as p, i (p.user_id)}
+        <button class="line" class:on={i === 0 && !!who.trim()} disabled={busy} onclick={() => seatHere(p)}><span class="av">{initials(p.name)}</span><span>{p.name}<small>{p.room ? `${roomName(p.room)}, ${seatNo(p.no!)}` : (p.position ?? '')}</small></span></button>
+      {:else}<p class="muted">{bt('nobody')}</p>{/each}
+    </div>
+  </div>
+{/if}
 {#if drag}<div class="ghost" style:left="{drag.x}px" style:top="{drag.y}px"><b>{initials(drag.name)}</b>{shortName(drag.name)}</div>{/if}
 
 <style>
@@ -309,8 +360,14 @@
   .fix { display: grid; gap: 8px; margin-top: 10px; } .fix label { display: flex; justify-content: space-between; align-items: center; gap: 10px; } .row { display: flex; gap: 8px; }
   .line { display: flex; align-items: center; gap: 12px; width: calc(100% + 16px); margin-inline: -8px; padding: 8px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; font-weight: 700; text-align: left; cursor: pointer; } .line > span:nth-child(2) { flex: 1; min-width: 0; }
   .line small { display: block; color: var(--muted); font-weight: 600; } .line b { font-variant-numeric: tabular-nums; white-space: nowrap; } .line:hover, .line.on { background: var(--card-2); }
+  aside { position: sticky; top: 90px; max-height: calc(100vh - 106px); overflow-y: auto; overscroll-behavior: contain; border-radius: 18px; scrollbar-width: thin; } aside > * { min-width: 0; }
+  .vac:hover .disc { stroke-width: 2.5; } .seat.vac:hover .ini { fill: var(--accent); }
+  .picker { position: fixed; z-index: 900; display: flex; flex-direction: column; width: 320px; height: 400px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); padding: 16px; border: 1px solid var(--border); border-radius: 18px; background: var(--card); box-shadow: 0 18px 50px rgb(0 0 0 / .3); }
+  .ph { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 10px; } .ph h3 { margin: 0; font-size: 17px; font-weight: 800; line-height: 1.25; } .ph small { display: block; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .x { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border: 0; border-radius: 10px; background: var(--card-2); color: var(--muted); cursor: pointer; } .x :global(svg) { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  .picker input { flex: none; width: 100%; } .opts { flex: 1; min-height: 0; margin-top: 8px; padding-inline: 8px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
   .ghost { position: fixed; z-index: 1000; pointer-events: none; transform: translate(-50%, -50%) scale(1.05); display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; border-radius: 30px; background: var(--card); color: var(--text); border: 2px solid var(--accent); box-shadow: 0 10px 28px rgb(0 0 0 / .3); font-weight: 600; white-space: nowrap; }
   .ghost b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: var(--card); }
-  @media (max-width: 1100px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 1100px) { .grid { grid-template-columns: minmax(0, 1fr); } aside { position: static; max-height: none; overflow: visible; } }
   @media (prefers-reduced-motion: reduce) { .halo { animation: none; } }
 </style>
