@@ -3,10 +3,9 @@ import { dtf } from './dtf';
 import { api } from './api';
 import { same } from './keep-rows';
 import { app } from './state.svelte';
-import { st } from './s18n';
 import { live, onLive, startLive } from './live.svelte';
 
-export const notif = $state({ prefs: null as null | { quiet_from: string | null; quiet_to: string | null }, chat: {} as Record<string, { n: number; mentions: number; muted?: boolean; marked?: boolean }>, chat_total: 0, inbox_todo: 0, ariza: { eta: 0, akt: 0 }, items: [] as any[], unread: 0, toasts: [] as { id: number; title: string; body: string; link: string | null }[] });
+export const notif = $state({ prefs: null as null | { quiet_from: string | null; quiet_to: string | null }, chat: {} as Record<string, { n: number; mentions: number; muted?: boolean; marked?: boolean }>, chat_total: 0, inbox_todo: 0, ariza: { eta: 0, akt: 0 }, items: [] as any[], unread: 0 });
 let seen = 0, started = false, timer: ReturnType<typeof setInterval> | undefined, baseTitle = document.title;
 
 // тихие часы: без всплывающих и браузерных уведомлений (счётчики остаются)
@@ -16,31 +15,24 @@ function quietNow() {
   const [f, to] = [p.quiet_from, p.quiet_to];
   return f <= to ? t >= f && t < to : t >= f || t < to;
 }
-const canPush = () => 'Notification' in window && Notification.permission === 'granted';
-export async function enableBrowserNotifications() {
-  if (!('Notification' in window)) return false;
-  return (await Notification.requestPermission()) === 'granted';
-}
+// карточки и уведомления браузера — отдельным файлом (lib/alerts.svelte.ts), чтобы не утяжелять стартовый
+const alerts = () => import('./alerts.svelte');
+export async function enableBrowserNotifications() { return (await (await alerts()).enableAlerts()) === 'on'; }
 
 async function tick() {
   if (!app.user) return;
   try {
     const r = await api.get('/api/notify');
-    // ответы и «@» из чата в колокольчик не попадают, но всплывают подсказкой, как прежде
+    // ответы и «@» из чата приходят карточкой по потоку; без потока (опрос) — отсюда
     const all = [...r.items, ...(r.pings ?? [])].sort((a: any, b: any) => b.id - a.id), fresh = all.filter((i: any) => !i.read && i.id > seen);
     const firstRun = seen === 0 && !started;
     if (all.length) seen = Math.max(seen, ...all.map((i: any) => i.id));
-    const prevChat = notif.chat_total;
     // счётчики те же — объект не меняем: иначе перерисуется весь список чатов
     if (!same(notif.chat, r.chat)) notif.chat = r.chat;
     notif.chat_total = r.chat_total; notif.inbox_todo = r.inbox_todo ?? 0; notif.items = r.items; notif.unread = r.unread; notif.prefs = r.prefs;
     if (!firstRun && !quietNow()) {
-      for (const i of fresh.slice(0, 3)) {
-        notif.toasts.push({ id: i.id, title: i.title, body: i.body, link: i.link });
-        setTimeout(() => { notif.toasts = notif.toasts.filter((x) => x.id !== i.id); }, 7000);
-        if (document.hidden && canPush()) try { new Notification(i.title, { body: i.body }); } catch { /* */ }
-      }
-      if (r.chat_total > prevChat && document.hidden && canPush()) try { new Notification(st('nt_new_msgs'), { body: `+${r.chat_total - prevChat}` }); } catch { /* */ }
+      const show = fresh.filter((i: any) => !live.connected || !['mention', 'reply'].includes(i.kind)).slice(0, 3).reverse();
+      if (show.length) void alerts().then((m) => { for (const i of show) m.notice(i); }).catch(() => {});
     }
     started = true;
     const n = r.chat_total + r.unread;
@@ -61,6 +53,7 @@ export function startNotify() {
   startLive();
   tick();
   void refreshAriza();
+  void alerts().then((m) => m.startAlerts()).catch(() => {});
   onLive('ariza', () => { void refreshAriza(); });
   onLive('notify', () => tickSoon(0));
   onLive('chat', (ev) => {

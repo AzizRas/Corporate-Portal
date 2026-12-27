@@ -40,9 +40,10 @@
   });
   // Тур, учёт посещений и «отдохни» не нужны для первого экрана: их код грузится отдельно, когда браузер освободится после показа страницы.
   const tourMod = () => import('../lib/tour.svelte');
-  let Tour: any = $state(null), Wellness: any = $state(null), AssistChat: any = $state(null);
+  let Tour: any = $state(null), Wellness: any = $state(null), AssistChat: any = $state(null), Toasts: any = $state(null);
   onMount(() => {
     startNotify();
+    void import('./Toasts.svelte').then((m) => (Toasts = m.default)).catch(() => {});
     const t = setTimeout(() => {
       void tourMod().then((m) => { void m.maybeAutoStart(); m.visit(app.route); });
       void import('./Tour.svelte').then((m) => (Tour = m.default));
@@ -203,11 +204,7 @@
     {/each}
   </nav>
 
-  <div class="toasts">
-    {#each notif.toasts as ts (ts.id)}
-      <button class="toast card" onclick={() => ts.link && go(ts.link.replace(/^#/, ''))}><b>{ts.title}</b>{#if ts.body && !ts.body.startsWith('#')}<span class="muted small">{ts.body}</span>{/if}</button>
-    {/each}
-  </div>
+  {#if Toasts}<Toasts />{/if}
   {#if Wellness}<Wellness />{/if}
   <!-- «Спросить ИИ»: штатным с помощником оператора или базой знаний (HR — по базе), не внешним и не в мессенджере -->
   {#if Tour}<Tour />{/if}
