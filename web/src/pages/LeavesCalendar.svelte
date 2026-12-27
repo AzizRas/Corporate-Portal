@@ -41,7 +41,7 @@
     <button class="btn sm" onclick={() => shift(-1)} aria-label={L.prev}>←</button>
     <b>{monthLong(ym)}</b>
     <button class="btn sm" onclick={() => shift(1)} aria-label={L.next}>→</button>
-    <span class="hr-legend"><i class="lg vac"></i>{L.vac}<i class="lg sick"></i>{L.sick}<i class="lg pending"></i>{L.pending}</span>
+    <span class="hr-legend"><i class="hr-lg vac"></i>{L.vac}<i class="hr-lg sick"></i>{L.sick}<i class="hr-lg pending"></i>{L.pending}</span>
   </div>
 
   {#if data?.conflicts?.length}

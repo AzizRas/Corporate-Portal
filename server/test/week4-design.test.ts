@@ -81,6 +81,18 @@ test('Доступность: кнопки только с иконкой под
   assert.ok(inline <= BASELINE, `встроенных style="…" стало ${inline}, а было не больше ${BASELINE}: используйте классы и токены из tokens.css`);
 });
 
+test('Вход: общие стили разделов не задевают страницу входа (после выхода они остаются загруженными)', () => {
+  const login = fs.readFileSync(path.join(srcDir, 'pages/Login.svelte'), 'utf8'), own = new Set([...login.slice(login.indexOf('<style')).matchAll(/\.([a-zA-Z][\w-]*)/g)].map((m) => m[1]));
+  assert.ok(own.has('lg'), 'классы страницы входа найдены');
+  const bad: string[] = [];
+  for (const f of walk(srcDir).filter((x) => x.endsWith('.css'))) {
+    for (const [, sel] of fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{};]+)\{/g)) {
+      for (const one of sel.split(',')) { const m = one.trim().match(/^\.([\w-]+)([.:][\w-]+)*$/); if (m && own.has(m[1])) bad.push(`${path.basename(f)}: ${one.trim()}`); }
+    }
+  }
+  assert.deepEqual(bad, [], 'класс страницы входа переопределён общим стилем: ' + bad.join(', '));
+});
+
 test('Классы u-… из перенесённых стилей: каждый используемый класс описан в inline.css, лишних нет', () => {
   const css = read('src/inline.css');
   const defined = new Set([...css.matchAll(/^\.(u-[0-9a-f]{7}) \{/gm)].map((m) => m[1]));
