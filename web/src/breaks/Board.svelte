@@ -6,8 +6,10 @@
   import ErrorState from '../components/ErrorState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import { bt, btErr, seatNo } from './b18n';
-  import { KINDS, clock, elapsed, initials, leftOf, openOf, shortName, toCheck, type Item, type Kind, type Person, type Seat } from './core';
+  import { KINDS, clock, elapsed, initials, leftOf, openOf, pot, shortName, toCheck, type Item, type Kind, type Person, type Seat } from './core';
   import { SIZE, SPOTS, drawRoom } from './plan';
+  import Icon from '../components/Icon.svelte';
+  import { KI } from './icons';
   import Pots from './Pots.svelte';
 
   let d: any = $state(null), err: unknown = $state(null), busy = $state(false), msg = $state(''), now = $state(Date.now()), shift = 0;
@@ -33,6 +35,13 @@
   const look = (s: Seat) => { if (s.closed) return 'closed'; if (!s.user_id) return 'vac'; if (openOf(s.items)) { const l = left(s); return l !== null && l < 0 ? 'over' : 'out'; } return toCheck(s.items) ? 'chk' : s.off ? 'off' : 'in'; };
   const sub = (s: Seat) => { const o = openOf(s.items); return edit ? `№ ${s.no}` : o ? clock(elapsed(o, now)) : ''; };
   const word = { closed: 'closedSeat', vac: 'freeSeat', over: 'lgOver', out: 'lgOut', off: 'lgOff', in: 'lgIn', chk: 'lgCheck' } as const;
+  /** Доля оставшегося времени (0…100) для дуги вокруг кружка; null — дуги нет. */
+  const share = (s: Seat) => { const l = left(s), o = openOf(s.items), m = lim(s); return l === null || l < 0 || !o || !m ? null : l / (m[pot(o.kind)] * .6); };
+  const tone = (p: any) => { if (!openOf(p.items)) return ''; const l = left(p); return l !== null && l < 0 ? 'over' : 'out'; };
+  const kpi = $derived.by(() => {
+    const n = (...st: string[]) => seats.filter((s) => st.includes(look(s))).length, over = out.filter((p) => tone(p) === 'over').length, chk = [...seats, ...pool].filter((p) => toCheck(p.items)).length;
+    return ([['in', n('in', 'chk'), 'lgIn'], ['out', out.length, 'lgOut'], ['over', over, 'ofOver'], ['chk', chk, 'lgCheck'], ['off', n('off'), 'lgOff'], ['vac', n('vac'), 'lgFree']] as const).filter((x) => x[0] !== 'chk' || x[1]);
+  });
   const count = (room: number) => { const a = seats.filter((s) => s.room === room); return { in: a.filter((s) => ['in', 'chk'].includes(look(s))).length, out: a.filter((s) => openOf(s.items)).length, free: a.filter((s) => look(s) === 'vac').length }; };
 
   async function act(fn: () => Promise<unknown>) {
@@ -111,7 +120,8 @@
 <svelte:window onpointermove={moveTo} onpointerup={up} onpointercancel={stopDrag} onblur={stopDrag} onkeydown={(e) => { if (e.key === 'Escape') { stopDrag(); moving = false; } }} />
 
 {#snippet agoRow(title: string)}
-  <div class="ago" role="group" aria-label={title}><span class="muted">{title}</span>
+  <div class="q">{title}</div>
+  <div class="ago" role="group" aria-label={title}>
     {#each [0, 2, 5, 10, 15, 30] as m}<button class="chip" aria-pressed={ago === m} onclick={() => (ago = m)}>{m ? `${m} ${bt('ago')}` : bt('now')}</button>{/each}
   </div>
 {/snippet}
@@ -120,29 +130,36 @@
 {:else if !d}<section class="card"><Skeleton rows={8} /></section>
 {:else}
   <div class="top">
-    <div class="lg">{#each [['in', 'lgIn'], ['out', 'lgOut'], ['over', 'lgOver'], ['off', 'lgOff'], ['chk', 'lgCheck'], ['vac', 'lgFree']] as const as [c, k]}<span><i class="dot {c}"></i>{bt(k)}</span>{/each}</div>
-    <button class="btn sm" class:grad={edit} aria-pressed={edit} onclick={toggleEdit}>{bt(edit ? 'editDone' : 'edit')}</button>
+    <div class="kpi">{#each kpi as [c, n, k] (c)}<div class={c} class:on={n > 0}><i></i><b>{n}</b><span>{bt(k)}</span></div>{/each}</div>
+    <button class="btn" class:grad={edit} aria-pressed={edit} onclick={toggleEdit}>{bt(edit ? 'editDone' : 'edit')}</button>
   </div>
   <div class="grid" class:edit class:dragging={!!drag}>
     <div class="rooms">
       {#each [1, 2] as r}
         {@const c = count(r)}
-        <section>
-          <div class="rh"><h3>{roomName(r)}</h3><span class="muted">{c.in} {bt('atPlace')} · {c.free} {bt('free')} · <span class:full={c.out > d.max_out[r]}>{c.out} {bt('outNow')}, {bt('limitN')} {d.max_out[r]}</span></span></div>
+        <section class="room">
+          <div class="rh"><h3>{roomName(r)}</h3><span class="muted">{c.in} {bt('atPlace')} · {c.free} {bt('free')}</span>
+            <span class="cap" class:full={c.out > d.max_out[r]}>{c.out} {bt('outNow')}, {bt('limitN')} {d.max_out[r]}{#each { length: Math.min(12, Math.max(c.out, d.max_out[r])) } as _, i}<i class:on={i < c.out}></i>{/each}</span></div>
           <div class="scroll">
             <svg viewBox="0 0 {SIZE[r][0]} {SIZE[r][1]}" role="group" aria-label={roomName(r)}>
               {@html art[r]}
               {#each seats.filter((s) => s.room === r) as s (s.id)}
                 {@const p = SPOTS[r][s.no - 1]}
                 {@const st = look(s)}
+                {@const t = sub(s)}
+                {@const arc = share(s)}
                 <g class="seat {st}" class:sel={sel.seat === s.id} class:target={drag?.over === s.id && drag.from !== s.id && !s.closed} class:src={drag?.from === s.id} data-seat={s.id} transform="translate({p.x} {p.y})" role="button" tabindex="0"
                   aria-label="{roomName(r)}, {seatNo(s.no)}: {s.name ?? ''} {bt(word[st])}" onpointerdown={(e) => down(e, s, s.id)} onclick={() => clickSeat(s)} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); clickSeat(s); } }}>
                   <circle class="hit" r="38" />
-                  {#if st === 'over'}<circle class="halo" r="25" />{/if}
-                  <circle class="disc" r="22" />
+                  {#if st === 'over'}<circle class="halo" r="30" />{/if}
+                  <circle class="ring" r="31" />
+                  {#if s.user_id && st !== 'off'}<circle class="sh" cy="4" r="22" />{/if}
+                  {#if arc !== null}<circle class="trk" r="25" /><circle class="arc" r="25" pathLength="100" stroke-dasharray="{arc} 200" transform="rotate(-90)" />{/if}
+                  <circle class="disc" r="21" />
+                  {#if st === 'in'}<circle class="dot" cx="15" cy="15" r="6" />{/if}
                   <text class="ini" y="5">{s.name ? initials(s.name) : st === 'closed' ? '×' : '+'}</text>
-                  <text y={p.up ? -46 : 39}>{s.name ? shortName(s.name) : bt(st === 'closed' ? 'closedSeat' : 'freeSeat')}</text>
-                  <text class="tm" y={p.up ? -31 : 54}>{sub(s)}</text>
+                  <text class="nm" y={p.up ? (t ? -60 : -36) : 45}>{s.name ? shortName(s.name) : bt(st === 'closed' ? 'closedSeat' : 'freeSeat')}</text>
+                  {#if t}<rect class="pill" x="-29" y={p.up ? -53 : 52} width="58" height="19" rx="9.5" /><text class="tm" y={p.up ? -39 : 66}>{t}</text>{/if}
                 </g>
               {/each}
             </svg>
@@ -156,8 +173,10 @@
         {#if msg}<p class="bad" role="alert">{msg}</p>{/if}
         {#if undo}<div class="undo" role="status"><span>{undo.text}</span><button class="btn sm" disabled={busy} onclick={() => place(undo!.back, true)}>{bt('undo')}</button></div>{/if}
         {#if curSeat || cur}
-          <h3>{cur ? cur.name : bt(curSeat!.closed ? 'closedSeat' : 'freeSeat')}</h3>
-          <p class="muted">{curSeat ? `${roomName(curSeat.room)}, ${seatNo(curSeat.no)}${curSeat.is_head ? `, ${bt('headTag')}` : ''}` : bt('pool')}</p>
+          <div class="who">{#if cur}<span class="av {tone(cur)}">{initials(cur.name)}</span>{/if}<div>
+            <h3>{cur ? cur.name : bt(curSeat!.closed ? 'closedSeat' : 'freeSeat')}</h3>
+            <p class="muted">{curSeat ? `${roomName(curSeat.room)}, ${seatNo(curSeat.no)}${curSeat.is_head ? `, ${bt('headTag')}` : ''}` : bt('pool')}</p>
+          </div></div>
           {#if edit}
             {#if cur}
               <div class="stack">
@@ -166,26 +185,26 @@
               </div>
             {:else if curSeat && d.admin}<button class="btn" disabled={busy} onclick={() => act(() => api.post(`/api/breaks/seats/${curSeat!.id}/closed`, { closed: !curSeat!.closed }))}>{bt(curSeat.closed ? 'open' : 'close')}</button>{/if}
           {:else if cur}
+            {#if open}<div class="state {tone(cur)}"><Icon d={KI[open.kind]} /><div>{bt(open.kind)}, {bt('since')} {fmtTime(open.started_at)}{#if open.by_control}<small>{bt('byControl')}</small>{/if}</div></div>{/if}
             <Pots p={cur} limits={lim(cur)} {now} />
             {#if waiting}
               <p>{bt('really')} <span class="muted">{fmtTime(waiting.ended_at!)}</span></p>
               <div class="stack"><button class="btn grad" disabled={busy} onclick={() => check(waiting!, true)}>{bt('yesHere')}</button><button class="btn" disabled={busy} onclick={() => check(waiting!, false)}>{bt('noHere')}</button></div>
             {:else if open}
               {#if open.objected}<p class="warn"><b>{bt('saysNo')}</b></p>{/if}{#if open.pin_locked}<p class="bad"><b>{bt('pinBlocked')}</b></p>{/if}
-              <p><b>{bt(open.kind)}</b>, {bt('since')} {fmtTime(open.started_at)}{#if open.by_control}<br /><span class="muted">{bt('byControl')}</span>{/if}</p>
               {@render agoRow(bt('whenBack'))}
               <button class="btn grad wide" disabled={busy} onclick={goBack}>{bt('back')}</button>
               <button class="btn wide gap" disabled={busy} onclick={() => act(() => api.del(`/api/breaks/${open!.id}`))}>{bt('cancelMark')}</button>
             {:else}
               {@render agoRow(bt('whenOut'))}
-              <div class="kinds">{#each KINDS as k}<button class="btn" disabled={busy} onclick={() => goOut(k)}>{bt(k)}</button>{/each}</div>
+              <div class="kinds">{#each KINDS as k}<button class="btn" disabled={busy} onclick={() => goOut(k)}><Icon d={KI[k]} />{bt(k)}</button>{/each}</div>
             {/if}
             {#if cur.items.some((i) => i.ended_at)}
               <ul>{#each cur.items.filter((i) => i.ended_at) as i (i.id)}
                 <li><span>{fmtTime(i.started_at)}–{fmtTime(i.ended_at!)} {bt(i.kind)}{#if i.auto_closed || i.by_control}<br /><span class="muted small">{bt(i.auto_closed ? 'auto' : 'byControl')}</span>{:else if i.check_state === 'pending' && i !== waiting}<br /><span class="muted small">{bt('unconfirmed')}</span>{/if}</span><button class="link" onclick={() => startFix(i)}>{bt('fix')}</button></li>
               {/each}</ul>
             {/if}
-            {#if d.admin}<button class="link" disabled={busy} onclick={() => act(() => api.post(`/api/breaks/pin/${cur!.user_id}/reset`))}>{bt('resetPin')}</button>{/if}
+            {#if d.admin}<button class="link gap" disabled={busy} onclick={() => act(() => api.post(`/api/breaks/pin/${cur!.user_id}/reset`))}>{bt('resetPin')}</button>{/if}
             {#if fix}
               <form class="fix" onsubmit={saveFix}>
                 <label>{bt('reason')}<select bind:value={fix.kind}>{#each KINDS as k}<option value={k}>{bt(k)}</option>{/each}</select></label>
@@ -201,7 +220,7 @@
         <section class="card box alarm">
           <h3>{bt('lgCheck')} · {alarms.length}</h3>
           {#each alarms as p (p.user_id)}{@const o = openOf(p.items)}
-            <button class="line" onclick={() => pick(p.room ? { seat: p.id } : { user: p.user_id })}><span>{shortName(p.name)}<small>{o?.pin_locked ? bt('pinBlocked') : o?.objected ? bt('saysNo') : bt('l_return')}</small></span></button>{/each}
+            <button class="line" onclick={() => pick(p.room ? { seat: p.id } : { user: p.user_id })}><span class="av {tone(p)}">{initials(p.name)}</span><span>{shortName(p.name)}<small>{o?.pin_locked ? bt('pinBlocked') : o?.objected ? bt('saysNo') : bt('l_return')}</small></span></button>{/each}
         </section>
       {/if}
       {#if !edit}
@@ -209,8 +228,8 @@
           <h3>{bt('nowOut')}</h3>
           {#each out as p (p.user_id)}
             {@const l = left(p)}
-            <button class="line" onclick={() => pick(p.room ? { seat: p.id } : { user: p.user_id })}><span>{shortName(p.name)}<small>{bt(openOf(p.items)!.kind)}, {p.room ? roomName(p.room) : bt('pool')}</small></span>
-              <b class={l === null ? 'muted' : l < 0 ? 'bad' : 'warn'}>{l === null ? bt(openOf(p.items)!.kind === 'work' ? 'notCounted' : 'noLimit') : `${clock(l)} ${bt(l < 0 ? 'over' : 'left')}`}</b></button>
+            <button class="line" onclick={() => pick(p.room ? { seat: p.id } : { user: p.user_id })}><span class="av {tone(p)}">{initials(p.name)}</span><span>{shortName(p.name)}<small>{bt(openOf(p.items)!.kind)}, {p.room ? roomName(p.room) : bt('pool')}</small></span>
+              <b class={l === null ? 'muted' : l < 0 ? 'bad' : ''}>{l === null ? bt(openOf(p.items)!.kind === 'work' ? 'notCounted' : 'noLimit') : `${clock(l)} ${bt(l < 0 ? 'over' : 'left')}`}</b></button>
           {:else}<p class="muted">{bt('allIn')}</p>{/each}
         </section>
       {/if}
@@ -220,7 +239,7 @@
         {#if pool.length > 8}<input type="search" placeholder={bt('find')} aria-label={bt('find')} bind:value={find} />{/if}
         {#each found.slice(0, 30) as p (p.user_id)}
           <button class="line grab" class:on={!curSeat && sel.user === p.user_id} onpointerdown={(e) => down(e, p, null)} onclick={() => { if (skipClick) return; if (edit && curSeat && !curSeat.user_id && !curSeat.closed) drop({ user: p.user_id, from: null }, curSeat.id); else pick({ user: p.user_id }); }}>
-            <span>{p.name}<small>{p.position}</small></span>{#if edit && curSeat && !curSeat.user_id && !curSeat.closed}<b class="good">{bt('seatHere')}</b>{/if}</button>
+            <span class="av {tone(p)}">{initials(p.name)}</span><span>{p.name}<small>{p.position}</small></span>{#if edit && curSeat && !curSeat.user_id && !curSeat.closed}<b class="good">{bt('seatHere')}</b>{/if}</button>
         {:else}<p class="muted">{bt('poolEmpty')}</p>{/each}
         {#if found.length > 30}<p class="muted small">{bt('more')} 30</p>{/if}
       </section>
@@ -231,52 +250,65 @@
 {#if drag}<div class="ghost" style:left="{drag.x}px" style:top="{drag.y}px"><b>{initials(drag.name)}</b>{shortName(drag.name)}</div>{/if}
 
 <style>
-  .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 20px; margin-bottom: 12px; }
-  .lg { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); }
-  .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--muted); margin-right: 6px; vertical-align: -1px; }
-  .dot.in { border-color: var(--good); } .dot.out { background: var(--warn); border-color: var(--warn); } .dot.over { background: var(--bad); border-color: var(--bad); } .dot.off { border-style: dashed; } .dot.vac { border-style: dotted; }
-  .grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start;
-    --floor: #e9e8ee; --plank: #dddce5; --desk: #e6cfa9; --deskl: #c9ad80; --wall: #2b2d3a; --leaf: #4f9a3c; --leaf2: #77bd52; --white: #fff; --wood: #a8743f; }
-  :global([data-theme='dark']) .grid { --floor: #211f38; --plank: #2a2846; --desk: #5b4a3a; --deskl: #7a644e; --wall: #07070f; --leaf: #38752c; --leaf2: #569a3e; --white: #3a3858; --wood: #6d4b2b; }
+  .top { display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px; margin-bottom: 18px; } .top > .btn { justify-content: center; }
+  .kpi { flex: 1 1 560px; display: flex; flex-wrap: wrap; gap: 1px; overflow: hidden; border: 1px solid var(--border); border-radius: 18px; background: var(--border); }
+  .kpi div { flex: 1 1 128px; display: flex; align-items: center; gap: 10px; padding: 11px 16px; background: var(--card); color: var(--muted); font-weight: 600; line-height: 1.2; }
+  .kpi b { font-size: 28px; font-weight: 800; line-height: 1; letter-spacing: -.03em; color: var(--text); font-variant-numeric: tabular-nums; }
+  .kpi .out.on, .kpi .over.on, .kpi .chk { color: var(--tone); background: color-mix(in srgb, var(--tone) 12%, var(--card)); } .kpi .on b, .kpi .chk b { color: inherit; }
+  .kpi .out { --tone: var(--warn); } .kpi .over { --tone: var(--bad); } .kpi .chk { --tone: var(--accent-ink); }
+  .kpi i { flex: none; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--muted); } .kpi .in i { border-color: var(--good); background: var(--good); } .kpi .out i { border-color: var(--warn); background: var(--warn); } .kpi .over i { border-color: var(--bad); background: var(--bad); } .kpi .vac i, .kpi .chk i { border-style: dashed; } .kpi .chk i { border-color: currentColor; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start;
+    --floor: #f8f8fc; --tile: #ecebf4; --desk: #efe2cd; --deskl: #d9c5a3; --wall: #3b3c55; --pot: #fff; --potl: #d5d4e2; --leaf1: #3f7d4b; --leaf2: #5d9f63; --leaf3: #8cc183; --shade: rgb(43 42 80 / .08); }
+  :global([data-theme='dark']) .grid { --floor: #1f1d37; --tile: #282644; --desk: #51453f; --deskl: #6d5d52; --wall: #0a0a16; --pot: #3f3c62; --potl: #524f7a; --leaf1: #2f6440; --leaf2: #438456; --leaf3: #62a56c; --shade: rgb(0 0 0 / .25); }
   .rooms { display: grid; gap: 18px; min-width: 0; }
-  .rh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-bottom: 6px; } .rh h3 { margin: 0; }
-  .full { color: var(--bad); font-weight: 700; }
-  .scroll { overflow-x: auto; border-radius: 16px; background: var(--floor); }
+  .room { overflow: hidden; border: 1px solid var(--border); border-radius: 18px; background: var(--card); } .edit .room { border-color: var(--accent); }
+  .rh { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 12px 18px; } .rh h3 { margin: 0; font-size: 17px; font-weight: 800; }
+  .cap { display: flex; align-items: center; gap: 6px; margin-left: auto; font-weight: 700; } .cap i { width: 18px; height: 7px; border-radius: 4px; background: var(--border); } .cap i.on { background: var(--warn); } .cap.full { color: var(--bad); } .cap.full i.on { background: var(--bad); }
+  .scroll { overflow-x: auto; background: var(--floor); border-top: 1px solid var(--border); }
   svg { display: block; width: 100%; min-width: 820px; user-select: none; -webkit-user-select: none; }
-  svg :global(.p-plank) { stroke: var(--plank); } svg :global(.p-dark) { fill: var(--wall); } svg :global(.p-white) { fill: var(--white); } svg :global(.p-wood) { fill: var(--wood); } svg :global(.p-water) { fill: #5aa9e6; } svg :global(.p-pass) { fill: var(--plank); }
-  svg :global(.p-desk) { fill: var(--desk); stroke: var(--deskl); } svg :global(.p-leaf) { fill: var(--leaf); } svg :global(.p-leaf2) { fill: var(--leaf2); }
-  svg :global(.p-hedge) { fill: none; stroke: var(--white); stroke-width: 27; stroke-linejoin: round; stroke-linecap: round; }
-  svg :global(.p-text) { fill: var(--muted); font-size: 12px; } svg :global(.p-dash) { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 7 7; }
-  svg :global(.p-arrow) { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+  svg :global(.p-tile) { fill: none; stroke: var(--tile); } svg :global(.p-dark) { fill: var(--wall); } svg :global(.p-glow) { fill: #8f86ea; } svg :global(.p-white) { fill: var(--pot); stroke: var(--potl); } svg :global(.p-water) { fill: #5aa9e6; } svg :global(.p-pass) { fill: var(--card-2); } svg :global(.p-door) { fill: var(--deskl); }
+  svg :global(.p-desk) { fill: var(--desk); stroke: var(--deskl); stroke-linejoin: round; } svg :global(.p-seam) { stroke: var(--deskl); } svg :global(.p-shade) { fill: var(--shade); }
+  svg :global(.p-leaf1) { fill: var(--leaf1); } svg :global(.p-leaf2) { fill: var(--leaf2); } svg :global(.p-leaf3) { fill: var(--leaf3); }
+  svg :global(.p-line) { fill: none; stroke-linejoin: round; stroke-linecap: round; } svg :global(.p-under) { stroke: var(--shade); stroke-width: 27; } svg :global(.p-edge) { stroke: var(--potl); stroke-width: 26; } svg :global(.p-pot) { stroke: var(--pot); stroke-width: 23; } svg :global(.p-soil) { stroke: var(--leaf1); stroke-width: 14; }
+  svg :global(.p-text) { fill: var(--muted); font-size: 13px; font-weight: 600; } svg :global(.p-mid) { text-anchor: middle; } svg :global(.p-end) { text-anchor: end; } svg :global(.p-dash) { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 7; }
+  svg :global(.p-arrow) { fill: none; stroke: var(--accent); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
   .seat { cursor: pointer; outline: none; }
-  .seat text { text-anchor: middle; fill: var(--text); font-size: 12.5px; font-weight: 600; } .seat .ini { font-size: 15px; font-weight: 700; } .seat .tm { font-weight: 800; font-size: 13px; font-variant-numeric: tabular-nums; }
-  .hit { fill: transparent; }
-  .disc { fill: var(--card); stroke: var(--good); stroke-width: 3; }
-  .out .disc { fill: var(--warn); stroke: var(--warn); } .over .disc { fill: var(--bad); stroke: var(--bad); } .seat.out .ini, .seat.over .ini { fill: var(--card); } .seat.out .tm { fill: var(--warn); } .seat.over .tm { fill: var(--bad); }
-  .dot.chk { border-color: var(--accent); border-style: dashed; } .chk .disc { stroke: var(--accent); stroke-width: 4; stroke-dasharray: 7 5; } .alarm { border-color: var(--accent); } .gap { margin-top: 8px; }
-  .off .disc, .vac .disc, .closed .disc { fill: none; stroke: var(--muted); stroke-width: 2; stroke-dasharray: 4 4; } .vac .disc { stroke-dasharray: 2 5; } .seat.off text, .seat.vac text, .seat.closed text { fill: var(--muted); }
-  .sel .disc, .seat:focus-visible .disc { stroke: var(--accent); stroke-width: 5; stroke-dasharray: none; }
-  .halo { fill: none; stroke: var(--bad); stroke-width: 3; animation: halo 1.6s infinite; }
-  @keyframes halo { from { stroke-opacity: .8; r: 25px; } to { stroke-opacity: 0; r: 38px; } }
+  .seat text { text-anchor: middle; } .nm { fill: var(--text); font-size: 13px; font-weight: 700; paint-order: stroke; stroke: var(--floor); stroke-width: 4px; stroke-linejoin: round; } .ini { fill: var(--text); font-size: 14px; font-weight: 800; }
+  .tm { fill: var(--card); font-size: 12.5px; font-weight: 800; font-variant-numeric: tabular-nums; } .pill { fill: var(--muted); }
+  .hit, .ring { fill: transparent; } .sh { fill: var(--shade); }
+  .disc { fill: var(--card); stroke: var(--border); stroke-width: 1.5; } .seat:hover .disc { stroke: var(--accent); }
+  .dot { fill: var(--good); stroke: var(--card); stroke-width: 2.5; } .trk, .arc { fill: none; stroke-width: 4; stroke: var(--border); } .arc { stroke: var(--warn); stroke-linecap: round; }
+  .out .disc { fill: var(--warn); stroke: none; } .over .disc { fill: var(--bad); stroke: none; } .out .pill { fill: var(--warn); } .over .pill { fill: var(--bad); } .seat.out .ini, .seat.over .ini { fill: var(--card); }
+  .chk .disc { stroke: var(--accent); stroke-width: 4; stroke-dasharray: 7 5; }
+  .off .disc, .vac .disc, .closed .disc { fill: var(--floor); stroke: var(--muted); stroke-dasharray: 4 4; } .seat.off :is(.ini, .nm), .seat.vac :is(.ini, .nm), .seat.closed :is(.ini, .nm) { fill: var(--muted); }
+  .sel .ring, .seat:focus-visible .ring { stroke: var(--accent); stroke-width: 3; }
+  .halo { fill: var(--bad); opacity: .2; animation: halo 2s ease-out infinite; }
+  @keyframes halo { from { opacity: .4; transform: scale(.8); } to { opacity: 0; transform: scale(1.35); } }
   .edit .seat.in, .edit .seat.chk, .edit .seat.out, .edit .seat.over, .edit .seat.off, .edit .grab { cursor: grab; touch-action: none; }
-  .edit .seat .tm { fill: var(--accent); }
+  .edit .seat .pill { fill: var(--accent); }
   .dragging, .dragging .seat { cursor: grabbing !important; }
   .seat.src { opacity: .35; }
-  .seat.target .disc { stroke: var(--accent); stroke-width: 6; stroke-dasharray: none; } .seat.target .hit { fill: color-mix(in srgb, var(--accent) 28%, transparent); }
-  aside { display: grid; gap: 14px; }
-  .box { padding: 16px; } .box h3 { margin: 0 0 6px; } .box p { margin: 0 0 10px; } .box.target { outline: 3px solid var(--accent); }
+  .seat.target .ring { stroke: var(--accent); stroke-width: 5; } .seat.target .hit { fill: color-mix(in srgb, var(--accent) 28%, transparent); }
+  aside { display: grid; gap: 18px; min-width: 0; }
+  .box { padding: 18px; border-radius: 18px; } .box h3 { margin: 0 0 6px; font-size: 17px; font-weight: 800; line-height: 1.25; color: var(--text); } .box p { margin: 0 0 10px; } .box.target { outline: 3px solid var(--accent); } .alarm { border-color: var(--accent); }
   .box input[type='search'] { width: 100%; margin-bottom: 6px; }
-  .bad { color: var(--bad); } .warn { color: var(--warn); } .good { color: var(--good); }
+  .bad { color: var(--bad); } .warn { color: var(--warn); } .good { color: var(--good); } .gap { margin-top: 8px; }
+  .who { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; } .who > div { min-width: 0; overflow-wrap: anywhere; } .who h3, .who p { margin: 0; }
+  .av { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; font-size: 13px; font-weight: 800; background: color-mix(in srgb, var(--accent) 14%, var(--card)); color: var(--accent-ink); } .who .av { width: 46px; height: 46px; font-size: 15px; }
+  .av.out { background: var(--warn); color: var(--card); } .av.over { background: var(--bad); color: var(--card); }
+  .state { --tone: var(--warn); display: flex; align-items: center; gap: 10px; padding: 11px 14px; margin-bottom: 16px; border-radius: 12px; font-weight: 700; color: var(--tone); background: color-mix(in srgb, var(--tone) 12%, var(--card)); } .state.over { --tone: var(--bad); } .state small { display: block; font-size: 13px; font-weight: 600; }
+  .state :global(svg), .kinds :global(svg) { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; } .kinds :global(svg) { stroke: var(--accent); }
   .undo { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 12px; border-radius: 12px; background: var(--card-2); }
-  .ago { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; } .ago > span { width: 100%; }
-  .chip { border: 1px solid var(--border); background: none; color: inherit; font: inherit; border-radius: 9px; padding: 6px 10px; cursor: pointer; } .chip[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--card); }
-  .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .kinds .btn, .stack .btn, .wide { justify-content: center; min-height: 44px; } .wide { width: 100%; }
+  .ago { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; margin-bottom: 12px; border-radius: 12px; background: var(--card-2); } .q { margin-bottom: 8px; font-weight: 700; }
+  .chip { justify-content: center; min-height: 38px; padding: 0 2px; text-align: center; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; } .chip[aria-pressed='true'] { background: var(--card); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+  .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .kinds .btn, .stack .btn, .wide { justify-content: center; min-height: 46px; } .wide { width: 100%; }
+  .kinds .btn { justify-content: flex-start; padding: 0 12px; font-size: 14px; line-height: 1.2; text-align: left; } .kinds .btn:last-child { grid-column: 1 / -1; }
   .stack { display: grid; gap: 8px; }
   ul { list-style: none; padding: 0; margin: 14px 0 0; } li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); font-variant-numeric: tabular-nums; }
   .link { border: 0; background: none; color: var(--accent-ink); font: inherit; cursor: pointer; padding: 0; }
   .fix { display: grid; gap: 8px; margin-top: 10px; } .fix label { display: flex; justify-content: space-between; align-items: center; gap: 10px; } .row { display: flex; gap: 8px; }
-  .line { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; padding: 9px 4px; border: 0; border-top: 1px solid var(--border); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-  .line small { display: block; color: var(--muted); } .line b { font-variant-numeric: tabular-nums; } .line.on { background: var(--card-2); }
+  .line { display: flex; align-items: center; gap: 12px; width: calc(100% + 16px); margin-inline: -8px; padding: 8px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; font-weight: 700; text-align: left; cursor: pointer; } .line > span:nth-child(2) { flex: 1; min-width: 0; }
+  .line small { display: block; color: var(--muted); font-weight: 600; } .line b { font-variant-numeric: tabular-nums; white-space: nowrap; } .line:hover, .line.on { background: var(--card-2); }
   .ghost { position: fixed; z-index: 1000; pointer-events: none; transform: translate(-50%, -50%) scale(1.05); display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; border-radius: 30px; background: var(--card); color: var(--text); border: 2px solid var(--accent); box-shadow: 0 10px 28px rgb(0 0 0 / .3); font-weight: 600; white-space: nowrap; }
   .ghost b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: var(--card); }
   @media (max-width: 1100px) { .grid { grid-template-columns: minmax(0, 1fr); } }

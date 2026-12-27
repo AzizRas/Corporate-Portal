@@ -2,7 +2,7 @@ import { app } from '../lib/state.svelte';
 const ru = {
   board: 'Доска', mine: 'Мои перерывы', edit: 'Изменить места', editDone: 'Готово', settings: 'Настройки', log: 'Журнал',
   room1: 'Зал 1', room2: 'Зал 2', atPlace: 'на месте', outNow: 'вышли', limitN: 'порог', free: 'свободно', freeSeat: 'Свободно', closedSeat: 'Закрыто',
-  lgIn: 'На месте', lgOut: 'На перерыве', lgOver: 'Время вышло', lgOff: 'Сегодня не работает', lgFree: 'Свободное место',
+  lgIn: 'На месте', lgOut: 'На перерыве', lgOver: 'Время вышло', ofOver: 'Из них время вышло', lgOff: 'Сегодня не работает', lgFree: 'Свободное место',
   lunch: 'Обед', tea: 'Чай / кофе', prayer: 'Намаз', wc: 'Туалет', personal: 'Личное дело', other: 'Другое', work: 'По работе',
   rest: 'Другие перерывы', min: 'мин', nowOut: 'Сейчас вышли', allIn: 'Все на месте.', left: 'осталось', over: 'сверх', notCounted: 'не считается', noLimit: 'без лимита',
   whenOut: 'Когда вышел?', whenBack: 'Когда вернулся?', now: 'Сейчас', ago: 'мин назад', back: 'Вернулся', since: 'с', byControl: 'отметил контролёр', auto: 'не отметил возвращение',
@@ -23,7 +23,7 @@ const ru = {
 const uz: typeof ru = {
   board: 'Doska', mine: 'Mening tanaffuslarim', edit: 'Joylarni tahrirlash', editDone: 'Tayyor', settings: 'Sozlamalar', log: 'Jurnal',
   room1: '1-xona', room2: '2-xona', atPlace: 'joyida', outNow: 'tashqarida', limitN: 'chegara', free: 'bo‘sh', freeSeat: 'Bo‘sh', closedSeat: 'Yopiq',
-  lgIn: 'Joyida', lgOut: 'Tanaffusda', lgOver: 'Vaqti o‘tgan', lgOff: 'Bugun ishda emas', lgFree: 'Bo‘sh joy',
+  lgIn: 'Joyida', lgOut: 'Tanaffusda', lgOver: 'Vaqti o‘tgan', ofOver: 'Shundan vaqti o‘tgan', lgOff: 'Bugun ishda emas', lgFree: 'Bo‘sh joy',
   lunch: 'Tushlik', tea: 'Choy / kofe', prayer: 'Namoz', wc: 'Hojatxona', personal: 'Shaxsiy ish', other: 'Boshqa', work: 'Ish yuzasidan',
   rest: 'Boshqa tanaffuslar', min: 'daq', nowOut: 'Hozir tashqarida', allIn: 'Hamma joyida.', left: 'qoldi', over: 'o‘tdi', notCounted: 'hisoblanmaydi', noLimit: 'limitsiz',
   whenOut: 'Qachon chiqdi?', whenBack: 'Qachon qaytdi?', now: 'Hozir', ago: 'daq oldin', back: 'Qaytdi', since: 'boshlandi:', byControl: 'nazoratchi belgilagan', auto: 'qaytganini belgilamagan',

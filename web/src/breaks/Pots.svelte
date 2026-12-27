@@ -12,10 +12,10 @@
 {/each}
 
 <style>
-  .pot { display: flex; justify-content: space-between; gap: 10px; }
+  .pot { font-weight: 600; display: flex; justify-content: space-between; gap: 10px; }
   .pot b { font-variant-numeric: tabular-nums; }
   b.over { color: var(--bad); }
-  .bar { height: 8px; border-radius: 8px; background: var(--card-2); overflow: hidden; margin: 4px 0 12px; }
-  .bar i { display: block; height: 100%; background: var(--accent); }
+  .bar { height: 8px; border-radius: 8px; background: var(--card-2); overflow: hidden; margin: 6px 0 14px; }
+  .bar i { display: block; height: 100%; border-radius: 8px; background: var(--accent); }
   .bar i.over { background: var(--bad); }
 </style>

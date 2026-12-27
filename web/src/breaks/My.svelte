@@ -5,7 +5,9 @@
   import ErrorState from '../components/ErrorState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import { bt, btErr } from './b18n';
-  import { KINDS, clock, elapsed, leftOf, openOf, type Kind } from './core';
+  import { KINDS, clock, elapsed, leftOf, openOf, pot, type Kind } from './core';
+  import Icon from '../components/Icon.svelte';
+  import { KI } from './icons';
   import Pots from './Pots.svelte';
 
   let d: any = $state(null), err: unknown = $state(null), msg = $state(''), busy = $state(false), now = $state(Date.now()), shift = 0;
@@ -15,6 +17,7 @@
   $effect(() => { const t = setInterval(() => (now = Date.now() + shift), 1000); return () => clearInterval(t); });
   const cur = $derived(openOf(d?.items));
   const left = $derived(d?.member && cur ? leftOf(d, d.limits, now) : null);
+  const share = $derived(left === null || !cur ? 100 : left < 0 ? 100 : left / (d.limits[pot(cur.kind)] * .6));
   async function act(path: string, body = {}) {
     busy = true; msg = '';
     try { await api.post(path, body); } catch (e) { msg = btErr(e); }
@@ -31,14 +34,16 @@
   {:else if !d.member}<p class="muted">{bt('notMember')}</p>
   {:else}
     {#if cur}
-      <p class="muted">{bt(cur.kind)}, {bt('since')} {fmtTime(cur.started_at)}</p>
-      <div class="big" class:bad={left !== null && left < 0}>{clock(left ?? elapsed(cur, now))}</div>
-      <p class="muted">{cur.kind === 'work' ? bt('workNote') : left === null ? bt('noLimit') : left < 0 ? bt('wasOver') : bt('wasLeft')}</p>
+      <div class="dial" class:over={left !== null && left < 0}>
+        <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="54" /><circle class="arc" cx="60" cy="60" r="54" pathLength="100" stroke-dasharray="{share} 200" /></svg>
+        <div><span class="muted">{bt(cur.kind)}</span><span class="big">{clock(left ?? elapsed(cur, now))}</span><span class="muted">{cur.kind === 'work' ? '' : left === null ? bt('noLimit') : left < 0 ? bt('wasOver') : bt('wasLeft')}</span></div>
+      </div>
+      <p class="muted mid">{bt('since')} {fmtTime(cur.started_at)}{#if cur.kind === 'work'}. {bt('workNote')}{/if}</p>
       {#if d.control}<button class="btn grad wide" disabled={busy} onclick={() => act('/api/breaks/stop')}>{bt('imBack')}</button>{:else}<p><b>{bt('byDesk')}</b></p>{/if}
     {:else}
       <h3>{bt('askOut')}</h3>
       <Pots p={d} limits={d.limits} {now} />
-      <div class="kinds">{#each KINDS as k}<button class="btn" disabled={busy || (k === 'lunch' && !!d.limits && d.used.lunch >= d.limits.lunch * 60)} onclick={() => start(k)}>{bt(k)}</button>{/each}</div>
+      <div class="kinds">{#each KINDS as k}<button class="btn" disabled={busy || (k === 'lunch' && !!d.limits && d.used.lunch >= d.limits.lunch * 60)} onclick={() => start(k)}><Icon d={KI[k]} />{bt(k)}</button>{/each}</div>
     {/if}
     {#if msg}<p class="bad" role="alert">{msg}</p>{/if}
     {#if !cur && !d.control}
@@ -61,12 +66,16 @@
 
 <style>
   .my { max-width: 480px; margin-inline: auto; }
-  .my h3 { margin: 0 0 14px; } .my h4 { margin: 20px 0 6px; } .my p { margin: 0 0 10px; }
-  .big { font-size: 56px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .my h3 { margin: 0 0 16px; font-size: 18px; font-weight: 800; color: var(--text); } .my h4 { margin: 20px 0 6px; } .my p { margin: 0 0 10px; }
+  .dial { position: relative; max-width: 270px; margin: 4px auto 16px; } .dial svg { display: block; width: 100%; transform: rotate(-90deg); }
+  .dial circle { fill: none; stroke: var(--card-2); stroke-width: 9; } .dial .arc { stroke: var(--accent); stroke-linecap: round; } .over .arc { stroke: var(--bad); } .over .big { color: var(--bad); }
+  .dial div { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+  .big { font-size: 50px; font-weight: 800; letter-spacing: -.04em; line-height: 1.15; font-variant-numeric: tabular-nums; } .mid { text-align: center; }
   .bad { color: var(--bad); }
   .wide { width: 100%; min-height: 52px; justify-content: center; }
   .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .kinds .btn { min-height: 52px; justify-content: center; }
+  .kinds .btn { min-height: 52px; justify-content: flex-start; text-align: left; padding-inline: 14px; line-height: 1.2; } .kinds .btn:last-child { grid-column: 1 / -1; }
+  .kinds :global(svg) { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   details { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 12px; } summary { cursor: pointer; font-weight: 700; margin-bottom: 8px; }
   form { display: grid; gap: 10px; } label { display: grid; gap: 4px; } .btn { justify-content: center; }
   ul { list-style: none; margin: 0; padding: 0; }
