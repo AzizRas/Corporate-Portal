@@ -35,11 +35,21 @@ export const filterEtas = (rows: EtaRow[], f: EtaFilter, today: string, me: numb
 
 /** Поиск в чате региона по его карточкам: номер (можно часть), бренд, товар, филиал, сотрудники, комментарии. Совпавшие по номеру — первыми. */
 export function findEtas(rows: EtaRow[], query: string): EtaRow[] {
-  const s = query.trim().toLowerCase().replace(/^(?:заявка|ariza|№|#)\s*(?=\d)/, '');
+  const s = bare(query);
   if (s.length < 2) return [];
   const byNo = rows.filter((r) => r.request.includes(s)).sort((a, b) => Number(b.request.startsWith(s)) - Number(a.request.startsWith(s)));
   const text = (r: EtaRow) => [r.brand, r.product, r.filial, r.requestedBy, r.lastAsk?.by, r.lastAsk?.note, r.note, r.manager, r.replyNote, ...(r.comments ?? []).flatMap((c) => [c.author, c.text])].filter(Boolean).join('\n').toLowerCase();
   return [...byNo, ...rows.filter((r) => !byNo.includes(r) && text(r).includes(s))];
+}
+
+const bare = (query: string) => query.trim().toLowerCase().replace(/^(?:заявка|ariza|№|#)\s*(?=\d)/, '');
+
+/** Набран номер заявки: hits — карточки с ним, one — куда вести по Enter (точный номер или единственная). Не номер — null. */
+export function etaByNo(rows: EtaRow[], query: string): { hits: EtaRow[]; one: EtaRow | null } | null {
+  const s = bare(query);
+  if (!/^\d{2,}$/.test(s)) return null;
+  const hits = rows.filter((r) => r.request.includes(s));
+  return hits.length ? { hits, one: hits.find((r) => r.request === s) ?? (hits.length === 1 ? hits[0] : null) } : null;
 }
 
 /** Место карточек между сообщениями; старше первого загруженного сообщения — сверху. */

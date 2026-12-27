@@ -1,7 +1,7 @@
 // Карточки запросов срока в ленте чата региона: отбор, порядок и плашки дат (web/src/ariza/eta-line.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chatEtas, filterEtas, findEtas, placeEtas, promisedEtas, waitingEtas } from '../../web/src/ariza/eta-line.ts';
+import { chatEtas, etaByNo, filterEtas, findEtas, placeEtas, promisedEtas, waitingEtas } from '../../web/src/ariza/eta-line.ts';
 
 const day = (iso: string) => iso.slice(0, 10);
 const eta = (id: number, at: string, o: any = {}) => ({ id, request: String(id), status: 'pending', open: true, category: 'info', turn: 'wait', requestedAt: at, comments: [], ...o });
@@ -47,4 +47,11 @@ test('поиск по карточкам чата: номер целиком и 
   const f = (q: string) => findEtas(rows, q).map((r) => r.request);
   assert.deepEqual([f('26860'), f('2686'), f('Заявка 26860'), f('ariza 126'), f('кондиц'), f('алимов'), f('ДЕТАЛЬ')], [['26860'], ['26860', '12686'], ['26860'], ['12686'], ['26860'], ['26860'], ['26860']]);
   assert.deepEqual([f('2'), f(''), f('99999')], [[], [], []]);
+});
+
+test('Enter по номеру заявки: точный номер или единственная карточка; неполный номер у нескольких — выбор', () => {
+  const at = '2026-12-20T09:00:00Z', rows = [eta(1, at, { request: '27684', brand: 'Ziffler' }), eta(2, at, { request: '27685' }), eta(3, at, { request: '127684' })];
+  const f = (q: string) => { const x = etaByNo(rows, q); return x && [x.hits.length, x.one?.request ?? null]; };
+  assert.deepEqual([f('27684'), f('Заявка 27684'), f('27685'), f('2768'), f('1276')], [[2, '27684'], [2, '27684'], [1, '27685'], [3, null], [1, '127684']]);
+  assert.deepEqual([f('99999'), f('ziffler'), f('2')], [null, null, null]);
 });
