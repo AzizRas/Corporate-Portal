@@ -6,15 +6,14 @@
   import { refreshAriza } from '../lib/notify.svelte';
   import ErrorState from '../components/ErrorState.svelte';
   import Icon from '../components/Icon.svelte';
-  import Modal from '../components/Modal.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import Brand from './Brand.svelte';
   import Copy from './Copy.svelte';
-  import EtaCard from './EtaCard.svelte';
+  import Details from './Details.svelte';
   import Find from './Find.svelte';
   import { asksText, dmy, isBroken, loadState, regionName, st, t, waited } from './core.svelte';
   let { onback, onchanged }: { onback: () => void; onchanged: () => void } = $props();
-  let data: Record<string, any[]> | null = $state(null), error: unknown = $state(null), open = $state(0), shown = $state(20);
+  let data: Record<string, any[]> | null = $state(null), error: unknown = $state(null), open = $state(''), shown = $state(20);
   const load = async () => { try { if (!st.cur) await loadState(); data = await api.get('/api/ariza/eta?mine=1'); error = null; } catch (e) { if (!data) error = e; } };
   void load();
   useLive('ariza', (ev) => { if (ev.type !== 'akt') void load(); });
@@ -22,7 +21,6 @@
   // сверху — где есть новости или ждут вас, затем ожидающие менеджера, затем отвеченные
   const rank = (r: any) => (r.unread || r.turn === 'reply' ? 0 : r.status === 'pending' ? 1 : 2);
   const mine = $derived(data ? [...data.pending, ...data.answered].sort((a, b) => rank(a) - rank(b)) : []);
-  const target = $derived(open && data ? [...mine, ...data.closed].find((r) => r.id === open) : null);
   const late = isBroken;
 </script>
 
@@ -33,11 +31,11 @@
     {#if error}<ErrorState {error} retry={load} />
     {:else if !data || !st.cur}<Skeleton card rows={5} />
     {:else}
-      <section class="find"><Find {changed} center recent action={t('Найти', 'Topish')} /></section>
+      <section class="find"><Find {changed} onopen={(id) => (open = id)} center recent action={t('Найти', 'Topish')} /></section>
       <section class="mine" aria-label={t('Мои запросы', 'So‘rovlarim')}>
         <h3>{t('Мои запросы', 'So‘rovlarim')}</h3>
         {#each mine.slice(0, shown) as r (r.id)}
-          <div class="it"><button type="button" class="go" aria-label={t(`Открыть запрос по заявке ${r.request}`, `Ariza ${r.request} so‘rovini ochish`)} onclick={() => (open = r.id)}></button>
+          <div class="it"><button type="button" class="go" aria-label={t(`Открыть запрос по заявке ${r.request}`, `Ariza ${r.request} so‘rovini ochish`)} onclick={() => (open = r.request)}></button>
             <span class="r1"><Copy text={r.request} />{#if r.unread}<em>{t('Новый ответ', 'Yangi javob')}</em>{/if}</span>
             <span class="bn"><Brand name={r.brand} /></span><small>{[r.product, regionName(r)].filter(Boolean).join(' · ')}</small>
             {#if r.turn === 'reply'}<span class="s warn"><Icon name="chat" inline />{t('Ждут вашего ответа', 'Sizdan javob kutilyapti')}</span>
@@ -50,7 +48,7 @@
     {/if}
   </div>
 </div>
-{#if target}<Modal wide onclose={() => (open = 0)}><div class="row wrap mb-4"><h2 class="az-h">{t('Карточка запроса', 'So‘rov kartasi')}</h2><button class="btn sm az-end" onclick={() => (open = 0)}>{t('Закрыть', 'Yopish')}</button></div>{#key target.id}<EtaCard r={target} {changed} />{/key}</Modal>{/if}
+{#if open}{#key open}<Details id={open} {changed} onclose={() => (open = '')} />{/key}{/if}
 
 <style>
   .av { flex: 1; display: flex; flex-direction: column; min-height: 0; }

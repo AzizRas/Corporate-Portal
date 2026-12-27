@@ -13,7 +13,7 @@
   import { enter } from './motion';
   import { asksText, dmy, errText, etaFromRow, place, st, t, viewOnly, weekday } from './core.svelte';
   /** lead — кнопки слева в той же строке (показатели карты). */
-  let { changed, center = false, lead, action, recent = false }: { changed: () => void; /** показывать последние найденные номера */ recent?: boolean; center?: boolean; lead?: Snippet; /** надпись кнопки поиска */ action?: string } = $props();
+  let { changed, onopen, center = false, lead, action, recent = false }: { changed: () => void; /** окно «Подробнее» */ onopen?: (id: string) => void; /** показывать последние найденные номера */ recent?: boolean; center?: boolean; lead?: Snippet; /** надпись кнопки поиска */ action?: string } = $props();
   let v = $state(''), rows: any[] | null = $state(null), total = $state(0), byPhone = $state(false), msg = $state(''), busy = $state(false), input: HTMLInputElement | undefined = $state(), seq = 0;
   const digits = $derived(v.replace(/\D/g, ''));
   /** quiet — перечитать показанное по событию: без мигания, и при сбое связи результат остаётся. */
@@ -73,7 +73,7 @@
   {#if byPhone}<p><b>{t(`По этому номеру заявок: ${total}`, `Bu raqamda ${total} ta ariza`)}{total > rows.length ? t(`, показано: ${rows.length}`, `, ${rows.length} tasi ko‘rsatildi`) : ''}</b></p>{/if}
   {#each rows as r (r.id)}
     <div class="stack az-est">
-      <div class="row wrap"><b>{t('Заявка', 'Ariza')} <Copy text={r.id} /></b><span class="az-pill">{r.status}</span>{#if r.p0}<span class="az-pill p0">P0</span>{/if}{#if r.open && age(r)}<span class="small" class:az-late={r.overdue} class:muted={!r.overdue}>{t(`открыта ${age(r)} дн.`, `${age(r)} kun ochiq`)}</span>{/if}</div>
+      <div class="row wrap"><b>{t('Заявка', 'Ariza')} <Copy text={r.id} /></b><span class="az-pill">{r.status}</span>{#if r.p0}<span class="az-pill p0">P0</span>{/if}{#if r.open && age(r)}<span class="small" class:az-late={r.overdue} class:muted={!r.overdue}>{t(`открыта ${age(r)} дн.`, `${age(r)} kun ochiq`)}</span>{/if}{#if onopen}<button type="button" class="btn sm" onclick={() => onopen(r.id)}>{t('Подробнее', 'Batafsil')}</button>{/if}</div>
       <p class="row wrap"><Brand name={r.brand} />{#if r.product}<span class="muted" aria-hidden="true">|</span>{r.product}{/if}</p>
       <p class="muted">{[[r.filial, r.region && place(r.region)].filter(Boolean).join(', '), t(`принята ${dmy(r.received)}`, `qabul qilingan ${dmy(r.received)}`)].filter(Boolean).join(' · ')}</p>
       {#if r.open && r.eta}

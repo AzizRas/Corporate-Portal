@@ -6,13 +6,13 @@
   import Brand from './Brand.svelte';
   import Copy from './Copy.svelte';
   import { addDays, asksText, brokenText, canAsk, catName, isBroken, dmy, errText, isManager, regionName, reminded, roleShort, st, t, toast, viewOnly, waited, weekday, when } from './core.svelte';
-  let { r, changed, hit = false }: { r: any; changed: () => void; /** к карточке привела полоса «Ждут ответа» */ hit?: boolean } = $props();
+  let { r, changed, onopen, hit = false }: { r: any; changed: () => void; /** окно «Подробнее» */ onopen?: (id: string) => void; /** к карточке привела полоса «Ждут ответа» */ hit?: boolean } = $props();
 
   const MAX_AHEAD = 7, REASON_AFTER = 3;   // те же пределы проверяет сервер
   let all = $state(false), more = $state(false), asking = $state(false), talk = $state(false), date = $state(''), note = $state(''), text = $state(''), msg = $state(''), busy = $state(false);
   const today = $derived(st.cur!.today);
   const late = $derived(isBroken(r));
-  const answer = $derived(isManager() && r.open && (r.status === 'pending' || late));
+  const answer = $derived(isManager() && r.canComment && r.open && (r.status === 'pending' || late));
   /** Обещание уже нарушали: новая дата — только с причиной. */
   const redo = $derived(r.broken > 0);
   const said = $derived(r.lastAsk ?? { by: r.requestedBy, note: r.note, at: r.requestedAt });
@@ -25,13 +25,16 @@
     if (await run(() => api.put(`/api/ariza/eta/${r.id}`, { date: d, note }))) { more = false; date = note = ''; toast(t('Ответ отправлен', 'Javob yuborildi')); }
   }
   const send = async () => { if (await run(() => api.post(`/api/ariza/eta/${r.id}/comments`, { text }))) { text = ''; talk = false; } };
+  /** Нажатие по карточке открывает «Подробнее»; кнопки, поля и выделение текста работают как обычно. */
+  const open = (e: MouseEvent) => { if (!(e.target as Element).closest('button, a, input, .days') && !getSelection()?.toString()) onopen?.(r.request); };
   // карточка на экране — значит прочитана
   let told = '';
   $effect(() => { const key = r.unread ? `${r.answeredAt}|${r.comments.length}` : ''; if (key && key !== told && !st.cur!.readOnly && !document.hidden) { told = key; api.post(`/api/ariza/eta/${r.id}/seen`).then(changed).catch(() => {}); } });
 </script>
 
-<article class="eb" class:wait={r.open && r.status === 'pending'} class:broken={late} class:hit data-eta={r.id} aria-label={t(`Заявка ${r.request}`, `Ariza ${r.request}`)}>
-  <header><b class="no">{t('Заявка', 'Ariza')} <Copy text={r.request} /></b><span class="cat c-{r.category}">{#if r.open}<small>{t(`${r.age} дн.`, `${r.age} kun`)}</small>{/if}<i aria-hidden="true"></i>{catName(r.category)}</span></header>
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+<article class="eb" class:tap={!!onopen} onclick={open} class:wait={r.open && r.status === 'pending'} class:broken={late} class:hit data-eta={r.id} aria-label={t(`Заявка ${r.request}`, `Ariza ${r.request}`)}>
+  <header><b class="no">{t('Заявка', 'Ariza')} <Copy text={r.request} /></b><span class="cat c-{r.category}">{#if r.open}<small>{t(`${r.age} дн.`, `${r.age} kun`)}</small>{/if}<i aria-hidden="true"></i>{catName(r.category)}</span>{#if onopen}<button type="button" class="rest" onclick={() => onopen(r.request)}>{t('Подробнее', 'Batafsil')}</button>{/if}</header>
   <p class="item"><Brand name={r.brand} />{#if r.product}<span class="bar" aria-hidden="true"></span>{r.product}{/if}</p>
   <p class="sub">{[r.filial, r.received && t(`принята ${dmy(r.received)}`, `qabul qilingan ${dmy(r.received)}`)].filter(Boolean).join(' · ')}</p>
   <p><b class="who">{said.by}:</b> {said.note || t('когда закроем?', 'qachon yopiladi?')} <time>{when(said.at)}</time></p>
@@ -72,6 +75,7 @@
 
 <style>
   .eb { align-self: flex-start; width: min(520px, 100%); margin-top: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--border); border-radius: 6px 16px 16px 16px; background: var(--card-2); font-size: 14px; }
+  .eb.tap { cursor: pointer; } .eb.tap:hover { border-color: var(--accent); }
   .eb.wait { border-color: color-mix(in srgb, var(--warning) 45%, var(--border)); }
   .eb.broken { border-color: color-mix(in srgb, var(--danger) 60%, var(--border)); }
   .eb.hit { outline: 2px solid var(--accent); outline-offset: 2px; }
