@@ -4,6 +4,7 @@ import { liveBus } from '../live.js';
 import { notify } from '../notify.js';
 import { pushTo } from '../push.js';
 import { NOT_OPEN } from './data.js';
+import { BROKEN, hearers } from './eta.js';
 import { arizaPool } from './pool.js';
 
 export type Text = (t: (ru: string, uz: string) => string) => { title: string; body: string };
@@ -16,7 +17,7 @@ export const etaUrl = (id: number) => `${ETA_URL}/${id}`;
 export async function regionManagers(regionIds: number[]): Promise<{ regionId: number; userId: number }[]> {
   return (await q('SELECT r.id AS "regionId",u.id AS "userId" FROM arizalar.regions r JOIN users u ON u.id=r.user_id AND u.active WHERE r.active AND r.id=ANY($1::int[])', [regionIds])).rows as any;
 }
-export const chiefs = async (role: 'admin'): Promise<number[]> => (await q('SELECT a.user_id AS id FROM arizalar.access a JOIN users u ON u.id=a.user_id AND u.active WHERE a.role=$1', [role])).rows.map((r) => r.id);
+export const chiefs = async (role: 'admin' | 'senior'): Promise<number[]> => (await q('SELECT a.user_id AS id FROM arizalar.access a JOIN users u ON u.id=a.user_id AND u.active WHERE a.role=$1', [role])).rows.map((r) => r.id);
 
 export async function changed(kind: 'eta' | 'akt', regionId: number | null, to: number[] = []) {
   const manager = regionId ? (await regionManagers([regionId]))[0]?.userId ?? null : null;
@@ -42,6 +43,11 @@ interface EtaNote { id: number; request: string; filial: string; regionId: numbe
 export async function askedNotice(e: EtaNote & { category: string; by: string }) {
   const manager = await changed('eta', e.regionId), urgent = e.category === 'urgent';
   if (manager) await tell([manager], etaUrl(e.id), (t) => ({ title: `${urgent ? t('СРОЧНО! ', 'ZARUR! ') : ''}${t(`Новый запрос срока: заявка ${e.request}`, `Yangi muddat so‘rovi: ariza ${e.request}`)}`, body: `${e.filial} · ${t('спрашивает', 'so‘radi')}: ${e.by}` }), urgent);
+}
+/** Клиент спрашивает снова: запрос тот же, менеджеру — не чаще раза в REMIND_HOURS (решает eta.js). */
+export async function againNotice(e: EtaNote & { category: string; by: string; asks: number }) {
+  const manager = await changed('eta', e.regionId), urgent = e.category === 'urgent';
+  if (manager) await tell([manager], etaUrl(e.id), (t) => ({ title: `${urgent ? t('СРОЧНО! ', 'ZARUR! ') : ''}${t(`Клиент спрашивает снова: заявка ${e.request}`, `Mijoz yana so‘radi: ariza ${e.request}`)}`, body: `${e.filial} · ${t(`обращений: ${e.asks}`, `${e.asks} marta so‘radi`)} · ${e.by}` }), true);
 }
 export async function answeredNotice(e: EtaNote & { date: string; note: string; to: number[] }) {
   await changed('eta', e.regionId, e.to);
@@ -95,11 +101,61 @@ export async function dataMode(): Promise<'own' | 'copy' | 'bridge'> {
 }
 export const readOnly = async () => (await dataMode()) === 'copy';
 
+/** В эти часы рабочего дня — одно сообщение обо всех нарушенных обещаниях. */
+const SLOTS = [9, 14], TZ = 5 * 3600_000, DAY = 864e5;
+const week = () => range(process.env.WORK_DAYS, [1, 6]), hours = () => range(process.env.WORK_HOURS, [9, 18]);
+/** Момент, когда с from прошёл один рабочий день; пришедшее в нерабочее время считается с ближайшего рабочего утра. */
+export function afterWorkday(from: Date): Date {
+  const [open, close] = hours(), [first, last] = week(), off = (d: Date) => { const n = d.getUTCDay() || 7; return n < first || n > last; };
+  let d = new Date(from.getTime() + TZ);
+  const morning = (x: Date) => new Date(Math.floor(x.getTime() / DAY) * DAY + open * 3600_000);
+  if (!off(d) && d.getUTCHours() < open) d = morning(d);
+  else if (off(d) || d.getUTCHours() >= close) do d = morning(new Date(d.getTime() + DAY)); while (off(d));
+  do d = new Date(d.getTime() + DAY); while (off(d));
+  return new Date(d.getTime() - TZ);
+}
+
+/** Обещанный день прошёл, а заявка открыта: менеджеру и тем, кто спрашивал, — в первое рабочее утро, затем менеджеру в каждый из SLOTS.
+ *  Старшему менеджеру — если обещание нарушено не в первый раз или менеджер молчит рабочий день; один раз до следующего ответа. */
+async function brokenPromises(now: Date, day: string, hour: number): Promise<number> {
+  const slot = SLOTS.filter((h) => h <= hour).at(-1);
+  if (slot === undefined) return 0;
+  const mark = JSON.stringify(`${day} ${slot}`);
+  if (!(await q(`INSERT INTO settings(key,value) VALUES('ariza_slot',$1) ON CONFLICT (key) DO UPDATE SET value=$1,updated_at=now() WHERE settings.value IS DISTINCT FROM $1 RETURNING 1`, [mark])).rowCount) return 0;
+  const pool = arizaPool();
+  const rows = (await pool.query(
+    `SELECT e.id, e.request_id::text AS request, r.id AS "regionId", e.status, e.requested_at AS asked, e.broken_notified_at AS told, e.senior_notified_at AS senior, ${BROKEN('e.request_id', '$2::date')} AS broken
+     FROM (SELECT DISTINCT ON (request_id) * FROM eta_requests ORDER BY request_id, id DESC) e
+       CROSS JOIN LATERAL (SELECT h.filial, h.status FROM history h WHERE h.request_id = e.request_id ORDER BY h.day DESC LIMIT 1) n
+       JOIN filials f ON f.name = n.filial JOIN regions r ON r.id = f.region_id AND r.active
+     WHERE n.status <> ALL($1) AND (e.status = 'pending' OR e.promised_date < $2::date)
+     ORDER BY 8 DESC, (SELECT count(*) FROM eta_asks a WHERE a.request_id = e.request_id) DESC, e.id`, [NOT_OPEN, day])).rows as (Row & { id: number; status: string; asked: Date; told: Date | null; senior: Date | null; broken: number })[];
+  const late = rows.filter((r) => r.status === 'answered'), fresh = late.filter((r) => !r.told), url = `${ETA_URL}/broken`;
+  for (const [id, mine] of await byManager(late)) {
+    const text: Text = (t) => ({ title: t(`Обещанный срок прошёл, заявок: ${mine.length}`, `Va’da muddati o‘tdi: ${mine.length} ta ariza`), body: `${list(mine)} · ${t('назовите новую дату и причину', 'yangi sana va sababini yozing')}` });
+    // новое — в колокольчик, повтор о том же — только push
+    if (mine.some((r) => !(r as any).told)) await tell([id], url, text, true);
+    else await byLang([id], (x, m) => pushTo(x, { ...m, url, sticky: true }, { kind: 'ariza' }), text);
+  }
+  const askers = new Map<number, Row[]>();
+  for (const r of fresh) for (const id of await hearers(pool, r.id)) askers.set(id, [...(askers.get(id) ?? []), r]);
+  for (const [id, mine] of askers) await tell([id], '/#/chat/ariza', (t) => ({ title: t(`Срок прошёл, заявка открыта: ${mine.length}`, `Muddat o‘tdi, ariza ochiq: ${mine.length} ta`), body: `${list(mine)} · ${t('у менеджера запрошена новая дата', 'menejerdan yangi sana so‘raldi')}` }));
+
+  const silent = (r: (typeof rows)[number]) => { const from = r.status === 'pending' ? r.asked : r.told; return !!from && afterWorkday(from).getTime() <= now.getTime() + 15 * 60_000; };
+  const again = rows.filter((r) => !r.senior && r.status === 'answered' && r.broken > 1), quiet = rows.filter((r) => !r.senior && !again.includes(r) && silent(r)), seniors = again.length + quiet.length ? await chiefs('senior') : [];
+  if (seniors.length) await tell(seniors, `${ETA_URL}/senior`, (t) => ({ title: t(`Менеджер не держит срок, заявок: ${again.length + quiet.length}`, `Menejer muddatni bajarmayapti: ${again.length + quiet.length} ta ariza`),
+    body: [again.length && `${t('Нарушено повторно', 'Takror buzilgan')}: ${list(again)}`, quiet.length && `${t('Нет ответа рабочий день', 'Bir ish kuni javob yo‘q')}: ${list(quiet)}`].filter(Boolean).join(' · ') }), true);
+  await pool.query('UPDATE eta_requests SET broken_notified_at = $2 WHERE id = ANY($1::int[])', [fresh.map((r) => r.id), now]);
+  if (seniors.length) await pool.query('UPDATE eta_requests SET senior_notified_at = $2 WHERE id = ANY($1::int[])', [[...again, ...quiet].map((r) => r.id), now]);
+  for (const id of new Set(fresh.map((r) => r.regionId))) await changed('eta', id);   // карточки вернулись в чат региона
+  return late.length;
+}
+
 /** Менеджеру: утром в обещанный день — «сегодня срок», а по запросам без ответа — каждые 5 минут в рабочее время (WORK_HOURS, WORK_DAYS). В колокольчик не пишем, только push. */
 export async function remind(now = new Date()): Promise<number> {
   if (await readOnly()) return 0;   // напоминает дашборд
   const d = new Date(now.getTime() + 5 * 3600_000), day = d.toISOString().slice(0, 10), hour = d.getUTCHours(), weekday = d.getUTCDay() || 7;
-  const [from, to] = range(process.env.WORK_HOURS, [9, 18]), [first, last] = range(process.env.WORK_DAYS, [1, 6]);
+  const [from, to] = hours(), [first, last] = week();
   if (hour < from || hour >= to) return 0;
   const pool = arizaPool(), push = (ids: number[], text: Text, what: 'today' | 'wait', sticky: boolean) => byLang(ids, (x, m) => pushTo(x, { ...m, url: `${ETA_URL}/${what}`, sticky }, { kind: 'ariza' }), text);
   const due = (await pool.query(
@@ -110,6 +166,7 @@ export async function remind(now = new Date()): Promise<number> {
      RETURNING e.request_id::text AS request, r.id AS "regionId"`, [now, NOT_OPEN, day])).rows as Row[];
   for (const [id, rows] of await byManager(due)) await push([id], (t) => ({ title: t(`Срок сегодня, заявок: ${rows.length}`, `Bugun muddat: ${rows.length} ta ariza`), body: list(rows) }), 'today', true);
   if (weekday < first || weekday > last) return due.length;
+  const late = await brokenPromises(now, day, hour);
   const waiting = (await pool.query(
     `UPDATE eta_requests e SET auto_reminded_at = $1 FROM ${LATEST("status = 'pending'")}
      WHERE n.request_id = e.request_id AND n.status <> ALL($2) AND e.status = 'pending' AND coalesce(e.auto_reminded_at, e.requested_at) <= $3
@@ -118,5 +175,5 @@ export async function remind(now = new Date()): Promise<number> {
     const urgent = rows.some((r) => r.category === 'urgent');
     await push([id], (t) => ({ title: `${urgent ? t('СРОЧНО! ', 'ZARUR! ') : ''}${t(`Ждут ответа, запросов: ${rows.length}`, `Javob kutilmoqda: ${rows.length} ta so‘rov`)}`, body: list(rows) }), 'wait', urgent);
   }
-  return due.length + waiting.length;
+  return due.length + late + waiting.length;
 }

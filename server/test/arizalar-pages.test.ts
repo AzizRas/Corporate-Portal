@@ -160,7 +160,7 @@ test('запрос срока: оператор спрашивает, менед
   const ask = (who: string, rid: number, b: any) => call(who, 'POST', `/api/ariza/requests/${rid}/eta`, b);
   assert.match((await ask('oper', 104, { category: 'info' })).body.message, /не прошёл/); assert.match((await ask('oper', 101, { category: 'other' })).body.message, /комментарий/); assert.equal((await ask('rm1', 101, { category: 'info' })).status, 403);
   const eid = (await ask('oper', 101, { category: 'urgent', note: 'клиент ждёт' })).body.id;
-  assert.ok(eid); assert.match((await ask('oper2', 101, { category: 'info' })).body.message, /уже отправлен/);
+  assert.ok(eid); assert.match((await ask('rm1', 101, { category: 'info' })).body.error, /forbidden/);
   assert.deepEqual(events[0], { kind: 'eta', manager: id.rm1, to: [] }); assert.match((await bell('rm1')).at(-1)!, /^СРОЧНО! Новый запрос срока: заявка 101/);
   assert.equal((await etas('rm1')).pending[0].turn, 'reply'); assert.equal((await etas('rm1')).pending[0].requestedBy, 'Имя oper'); assert.equal((await call('rm1', 'GET', '/api/ariza/count')).body.eta, 1);
   assert.deepEqual((await etas('rm2')).pending, []); assert.deepEqual((await etas('oper2')).pending, [], 'чужие запросы оператору не видны'); assert.equal((await etas('sup')).pending.length, 1);

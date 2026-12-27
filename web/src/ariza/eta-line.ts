@@ -7,7 +7,7 @@ export interface Placed { r: EtaRow; /** перед карточкой нужн�
 const ms = (iso: string) => new Date(iso).getTime();
 
 /** Обещанный день прошёл, а заявка открыта. То же правило на сервере (сводка для списка чатов). */
-export const broken = (r: EtaRow, today: string) => r.open && r.status === 'answered' && !!r.promisedDate && r.promisedDate < today;
+export const broken = (r: EtaRow, today: string) => r.open && !r.superseded && r.status === 'answered' && !!r.promisedDate && r.promisedDate < today;
 const active = (r: EtaRow, today: string) => r.open && (r.status === 'pending' || r.turn === 'reply' || broken(r, today));
 
 /** Место в ленте: нарушенное обещание — утро следующего дня (9:00 по Ташкенту), новый вопрос — время последнего комментария, иначе время запроса. */
@@ -23,10 +23,10 @@ export const chatEtas = (lists: EtaLists, today: string, keep: ReadonlySet<numbe
 export const promisedEtas = (lists: EtaLists, today: string): EtaRow[] => lists.answered.filter((r) => r.open && !active(r, today))
   .sort((a, b) => String(a.promisedDate).localeCompare(String(b.promisedDate)) || a.id - b.id);
 
-/** Ждут: нарушенные обещания, затем срочные, затем самые старые. */
+/** Ждут: нарушенные обещания, затем срочные, затем те, о которых клиент спрашивал чаще, затем самые старые. */
 const ORDER = ['urgent', 'repeat', 'overdue', 'info', 'other'];
 export const waitingEtas = (rows: EtaRow[], today: string): EtaRow[] => rows.filter((r) => active(r, today))
-  .sort((a, b) => Number(broken(b, today)) - Number(broken(a, today)) || ORDER.indexOf(a.category) - ORDER.indexOf(b.category) || ms(a.requestedAt) - ms(b.requestedAt));
+  .sort((a, b) => Number(broken(b, today)) - Number(broken(a, today)) || Number(b.category === 'urgent') - Number(a.category === 'urgent') || (b.asks ?? 1) - (a.asks ?? 1) || ORDER.indexOf(a.category) - ORDER.indexOf(b.category) || ms(a.requestedAt) - ms(b.requestedAt));
 
 /** Место карточек между сообщениями; старше первого загруженного сообщения — сверху. */
 export function placeEtas(msgs: { id: number; created_at: string }[], etas: EtaRow[], dayKey: (iso: string) => string) {

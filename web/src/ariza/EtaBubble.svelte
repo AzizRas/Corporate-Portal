@@ -2,25 +2,29 @@
   // Запрос срока карточкой в чате региона: менеджер отвечает кнопкой, не выходя из переписки. Полная карточка — EtaCard в разделе «Заявки».
   import { api } from '../lib/api';
   import Icon from '../components/Icon.svelte';
+  import Ask from './Ask.svelte';
   import Brand from './Brand.svelte';
   import Copy from './Copy.svelte';
-  import { addDays, canAsk, catName, dmy, errText, isManager, regionName, reminded, roleShort, st, t, toast, viewOnly, waited, weekday, when } from './core.svelte';
+  import { addDays, asksText, brokenText, canAsk, catName, isBroken, dmy, errText, isManager, regionName, reminded, roleShort, st, t, toast, viewOnly, waited, weekday, when } from './core.svelte';
   let { r, changed, hit = false }: { r: any; changed: () => void; /** к карточке привела полоса «Ждут ответа» */ hit?: boolean } = $props();
 
   const MAX_AHEAD = 7, REASON_AFTER = 3;   // те же пределы проверяет сервер
-  let all = $state(false), more = $state(false), talk = $state(false), date = $state(''), note = $state(''), text = $state(''), msg = $state(''), busy = $state(false);
+  let all = $state(false), more = $state(false), asking = $state(false), talk = $state(false), date = $state(''), note = $state(''), text = $state(''), msg = $state(''), busy = $state(false);
   const today = $derived(st.cur!.today);
-  const answer = $derived(isManager() && r.status === 'pending' && r.open);
-  const late = $derived(r.open && r.status === 'answered' && r.promisedDate < today);
+  const late = $derived(isBroken(r));
+  const answer = $derived(isManager() && r.open && (r.status === 'pending' || late));
+  /** Обещание уже нарушали: новая дата — только с причиной. */
+  const redo = $derived(r.broken > 0);
+  const said = $derived(r.lastAsk ?? { by: r.requestedBy, note: r.note, at: r.requestedAt });
   const far = $derived(!!date && date > addDays(today, REASON_AFTER));
   const turn = $derived(r.turn === 'reply' && r.canComment && !answer);
   async function run(f: () => Promise<unknown>) { if (viewOnly()) return false; busy = true; msg = ''; try { await f(); changed(); return true; } catch (e) { msg = errText(e); return false; } finally { busy = false; } }
   async function save(d: string) {
+    if (redo && !note.trim()) { msg = t('Укажите причину новой даты', 'Yangi sananing sababini yozing'); return; }
     if (d > addDays(today, REASON_AFTER) && !note.trim()) { msg = t('Дольше 3 дней: укажите причину', '3 kundan uzoq: sababini yozing'); return; }
-    if (await run(() => api.put(`/api/ariza/eta/${r.id}`, { date: d, note }))) { more = false; toast(t('Ответ отправлен', 'Javob yuborildi')); }
+    if (await run(() => api.put(`/api/ariza/eta/${r.id}`, { date: d, note }))) { more = false; date = note = ''; toast(t('Ответ отправлен', 'Javob yuborildi')); }
   }
   const send = async () => { if (await run(() => api.post(`/api/ariza/eta/${r.id}/comments`, { text }))) { text = ''; talk = false; } };
-  const again = async () => { if (await run(() => api.post(`/api/ariza/requests/${r.request}/eta`, { category: 'overdue', note: '' }))) toast(t('Запрос отправлен', 'So‘rov yuborildi')); };
   // карточка на экране — значит прочитана
   let told = '';
   $effect(() => { const key = r.unread ? `${r.answeredAt}|${r.comments.length}` : ''; if (key && key !== told && !st.cur!.readOnly && !document.hidden) { told = key; api.post(`/api/ariza/eta/${r.id}/seen`).then(changed).catch(() => {}); } });
@@ -30,35 +34,38 @@
   <header><b class="no">{t('Заявка', 'Ariza')} <Copy text={r.request} /></b><span class="cat c-{r.category}">{#if r.open}<small>{t(`${r.age} дн.`, `${r.age} kun`)}</small>{/if}<i aria-hidden="true"></i>{catName(r.category)}</span></header>
   <p class="item"><Brand name={r.brand} />{#if r.product}<span class="bar" aria-hidden="true"></span>{r.product}{/if}</p>
   <p class="sub">{[r.filial, r.received && t(`принята ${dmy(r.received)}`, `qabul qilingan ${dmy(r.received)}`)].filter(Boolean).join(' · ')}</p>
-  <p><b class="who">{r.requestedBy}:</b> {r.note || t('когда закроем?', 'qachon yopiladi?')} <time>{when(r.requestedAt)}</time></p>
+  <p><b class="who">{said.by}:</b> {said.note || t('когда закроем?', 'qachon yopiladi?')} <time>{when(said.at)}</time></p>
+  {#if r.open && r.asks > 1}<p class="asks"><Icon name="users" inline /> {asksText(r.asks)}</p>{/if}
   {#if !r.open}<p class="due done"><Icon name="lock" inline />{t('Заявка закрыта', 'Ariza yopildi')}</p>
-  {:else if r.status === 'answered'}<div class="due" class:late><Icon name={late ? 'hourglass' : 'check'} inline /><span><b>{late ? t(`Срок ${dmy(r.promisedDate)} прошёл, заявка открыта`, `${dmy(r.promisedDate)} o‘tdi, ariza ochiq`) : `${t('Срок', 'Muddat')}: ${dmy(r.promisedDate)}, ${weekday(r.promisedDate)}`}</b>{#if r.replyNote}<br />{r.replyNote}{/if}<small>{r.manager}, {when(r.answeredAt)}</small></span></div>
+  {:else if r.status === 'answered'}<div class="due" class:late><Icon name={late ? 'hourglass' : 'check'} inline /><span><b>{late ? brokenText(r) : `${t('Срок', 'Muddat')}: ${dmy(r.promisedDate)}, ${weekday(r.promisedDate)}`}</b>{#if late}<br />{t(`Обещали ${dmy(r.promisedDate)}, заявка открыта`, `${dmy(r.promisedDate)} va’da qilingan, ariza ochiq`)}{/if}{#if r.replyNote}<br />{r.replyNote}{/if}<small>{r.manager}, {when(r.answeredAt)}</small></span></div>
   {:else if !answer}<p class="due wait"><Icon name="hourglass" inline />{t(`Ждём менеджера: ${regionName(r)}, ${waited(r.requestedAt)}`, `Menejer javobi kutilmoqda: ${regionName(r)}, ${waited(r.requestedAt)}`)}</p>{/if}
+  {#if r.open && r.status === 'pending' && r.broken}<p class="asks bad">{t(`Обещание по заявке уже нарушали: ${r.broken}`, `Bu ariza bo‘yicha va’da ${r.broken} marta buzilgan`)}</p>{/if}
   {#if r.comments.length > 1 && !all}<button type="button" class="rest" onclick={() => (all = true)}>{t(`Ещё комментариев: ${r.comments.length - 1}`, `Yana ${r.comments.length - 1} ta izoh`)}</button>{/if}
   {#each all ? r.comments : r.comments.slice(-1) as c (c.at + c.author)}<p class="talk" class:new={c.new}><b class="who">{c.author}</b>{#if c.role}<small>{roleShort(c.role)}</small>{/if} {c.text} <time>{when(c.at)}</time></p>{/each}
 
   {#if answer}
     <div class="ask">
-      <span class="sub">{t('Когда закроете?', 'Qachon yopiladi?')}</span>
+      <span class="sub">{redo ? t('Назовите новую дату и причину', 'Yangi sana va sababini ko‘rsating') : t('Когда закроете?', 'Qachon yopiladi?')}</span>
       <div class="btns">
-        <button type="button" class="btn grad" disabled={busy} onclick={() => save(today)}>{t('Сегодня', 'Bugun')}</button>
-        <button type="button" class="btn" disabled={busy} onclick={() => save(addDays(today, 1))}>{t('Завтра', 'Ertaga')}</button>
-        <button type="button" class="btn" aria-expanded={more} onclick={() => { more = !more; talk = false; }}>{t('Другая дата', 'Boshqa sana')}</button>
+        {#if !redo}<button type="button" class="btn grad" disabled={busy} onclick={() => save(today)}>{t('Сегодня', 'Bugun')}</button>
+        <button type="button" class="btn" disabled={busy} onclick={() => save(addDays(today, 1))}>{t('Завтра', 'Ertaga')}</button>{/if}
+        <button type="button" class="btn" class:grad={redo && !more} aria-expanded={more} onclick={() => { more = !more; talk = false; }}>{redo ? t('Новая дата', 'Yangi sana') : t('Другая дата', 'Boshqa sana')}</button>
         {#if r.canComment}<button type="button" class="btn" aria-expanded={talk} onclick={() => { talk = !talk; more = false; }}><Icon name="chat" inline /> {t('Комментарий', 'Izoh')}</button>{/if}
       </div>
       {#if more}
-        <div class="days" role="radiogroup" aria-label={t('Дата', 'Sana')}>{#each Array.from({ length: MAX_AHEAD - 1 }, (_, i) => addDays(today, i + 2)) as d (d)}<button type="button" role="radio" aria-checked={date === d} class:on={date === d} onclick={() => { date = d; msg = ''; }}>{dmy(d).slice(0, 5)}<small>{weekday(d)}</small></button>{/each}</div>
-        <div class="line"><input bind:value={note} maxlength="200" placeholder={far ? t('Причина: дольше 3 дней', 'Sababi: 3 kundan uzoq') : t('Комментарий, если нужен', 'Izoh, kerak bo‘lsa')} aria-label={far ? t('Причина', 'Sabab') : t('Комментарий', 'Izoh')} /><button type="button" class="btn grad" disabled={busy || !date || (far && !note.trim())} onclick={() => save(date)}>{t('Отправить', 'Yuborish')}</button></div>
+        <div class="days" role="radiogroup" aria-label={t('Дата', 'Sana')}>{#each Array.from({ length: redo ? MAX_AHEAD + 1 : MAX_AHEAD - 1 }, (_, i) => addDays(today, redo ? i : i + 2)) as d (d)}<button type="button" role="radio" aria-checked={date === d} class:on={date === d} onclick={() => { date = d; msg = ''; }}>{dmy(d).slice(0, 5)}<small>{weekday(d)}</small></button>{/each}</div>
+        <div class="line"><input bind:value={note} maxlength="200" placeholder={redo ? t('Причина (обязательно)', 'Sababi (majburiy)') : far ? t('Причина: дольше 3 дней', 'Sababi: 3 kundan uzoq') : t('Комментарий, если нужен', 'Izoh, kerak bo‘lsa')} aria-label={redo || far ? t('Причина', 'Sabab') : t('Комментарий', 'Izoh')} /><button type="button" class="btn grad" disabled={busy || !date || ((redo || far) && !note.trim())} onclick={() => save(date)}>{t('Отправить', 'Yuborish')}</button></div>
       {/if}
     </div>
   {:else if r.open && (r.canComment || canAsk())}
     <div class="btns">
       {#if r.canComment}<button type="button" class="btn sm" aria-expanded={talk} onclick={() => (talk = !talk)}><Icon name="chat" inline /> {turn ? t('Ответить', 'Javob yozish') : t('Комментарий', 'Izoh')}</button>{/if}
       {#if turn}<button type="button" class="btn sm" disabled={busy} onclick={() => run(() => api.post(`/api/ariza/eta/${r.id}/no-reply`))}>{t('Ответ не нужен', 'Javob shart emas')}</button>{/if}
-      {#if canAsk() && late}<button type="button" class="btn sm grad" disabled={busy} onclick={again}>{t('Запросить новый срок', 'Yangi muddat so‘rash')}</button>{/if}
+      {#if canAsk() && (late || r.status === 'pending')}<button type="button" class="btn sm" aria-expanded={asking} onclick={() => (asking = !asking)}><Icon name="users" inline /> {t('Клиент спросил снова', 'Mijoz yana so‘radi')}</button>{/if}
       {#if canAsk() && r.status === 'pending'}<button type="button" class="btn sm" disabled={busy || reminded(r.remindedAt)} onclick={() => run(() => api.post(`/api/ariza/eta/${r.id}/remind`))}><Icon name="bell" inline /> {reminded(r.remindedAt) ? t('Напомнили', 'Eslatildi') : t('Напомнить', 'Eslatish')}</button>{/if}
     </div>
   {/if}
+  {#if asking && canAsk() && r.open && (late || r.status === 'pending')}<Ask id={r.request} repeat done={() => { asking = false; changed(); }} />{/if}
   {#if talk}<div class="line"><input bind:value={text} maxlength="200" placeholder={t('Комментарий без номера телефона', 'Izoh, telefon raqamsiz')} aria-label={t('Новый комментарий', 'Yangi izoh')} onkeydown={(e) => e.key === 'Enter' && text.trim() && !busy && send()} /><button type="button" class="btn grad" disabled={busy || !text.trim()} onclick={send}>{t('Отправить', 'Yuborish')}</button></div>{/if}
   {#if msg}<p class="alert" role="alert">{msg}</p>{/if}
 </article>
@@ -79,6 +86,7 @@
   .c-repeat i, .c-overdue i { background: var(--warning); } .c-info i { background: var(--info); }
   .sub, time, small { color: var(--muted); font-size: 12.5px; }
   .who { color: var(--accent-ink, var(--accent)); }
+  .asks { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; color: var(--warning); } .asks.bad { color: var(--danger); }
   .due { display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px; border-radius: 10px; background: color-mix(in srgb, var(--success) 14%, var(--card)); }
   .due :global(svg) { flex: none; margin-top: 2px; color: var(--success); }
   .due small { display: block; }

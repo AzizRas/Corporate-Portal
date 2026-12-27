@@ -185,7 +185,8 @@ export function eventsOf(plans: Plan[], side: 'd' | 'p'): BridgeEvent[] {
       for (const [id, r] of ins) out.push({ kind: r.status === 'pending' ? 'asked' : 'answered', refs: [Number(id)] });
       for (const u of upd) {
         const has = (c: string) => u.set.find(([x]) => x.d === c)?.[1];
-        if (has('status') === 'answered') out.push({ kind: 'answered', refs: [Number(u.id)] }); else if (has('reminded_at')) out.push({ kind: 'remind', refs: [Number(u.id)] }); else quiet.eta.add(Number(u.id));
+        // новая дата вместо нарушенной: статус тот же, меняется только обещанный день
+        if (has('status') === 'answered' || has('promised_date')) out.push({ kind: 'answered', refs: [Number(u.id)] }); else if (has('reminded_at')) out.push({ kind: 'remind', refs: [Number(u.id)] }); else quiet.eta.add(Number(u.id));
       }
     } else if (pl.t.name === 'eta_comments') for (const [id] of ins) out.push({ kind: 'comment', refs: [Number(id)] });
     else if (pl.t.name === 'request_parts') {
@@ -374,7 +375,7 @@ export class Bridge {
       for (const [mine] of twins) await c.query(`UPDATE eta_requests SET status='answered' WHERE id=$1::int`, [mine]);   // освобождает место: ждать ответа может один запрос
       if (first) for (const pl of [...plans].reverse()) if (pl.delP.length) await c.query(`DELETE FROM ${pl.t.name} WHERE id=ANY($1::int[])`, [pl.delP]);
       for (const pl of plans) for (const id of await applyRows(c, pl.t, 'p', types.get(pl.t.name)!, pl.updP, pl.insP)) pl.base.delete(id);
-      for (const [mine, theirs] of twins) { await c.query('UPDATE eta_comments SET eta_id=$2::int WHERE eta_id=$1::int', [mine, theirs]); await c.query('DELETE FROM eta_requests WHERE id=$1::int', [mine]); }
+      for (const [mine, theirs] of twins) { await c.query('UPDATE eta_comments SET eta_id=$2::int WHERE eta_id=$1::int', [mine, theirs]); await c.query('UPDATE eta_asks SET eta_id=$2::int WHERE eta_id=$1::int', [mine, theirs]); await c.query('DELETE FROM eta_requests WHERE id=$1::int', [mine]); }
       for (const pl of plans) {
         if (pl.delP.length) await c.query(`DELETE FROM ${pl.t.name} WHERE id=ANY($1::int[])`, [pl.delP]);
         if (first) await c.query('DELETE FROM bridge_base WHERE tbl=$1', [pl.t.name]);
