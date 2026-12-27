@@ -1,6 +1,7 @@
 // Страницы заявок: доступ по роли, запчасти и АКТ, запросы срока, соответствие людей дашборда сотрудникам портала, режим «только просмотр».
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { readFileSync } from 'node:fs';
 import ExcelJS from 'exceljs';
 import pg from 'pg';
@@ -127,6 +128,12 @@ test('АКТ: статус ставит администратор заявок;
   await call('rm1', 'POST', '/api/ariza/akt/seen'); assert.equal((await call('rm1', 'GET', '/api/ariza/count')).body.akt, 0);
   assert.equal((await call('rm1', 'PUT', `/api/ariza/parts/${pid}`, { status: 'notfound', reason: 'модель X1' })).status, 200);
   assert.equal((await row()).aktStatus, ''); assert.match((await bell('chief')).at(-1)!, /исправлена/);
+  // нажатие открывает саму заявку, а не общий АКТ; у уже отправленных уведомлений номер берётся из заголовка
+  const linkOf = async (who: string) => (await pool.query(`SELECT link FROM notifications WHERE user_id=$1 AND kind='ariza' ORDER BY id DESC LIMIT 1`, [id[who]])).rows[0].link;
+  assert.deepEqual([await linkOf('rm1'), await linkOf('chief')], ['/#/ariza/akt/101', '/#/ariza/akt/101']);
+  await pool.query(`UPDATE notifications SET link='/#/ariza/akt' WHERE link='/#/ariza/akt/101'`);
+  await pool.query(fs.readFileSync(new URL('../migrations/098_ariza_akt_links.sql', import.meta.url), 'utf8'));
+  assert.deepEqual([await linkOf('rm1'), await linkOf('chief')], ['/#/ariza/akt/101', '/#/ariza/akt/101']);
   await call('chief', 'PUT', '/api/ariza/akt', { ids: [pid], status: 'accepted' });
   assert.match((await call('rm1', 'PUT', `/api/ariza/parts/${pid}`, { status: 'cancelled', reason: 'x' })).body.message, /уже отметил/);
 });

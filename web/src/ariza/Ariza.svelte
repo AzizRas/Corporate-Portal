@@ -57,5 +57,5 @@
     <div class="alert mb-4" role="alert">{t(`Заявки не обновляются. ${st.cur.sync.error.ru}`, `Arizalar yangilanmayapti. ${st.cur.sync.error.uz}`)}</div>
   {/if}
   {#if view !== 'day'}{@render head()}{/if}
-  {#if view === 'akt'}<Akt view="akt" />{:else if view === 'report'}<Akt view="rest" />{:else if view === 'eta'}<Eta {focus} />{:else if view === 'day'}<Lazy load={dayLoader} />{:else if view === 'drafts'}<Drafts />{:else if view === 'map'}<Lazy load={mapLoader} />{:else if view === 'stats'}<Lazy load={statsLoader} />{:else if view === 'rating'}<Lazy load={ratingLoader} />{:else}<List />{/if}
+  {#if view === 'akt'}<Akt view="akt" {focus} />{:else if view === 'report'}<Akt view="rest" />{:else if view === 'eta'}<Eta {focus} />{:else if view === 'day'}<Lazy load={dayLoader} />{:else if view === 'drafts'}<Drafts />{:else if view === 'map'}<Lazy load={mapLoader} />{:else if view === 'stats'}<Lazy load={statsLoader} />{:else if view === 'rating'}<Lazy load={ratingLoader} />{:else}<List />{/if}
 {/if}
