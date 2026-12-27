@@ -27,7 +27,7 @@
 {:else}<span class="av p{tone}" class:ring class:gone style:width="{size}px" style:height="{size}px" style:font-size="{Math.round(size * 0.36)}px" title={personName(u.name)}>{@render face()}</span>{/if}
 
 <style>
-  .av { position: relative; display: inline-grid; place-items: center; flex: none; border-radius: 50%; color: #5133b8; background: #e6dfff; font-weight: 800; letter-spacing: -.02em; }
+  .av { position: relative; display: inline-grid; grid-template: 100% / 100%; place-items: center; flex: none; border-radius: 50%; color: #5133b8; background: #e6dfff; font-weight: 800; letter-spacing: -.02em; }
   .zoom { padding: 0; border: 0; cursor: zoom-in; transition: filter .15s; } .zoom:hover { filter: brightness(1.1); }
   .p1 { color: #08664f; background: #d5f5ea; } .p2 { color: #94450d; background: #ffe5cb; } .p3 { color: #1f55a5; background: #d8eaff; }
   .p4 { color: #a02c4c; background: #ffdfe6; } .p5 { color: #0f6377; background: #d5f4f9; }

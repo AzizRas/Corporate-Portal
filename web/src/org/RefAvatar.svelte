@@ -15,7 +15,7 @@
 {/if}
 
 <style>
-  .ra { display: inline-grid; place-items: center; flex: none; border-radius: 50%; overflow: hidden; background: var(--card-2); }
+  .ra { display: inline-grid; grid-template: 100% / 100%; place-items: center; flex: none; border-radius: 50%; overflow: hidden; background: var(--card-2); }
   .ra img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .ini { color: var(--text); font-weight: 700; border: 1px dashed var(--muted); }
 </style>
