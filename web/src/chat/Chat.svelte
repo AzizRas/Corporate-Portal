@@ -426,10 +426,10 @@
     onListScroll();
   }
   /* Плывущая дата, как в Telegram: пока листают, сверху виден день сообщений под ней; остановились — гаснет. */
-  let floatDay = $state(''), floatOn = $state(false), floatT: ReturnType<typeof setTimeout> | undefined, floatRaf = 0;
+  let floatDay = $state(''), floatOn = $state(false), floatCut = $state(false), floatT: ReturnType<typeof setTimeout> | undefined, floatRaf = 0;
   function floatDate() {
     floatRaf = 0;
-    if (!box || hold) { floatOn = false; return; }   // лента сама держится у края — человек не листает
+    if (!box || hold) return;   // лента сама держится у края — человек не листает
     const top = box.getBoundingClientRect().top;
     let day = '', clash = false;
     for (const el of box.querySelectorAll<HTMLElement>('.ch-day')) {
@@ -438,10 +438,11 @@
       if (y > 8 - r.height) clash = true;   // настоящая дата проходит на этом же месте
       day = el.dataset.day ?? '';
     }
-    floatOn = !!day && !clash;
+    floatOn = !!day && !clash; floatCut = clash;
     if (day) floatDay = day;
-    clearTimeout(floatT); floatT = setTimeout(() => (floatOn = false), 1600);
+    floatRest();
   }
+  const floatRest = () => { clearTimeout(floatT); floatT = setTimeout(() => (floatOn = false), 1500); };
   function onListScroll() {
     if (!box) return;
     floatRaf ||= requestAnimationFrame(floatDate);
@@ -1551,7 +1552,7 @@
     {#if savedSrc != null && cur?.kind === 'saved'}
       <div class="ch-srcbar"><button type="button" class="ch-ib" aria-label={wt('ch_back')} onclick={() => (savedSrc = null)}><Icon name="back" /></button><b>{savedSrc.label || wt('ch_my_notes')}</b><small>{wt('ch_saved_from_n', { n: shownMsgs.length })}</small></div>
     {/if}
-    {#if floatDay}<button type="button" class="ch-day ch-float" class:on={floatOn} tabindex="-1" aria-hidden="true" onclick={() => (calAt = floatDay)}>{dayName(floatDay)}</button>{/if}
+    {#if floatDay}<button type="button" class="ch-day ch-float" class:on={floatOn} class:cut={floatCut} tabindex="-1" aria-hidden="true" onpointerenter={() => { if (!floatCut) { clearTimeout(floatT); floatOn = true; } }} onpointerleave={floatRest} onclick={() => (calAt = floatDay)}>{dayName(floatDay)}</button>{/if}
     <div class="ch-list" bind:this={box} onscroll={onListScroll} use:grown={keepCalm} use:replay={{ v: channel, cls: 'ch-fadein' }}>
       {#if loadingOlder}<div class="ch-loading">{wt('ch_loading')}</div>{/if}
       {#each shownMsgs as m, i (m.id)}
