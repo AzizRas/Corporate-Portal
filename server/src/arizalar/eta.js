@@ -49,13 +49,13 @@ const SEEN = (me) => `coalesce((SELECT max(v.seen_at) FROM eta_seen v WHERE v.et
 /** me — so‘rov parametri («$6»): berilsa, izohlarda «new» belgisi shu xodimga nisbatan hisoblanadi. */
 const fields = (me) => `e.id, e.request_id::text AS request, name_of(e.requested_by) AS "requestedBy", who(e.requested_by) AS "requesterId", e.category,
   role_of(e.requested_by) AS "requesterRole", e.requested_at AS "requestedAt", e.note, e.status, e.reminded_at AS "remindedAt",
-  e.office_skip_at AS "officeSkip", e.manager_skip_at AS "managerSkip", name_of(e.answered_by) AS "answeredBy", coalesce(m.name, name_of(e.answered_by), '') AS manager, e.answered_at AS "answeredAt", e.promised_date AS "promisedDate", e.reply_note AS "replyNote",
-  (SELECT coalesce(json_agg(json_build_object('author', coalesce(name_of(k.login), k.author), 'at', k.created_at, 'text', k.body, 'role', role_of(k.login)${me ? `, 'new', who(k.login) IS DISTINCT FROM ${me} AND k.created_at > ${SEEN(me)}` : ''}) ORDER BY k.id), '[]') FROM eta_comments k WHERE k.eta_id = e.id) AS comments,
+  e.office_skip_at AS "officeSkip", e.manager_skip_at AS "managerSkip", name_of(e.answered_by) AS "answeredBy", coalesce(m.name, name_of(e.answered_by), '') AS manager, coalesce(e.user_id, who(e.answered_by)) AS "managerId", e.answered_at AS "answeredAt", e.promised_date AS "promisedDate", e.reply_note AS "replyNote",
+  (SELECT coalesce(json_agg(json_build_object('author', coalesce(name_of(k.login), k.author), 'userId', who(k.login), 'at', k.created_at, 'text', k.body, 'role', role_of(k.login)${me ? `, 'new', who(k.login) IS DISTINCT FROM ${me} AND k.created_at > ${SEEN(me)}` : ''}) ORDER BY k.id), '[]') FROM eta_comments k WHERE k.eta_id = e.id) AS comments,
   (SELECT count(*) FROM (SELECT x.date > lag(x.date) OVER (ORDER BY x.at, x.id) AS later FROM eta_promises x
      WHERE x.request_id = e.request_id AND x.eta_id <= e.id) s WHERE s.later)::int AS moved,
   ${BROKEN('e.request_id')} AS broken, (SELECT count(*) FROM eta_asks a WHERE a.request_id = e.request_id AND a.eta_id <= e.id)::int AS asks,
   (SELECT coalesce(array_agg(DISTINCT who(a.login)), '{}') FROM eta_asks a WHERE a.eta_id = e.id) AS askers,
-  (SELECT json_build_object('by', name_of(a.login), 'at', a.at, 'category', a.category, 'note', a.note) FROM eta_asks a WHERE a.eta_id = e.id ORDER BY a.id DESC LIMIT 1) AS "lastAsk"`;
+  (SELECT json_build_object('by', name_of(a.login), 'userId', who(a.login), 'at', a.at, 'category', a.category, 'note', a.note) FROM eta_asks a WHERE a.eta_id = e.id ORDER BY a.id DESC LIMIT 1) AS "lastAsk"`;
 
 /** Va’da buzilgan: aytilgan kun o‘tdi, ariza ochiq, yangi so‘rov ham yo‘q. Menejer yangi sanani shu so‘rovning o‘zida beradi. */
 export const isBroken = (r) => r.open !== false && !r.superseded && r.status === 'answered' && !!r.promisedDate && r.promisedDate < today();

@@ -78,6 +78,10 @@
   let moreReacts = $state(false), pinIdx = $state(0), hasSel = $state(false);
   let selMode = $state(false);
   const selecting = $derived(sel.length > 0 || selMode);
+  // Карточки запросов выбираются вместе с сообщениями. Они не сообщения, поэтому их ключ дробный: с номером сообщения не совпадёт.
+  const etaKey = (id: number) => id + 0.5, isEtaKey = (k: number) => k > 0 && !Number.isInteger(k);
+  const etaOf = (k: number) => [...etas, ...promised].find((r: any) => etaKey(r.id) === k) as any;
+  let etaMenu: { r: any; x: number; y: number } | null = $state(null);
   let editingMsg: any = $state(null);
   let mentionQ: string | null = $state(null), mIdx = $state(0), hit = $state(0);
   let readers: { user_id: number; last_id: number }[] = $state([]), hasMore = $state(false), canMod = $state(false), pins: any[] = $state([]);
@@ -269,7 +273,7 @@
   const groups = $derived(channels.filter((c) => c.kind === 'group' && !c.archived));
   const dms = $derived(channels.filter((c) => c.kind === 'dm'));
   const arch = $derived(channels.filter((c) => c.kind === 'group' && c.archived));
-  const mentionPool = $derived(cur && (cur.kind === 'group' || cur.kind === 'dm') ? members.map((m) => byId.get(m.id) ?? m) : people);
+  const mentionPool = $derived(cur && (cur.kind === 'group' || cur.kind === 'dm' || cur.kind === 'region') ? members.map((m) => byId.get(m.id) ?? m) : people);
 
   let retried = '';
   // неизвестный номер чата — один раз перечитываем список, затем возвращаем к списку чатов
@@ -589,7 +593,7 @@
   onMount(() => {
     const onDoubleClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
-      if (!target || target.closest('a,button,input,textarea,select,[contenteditable="true"]')) return;
+      if (!target || target.closest('a,button,input,textarea,select,[contenteditable="true"],.ch-etarow')) return;
       const bubble = target.closest('.ch-bub');
       let row = bubble?.closest<HTMLElement>('.ch-m[data-id]') ?? null;
       if (!row && target.closest('.ch-list') && box) {
@@ -607,6 +611,15 @@
     };
     const onContextMenu = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
+      const card = target?.closest<HTMLElement>('.ch-etarow[data-id]');
+      if (card) {
+        if (target?.closest('input,a')) return;
+        const r = etaOf(Number(card.dataset.id));
+        e.preventDefault();
+        if (r && !sel.length && !selMode) { contextMessageId = null; etaMenu = { r, x: Math.max(8, Math.min(e.clientX, window.innerWidth - 290)), y: Math.max(8, Math.min(e.clientY, window.innerHeight - 220)) }; }
+        return;
+      }
+      etaMenu = null;
       const row = target?.closest<HTMLElement>('.ch-m[data-id]');
       const message = row ? msgs.find((m) => m.id === Number(row.dataset.id)) : null;
       const rx = target?.closest<HTMLElement>('.ch-reaction-btn');
@@ -615,10 +628,12 @@
     };
     const onDocumentClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
-      if (!target?.closest('.ch-context-menu,.ch-seen-pop')) { contextMessageId = null; moreReacts = false; }
+      if (!target?.closest('.ch-context-menu,.ch-seen-pop')) { contextMessageId = null; moreReacts = false; etaMenu = null; }
       if (clipMenu && !target?.closest('.ch-clipmenu,.ch-clip')) clipMenu = false;
       // в режиме выбора щелчок по сообщению отмечает его
       if ((sel.length || selMode) && !target?.closest('.ch-selbar,.ch-context-menu,.ch-dlg')) {
+        const card = target?.closest<HTMLElement>('.ch-etarow[data-id]');
+        if (card) { e.preventDefault(); toggleKey(Number(card.dataset.id)); return; }
         const row = target?.closest<HTMLElement>('.ch-m[data-id]');
         const m = row ? msgs.find((x) => x.id === Number(row.dataset.id)) : null;
         if (m) { e.preventDefault(); toggleSel(m); }
@@ -680,7 +695,7 @@
     const rowAtY = (y: number): number => {
       if (!box) return 0;
       let best = 0, dist = Infinity;
-      for (const el of box.querySelectorAll<HTMLElement>('.ch-m[data-id]')) {
+      for (const el of box.querySelectorAll<HTMLElement>('.ch-m[data-id],.ch-etarow[data-id]')) {
         const r = el.getBoundingClientRect(), id = Number(el.dataset.id);
         if (!(id > 0) || r.height === 0) continue;
         if (y >= r.top && y <= r.bottom) return id;
@@ -690,13 +705,12 @@
       return dist < 24 ? best : 0;
     };
     const onDown = (e: MouseEvent) => {
-      if ((e.target as HTMLElement | null)?.closest?.('.eb')) return;   // карточка заявки: свои поля и кнопки, сообщения не выделяем
       if (e.button !== 0 || e.detail > 1) return;
       const t = e.target as HTMLElement | null;
       if (!t || !box?.contains(t) || t.closest('a,button,input,textarea,select,video,audio,img,.ch-spoiler,.vp,.ch-qr,.ch-reacts,.poll')) return;
-      const id = Number(t.closest<HTMLElement>('.ch-m[data-id]')?.dataset.id ?? 0) || rowAtY(e.clientY);
+      const id = Number(t.closest<HTMLElement>('.ch-m[data-id],.ch-etarow[data-id]')?.dataset.id ?? 0) || rowAtY(e.clientY);
       if (!id || id < 0) return;
-      drag = { start: id, x: e.clientX, y: e.clientY, add: !sel.includes(id), base: [...sel], moved: false, bub: t.closest<HTMLElement>('.ch-bub') };
+      drag = { start: id, x: e.clientX, y: e.clientY, add: !sel.includes(id), base: [...sel], moved: false, bub: t.closest<HTMLElement>('.ch-bub,.eb') };
     };
     const onMove = (e: MouseEvent) => {
       if (!drag || !(e.buttons & 1)) { drag = null; return; }
@@ -715,7 +729,9 @@
       e.preventDefault();
       if (box) { const r = box.getBoundingClientRect(); if (e.clientY < r.top + 40) box.scrollTop -= 14; else if (e.clientY > r.bottom - 40) box.scrollTop += 14; }
       if (!id || id < 0) return;
-      const ids = msgs.filter((m) => !m.system && m.id > 0).map((m) => m.id);
+      // порядок — как на экране: карточки заявок стоят между сообщениями
+      const ok = new Set(msgs.filter((m) => !m.system && m.id > 0).map((m) => m.id));
+      const ids = [...(box?.querySelectorAll<HTMLElement>('.ch-m[data-id],.ch-etarow[data-id]') ?? [])].map((el) => Number(el.dataset.id)).filter((x) => isEtaKey(x) || ok.has(x));
       const a = ids.indexOf(drag.start), b = ids.indexOf(id);
       if (a < 0 || b < 0) return;
       const range = ids.slice(Math.min(a, b), Math.max(a, b) + 1);
@@ -729,6 +745,7 @@
     const stopEsc = (e: KeyboardEvent) => { e.preventDefault(); e.stopPropagation(); };
     const onEsc = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      if (etaMenu) { etaMenu = null; stopEsc(e); return; }
       if (contextMessageId != null) { contextMessageId = null; stopEsc(e); return; }
       if (rxFor) { rxFor = null; stopEsc(e); return; }
       if (clipMenu) { clipMenu = false; stopEsc(e); return; }
@@ -1037,7 +1054,8 @@
     catch { const k = msgs.findIndex((x) => x.id === m.id); if (k >= 0) msgs[k] = { ...msgs[k], reactions: before }; }
   }
 
-  function toggleSel(m: any) { if (m.system) return; sel = sel.includes(m.id) ? sel.filter((x) => x !== m.id) : [...sel, m.id]; }
+  const toggleKey = (k: number) => { sel = sel.includes(k) ? sel.filter((x) => x !== k) : [...sel, k]; };
+  function toggleSel(m: any) { if (!m.system) toggleKey(m.id); }
   // удаление как в Telegram: спросить «у меня» или «у всех» (второе — если есть право на каждое сообщение)
   function del(m: any) { askDelete([m.id]); }
   function askDelete(ids: number[]) {
@@ -1061,7 +1079,7 @@
   }
   const forwardable = (m: any) => !m.system;
   // пересылка как в Telegram: выбранный чат открывается, пересылаемое ждёт над полем ввода; нажатие на плашку — параметры
-  type FwdDraft = { to: string; ids: number[]; hide: boolean; items: { author: string; text: string; thumb?: number }[] };
+  type FwdDraft = { to: string; ids: number[]; /** заявки, карточки которых уходят вслед за сообщениями */ cards: { request: string; text: string }[]; hide: boolean; items: { author: string; text: string; thumb?: number }[] };
   let fwdDraft: FwdDraft | null = $state(null), fwdOpts = $state(false), fwdChange = $state(false);
   const fwdHere = $derived(fwdDraft && fwdDraft.to === channel ? fwdDraft : null);
   const fwdText = (m: any) => String(m.body ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
@@ -1069,8 +1087,9 @@
   function forwardDone(to: string) {
     if (fwdChange && fwdDraft) fwdDraft = { ...fwdDraft, to };
     else {
-      const ids = fwdIds ?? [];
-      fwdDraft = { to, ids, hide: false, items: msgs.filter((m) => ids.includes(m.id)).map((m) => ({ author: personName(m.fwd_from ?? m.author), text: fwdText(m), thumb: filesOf(m).find(isImg)?.id })) };
+      const ids = (fwdIds ?? []).filter((x) => !isEtaKey(x));
+      const cards = (fwdIds ?? []).filter(isEtaKey).map(etaOf).filter(Boolean).map((r: any) => ({ request: r.request as string, text: [r.brand, r.product].filter(Boolean).join(' · ') }));
+      fwdDraft = { to, ids, cards, hide: false, items: msgs.filter((m) => ids.includes(m.id)).map((m) => ({ author: personName(m.fwd_from ?? m.author), text: fwdText(m), thumb: filesOf(m).find(isImg)?.id })) };
     }
     fwdIds = null; sel = []; fwdChange = false; fwdOpts = false;
     if (to !== channel) go(`/chat/${encodeURIComponent(to)}`); else ta?.focus();
@@ -1078,13 +1097,19 @@
   async function sendForward() {
     const f = fwdHere; if (!f) return;
     fwdDraft = null;
-    try { await api.post('/api/chat/forward', { ids: f.ids, to: f.to, hide_sender: f.hide }); unreadFrom = 0; await poll(); void scroll(true); }
-    catch (error) { err = sendError(error); fwdDraft = f; }
+    // при ошибке в плашке остаётся только неотправленное: повтор не создаст копий
+    let left: FwdDraft = f;
+    try {
+      if (left.ids.length) { await api.post('/api/chat/forward', { ids: left.ids, to: left.to, hide_sender: left.hide }); left = { ...left, ids: [], items: [] }; }
+      while (left.cards.length) { await api.post(`/api/chat/${encodeURIComponent(left.to)}`, { ariza: left.cards[0].request }); left = { ...left, cards: left.cards.slice(1) }; }
+      unreadFrom = 0; await poll(); void scroll(true);
+    } catch (error) { err = sendError(error); fwdDraft = left; }
   }
   async function copySelected() {
     const list = msgs.filter((m) => sel.includes(m.id) && !m.system);
-    const text = list.length === 1 ? (list[0].body || list[0].file?.name || '')
-      : list.map((m) => `${personName(m.author)}, [${readDateTime(m.created_at)}]\n${m.body || m.file?.name || ''}`).join('\n\n');
+    const cards = sel.filter(isEtaKey).map(etaOf).filter(Boolean).map((r: any) => [`${at('Заявка', 'Ariza')} ${r.request}`, r.brand, r.product].filter(Boolean).join(' · '));
+    const text = !cards.length && list.length === 1 ? (list[0].body || list[0].file?.name || '')
+      : [...list.map((m) => `${personName(m.author)}, [${readDateTime(m.created_at)}]\n${m.body || m.file?.name || ''}`), ...cards].join('\n\n');
     try { await navigator.clipboard.writeText(text); } catch { /* нет доступа к буферу */ }
     sel = [];
   }
@@ -1274,7 +1299,8 @@
     await navigator.clipboard.writeText(`${location.origin}/#/${route}?message=${m.id}`);
     contextMessageId = null;
   }
-  const closeContext = () => { contextMessageId = null; moreReacts = false; seenPos = null; };
+  const fwdCard = (r: any) => { fwdIds = [etaKey(r.id)]; etaMenu = null; };
+  const closeContext = () => { etaMenu = null; contextMessageId = null; moreReacts = false; seenPos = null; };
   // щелчок по просмотревшему — его карточка прямо в чате
   function openReader(id: number) { closeContext(); readInfoId = null; infoUser = id; showInfo = true; }
   const contextMessage = $derived(msgs.find((m) => m.id === contextMessageId));
@@ -1366,7 +1392,7 @@
         <span class="sp"></span>
         <button class="btn sm" type="button" onclick={copySelected}>{wt('ch_copy')}</button>
         <button class="btn sm" type="button" onclick={() => (fwdIds = [...sel].sort((a, b) => a - b))}>{wt('ch_forward')}</button>
-        <button class="btn sm ch-danger" type="button" onclick={() => askDelete(sel)}>{wt('ch_delete')}</button>
+        {#if !sel.some(isEtaKey)}<button class="btn sm ch-danger" type="button" onclick={() => askDelete(sel)}>{wt('ch_delete')}</button>{/if}
       </div>
     {:else}
     <div class="ch-head">
@@ -1379,7 +1405,7 @@
           {#if typingText}<span class="ch-subtitle ch-typing">{typingText}<span class="ch-dots"><i></i><i></i><i></i></span></span>
           {:else if cur?.kind === 'channel'}<span class="ch-subtitle">{wt('ch_subscribers_n', { n: memberCount })}</span>
           {:else if cur?.kind === 'saved'}<span class="ch-subtitle">{wt('ch_saved_sub')}</span>
-          {:else if cur?.kind === 'group'}<span class="ch-subtitle">{wt('ch_members_n', { n: memberCount })} · {wt('ch_online_n', { n: onlineMembers })}</span>
+          {:else if cur?.kind === 'group' || cur?.kind === 'region'}<span class="ch-subtitle">{wt('ch_members_n', { n: memberCount })} · {wt('ch_online_n', { n: onlineMembers })}</span>
           {:else if cur?.kind === 'dm' && dmPeer}<span class="ch-subtitle" class:ch-online={dmPeer.online}>{presenceLabel(dmPeer)}</span>
           {:else if cur && cur.kind !== 'dm'}<span class="ch-subtitle">{wt('ch_members_n', { n: memberCount })}</span>{/if}
         </span>
@@ -1419,7 +1445,7 @@
         {#if waiting.length}<button type="button" onclick={nextEta}><Icon name="hourglass" inline /><b>{at(`Ждут ответа: ${waiting.length}`, `Javob kutmoqda: ${waiting.length}`)}</b>{#if waiting.some((r) => r.id === etaCur)}<span>{waiting.findIndex((r) => r.id === etaCur) + 1} / {waiting.length} · {at('дальше', 'keyingisi')}</span>{:else}<span>{at('Сначала', 'Avval')}: {waiting[0].request}, {catName(waiting[0].category).toLowerCase()}</span>{/if}</button>{/if}
         {#if promised.length}<button type="button" class="ok" aria-expanded={etaList} onclick={() => (etaList = !etaList)}><Icon name="check" inline /><b>{at(`Обещано: ${promised.length}`, `Va’da berilgan: ${promised.length}`)}</b></button>{/if}
       </div>
-      {#if etaList && promised.length}<div class="ch-etalist">{#each promised as r (r.id)}<EtaBubble {r} changed={etaChanged} onopen={(x) => (arizaOpen = x)} />{/each}</div>{/if}
+      {#if etaList && promised.length}<div class="ch-etalist">{#each promised as r (r.id)}{@render etaRow(r, false)}{/each}</div>{/if}
     {/if}
     {#if threadFor && channel}<ThreadPanel {channel} postId={threadFor} bump={threadBump} focus={threadFocus} onclose={() => { threadFor = null; threadFocus = 0; }} onerror={(e) => sendError(e)} onuser={(id) => { infoUser = id; showInfo = true; }} />{/if}
     {#if pinsOpen}<PinsPanel {pins} canAll={canPinAll} onclose={() => (pinsOpen = false)} onjump={(id) => { pinsOpen = false; void jump(id); }} onunpin={(m) => unpin(m)} onclear={unpinAll} />{/if}
@@ -1545,6 +1571,15 @@
       </button>
     {/if}
     </div>
+    {#if etaMenu}
+      {@const r = etaMenu.r}
+      <div class="ch-context-menu" role="menu" style={`left:${etaMenu.x}px;top:${etaMenu.y}px`} use:fitMenu use:menuLock={closeContext}>
+        <button type="button" role="menuitem" onclick={() => { etaMenu = null; arizaOpen = r.request; }}><Icon name="info" /><span>{at('Подробнее', 'Batafsil')}</span></button>
+        <button type="button" role="menuitem" onclick={() => fwdCard(r)}><Icon name="forward" /><span>{wt('ch_forward')}</span></button>
+        <button type="button" role="menuitem" onclick={() => { etaMenu = null; void navigator.clipboard.writeText(r.request); }}><Icon name="copy" /><span>{at('Скопировать номер', 'Raqamini nusxalash')}</span></button>
+        <button type="button" role="menuitem" onclick={() => { etaMenu = null; sel = [etaKey(r.id)]; }}><Icon name="check" /><span>{wt('ch_select')}</span></button>
+      </div>
+    {/if}
     {#if contextMessage}
       <div class="ch-context-menu" role="menu" style={`left:${contextX}px;top:${contextY}px`} use:fitMenu use:menuLock={closeContext}>
         <div class="ch-context-reactions" hidden={reactOff}>
@@ -1614,12 +1649,12 @@
         {/if}
         {#if fwdHere}
           <div class="rep ch-fwdbar">
-            <button type="button" class="ch-fwdbar-b" title={wt('ch_fwd_options')} onclick={() => (fwdOpts = true)}>
+            <button type="button" class="ch-fwdbar-b" title={wt('ch_fwd_options')} onclick={() => { if (fwdHere.items.length) fwdOpts = true; else { fwdChange = true; fwdIds = []; } }}>
               <span class="ch-fwdbar-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5l7 7-7 7M21 12H9a6 6 0 0 0-6 6v1" /></svg></span>
               {#if fwdHere.items[0]?.thumb}<img class="ch-fwdbar-th" src="/api/chat/file/{fwdHere.items[0].thumb}" alt="" />{/if}
               <span class="ch-fwdbar-t">
-                <b>{fwdHere.hide ? wt('ch_fwd_hidden_name') : [...new Set(fwdHere.items.map((x) => x.author))].join(', ')}</b>
-                <small>{fwdHere.items.length === 1 ? fwdHere.items[0].text : wt('ch_fwd_msgs_n', { n: fwdHere.items.length })}</small>
+                <b>{!fwdHere.items.length ? fwdHere.cards.map((x) => `${at('Заявка', 'Ariza')} ${x.request}`).join(', ') : fwdHere.hide ? wt('ch_fwd_hidden_name') : [...new Set(fwdHere.items.map((x) => x.author))].join(', ')}</b>
+                <small>{fwdHere.items.length + fwdHere.cards.length === 1 ? (fwdHere.items[0] ?? fwdHere.cards[0]).text : wt('ch_fwd_msgs_n', { n: fwdHere.items.length + fwdHere.cards.length })}</small>
               </span>
             </button>
             <button class="g-act" aria-label={wt('ch_fwd_cancel')} onclick={() => (fwdDraft = null)}>✕</button>
@@ -1761,7 +1796,15 @@
   <button type="button" class="ch-read-person" onclick={(e) => { e.stopPropagation(); openReader(r.user_id); }}><Avatar u={{ id: r.user_id, name: r.name, avatar_v: r.avatar_v }} size={34} /><span><b>{r.name}</b><small><Icon name="checks" inline />{readWhen(r.read_at)}</small></span></button>
 {/snippet}
 
-{#snippet etaCards(list: Placed[])}{#each list as x (x.r.id)}{#if x.day}<div class="ch-day">{dayKey(x.r.at!) === todayKey() ? st('c_today') : fmtDate(x.r.at!)}</div>{/if}<EtaBubble r={x.r} hit={etaHit === x.r.id} changed={etaChanged} onopen={(id) => (arizaOpen = id)} />{/each}{/snippet}
+{#snippet etaCards(list: Placed[])}{#each list as x (x.r.id)}{#if x.day}<div class="ch-day">{dayKey(x.r.at!) === todayKey() ? st('c_today') : fmtDate(x.r.at!)}</div>{/if}{@render etaRow(x.r, true)}{/each}{/snippet}
+<!-- pick — строку можно отметить вместе с сообщениями; в списке «Обещано» выбора нет, только «Переслать» -->
+{#snippet etaRow(r: any, pick: boolean)}
+  <div class="ch-etarow" class:ctx-selected={pick && sel.includes(etaKey(r.id))} data-id={pick ? etaKey(r.id) : undefined}>
+    {#if pick && selecting}<span class="ch-check" class:on={sel.includes(etaKey(r.id))} aria-hidden="true">{#if sel.includes(etaKey(r.id))}<Icon name="check" />{/if}</span>{/if}
+    <EtaBubble {r} hit={pick && etaHit === r.id} changed={etaChanged} onopen={(id) => (arizaOpen = id)} onuser={openReader} known={(id) => byId.has(id)} />
+    {#if !selecting}<button type="button" class="ch-share" title={wt('ch_forward')} aria-label={wt('ch_forward')} onclick={() => fwdCard(r)}><Icon name="forward" /></button>{/if}
+  </div>
+{/snippet}
 {#snippet richText(nodes: RichNode[])}{#each nodes as n}{#if n.t === 'text'}{n.s}{:else if n.t === 'url'}<a class="ch-link" href={n.href} target={internalRoute(n.href ?? n.s) ? undefined : '_blank'} rel="noopener noreferrer" onclick={(e) => openLink(e, n.href ?? n.s)}>{n.s}</a>{:else if n.t === 'mn'}{@const uid = mnId(n.s)}{#if uid}<a class="mn" href="#/people/{uid}?tab=profile" onclick={(e) => { e.preventDefault(); e.stopPropagation(); infoUser = uid; showInfo = true; }}>{n.s}</a>{:else}<span class="mn">{n.s}</span>{/if}{:else if n.t === 'code'}<code class="ch-code">{n.s}</code>{:else if n.t === 'pre'}<pre class="ch-pre">{n.s}</pre>{:else if n.t === 'b'}<b>{@render richText(n.c)}</b>{:else if n.t === 'i'}<i>{@render richText(n.c)}</i>{:else if n.t === 's'}<s>{@render richText(n.c)}</s>{:else if n.t === 'spoiler'}<span class="ch-spoiler" role="button" tabindex="0" title={wt('ch_fmt_spoiler')} onclick={(e) => e.currentTarget.classList.add('open')} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.currentTarget.classList.add('open'); }}>{@render richText(n.c)}</span>{/if}{/each}{/snippet}
 
 {#if pinAsk}
