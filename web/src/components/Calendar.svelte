@@ -160,7 +160,7 @@
         {#each days as d (d)}{@const p = marks[d]}
           <button type="button" data-d={d} tabindex={d === cur ? 0 : -1} disabled={off(d)} class:out={d.slice(0, 7) !== ym} class:none={!!load && loaded[ym] && !(d in marks)} class:now={d === today} class:on={d === picked} class:pic={!!p}
             aria-pressed={d === picked} aria-current={d === today ? 'date' : undefined} aria-label="{Number(d.slice(8))} {months[Number(d.slice(5, 7)) - 1]} {d.slice(0, 4)}" onclick={() => pick(d)}>
-            {#if p}<img src="/api/chat/file/{p}" alt="" loading="lazy" decoding="async" />{/if}<span>{Number(d.slice(8))}</span></button>
+            {#if p}<img src="/api/chat/file/{p}?s=s" alt="" loading="lazy" decoding="async" />{/if}<span>{Number(d.slice(8))}</span></button>
         {/each}
       </div>
     {/key}

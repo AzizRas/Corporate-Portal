@@ -43,7 +43,7 @@
       {:else if got && !items.length}
         <div class="rm-empty"><span class="rm-eic"><Icon name={ROWS.find((r) => r[0] === type)?.[2] ?? 'image'} /></span><p>{wt(EMPTY[type])}</p></div>
       {:else if type === 'photo'}
-        <div class="rm-grid">{#each items as x (x.id)}<button type="button" onclick={() => go(x)} title={personName(x.author)}><img src="/api/chat/file/{x.id}" alt={x.name} loading="lazy" /></button>{/each}</div>
+        <div class="rm-grid">{#each items as x (x.id)}<button type="button" onclick={() => go(x)} title={personName(x.author)}><img src="/api/chat/file/{x.id}?s=s" alt={x.name} loading="lazy" /></button>{/each}</div>
       {:else if type === 'video'}
         <div class="rm-grid">{#each items as x (x.id)}<video src="/api/chat/file/{x.id}" preload="metadata" controls><track kind="captions" /></video>{/each}</div>
       {:else if type === 'link'}

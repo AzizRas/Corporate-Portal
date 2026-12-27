@@ -1,5 +1,5 @@
 import { q } from './db.js';
-import { deleteFile } from './storage.js';
+import { deleteChatFile } from './thumbs.js';
 import { DELETED_NAME, savedChannel } from './chat-core.js';
 
 /** Удаление сотрудника глазами чата. prepare — до удаления строки users, finish — после.
@@ -19,7 +19,7 @@ export async function chatUserGone(id: number) {
     await q('DELETE FROM chat_messages WHERE channel = ANY($1::text[])', [dead]);
     await q(`DELETE FROM chats WHERE channel = ANY($1::text[])`, [dead]);
     // пересланная копия ссылается на тот же файл — стираем его, только когда ссылок не осталось
-    for (const p of files) if (!(await q('SELECT 1 FROM chat_files WHERE path=$1 LIMIT 1', [p])).rowCount) await deleteFile(p).catch(() => {});
+    for (const p of files) if (!(await q('SELECT 1 FROM chat_files WHERE path=$1 LIMIT 1', [p])).rowCount) await deleteChatFile(p).catch(() => {});
     return chats.filter((c) => !dead.includes(c));
   };
 }

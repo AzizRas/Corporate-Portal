@@ -425,8 +425,26 @@
     hold = 'unread'; glideTo = 0; keep();
     onListScroll();
   }
+  /* Плывущая дата, как в Telegram: пока листают, сверху виден день сообщений под ней; остановились — гаснет. */
+  let floatDay = $state(''), floatOn = $state(false), floatT: ReturnType<typeof setTimeout> | undefined, floatRaf = 0;
+  function floatDate() {
+    floatRaf = 0;
+    if (!box || hold) { floatOn = false; return; }   // лента сама держится у края — человек не листает
+    const top = box.getBoundingClientRect().top;
+    let day = '', clash = false;
+    for (const el of box.querySelectorAll<HTMLElement>('.ch-day')) {
+      const r = el.getBoundingClientRect(), y = r.top - top;
+      if (y > 44) break;
+      if (y > 8 - r.height) clash = true;   // настоящая дата проходит на этом же месте
+      day = el.dataset.day ?? '';
+    }
+    floatOn = !!day && !clash;
+    if (day) floatDay = day;
+    clearTimeout(floatT); floatT = setTimeout(() => (floatOn = false), 1600);
+  }
   function onListScroll() {
     if (!box) return;
+    floatRaf ||= requestAnimationFrame(floatDate);
     // лента могла вырасти сама — это не прокрутка: отпускаем, только если сдвинулись с места, где держали
     const moved = box.scrollTop - heldTop;
     if (hold === 'unread' ? Math.abs(moved) > 2 : moved < -2 || !hold) hold = gap() < 40 ? 'end' : null;
@@ -587,7 +605,7 @@
       }
       shownCh = channel;
     });
-    last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; panel = 'none'; sq = calAt = ''; msgs = []; readers = []; msgsReady = false;
+    last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; panel = 'none'; sq = calAt = floatDay = ''; floatOn = false; msgs = []; readers = []; msgsReady = false;
     showInfo = false; infoUser = null; rxFor = null; typers = untrack(() => ({ ...(channel ? listTypers[channel] : {}) })); unreadFrom = 0; newBelow = 0; mnIds = []; mnSeen.clear(); atBottom = true; hasMore = false; sel = []; selMode = false; pinIdx = 0; delAsk = null; fwdIds = null; untrack(() => { clearPending(); cancelVoice(); }); mediaTab = null;
     pinsOpen = false; pinAsk = null; emojiOpen = false; pins = []; threadFor = null; scheduled = []; sendMenu = null; clipMenu = false;
     void loadScheduled();
@@ -1273,6 +1291,7 @@
   // переход к дате: первое сообщение выбранного дня
   // календарь чата: из поиска — на сегодня, с даты в переписке — на этот день
   let calAt = $state('');
+  const dayName = (d: string) => (d === todayKey() ? st('c_today') : dayTitle(d, todayKey(), app.lang === 'uz'));
   const calLoad = (from: string, to: string) => api.get(`/api/chat/${encodeURIComponent(channel!)}/calendar?from=${from}&to=${to}`);
   async function jumpDate(d: string) {
     if (!d || !channel) return;
@@ -1532,6 +1551,7 @@
     {#if savedSrc != null && cur?.kind === 'saved'}
       <div class="ch-srcbar"><button type="button" class="ch-ib" aria-label={wt('ch_back')} onclick={() => (savedSrc = null)}><Icon name="back" /></button><b>{savedSrc.label || wt('ch_my_notes')}</b><small>{wt('ch_saved_from_n', { n: shownMsgs.length })}</small></div>
     {/if}
+    {#if floatDay}<button type="button" class="ch-day ch-float" class:on={floatOn} tabindex="-1" aria-hidden="true" onclick={() => (calAt = floatDay)}>{dayName(floatDay)}</button>{/if}
     <div class="ch-list" bind:this={box} onscroll={onListScroll} use:grown={keepCalm} use:replay={{ v: channel, cls: 'ch-fadein' }}>
       {#if loadingOlder}<div class="ch-loading">{wt('ch_loading')}</div>{/if}
       {#each shownMsgs as m, i (m.id)}
@@ -1583,10 +1603,10 @@
               {:else if m.file}
                 {@const fs = filesOf(m)}
                 {@const imgs = fs.filter(isImg)}
-                {#if imgs.length === 1}<button type="button" class="ch-img-open" aria-label={imgs[0].name} onclick={() => openImage(imgs[0].id)}><img class="ch-img" src="/api/chat/file/{imgs[0].id}" alt={imgs[0].name} loading="lazy" /></button>
+                {#if imgs.length === 1}<button type="button" class="ch-img-open" aria-label={imgs[0].name} onclick={() => openImage(imgs[0].id)}><img class="ch-img" src="/api/chat/file/{imgs[0].id}?s=m" alt={imgs[0].name} loading="lazy" /></button>
                 {:else if imgs.length > 1}
                   <div class="ch-album" class:n2={imgs.length === 2} class:n3={imgs.length === 3}>
-                    {#each imgs as f (f.id)}<button type="button" aria-label={f.name} onclick={() => openImage(f.id)}><img src="/api/chat/file/{f.id}" alt={f.name} loading="lazy" /></button>{/each}
+                    {#each imgs as f (f.id)}<button type="button" aria-label={f.name} onclick={() => openImage(f.id)}><img src="/api/chat/file/{f.id}?s=m" alt={f.name} loading="lazy" /></button>{/each}
                   </div>
                 {/if}
                 {#each fs.filter((f) => !isImg(f)) as f (f.id)}
@@ -1730,7 +1750,7 @@
           <div class="rep ch-fwdbar">
             <button type="button" class="ch-fwdbar-b" title={wt('ch_fwd_options')} onclick={() => { if (fwdHere.items.length) fwdOpts = true; else { fwdChange = true; fwdIds = []; } }}>
               <span class="ch-fwdbar-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5l7 7-7 7M21 12H9a6 6 0 0 0-6 6v1" /></svg></span>
-              {#if fwdHere.items[0]?.thumb}<img class="ch-fwdbar-th" src="/api/chat/file/{fwdHere.items[0].thumb}" alt="" />{/if}
+              {#if fwdHere.items[0]?.thumb}<img class="ch-fwdbar-th" src="/api/chat/file/{fwdHere.items[0].thumb}?s=s" alt="" />{/if}
               <span class="ch-fwdbar-t">
                 <b>{!fwdHere.items.length ? fwdHere.cards.map((x) => `${at('Заявка', 'Ariza')} ${x.request}`).join(', ') : fwdHere.hide ? wt('ch_fwd_hidden_name') : [...new Set(fwdHere.items.map((x) => x.author))].join(', ')}</b>
                 <small>{fwdHere.items.length + fwdHere.cards.length === 1 ? (fwdHere.items[0] ?? fwdHere.cards[0]).text : wt('ch_fwd_msgs_n', { n: fwdHere.items.length + fwdHere.cards.length })}</small>
@@ -1875,7 +1895,7 @@
   <button type="button" class="ch-read-person" onclick={(e) => { e.stopPropagation(); openReader(r.user_id); }}><Avatar u={{ id: r.user_id, name: r.name, avatar_v: r.avatar_v }} size={34} /><span><b>{r.name}</b><small><Icon name="checks" inline />{readWhen(r.read_at)}</small></span></button>
 {/snippet}
 
-{#snippet dayPill(iso: string)}{@const d = dayKey(iso)}<button type="button" class="ch-day" title={wt('ch_jump_date')} onclick={() => (calAt = d)}>{d === todayKey() ? st('c_today') : dayTitle(d, todayKey(), app.lang === 'uz')}</button>{/snippet}
+{#snippet dayPill(iso: string)}{@const d = dayKey(iso)}<button type="button" class="ch-day" data-day={d} title={wt('ch_jump_date')} onclick={() => (calAt = d)}>{dayName(d)}</button>{/snippet}
 {#snippet etaCards(list: Placed[])}{#each list as x (x.r.id)}{#if x.day}{@render dayPill(x.r.at!)}{/if}{@render etaRow(x.r, true)}{/each}{/snippet}
 <!-- pick — строку можно отметить вместе с сообщениями; в списке «Обещано» выбора нет, только «Переслать» -->
 {#snippet etaRow(r: any, pick: boolean)}

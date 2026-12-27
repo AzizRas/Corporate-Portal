@@ -1,6 +1,7 @@
 // Чат: общий канал, отделы и внешние подразделения (состав по дереву), личные чаты и группы с ролями, файлы, ответы, @упоминания,
 // прочитано, закреплённое, поиск по истории. Личные чаты и группы читают только их участники — админ тоже нет.
 import { deleteFile, getFile, putFile, storageKind } from '../storage.js';
+import { deleteChatFile, thumb } from '../thumbs.js';
 import { REACTION_SET } from '../chat-reactions.js';
 import { allowedUrl, fetchPreview } from '../link-preview.js';
 import crypto from 'node:crypto';
@@ -834,7 +835,14 @@ export async function chatRoutes(app: FastifyInstance) {
   app.get('/api/chat/file/:id', auth, async (req, reply) => {
     const f = (await q(`SELECT f.*,m.channel FROM chat_files f JOIN chat_messages m ON m.id=f.message_id WHERE f.id=$1`, [Number((req.params as any).id)])).rows[0];
     if (!f || !(await chatAccess(req.user!, f.channel))) return err(reply, 404, 'not_found');
-    const buf = f.data ? Buffer.from(f.data) : await getFile(f.path).catch(() => null);
+    const original = async () => (f.data ? Buffer.from(f.data) : await getFile(f.path).catch(() => null));
+    // ?s=s|m — уменьшенная копия; анимация GIF в копии пропала бы, поэтому в переписке он идёт как есть
+    const size = (req.query as any).s;
+    if ((size === 's' || size === 'm') && IMAGE.test(f.mime) && !(size === 'm' && f.mime === 'image/gif')) {
+      const small = await thumb(f.id, f.data ? null : f.path, size, original);
+      if (small) return reply.header('content-type', 'image/webp').header('x-content-type-options', 'nosniff').header('cache-control', 'private, max-age=604800, immutable').send(small);
+    }
+    const buf = await original();
     if (!buf) return err(reply, 404, 'not_found');
     const inline = IMAGE.test(f.mime);
     reply.header('content-type', f.mime).header('x-content-type-options', 'nosniff').header('cache-control', 'private, max-age=3600')
@@ -860,7 +868,7 @@ export async function chatRoutes(app: FastifyInstance) {
     const files = (await q(`SELECT DISTINCT path FROM chat_files WHERE message_id = ANY($1::bigint[])`, [ids])).rows.map((r) => r.path as string);
     const gone = (await q(`DELETE FROM chat_messages WHERE id = ANY($1::bigint[]) RETURNING id,channel`, [ids])).rows;
     // пересланная копия ссылается на тот же файл — удаляем его из хранилища, только когда ссылок не осталось
-    for (const path of files) if (!(await q('SELECT 1 FROM chat_files WHERE path=$1 LIMIT 1', [path])).rowCount) await deleteFile(path);
+    for (const path of files) if (!(await q('SELECT 1 FROM chat_files WHERE path=$1 LIMIT 1', [path])).rowCount) await deleteChatFile(path);
     for (const m of gone) {
       await audit(req, 'chat_delete', String(m.id));
       emitChat(m.channel, { type: 'del_msg', channel: m.channel, messageId: Number(m.id) });
@@ -1174,7 +1182,7 @@ export async function chatRoutes(app: FastifyInstance) {
     return { id: r ? Number(r.id) : null };
   });
 
-  // календарь чата: в какие дни писали и по одному фото на день (не тяжелее 3 МБ — их сразу много)
+  // календарь чата: в какие дни писали и по одному фото на день
   app.get('/api/chat/:ch/calendar', auth, async (req, reply) => {
     const ch = (req.params as any).ch, { from, to } = req.query as any, ok = (d: any) => /^\d{4}-\d{2}-\d{2}$/.test(String(d)) && !Number.isNaN(Date.parse(d));
     if (!(await chatAccess(req.user!, ch))) return err(reply, 403, 'forbidden');
@@ -1183,7 +1191,7 @@ export async function chatRoutes(app: FastifyInstance) {
     const day = `to_char(m.created_at AT TIME ZONE 'Asia/Tashkent','YYYY-MM-DD')`;
     const [first, days] = await Promise.all([
       q(`SELECT to_char(min(m.created_at) AT TIME ZONE 'Asia/Tashkent','YYYY-MM-DD') AS d ${base}`, [ch, req.user!.id]),
-      q(`SELECT ${day} AS d, max((SELECT max(f.id) FROM chat_files f WHERE f.message_id=m.id AND f.mime LIKE 'image/%' AND NOT f.as_doc AND f.size <= 3145728)) AS photo ${base}
+      q(`SELECT ${day} AS d, max((SELECT max(f.id) FROM chat_files f WHERE f.message_id=m.id AND f.mime LIKE 'image/%' AND NOT f.as_doc)) AS photo ${base}
            AND m.created_at >= ($3::date::timestamp AT TIME ZONE 'Asia/Tashkent') AND m.created_at < (($4::date + 1)::timestamp AT TIME ZONE 'Asia/Tashkent') GROUP BY 1 ORDER BY 1`, [ch, req.user!.id, from, to]),
     ]);
     return { first: first.rows[0]?.d ?? null, days: days.rows.map((r) => ({ d: r.d, photo: r.photo ? Number(r.photo) : null })) };
