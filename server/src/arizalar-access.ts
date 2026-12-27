@@ -95,10 +95,10 @@ export async function arizaChatsOf(userId: number, portalAdmin: boolean): Promis
 }
 
 /** Участники чата заявок. Администратор портала сюда не входит: он может читать, но в составе не числится. */
-export async function arizaChatMembers(ch: string): Promise<{ id: number; own: boolean }[]> {
+export async function arizaChatMembers(ch: string): Promise<{ id: number; own: boolean; role: ArizaRole }[]> {
   const region = ch === RM_CHAT ? null : Number(ch.slice(4));
   return (await q(
-    `SELECT u.id, (a.role='manager') AS own FROM arizalar.access a JOIN users u ON u.id=a.user_id AND u.active
+    `SELECT u.id, a.role, (a.role='manager') AS own FROM arizalar.access a JOIN users u ON u.id=a.user_id AND u.active
       WHERE a.role IN ('admin','senior') OR ($1::int IS NOT NULL AND a.role='supervisor')
          OR (a.role='manager' AND ($1::int IS NULL OR EXISTS (SELECT 1 FROM arizalar.regions r WHERE r.id=$1 AND r.user_id=u.id)))`, [region])).rows;
 }

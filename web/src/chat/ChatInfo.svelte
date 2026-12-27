@@ -1,6 +1,7 @@
 <script lang="ts">
   // Сведения о чате, как в Telegram: карточка человека (личный чат или автор сообщения), группа и канал
   // (фото, описание, участники, медиа) с полными настройками, «Избранное» и общие каналы компании.
+  import { roleShort } from '../ariza/core.svelte';
   import { untrack } from 'svelte';
   import { api, ApiError } from '../lib/api';
   import { app, go } from '../lib/state.svelte';
@@ -29,6 +30,7 @@
   let name = $state(''), about = $state(''), memberMenu: number | null = $state(null), fileIn: HTMLInputElement | undefined = $state();
   const enc = $derived(encodeURIComponent(chan.id));
   let photo: { src: string; name: string } | null = $state(null);   // фото человека или группы во весь экран
+  const isRegion = $derived(chan.kind === 'region');
   const isRoom = $derived(chan.kind === 'group' || chan.kind === 'channel');
   const isChannel = $derived(chan.kind === 'channel');
   // собеседник удалён навсегда: карточки сотрудника нет, остаются только медиа переписки
@@ -83,7 +85,7 @@
   // как в Telegram: кто в сети — сверху, дальше по времени последнего визита; владелец и админы среди своих не теряются
   const seenAt = (m: any) => (m.online ? Infinity : m.last_active_at ? new Date(m.last_active_at).getTime() : m.recently ? 1 : 0);
   const members = $derived((data?.members ?? []).filter((m: any) => !find || m.name.toLowerCase().includes(find.toLowerCase()))
-    .map((m: any, i: number) => ({ m, i })).sort((a: any, b: any) => seenAt(b.m) - seenAt(a.m) || a.i - b.i).map((x: any) => x.m));
+    .map((m: any, i: number) => ({ m, i })).sort((a: any, b: any) => (isRegion ? 0 : seenAt(b.m) - seenAt(a.m)) || a.i - b.i).map((x: any) => x.m));
   const ids = $derived(new Set<number>((data?.members ?? []).map((m: any) => m.id)));
   const candidates = $derived(people.filter((p) => !ids.has(p.id) && p.id !== app.user!.id && (!find || p.name.toLowerCase().includes(find.toLowerCase()))).slice(0, 60));
   const PERMS: [string, string][] = [['send_messages', 'ch_perm_send'], ['send_media', 'ch_perm_media'], ['send_stickers', 'ch_perm_stickers'], ['send_polls', 'ch_perm_polls'],
@@ -151,7 +153,7 @@
       <div class="ci-mem">
         <button type="button" class="ci-row link" onclick={() => openUser(m.id)}>
           <Avatar u={{ ...m, bday: false }} size={40} />
-          <span><b>{m.name}{m.id === app.user?.id ? ` (${wt('ch_you')})` : ''}</b><small class:online={m.online}>{presence(m)}</small></span>
+          <span><b>{m.name}{m.id === app.user?.id ? ` (${wt('ch_you')})` : ''}</b><small class:online={m.online}>{m.ariza ? `${roleShort(m.ariza)} · ` : ''}{presence(m)}</small></span>
           {#if m.role !== 'member'}<em class="ci-role">{wt(`ch_role_${m.role}`)}</em>{/if}
         </button>
         {#if admin && m.id !== app.user?.id && m.role !== 'owner' && !(m.role === 'admin' && mine !== 'owner')}
@@ -226,7 +228,7 @@
         {#if isRoom && chan.photo_v}<button type="button" class="ci-zoom" aria-label={wt('ch_open_photo')} onclick={() => (photo = { src: `/api/chat/${enc}/photo?v=${chan.photo_v}`, name: label(chan) })}><ChatAva {chan} size={96} /></button>
         {:else}<ChatAva {chan} size={96} />{/if}
         <h2>{label(chan)}</h2>
-        <p class="ci-sub">{#if isChannel}{wt('ch_subscribers_n', { n: data.count })}{:else if chan.kind === 'group'}{wt('ch_members_n', { n: data.count })} · {wt('ch_online_n', { n: data.online })}{:else if chan.kind === 'saved'}{sources.length ? wt('ch_saved_chats_n', { n: sources.length }) : wt('ch_saved_sub')}{:else if gone}{:else}{wt('ch_members_n', { n: data.count })}{/if}</p>
+        <p class="ci-sub">{#if isChannel}{wt('ch_subscribers_n', { n: data.count })}{:else if chan.kind === 'group' || isRegion}{wt('ch_members_n', { n: data.count })} · {wt('ch_online_n', { n: data.online })}{:else if chan.kind === 'saved'}{sources.length ? wt('ch_saved_chats_n', { n: sources.length }) : wt('ch_saved_sub')}{:else if gone}{:else}{wt('ch_members_n', { n: data.count })}{/if}</p>
       </div>
       {#if chan.kind !== 'saved' && !gone}
         <div class="ci-acts">
@@ -237,7 +239,7 @@
       {/if}
       {#if admin && data.requests}<button type="button" class="ci-row link ci-reqbar" onclick={() => (view = 'invites')}><Icon name="user-plus" /><span><b>{wt('ch_requests_n', { n: data.requests })}</b></span><Icon name="chev" /></button>{/if}
       {#if data.about}<div class="ci-rows"><div class="ci-row"><Icon name="info" /><span><b class="pre">{data.about}</b><small>{wt('ch_about')}</small></span></div></div>{/if}
-      {#if gone}<p class="ci-note">{wt('ch_deleted_note')}</p>{:else if !isRoom && chan.kind !== 'saved'}<p class="ci-note">{wt('ch_virtual')}</p>{/if}
+      {#if gone}<p class="ci-note">{wt('ch_deleted_note')}</p>{:else if !isRoom && chan.kind !== 'saved'}<p class="ci-note">{wt(isRegion ? 'ch_virtual_region' : 'ch_virtual')}</p>{/if}
       <div class="ci-sec">
         {#each media as [ic, key, n, type] (key)}<button type="button" class="ci-row link" onclick={() => onmedia?.(type)}><Icon name={ic} /><span><b>{cnt(key, n)}</b></span></button>{/each}
         {#if !media.length}<button type="button" class="ci-row link" onclick={() => onmedia?.('photo')}><Icon name="image" /><span><b>{wt('ch_media_title')}</b></span></button>{/if}
@@ -257,7 +259,7 @@
           {/each}
         </div>
       {/if}
-      {#if isRoom}
+      {#if isRoom || isRegion}
         <div class="ci-memhead">
           <b>{isChannel && !admin ? wt('ch_admins') : isChannel ? wt('ch_subscribers_n', { n: data.count }) : wt('ch_members_n', { n: data.count })}</b>
           <input type="search" placeholder={wt('ch_search_ppl')} bind:value={find} />

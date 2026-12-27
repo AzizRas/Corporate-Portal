@@ -5,16 +5,18 @@
   const fit = (url: string) => { let p = ready.get(url); if (!p) ready.set(url, (p = Promise.resolve(fitLogo(url)).catch(() => null))); return p; };
 </script>
 <script lang="ts">
-  // Бренд в карточке заявки: логотип из настроек заявок и название; без логотипа — первая буква.
+  // Бренд в карточке заявки: логотип из настроек заявок, название — в подсказке; без логотипа — первая буква и название.
   import { st } from './core.svelte';
   let { name }: { name: string } = $props();
   const logo = $derived(st.cur?.brands?.find((b) => b.name === name));
   const url = $derived(logo ? `/api/ariza/brands/${logo.id}/logo?v=${logo.logo}` : '');
+  let broken = $state('');   // картинка не загрузилась — показываем название
+  const show = $derived(!!url && broken !== url);
   let pic: Fitted | null = $state(null);
   $effect(() => { const u = url; pic = null; if (u) void fit(u).then((x) => { if (x && u === url) pic = x; }); });
 </script>
 
-<span class="br"><span class="pl" class:pic={!!url} style:background={pic?.bg} aria-hidden="true">{#if url}<img src={pic?.src ?? url} alt="" />{:else}{name.slice(0, 1).toUpperCase()}{/if}</span><b>{name}</b></span>
+<span class="br" title={show ? name : undefined}><span class="pl" class:pic={show} style:background={show ? pic?.bg : undefined} aria-hidden={!show}>{#if show}<img src={pic?.src ?? url} alt={name} onerror={() => (broken = url)} />{:else}{name.slice(0, 1).toUpperCase()}{/if}</span>{#if !show}<b>{name}</b>{/if}</span>
 
 <style>
   .br { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }

@@ -6,7 +6,7 @@
   import Brand from './Brand.svelte';
   import Copy from './Copy.svelte';
   import { addDays, asksText, brokenText, canAsk, catName, isBroken, dmy, errText, isManager, regionName, reminded, roleShort, st, t, toast, viewOnly, waited, weekday, when } from './core.svelte';
-  let { r, changed, onopen, hit = false }: { r: any; changed: () => void; /** окно «Подробнее» */ onopen?: (id: string) => void; /** к карточке привела полоса «Ждут ответа» */ hit?: boolean } = $props();
+  let { r, changed, onopen, onuser, known = () => true, hit = false }: { r: any; changed: () => void; /** карточка сотрудника по нажатию на имя */ onuser?: (id: number) => void; /** у бывших сотрудников карточки нет */ known?: (id: number) => boolean; /** окно «Подробнее» */ onopen?: (id: string) => void; /** к карточке привела полоса «Ждут ответа» */ hit?: boolean } = $props();
 
   const MAX_AHEAD = 7, REASON_AFTER = 3;   // те же пределы проверяет сервер
   let all = $state(false), more = $state(false), asking = $state(false), talk = $state(false), date = $state(''), note = $state(''), text = $state(''), msg = $state(''), busy = $state(false);
@@ -15,7 +15,7 @@
   const answer = $derived(isManager() && r.canComment && r.open && (r.status === 'pending' || late));
   /** Обещание уже нарушали: новая дата — только с причиной. */
   const redo = $derived(r.broken > 0);
-  const said = $derived(r.lastAsk ?? { by: r.requestedBy, note: r.note, at: r.requestedAt });
+  const said = $derived(r.lastAsk ?? { by: r.requestedBy, userId: r.requesterId, note: r.note, at: r.requestedAt });
   const far = $derived(!!date && date > addDays(today, REASON_AFTER));
   const turn = $derived(r.turn === 'reply' && r.canComment && !answer);
   async function run(f: () => Promise<unknown>) { if (viewOnly()) return false; busy = true; msg = ''; try { await f(); changed(); return true; } catch (e) { msg = errText(e); return false; } finally { busy = false; } }
@@ -32,19 +32,21 @@
   $effect(() => { const key = r.unread ? `${r.answeredAt}|${r.comments.length}` : ''; if (key && key !== told && !st.cur!.readOnly && !document.hidden) { told = key; api.post(`/api/ariza/eta/${r.id}/seen`).then(changed).catch(() => {}); } });
 </script>
 
+{#snippet person(id: number | null, name: string)}{#if onuser && id && known(id)}<button type="button" class="who link" onclick={() => onuser(id)}>{name}</button>{:else}<b class="who">{name}</b>{/if}{/snippet}
+
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <article class="eb" class:tap={!!onopen} onclick={open} class:wait={r.open && r.status === 'pending'} class:broken={late} class:hit data-eta={r.id} aria-label={t(`Заявка ${r.request}`, `Ariza ${r.request}`)}>
   <header><b class="no">{t('Заявка', 'Ariza')} <Copy text={r.request} /></b><span class="cat c-{r.category}">{#if r.open}<small>{t(`${r.age} дн.`, `${r.age} kun`)}</small>{/if}<i aria-hidden="true"></i>{catName(r.category)}</span>{#if onopen}<button type="button" class="rest" onclick={() => onopen(r.request)}>{t('Подробнее', 'Batafsil')}</button>{/if}</header>
   <p class="item"><Brand name={r.brand} />{#if r.product}<span class="bar" aria-hidden="true"></span>{r.product}{/if}</p>
   <p class="sub">{[r.filial, r.received && t(`принята ${dmy(r.received)}`, `qabul qilingan ${dmy(r.received)}`)].filter(Boolean).join(' · ')}</p>
-  <p><b class="who">{said.by}:</b> {said.note || t('когда закроем?', 'qachon yopiladi?')} <time>{when(said.at)}</time></p>
+  <p>{@render person(said.userId, said.by)}: {said.note || t('когда закроем?', 'qachon yopiladi?')} <time>{when(said.at)}</time></p>
   {#if r.open && r.asks > 1}<p class="asks"><Icon name="users" inline /> {asksText(r.asks)}</p>{/if}
   {#if !r.open}<p class="due done"><Icon name="lock" inline />{t('Заявка закрыта', 'Ariza yopildi')}</p>
-  {:else if r.status === 'answered'}<div class="due" class:late><Icon name={late ? 'hourglass' : 'check'} inline /><span><b>{late ? brokenText(r) : `${t('Срок', 'Muddat')}: ${dmy(r.promisedDate)}, ${weekday(r.promisedDate)}`}</b>{#if late}<br />{t(`Обещали ${dmy(r.promisedDate)}, заявка открыта`, `${dmy(r.promisedDate)} va’da qilingan, ariza ochiq`)}{/if}{#if r.replyNote}<br />{r.replyNote}{/if}<small>{r.manager}, {when(r.answeredAt)}</small></span></div>
+  {:else if r.status === 'answered'}<div class="due" class:late><Icon name={late ? 'hourglass' : 'check'} inline /><span><b>{late ? brokenText(r) : `${t('Срок', 'Muddat')}: ${dmy(r.promisedDate)}, ${weekday(r.promisedDate)}`}</b>{#if late}<br />{t(`Обещали ${dmy(r.promisedDate)}, заявка открыта`, `${dmy(r.promisedDate)} va’da qilingan, ariza ochiq`)}{/if}{#if r.replyNote}<br />{r.replyNote}{/if}<small>{@render person(r.managerId, r.manager)}, {when(r.answeredAt)}</small></span></div>
   {:else if !answer}<p class="due wait"><Icon name="hourglass" inline />{t(`Ждём менеджера: ${regionName(r)}, ${waited(r.requestedAt)}`, `Menejer javobi kutilmoqda: ${regionName(r)}, ${waited(r.requestedAt)}`)}</p>{/if}
   {#if r.open && r.status === 'pending' && r.broken}<p class="asks bad">{t(`Обещание по заявке уже нарушали: ${r.broken}`, `Bu ariza bo‘yicha va’da ${r.broken} marta buzilgan`)}</p>{/if}
   {#if r.comments.length > 1 && !all}<button type="button" class="rest" onclick={() => (all = true)}>{t(`Ещё комментариев: ${r.comments.length - 1}`, `Yana ${r.comments.length - 1} ta izoh`)}</button>{/if}
-  {#each all ? r.comments : r.comments.slice(-1) as c (c.at + c.author)}<p class="talk" class:new={c.new}><b class="who">{c.author}</b>{#if c.role}<small>{roleShort(c.role)}</small>{/if} {c.text} <time>{when(c.at)}</time></p>{/each}
+  {#each all ? r.comments : r.comments.slice(-1) as c (c.at + c.author)}<p class="talk" class:new={c.new}>{@render person(c.userId, c.author)}{#if c.role}<small>{roleShort(c.role)}</small>{/if} {c.text} <time>{when(c.at)}</time></p>{/each}
 
   {#if answer}
     <div class="ask">
@@ -90,6 +92,7 @@
   .c-repeat i, .c-overdue i { background: var(--warning); } .c-info i { background: var(--info); }
   .sub, time, small { color: var(--muted); font-size: 12.5px; }
   .who { color: var(--accent-ink, var(--accent)); }
+  .who.link { display: inline; padding: 0; border: 0; background: none; font: inherit; font-weight: 700; text-align: left; cursor: pointer; } .who.link:hover { text-decoration: underline; }
   .asks { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; color: var(--warning); } .asks.bad { color: var(--danger); }
   .due { display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px; border-radius: 10px; background: color-mix(in srgb, var(--success) 14%, var(--card)); }
   .due :global(svg) { flex: none; margin-top: 2px; color: var(--success); }

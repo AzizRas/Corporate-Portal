@@ -58,6 +58,7 @@ test('подробнее: история сроков, все комментар
   assert.deepEqual([d.manager, d.asks.length, d.comments.map((c: any) => c.text), d.eta.promisedDate], ['Имя rm1', 1, ['клиент ждёт'], plus(1)]);
   for (const [who, sees] of [['oper', false], ['sup', false], ['rm2', false], ['rm1', true], ['big', true]] as const) assert.equal(Array.isArray((await details(who)).body.parts), sees, who);
   for (const who of ['bm', 'plain', 'admin']) assert.equal((await details(who)).status, 403, who);
+  assert.deepEqual([d.eta.lastAsk.userId, d.eta.managerId, d.eta.comments[0].userId], [id.oper, id.rm1, id.oper], 'имена в карточке открывают карточку сотрудника');
   assert.equal((await answer('rm2', eid, plus(2), 'чужой')).status, 400, 'срок даёт только менеджер региона');
 });
 

@@ -125,6 +125,10 @@ test('чаты заявок: состав из карточек, упомина�
   const told = (await pool.query(`SELECT user_id FROM notifications WHERE kind='mention' AND body LIKE '%клиент ждёт%'`)).rows.map((r) => r.user_id);
   assert.deepEqual(told, [id.rm1]);
   assert.equal((await call(rm1, 'GET', '/api/chat/reg:1/members')).body.count, 2);
+  const list = (await call(rm1, 'GET', '/api/chat/reg:1/members')).body.members;
+  assert.deepEqual(list.map((m: any) => [m.id, m.ariza]), [[id.rm1, 'manager'], [id.oper, 'supervisor']], 'первым — менеджер региона');
+  assert.ok(list.every((m: any) => !('phone' in m)));
+  assert.equal((await call(other, 'GET', '/api/chat/reg:1/members')).status, 403, 'состав видят только участники');
 
   await put('rm2', { role: 'manager', regions: [1, 2], takeover: true });
   assert.equal((await call(rm1, 'GET', '/api/chat/reg:1')).status, 403); assert.equal((await call(rm2, 'GET', '/api/chat/reg:1')).status, 200);
