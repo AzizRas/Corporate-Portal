@@ -54,7 +54,7 @@
   <section class="card stack">
     <h3 class="card-title">{L.leave}</h3>
     <div class="tabs"><button class:on={kind === 'vacation'} onclick={() => (kind = 'vacation')}>{L.vac}</button><button class:on={kind === 'sick'} onclick={() => (kind = 'sick')}>{L.sick}</button></div>
-    <div class="row hr-dates"><label class="f">{L.from}<input type="date" bind:value={from} /></label><label class="f">{L.to}<input type="date" bind:value={to} /></label></div>
+    <div class="row hr-dates"><label class="f">{L.from}<input type="date" data-range="from" bind:value={from} /></label><label class="f">{L.to}<input type="date" data-range="to" bind:value={to} /></label></div>
     <label class="f">{L.note}<input bind:value={note} maxlength="300" /></label>
     {#if msg}<div class="alert" class:ok>{msg}</div>{/if}
     <button class="btn grad" onclick={request} disabled={busy || !from || !to}>{L.send}</button>

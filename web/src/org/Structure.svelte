@@ -329,7 +329,7 @@
       {:else if dlg.type === 'leave'}
         <h2>{wt('o_a_leave')}: {dlg.person.name}</h2>
         <div class="tabs u-1169661"><button type="button" class:on={f.leave === 'vacation'} onclick={() => (f.leave = 'vacation')}>{wt('o_vacation')}</button><button type="button" class:on={f.leave === 'sick'} onclick={() => (f.leave = 'sick')}>{wt('o_sick')}</button></div>
-        <div class="row u-f3d7ce7"><label class="f u-5d50d57">{wt('o_from')}<input type="date" bind:value={f.from} required /></label><label class="f u-5d50d57">{wt('o_to')}<input type="date" bind:value={f.to} required /></label></div>
+        <div class="row u-f3d7ce7"><label class="f u-5d50d57">{wt('o_from')}<input type="date" data-range="from" bind:value={f.from} required /></label><label class="f u-5d50d57">{wt('o_to')}<input type="date" data-range="to" bind:value={f.to} required /></label></div>
         <label class="f">{wt('o_deputy')}<select bind:value={f.deputy}><option value="">{wt('o_none')}</option>{#each allPeople.filter((p) => p.id !== dlg!.person.id) as p}<option value={p.id}>{p.name}</option>{/each}</select></label>
         <p class="muted small">{wt('o_leave_note')}</p>
       {:else if dlg.type === 'dismiss'}
@@ -349,7 +349,7 @@
       {:else if dlg.type === 'deleg'}
         <h2>{wt('o_deleg_title')}</h2>
         <label class="f">{wt('o_deleg_to')}<select bind:value={f.to_user} required><option value="">{wt('o_pick')}</option>{#each allPeople.filter((p) => p.id !== app.user?.id) as p}<option value={p.id}>{p.name} — {p.position}</option>{/each}</select></label>
-        <div class="row u-f3d7ce7"><label class="f u-5d50d57">{wt('o_from')}<input type="date" bind:value={f.from} required /></label><label class="f u-5d50d57">{wt('o_to')}<input type="date" bind:value={f.to} required /></label></div>
+        <div class="row u-f3d7ce7"><label class="f u-5d50d57">{wt('o_from')}<input type="date" data-range="from" bind:value={f.from} required /></label><label class="f u-5d50d57">{wt('o_to')}<input type="date" data-range="to" bind:value={f.to} required /></label></div>
         <p class="muted small">{wt('o_deleg_hint')}</p>
       {/if}
       {#if err}<div class="alert">{err}</div>{/if}

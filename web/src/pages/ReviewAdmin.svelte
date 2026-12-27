@@ -49,8 +49,8 @@
       <h3 class="card-title">{rt('create')}</h3>
       <form class="grid rv-new" onsubmit={create}>
         <label class="f">{rt('name')}<input bind:value={f.name} required maxlength="120" placeholder="Q4 2026" /></label>
-        <label class="f">{rt('from')}<input type="date" bind:value={f.starts_on} required /></label>
-        <label class="f">{rt('to')}<input type="date" bind:value={f.ends_on} required /></label>
+        <label class="f">{rt('from')}<input type="date" data-range="from" bind:value={f.starts_on} required /></label>
+        <label class="f">{rt('to')}<input type="date" data-range="to" bind:value={f.ends_on} required /></label>
         <label class="f">{rt('scope')}<select multiple bind:value={f.scope} size="4">{#each nodes as n}<option value={n.id}>{n.name_ru}</option>{/each}</select></label>
         <button class="btn grad">{rt('create')}</button>
       </form>

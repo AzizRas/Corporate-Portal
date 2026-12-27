@@ -118,7 +118,7 @@
 {:else}
   <section class="card stack" use:enter>
     <div class="az-bar">
-      <label class="row">{t('С', 'Dan')}&nbsp;<input class="az-date" type="date" bind:value={from} max={to || undefined} onchange={load} /></label><label class="row">{t('По', 'Gacha')}&nbsp;<input class="az-date" type="date" bind:value={to} min={from || undefined} onchange={load} /></label>
+      <label class="row">{t('С', 'Dan')}&nbsp;<input class="az-date" type="date" data-range="from" data-past bind:value={from} max={to || undefined} onchange={load} /></label><label class="row">{t('По', 'Gacha')}&nbsp;<input class="az-date" type="date" data-range="to" data-past bind:value={to} min={from || undefined} onchange={load} /></label>
       <select bind:value={region} aria-label={t('Регион', 'Hudud')}><option value="">{t('Все регионы', 'Barcha hududlar')}</option>{#each names('region_id', regionName) as [id, n] (id)}<option value={id}>{n}</option>{/each}</select>
       <select bind:value={brand} aria-label={t('Бренд', 'Brend')}><option value="">{t('Все бренды', 'Barcha brendlar')}</option>{#each names('brand_id', (r) => r.brand) as [id, n] (id)}<option value={id}>{n}</option>{/each}</select>
       <select bind:value={product} aria-label={t('Техника', 'Texnika')}><option value="">{t('Вся техника', 'Barcha texnikalar')}</option>{#each names('product', (r) => r.product) as [id, n] (id)}<option value={id}>{n}</option>{/each}</select>

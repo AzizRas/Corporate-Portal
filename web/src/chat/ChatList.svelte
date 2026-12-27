@@ -527,7 +527,7 @@
         <div class="cl-mhead"><h4>{wt('ch_found_msgs')}</h4>
           <button type="button" class="cl-dbtn" class:on={showDates || dFrom || dTo} title={wt('ch_by_date')} aria-label={wt('ch_by_date')} onclick={() => (showDates = !showDates)}><Icon name="calendar" inline /></button></div>
         {#if showDates}
-          <div class="cl-dates"><label>{wt('ch_date_from')}<input type="date" bind:value={dFrom} max={dTo || undefined} /></label><label>{wt('ch_date_to')}<input type="date" bind:value={dTo} min={dFrom || undefined} /></label>
+          <div class="cl-dates"><label>{wt('ch_date_from')}<input type="date" data-range="from" data-past bind:value={dFrom} max={dTo || undefined} /></label><label>{wt('ch_date_to')}<input type="date" data-range="to" data-past bind:value={dTo} min={dFrom || undefined} /></label>
             {#if dFrom || dTo}<button type="button" class="cl-dclear" onclick={() => { dFrom = ''; dTo = ''; }}>{wt('ch_reset')}</button>{/if}</div>
         {/if}
         {#each hits as m (m.id)}

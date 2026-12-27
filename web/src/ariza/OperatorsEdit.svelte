@@ -61,7 +61,7 @@
       {#each [...new Set(rows.map((r) => r.brand))] as b (b)}<h4>{teamOf(b)}</h4>
         {#each rows as r (r.key)}{#if r.brand === b}<div class="op-row" class:hint={r.hint}>
           <b>{r.ext}</b><input bind:value={r.name} maxlength="80" placeholder={t('Введите имя', 'Ism kiriting')} aria-label={t('Имя', 'Ism')} />{@render person(r)}<small>{r.hint ? t('предложено', 'taklif') : ''}</small>
-          {#if r.id}<details><summary>{t('Ещё', 'Ko‘proq')}</summary><label>{t('с', 'dan')} <input type="date" bind:value={r.since} /></label><label>{t('по', 'gacha')} <input type="date" bind:value={r.till} /></label><button type="button" class="btn sm danger" onclick={() => remove(r.id!)}>{t('Удалить', 'O‘chirish')}</button></details>{/if}
+          {#if r.id}<details><summary>{t('Ещё', 'Ko‘proq')}</summary><label>{t('с', 'dan')} <input type="date" data-range="from" bind:value={r.since} /></label><label>{t('по', 'gacha')} <input type="date" data-range="to" bind:value={r.till} /></label><button type="button" class="btn sm danger" onclick={() => remove(r.id!)}>{t('Удалить', 'O‘chirish')}</button></details>{/if}
         </div>{/if}{/each}{/each}
       <details class="op-new"><summary>{t('Добавить другой номер', 'Boshqa raqam qo‘shish')}</summary><div class="op-row">
         <select bind:value={extra.brand} aria-label={t('Команда', 'Jamoa')}>{#each teams as x (x.brand)}<option value={x.brand}>{x.name}</option>{/each}</select>
