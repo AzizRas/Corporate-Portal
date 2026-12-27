@@ -113,3 +113,36 @@ test('Превью ссылок: SSRF закрыт (локальные, част
   assert.equal(parseMeta('<html><body>нет ничего</body></html>', new URL('https://x.uz/')), null);
   assert.equal(parseMeta('<title>T</title><meta property="og:image" content="http://insecure/x.png">', new URL('https://x.uz/'))!.image, null, 'картинки только по https');
 });
+
+test('Уменьшенные фото: квадрат и копия для переписки, поворот, кеш на диске, удаление вместе с сообщением, доступ', async () => {
+  const sharp = (await import('sharp')).default, dir = process.env.UPLOAD_DIR!;
+  const op1 = await login('op1'), op3 = await login('op3');
+  const me = (await pool.query(`SELECT id FROM users WHERE login='op1'`)).rows[0].id, op2 = (await pool.query(`SELECT id FROM users WHERE login='op2'`)).rows[0].id;
+  const ch = (await app.inject({ method: 'POST', url: '/api/chat/groups', payload: { kind: 'group', name: 'Фото', member_ids: [op2] }, ...op1 })).json().channel;
+  const noise = Buffer.alloc(2000 * 1200 * 3); for (let i = 0; i < noise.length; i++) noise[i] = (i * 7919) % 251;
+  const big = await sharp(noise, { raw: { width: 2000, height: 1200, channels: 3 } }).withMetadata({ orientation: 6 }).jpeg({ quality: 95 }).toBuffer();
+  const add = async (name: string, mime: string, buf: Buffer, inDb = false) => {
+    const m = (await pool.query(`INSERT INTO chat_messages(channel,user_id,body) VALUES($1,$2,'') RETURNING id`, [ch, me])).rows[0].id;
+    if (!inDb) fs.writeFileSync(`${dir}/${name}`, buf);
+    const f = (await pool.query(`INSERT INTO chat_files(message_id,name,mime,size,path,data) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`, [m, name, mime, buf.length, inDb ? '' : name, inDb ? buf : null])).rows[0].id;
+    return { m: Number(m), url: `/api/chat/file/${f}` };
+  };
+  const a = await add('big.jpg', 'image/jpeg', big);
+  const size = async (r: any) => { const x = await sharp(r.rawPayload).metadata(); return [r.headers['content-type'], x.width, x.height]; };
+  const many = await Promise.all(Array.from({ length: 6 }, () => get(op1, `${a.url}?s=s`)));
+  for (const r of many) assert.deepEqual(await size(r), ['image/webp', 320, 320]);
+  const m = await get(op1, `${a.url}?s=m`);
+  assert.deepEqual(await size(m), ['image/webp', 576, 960], 'повёрнуто по EXIF'); assert.ok(m.rawPayload.length < big.length);
+  assert.ok(fs.existsSync(`${dir}/big.jpg.s.webp`) && fs.existsSync(`${dir}/big.jpg.m.webp`));
+  assert.equal((await get(op1, a.url)).rawPayload.length, big.length, 'без s — оригинал');
+  assert.equal((await get(op3, `${a.url}?s=s`)).statusCode, 404, 'чужому не видно');
+  const d = await add('db.jpg', 'image/jpeg', big, true);
+  assert.deepEqual(await size(await get(op1, `${d.url}?s=s`)), ['image/webp', 320, 320], 'файл в базе');
+  const bad = await add('bad.jpg', 'image/jpeg', Buffer.from('это не картинка'));
+  const r = await get(op1, `${bad.url}?s=m`); assert.deepEqual([r.statusCode, r.headers['content-type']], [200, 'image/jpeg'], 'битое фото — как есть');
+  const gif = await add('x.gif', 'image/gif', await sharp({ create: { width: 900, height: 900, channels: 3, background: 'red' } }).gif().toBuffer());
+  assert.equal((await get(op1, `${gif.url}?s=m`)).headers['content-type'], 'image/gif', 'анимация не теряется');
+  const { deleteChatFile } = await import('../src/thumbs.js');
+  await deleteChatFile('big.jpg');
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.startsWith('big.jpg')), [], 'копии удалены с оригиналом');
+});

@@ -67,7 +67,7 @@
           </button>
           {#if m.file?.voice}<div class="rv-body"><Icon name="mic" inline /> {wt('ch_pv_voice')}</div>
           {:else}{#each filesOf(m) as f (f.id)}
-            {#if isImg(f)}<img class="rv-img" src="/api/chat/file/{f.id}" alt={f.name} loading="lazy" />
+            {#if isImg(f)}<img class="rv-img" src="/api/chat/file/{f.id}?s=m" alt={f.name} loading="lazy" />
             {:else}<div class="rv-body"><Icon name="file" inline /> {f.name}</div>{/if}
           {/each}{/if}
           {#if m.body}<div class="rv-body">{@render txt(parseRich(String(m.body)))}<time>{fmtTime(m.created_at)}</time></div>

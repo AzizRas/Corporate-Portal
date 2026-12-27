@@ -54,7 +54,7 @@
       {:else if counts && !tabs.length}<p class="md-empty">{wt('ch_media_none')}</p>
       {:else if !items.length && !busy}<p class="md-empty">{wt('ch_media_none')}</p>
       {:else if tab === 'photo'}
-        <div class="md-grid">{#each items as x, i (x.file.id)}<button type="button" onclick={() => onphotos(photos, i)}><img src="/api/chat/file/{x.file.id}" alt={x.file.name} loading="lazy" /></button>{/each}</div>
+        <div class="md-grid">{#each items as x, i (x.file.id)}<button type="button" onclick={() => onphotos(photos, i)}><img src="/api/chat/file/{x.file.id}?s=s" alt={x.file.name} loading="lazy" /></button>{/each}</div>
       {:else if tab === 'video'}
         <div class="md-grid">{#each items as x (x.file.id)}<video src="/api/chat/file/{x.file.id}" preload="metadata" controls><track kind="captions" /></video>{/each}</div>
       {:else if tab === 'voice'}

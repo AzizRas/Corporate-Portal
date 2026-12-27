@@ -76,7 +76,7 @@ test('Календарь чата: дни с сообщениями по Таш�
   const file = async (m: number, mime: string, size: number, doc = false) => (await pool.query(`INSERT INTO chat_files(message_id,name,mime,size,path,as_doc) VALUES($1,'f',$2,$3,'x',$4) RETURNING id`, [m, mime, size, doc])).rows[0].id;
   await add('2026-10-05T10:00:00Z');
   const a = await add('2026-11-30T20:00:00Z');                       // в Ташкенте уже 1 декабря
-  const photo = await file(a, 'image/jpeg', 1000); await file(a, 'image/jpeg', 9_000_000); await file(a, 'image/png', 10, true);
+  await file(a, 'image/jpeg', 1000); const photo = await file(a, 'image/jpeg', 9_000_000); await file(a, 'image/png', 10, true);
   await file(await add('2026-12-03T10:00:00Z'), 'application/pdf', 10);
   const url = (f: string, t: string) => `/api/chat/${encodeURIComponent(g)}/calendar?from=${f}&to=${t}`;
   assert.deepEqual((await get(op1, url('2026-11-30', '2027-01-10'))).json(), { first: '2026-10-05', days: [{ d: '2026-12-01', photo }, { d: '2026-12-03', photo: null }] });

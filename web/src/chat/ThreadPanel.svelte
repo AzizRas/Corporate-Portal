@@ -119,7 +119,7 @@
 {#snippet media(m: any)}
   {#if m.file?.voice}<VoicePlayer file={m.file} item={voiceItem(m)} queue={voiceQueue} />
   {:else}{#each filesOf(m) as f (f.id)}
-    {#if isImg(f)}<a class="tp-img" href="/api/chat/file/{f.id}" target="_blank" rel="noopener"><img src="/api/chat/file/{f.id}" alt={f.name} loading="lazy" /></a>
+    {#if isImg(f)}<a class="tp-img" href="/api/chat/file/{f.id}" target="_blank" rel="noopener"><img src="/api/chat/file/{f.id}?s=m" alt={f.name} loading="lazy" /></a>
     {:else if /^video\//.test(f.mime ?? '') && !f.as_doc}<video class="tp-video" src="/api/chat/file/{f.id}" controls preload="metadata"><track kind="captions" /></video>
     {:else}<a class="tp-doc" href="/api/chat/file/{f.id}" target="_blank" rel="noopener"><span class="tp-doc-ic"><Icon name="file" inline /></span><span>{f.name}</span></a>{/if}
   {/each}{/if}

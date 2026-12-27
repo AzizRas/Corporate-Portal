@@ -1583,10 +1583,10 @@
               {:else if m.file}
                 {@const fs = filesOf(m)}
                 {@const imgs = fs.filter(isImg)}
-                {#if imgs.length === 1}<button type="button" class="ch-img-open" aria-label={imgs[0].name} onclick={() => openImage(imgs[0].id)}><img class="ch-img" src="/api/chat/file/{imgs[0].id}" alt={imgs[0].name} loading="lazy" /></button>
+                {#if imgs.length === 1}<button type="button" class="ch-img-open" aria-label={imgs[0].name} onclick={() => openImage(imgs[0].id)}><img class="ch-img" src="/api/chat/file/{imgs[0].id}?s=m" alt={imgs[0].name} loading="lazy" /></button>
                 {:else if imgs.length > 1}
                   <div class="ch-album" class:n2={imgs.length === 2} class:n3={imgs.length === 3}>
-                    {#each imgs as f (f.id)}<button type="button" aria-label={f.name} onclick={() => openImage(f.id)}><img src="/api/chat/file/{f.id}" alt={f.name} loading="lazy" /></button>{/each}
+                    {#each imgs as f (f.id)}<button type="button" aria-label={f.name} onclick={() => openImage(f.id)}><img src="/api/chat/file/{f.id}?s=m" alt={f.name} loading="lazy" /></button>{/each}
                   </div>
                 {/if}
                 {#each fs.filter((f) => !isImg(f)) as f (f.id)}
@@ -1730,7 +1730,7 @@
           <div class="rep ch-fwdbar">
             <button type="button" class="ch-fwdbar-b" title={wt('ch_fwd_options')} onclick={() => { if (fwdHere.items.length) fwdOpts = true; else { fwdChange = true; fwdIds = []; } }}>
               <span class="ch-fwdbar-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5l7 7-7 7M21 12H9a6 6 0 0 0-6 6v1" /></svg></span>
-              {#if fwdHere.items[0]?.thumb}<img class="ch-fwdbar-th" src="/api/chat/file/{fwdHere.items[0].thumb}" alt="" />{/if}
+              {#if fwdHere.items[0]?.thumb}<img class="ch-fwdbar-th" src="/api/chat/file/{fwdHere.items[0].thumb}?s=s" alt="" />{/if}
               <span class="ch-fwdbar-t">
                 <b>{!fwdHere.items.length ? fwdHere.cards.map((x) => `${at('Заявка', 'Ariza')} ${x.request}`).join(', ') : fwdHere.hide ? wt('ch_fwd_hidden_name') : [...new Set(fwdHere.items.map((x) => x.author))].join(', ')}</b>
                 <small>{fwdHere.items.length + fwdHere.cards.length === 1 ? (fwdHere.items[0] ?? fwdHere.cards[0]).text : wt('ch_fwd_msgs_n', { n: fwdHere.items.length + fwdHere.cards.length })}</small>
