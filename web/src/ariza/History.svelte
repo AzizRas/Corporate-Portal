@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dtf } from '../lib/dtf';
   import WideScroll from '../components/WideScroll.svelte';
   // История изменений в заявках: загрузки, запчасти, запросы срока, настройки. Записи дашборда и портала — вместе.
   import { api } from '../lib/api';
@@ -28,7 +29,7 @@
   const RU: Record<string, string> = { 'Fayl yuklandi': 'Загружен файл', 'DCRM bilan yangilandi': 'Обновлено из DCRM', Zapchast: 'Запчасть', Menejer: 'Менеджер', Sozlama: 'Настройка', 'Hisobot 2026': 'Отчёт 2026', 'Muddat so‘rovi': 'Запрос срока', 'Rahbar xaritasi': 'Карта руководителя', Reyting: 'Рейтинг' };
   const TONE: Record<string, string> = { 'Fayl yuklandi': 'a1', 'DCRM bilan yangilandi': 'a1', Zapchast: 'warn', Menejer: 'p0', Sozlama: 'a4', 'Hisobot 2026': 'good' };
   const act = (a: string) => t(RU[a] ?? a, a);
-  const dayOf = (at: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date(at)), clock = (at: string) => new Date(at).toLocaleTimeString('ru-RU', { timeZone: 'Asia/Tashkent' });
+  const dayOf = (at: string) => dtf('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date(at)), clock = (at: string) => new Date(at).toLocaleTimeString('ru-RU', { timeZone: 'Asia/Tashkent' });
   /** Записи о заявке начинаются с её номера: номер копируется. */
   const split = (d: string): [string, string] => { const m = /^Ariza (\d+)/.exec(d); return m ? [m[1], d.slice(m[0].length)] : ['', d]; };
 </script>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dtf } from '../lib/dtf';
   import WideScroll from '../components/WideScroll.svelte';
   import { esc } from '../lib/esc';
   import { api } from '../lib/api';
@@ -17,7 +18,7 @@
   const ms = (day: string) => Date.parse(`${day}T00:00:00Z`);
   const addDays = (day: string, n: number) => iso(ms(day) + n * 864e5);
   const wall = (d: string | Date) => {
-    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(d)).map((x) => [x.type, x.value]));
+    const p = Object.fromEntries(dtf('en-CA', { timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(d)).map((x) => [x.type, x.value]));
     return { day: `${p.year}-${p.month}-${p.day}`, h: +p.hour, m: +p.minute };
   };
   const today = wall(new Date()).day;

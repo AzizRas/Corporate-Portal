@@ -1,6 +1,7 @@
 <script lang="ts">
   // Сведения о чате, как в Telegram: карточка человека (личный чат или автор сообщения), группа и канал
   // (фото, описание, участники, медиа) с полными настройками, «Избранное» и общие каналы компании.
+  import { dtf } from '../lib/dtf';
   import { roleShort } from '../ariza/core.svelte';
   import { untrack } from 'svelte';
   import { api, ApiError } from '../lib/api';
@@ -49,7 +50,7 @@
   let sources: any[] = $state([]);
   const srcDate = (iso: string) => {
     const d = new Date(iso), now = new Date(), loc = app.lang === 'uz' ? 'uz' : 'ru';
-    const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(loc, { timeZone: 'Asia/Tashkent', ...o }).format(d);
+    const f = (o: Intl.DateTimeFormatOptions) => dtf(loc, { timeZone: 'Asia/Tashkent', ...o }).format(d);
     if (d.toDateString() === now.toDateString()) return f({ hour: '2-digit', minute: '2-digit' });
     if ((now.getTime() - d.getTime()) / 86_400_000 < 6) return fmtWeekday(iso);
     return f({ day: '2-digit', month: '2-digit', year: 'numeric' });

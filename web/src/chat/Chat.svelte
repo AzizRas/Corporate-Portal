@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dtf } from '../lib/dtf';
   import './c18n';
   import { confirmBox, deferDelete } from '../lib/dialog.svelte';
   import { onMount, tick, untrack } from 'svelte';
@@ -8,6 +9,7 @@
   import { wt } from '../lib/w18n';
   import { notif, refreshNotify } from '../lib/notify.svelte';
   import { fmtTime, fmtDate, fmtDay } from '../lib/format';
+  import { keepRows, same } from '../lib/keep-rows';
   import { presenceText } from '../lib/presence';
   import Avatar from '../components/Avatar.svelte';
   import Icon from '../components/Icon.svelte';
@@ -147,7 +149,7 @@
   }
 
 
-  const loadChannels = () => api.get('/api/chat/channels').then((r) => { channels = r.channels; loaded = true; });
+  const loadChannels = () => api.get('/api/chat/channels').then((r) => { channels = keepRows(channels, r.channels, (c: any) => c.id); loaded = true; });
   // папки, опрос, комментарии, отложенные, меню отправки и скрепки
   let folders: any[] = $state([]), folderEdit: any = $state(undefined), pollNew = $state(false), threadFor: number | null = $state(null), threadBump = $state(0);
   let schedMode: 'pick' | 'list' | null = $state(null), scheduled: any[] = $state([]), sendMenu: { x: number; y: number } | null = $state(null), clipMenu = $state(false), toast = $state('');
@@ -160,7 +162,7 @@
   const inAriza = () => !!app.user?.arizalar_role && app.user.arizalar_role !== 'brand';
   let etaSum: { regions: any[]; mine: any } = $state({ regions: [], mine: null }), etaData: EtaLists | null = $state(null), etaKeep = $state(new Set<number>()), etaCur = $state(0), etaIdx = $state(0), etaHit = $state(0), etaPad = $state(0), etaList = $state(false);
   const etaDay = $derived(arizaSt.cur?.today ?? ''), allEtas = $derived(etaData ? chatEtas(etaData, etaDay, etaKeep) : []), promised = $derived(etaData ? promisedEtas(etaData, etaDay) : []);
-  const loadEtaSum = async () => { if (inAriza()) try { etaSum = await api.get('/api/ariza/eta/chats'); } catch { /* временно нет связи */ } };
+  const loadEtaSum = async () => { if (inAriza()) try { const r = await api.get('/api/ariza/eta/chats'); if (!same(etaSum, r)) etaSum = { ...r, regions: keepRows(etaSum.regions, r.regions, (x: any) => x.id) }; } catch { /* временно нет связи */ } };
   async function loadEtas() {
     const ch = channel;
     if (!ch?.startsWith('reg:') || !inAriza()) return;
@@ -171,7 +173,7 @@
       // ответили — карточка ещё 6 секунд показывает срок и уходит из ленты
       const was = new Set(waitingAll.map((x) => x.id)), done = promisedEtas(r as EtaLists, etaDay).filter((x) => was.has(x.id)).map((x) => x.id);
       if (done.length) { etaKeep = new Set([...etaKeep, ...done]); setTimeout(() => { etaKeep = new Set([...etaKeep].filter((id) => !done.includes(id))); }, 6000); }
-      etaData = r;
+      if (!same(etaData, r)) etaData = r;   // событие было о другом регионе — карточки не перерисовываем
     } catch { /* переписка работает и без карточек */ }
   }
   let etaTimer: ReturnType<typeof setTimeout> | null = null;
@@ -230,11 +232,17 @@
     box?.scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
   // чат региона поднимается в списке и с новым запросом, а не только с сообщением
+  // ряд региона собран из чата и сводки; те же чат и сводка — тот же объект, ряд не перерисовывается
+  const regRows = new Map<string, { c: any; s: any; row: any }>();
   const listChannels = $derived(!etaSum.regions.length ? channels : channels.map((c) => {
     const s = c.kind === 'region' ? etaSum.regions.find((x) => `reg:${x.id}` === c.id) : null;
     if (!s?.last) return c;
+    const was = regRows.get(c.id);
+    if (was && was.c === c && was.s === s) return was.row;
     const newer = !c.last_at || new Date(s.last.at) > new Date(c.last_at);
-    return { ...c, eta: s, eta_last: newer, last_at: newer ? s.last.at : c.last_at };
+    const row = { ...c, eta: s, eta_last: newer, last_at: newer ? s.last.at : c.last_at };
+    regRows.set(c.id, { c, s, row });
+    return row;
   }));
   const loadFolders = () => api.get('/api/chat/folders').then((r) => (folders = r.folders)).catch(() => {});
   async function loadScheduled() {
@@ -1263,7 +1271,7 @@
       if (r.id) { await jump(r.id); panel = 'none'; }
     } catch { err = st('c_err'); }
   }
-  const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date());
+  const today = () => dtf('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date());
   // ответы приходят не по порядку: показываем только для того, что набрано сейчас
   let searched = $state('');
   async function search() {
@@ -1292,7 +1300,7 @@
   const canDel = (m: any) => mine(m) || cur?.kind === 'dm' || (cur?.kind === 'group' ? canMod : app.user!.roles.includes('admin') && cur?.kind !== 'dm');
   // закрепить для себя может любой; «для всех» решается в вопросе
   const canPin = (m: any) => !m.system && m.id > 0;
-  const dayKey = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date(iso));
+  const dayKey = (iso: string) => dtf('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date(iso));
   const todayKey = () => dayKey(new Date().toISOString());
   // текст сообщения: разметка, ссылки, упоминания (подсвечиваются только реально отмеченные люди)
   // превью — по первой ссылке сообщения, не из скрытого текста и не из кода
@@ -1358,7 +1366,7 @@
   // щелчок по просмотревшему — его карточка прямо в чате
   function openReader(id: number) { closeContext(); readInfoId = null; infoUser = id; showInfo = true; }
   const contextMessage = $derived(msgs.find((m) => m.id === contextMessageId));
-  const readDateTime = (iso: string) => new Intl.DateTimeFormat(app.lang === 'uz' ? 'uz-UZ' : 'ru-RU', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+  const readDateTime = (iso: string) => dtf(app.lang === 'uz' ? 'uz-UZ' : 'ru-RU', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
   // «сегодня в 14:27», «вчера в 07:51», «21 дек. в 20:57» — по Ташкенту
   const readWhen = (iso: string) => {
     const t = fmtTime(iso), d = fmtDate(iso);

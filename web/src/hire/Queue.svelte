@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dtf } from '../lib/dtf';
   import { live } from '../lib/live.svelte';
   import { onMount } from 'svelte';
   import { api, ApiError } from '../lib/api';
@@ -193,7 +194,7 @@
     return (app.lang === 'uz' && stage?.name_uz) || stage?.name || tr('Nomzod', 'Кандидат');
   }
   /** Whole days from today to the deadline in Tashkent time: negative — late. */
-  const dayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' });
+  const dayFmt = dtf('en-CA', { timeZone: 'Asia/Tashkent' });
   const daysTo = (iso: string) => Math.round((Date.parse(dayFmt.format(new Date(iso))) - Date.parse(data?.today ?? dayFmt.format(new Date()))) / 86_400_000);
   function dueReason(row: Row) {
     const p = row.candidate;

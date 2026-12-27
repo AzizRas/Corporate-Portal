@@ -1,5 +1,7 @@
 // Опрос уведомлений: непрочитанные сообщения чата, новости, упоминания, решения по выходным. Браузерные уведомления — если разрешены.
+import { dtf } from './dtf';
 import { api } from './api';
+import { same } from './keep-rows';
 import { app } from './state.svelte';
 import { st } from './s18n';
 import { live, onLive, startLive } from './live.svelte';
@@ -10,7 +12,7 @@ let seen = 0, started = false, timer: ReturnType<typeof setInterval> | undefined
 // тихие часы: без всплывающих и браузерных уведомлений (счётчики остаются)
 function quietNow() {
   const p = notif.prefs; if (!p?.quiet_from || !p.quiet_to) return false;
-  const t = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+  const t = dtf('en-GB', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
   const [f, to] = [p.quiet_from, p.quiet_to];
   return f <= to ? t >= f && t < to : t >= f || t < to;
 }
@@ -29,7 +31,9 @@ async function tick() {
     const firstRun = seen === 0 && !started;
     if (all.length) seen = Math.max(seen, ...all.map((i: any) => i.id));
     const prevChat = notif.chat_total;
-    notif.chat = r.chat; notif.chat_total = r.chat_total; notif.inbox_todo = r.inbox_todo ?? 0; notif.items = r.items; notif.unread = r.unread; notif.prefs = r.prefs;
+    // счётчики те же — объект не меняем: иначе перерисуется весь список чатов
+    if (!same(notif.chat, r.chat)) notif.chat = r.chat;
+    notif.chat_total = r.chat_total; notif.inbox_todo = r.inbox_todo ?? 0; notif.items = r.items; notif.unread = r.unread; notif.prefs = r.prefs;
     if (!firstRun && !quietNow()) {
       for (const i of fresh.slice(0, 3)) {
         notif.toasts.push({ id: i.id, title: i.title, body: i.body, link: i.link });

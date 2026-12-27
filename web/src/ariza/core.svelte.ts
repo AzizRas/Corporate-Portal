@@ -1,4 +1,5 @@
 // Общее для страниц «Заявки клиентов»: слова, ошибки, подписи статусов, сжатие фото.
+import { dtf } from '../lib/dtf';
 import { api, ApiError } from '../lib/api';
 import { app } from '../lib/state.svelte';
 import { notif } from '../lib/notify.svelte';
@@ -11,7 +12,7 @@ export const canAsk = () => ['admin', 'senior', 'supervisor', 'operator'].includ
 export interface ArizaState { role: string; readOnly: boolean; phone: boolean; /** бренды, у которых есть логотип */ brands?: { id: number; name: string; logo: number }[]; day: string | null; today: string; regions: number | null; /** только руководству: идёт ли обмен с DCRM */ sync: { on: boolean; at: string | null; error: { ru: string; uz: string } | null } | null }
 export const st = $state({ cur: null as ArizaState | null });
 /** Вкладка может быть открыта сутками: после полуночи «сегодня» уже другое. */
-export const stale = () => !st.cur || st.cur.today !== new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date());
+export const stale = () => !st.cur || st.cur.today !== dtf('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date());
 export const loadState = async () => { st.cur = await api.get<ArizaState>('/api/ariza/state'); };
 
 export const errText = (e: unknown): string => (e instanceof ApiError
@@ -65,7 +66,7 @@ export const since = (r: { statusDay: string; status: string; statusDays: number
 const HOUR = 36e5;
 /** Время: сегодняшнее — только часы, иначе с датой. */
 export const when = (iso: string) => {
-  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }), clock = new Date(iso).toLocaleTimeString('ru-RU', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' });
+  const day = dtf('en-CA', { timeZone: 'Asia/Tashkent' }), clock = new Date(iso).toLocaleTimeString('ru-RU', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' });
   const d = day.format(new Date(iso)); return d === day.format(new Date()) ? clock : `${dmy(d).slice(0, 5)} · ${clock}`;
 };
 export const longWait = (iso: string) => Date.now() - Date.parse(iso) >= 24 * HOUR;

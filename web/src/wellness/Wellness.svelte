@@ -3,6 +3,7 @@
   // Таймер — на клиенте: период app.user.wellness_min (по умолчанию 60), только в рабочие часы смены по Ташкенту.
   // Состояние в localStorage ('wellness:v1': next — когда показать, recent — последние советы).
   // Отладка: localStorage['wellness:debug'] = '8' → период 8 секунд и без проверки рабочих часов.
+  import { dtf } from '../lib/dtf';
   import { onMount } from 'svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/state.svelte';
@@ -21,7 +22,7 @@
   /** Сейчас рабочее время смены по Ташкенту (и не выходной). */
   function inWork(): boolean {
     const u = app.user!;
-    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit', hour12: false, weekday: 'short' })
+    const p = Object.fromEntries(dtf('en-US', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit', hour12: false, weekday: 'short' })
       .formatToParts(new Date()).map((x) => [x.type, x.value]));
     if ((u.days_off ?? []).includes(DOW[p.weekday])) return false;
     const now = (Number(p.hour) % 24) * 60 + Number(p.minute);

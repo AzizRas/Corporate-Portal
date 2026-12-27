@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dtf } from '../lib/dtf';
   import HireToday from '../hire/Today.svelte';
   import { api } from '../lib/api';
   import { app, go, can, loadMe } from '../lib/state.svelte';
@@ -89,12 +90,12 @@
   const last = $derived(pay?.periods?.at(-1));
   const search = (e: Event) => { e.preventDefault(); go(`/kb?q=${encodeURIComponent(q)}`); };
 
-  const nowHm = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
-  const now = new Date(), hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tashkent', hour: '2-digit', hourCycle: 'h23' }).format(now));
+  const nowHm = dtf('en-GB', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+  const now = new Date(), hour = Number(dtf('en-GB', { timeZone: 'Asia/Tashkent', hour: '2-digit', hourCycle: 'h23' }).format(now));
   const hello = $derived(hour >= 5 && hour < 12 ? T('Доброе утро', 'Xayrli tong') : hour >= 12 && hour < 18 ? T('Добрый день', 'Xayrli kun') : T('Добрый вечер', 'Xayrli kech'));
   const UZ_DAYS = ['Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba', 'Yakshanba'], UZ_MON = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'];
   const iso = now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Tashkent' });
-  const ruDate = new Intl.DateTimeFormat('ru', { timeZone: 'Asia/Tashkent', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now);
+  const ruDate = dtf('ru', { timeZone: 'Asia/Tashkent', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now);
   const dateLine = $derived(T(ruDate[0].toUpperCase() + ruDate.slice(1), `${UZ_DAYS[dow(iso) - 1]}, ${Number(iso.slice(8))}-${UZ_MON[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`));
 </script>
 
