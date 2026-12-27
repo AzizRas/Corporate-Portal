@@ -347,14 +347,14 @@
     go('/chat');
   });
 
-  /* Что держим на экране, пока лента растёт (догружаются фото, карточки ссылок, закреплённое): конец чата или черту «Непрочитанные». Прокрутил сам — не держим ничего. */
-  let hold: 'end' | 'unread' | null = 'end', heldTop = 0, glideTo = 0;
+  /* Что держим на экране, пока лента растёт (догружаются фото, карточки ссылок, закреплённое): конец чата, черту «Непрочитанные» или день, выбранный в календаре. Прокрутил сам — не держим ничего. */
+  let hold: 'end' | 'unread' | 'day' | null = 'end', holdDay = '', heldTop = 0, glideTo = 0;
   const gap = () => (box ? box.scrollHeight - box.scrollTop - box.clientHeight : 0);
   function keep() {
     if (!box || !hold || Date.now() < glideTo) return;
-    const line = hold === 'unread' ? (box.querySelector('.ch-unread') as HTMLElement | null) : null;
-    if (hold === 'unread' && !line) return;
-    box.scrollTop = line ? Math.max(0, line.offsetTop - 60) : box.scrollHeight;
+    const line = hold === 'end' ? null : box.querySelector<HTMLElement>(hold === 'day' ? `.ch-day[data-day="${holdDay}"]` : '.ch-unread');
+    if (hold !== 'end' && !line) return;
+    box.scrollTop = line ? Math.max(0, line.offsetTop - (hold === 'day' ? 8 : 60)) : box.scrollHeight;
     heldTop = box.scrollTop;
   }
   // под открытым меню лента не двигается — досматриваем, когда его закроют
@@ -448,7 +448,7 @@
     floatRaf ||= requestAnimationFrame(floatDate);
     // лента могла вырасти сама — это не прокрутка: отпускаем, только если сдвинулись с места, где держали
     const moved = box.scrollTop - heldTop;
-    if (hold === 'unread' ? Math.abs(moved) > 2 : moved < -2 || !hold) hold = gap() < 40 ? 'end' : null;
+    if (hold === 'unread' || hold === 'day' ? Math.abs(moved) > 2 : moved < -2 || !hold) hold = gap() < 40 ? 'end' : null;
     if (hold === 'end') heldTop = Math.max(heldTop, box.scrollTop);
     atBottom = gap() < 140;
     if (atBottom) newBelow = 0;
@@ -1289,17 +1289,40 @@
   // голосовые чата по порядку — очередь общего плеера
   const voiceItem = (m: any): VoiceItem => ({ id: m.file.id, msgId: m.id, channel: channel!, author: personName(m.author), at: m.created_at, duration_ms: m.file.duration_ms, waveform: m.file.waveform });
   const voiceQueue = () => msgs.filter((m) => m.file?.voice).map(voiceItem);
-  // переход к дате: первое сообщение выбранного дня
   // календарь чата: из поиска — на сегодня, с даты в переписке — на этот день
   let calAt = $state('');
   const dayName = (d: string) => (d === todayKey() ? st('c_today') : dayTitle(d, todayKey(), app.lang === 'uz'));
   const calLoad = (from: string, to: string) => api.get(`/api/chat/${encodeURIComponent(channel!)}/calendar?from=${from}&to=${to}`);
+  /* Переход к дате — к плашке дня, а не к сообщению: день может начинаться со служебной строки или состоять из одних карточек заявок.
+     Дня нет в переписке — ближайший следующий, иначе последний. */
   async function jumpDate(d: string) {
     if (!d || !channel) return;
+    const ch = channel;
     try {
-      const r = await api.get(`/api/chat/${encodeURIComponent(channel)}/date?d=${d}`);
-      if (r.id) await jump(r.id);
-    } catch { err = st('c_err'); }
+      const r = await api.get(`/api/chat/${encodeURIComponent(ch)}/date?d=${d}`);
+      if (r.id) await reach(r.id);
+    } catch { err = st('c_err'); return; }
+    if (ch !== channel) return;
+    if (narrow) panel = 'none';
+    await tick();
+    const days = [...(box?.querySelectorAll<HTMLElement>('.ch-day') ?? [])].map((el) => el.dataset.day ?? '');
+    const to = days.find((x) => x >= d) ?? days[days.length - 1];
+    if (!to) return;
+    hold = 'day'; holdDay = to; glideTo = 0; keep();
+  }
+  /** Догружает историю до сообщения (сервер отдаёт не больше 1500 за раз). */
+  async function reach(id: number) {
+    const ch = channel;
+    while (loadingOlder) await new Promise((ok) => setTimeout(ok, 50));   // иначе одни и те же сообщения придут дважды
+    if (!ch || ch !== channel) return;
+    loadingOlder = true;
+    try {
+      while (msgs.length && msgs[0].id > id && hasMore) {
+        const r = await api.get(`/api/chat/${encodeURIComponent(ch)}?before=${msgs[0].id}&from=${id}`);
+        if (ch !== channel || !r.messages.length) return;
+        msgs = [...r.messages, ...msgs]; hasMore = r.has_more;
+      }
+    } finally { loadingOlder = false; }
   }
   const today = () => dtf('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date());
   /** Esc в поиске, как в Telegram: сначала очищается строка, потом возвращается список чатов. */
@@ -1315,14 +1338,7 @@
   }
   let msgHitT: ReturnType<typeof setTimeout> | undefined;
   async function jump(id: number) {
-    // сообщение раньше загруженного — догружаем историю до него одним запросом
-    if (channel && msgs.length && msgs[0].id > id && hasMore && !msgs.some((m) => m.id === id)) {
-      const ch = channel;
-      try {
-        const r = await api.get(`/api/chat/${encodeURIComponent(ch)}?before=${msgs[0].id}&from=${id}`);
-        if (ch === channel) { msgs = [...r.messages, ...msgs]; hasMore = r.has_more; }
-      } catch { /* остаётся как было */ }
-    }
+    try { await reach(id); } catch { /* остаётся как было */ }
     await tick();
     const el = box?.querySelector(`[data-id="${id}"]`) as HTMLElement | null;
     if (el) { if (narrow) panel = 'none'; hold = null; await tick(); (box?.querySelector(`[data-id="${id}"]`) as HTMLElement)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); hit = 0; await tick(); hit = id; clearTimeout(msgHitT); msgHitT = setTimeout(() => (hit = 0), 2300); }
