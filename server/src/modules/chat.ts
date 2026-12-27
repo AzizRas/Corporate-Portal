@@ -1109,9 +1109,15 @@ export async function chatRoutes(app: FastifyInstance) {
   app.get('/api/chat/:ch/search', auth, async (req, reply) => {
     const ch = (req.params as any).ch, text = String((req.query as any).q ?? '').trim().slice(0, 100);
     if (!(await chatAccess(req.user!, ch))) return err(reply, 403, 'forbidden');
-    if (text.length < 2) return { messages: [] };
+    if (text.length < 2) return { messages: [], total: 0, more: false };
     const pat = `%${text.replace(/[\\%_]/g, (x) => `\\${x}`)}%`;
-    return { messages: (await q(`${MSG_SELECT} WHERE m.channel=$1 AND m.system IS NULL AND (m.body ILIKE $2 OR m.ariza_id::text ILIKE $2 OR EXISTS (SELECT 1 FROM chat_files sf WHERE sf.message_id=m.id AND sf.name ILIKE $2)) AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$3) ORDER BY m.id DESC LIMIT 50`, [ch, pat, req.user!.id])).rows.map((m) => shape(m, req.user!.id)) };
+    const before = Math.min(Number((req.query as any).before) || 2147483647, 2147483647);
+    // комментарии к постам живут в обсуждении: в ленте чата перейти к ним нельзя
+    const where = `m.channel=$1 AND m.system IS NULL AND m.thread_id IS NULL AND (m.body ILIKE $2 OR m.ariza_id::text ILIKE $2 OR EXISTS (SELECT 1 FROM chat_files sf WHERE sf.message_id=m.id AND sf.name ILIKE $2)) AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$3)`;
+    const args = [ch, pat, req.user!.id];
+    const rows = (await q(`${MSG_SELECT} WHERE ${where} AND m.id < $4 ORDER BY m.id DESC LIMIT 50`, [...args, before])).rows;
+    const total = (await q(`SELECT count(*)::int n FROM chat_messages m WHERE ${where}`, args)).rows[0].n;
+    return { messages: rows.map((m) => shape(m, req.user!.id)), total, more: rows.length === 50 };
   });
 
   /* Глобальный поиск по всем чатам пользователя (как в Telegram): текст и имена файлов, фильтр по чату и датам */
@@ -1166,6 +1172,21 @@ export async function chatRoutes(app: FastifyInstance) {
     const r = (await q(`SELECT m.id ${base} AND m.created_at >= ${at} ORDER BY m.id LIMIT 1`, [ch, d, req.user!.id])).rows[0]
       ?? (await q(`SELECT m.id ${base} AND m.created_at < ${at} ORDER BY m.id DESC LIMIT 1`, [ch, d, req.user!.id])).rows[0];
     return { id: r ? Number(r.id) : null };
+  });
+
+  // календарь чата: в какие дни писали и по одному фото на день (не тяжелее 3 МБ — их сразу много)
+  app.get('/api/chat/:ch/calendar', auth, async (req, reply) => {
+    const ch = (req.params as any).ch, { from, to } = req.query as any, ok = (d: any) => /^\d{4}-\d{2}-\d{2}$/.test(String(d)) && !Number.isNaN(Date.parse(d));
+    if (!(await chatAccess(req.user!, ch))) return err(reply, 403, 'forbidden');
+    if (!ok(from) || !ok(to) || Date.parse(to) - Date.parse(from) > 62 * 864e5) return err(reply, 400, 'invalid');
+    const base = `FROM chat_messages m WHERE m.channel=$1 AND m.thread_id IS NULL AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$2)`;
+    const day = `to_char(m.created_at AT TIME ZONE 'Asia/Tashkent','YYYY-MM-DD')`;
+    const [first, days] = await Promise.all([
+      q(`SELECT to_char(min(m.created_at) AT TIME ZONE 'Asia/Tashkent','YYYY-MM-DD') AS d ${base}`, [ch, req.user!.id]),
+      q(`SELECT ${day} AS d, max((SELECT max(f.id) FROM chat_files f WHERE f.message_id=m.id AND f.mime LIKE 'image/%' AND NOT f.as_doc AND f.size <= 3145728)) AS photo ${base}
+           AND m.created_at >= ($3::date::timestamp AT TIME ZONE 'Asia/Tashkent') AND m.created_at < (($4::date + 1)::timestamp AT TIME ZONE 'Asia/Tashkent') GROUP BY 1 ORDER BY 1`, [ch, req.user!.id, from, to]),
+    ]);
+    return { first: first.rows[0]?.d ?? null, days: days.rows.map((r) => ({ d: r.d, photo: r.photo ? Number(r.photo) : null })) };
   });
 
   /* ----- Пригласительные ссылки и заявки на вступление ----- */

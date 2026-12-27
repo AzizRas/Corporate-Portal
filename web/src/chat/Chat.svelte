@@ -16,6 +16,9 @@
   import { personName } from '../lib/deleted';
   import NewChat from './NewChat.svelte';
   import ChatList from './ChatList.svelte';
+  import ChatSearch from './ChatSearch.svelte';
+  import Calendar from '../components/Calendar.svelte';
+  import { dayTitle } from '../lib/cal';
   import ChatInfo from './ChatInfo.svelte';
   import ChatAva from './ChatAva.svelte';
   import JoinDialog from './JoinDialog.svelte';
@@ -106,7 +109,7 @@
   let editingMsg: any = $state(null);
   let mentionQ: string | null = $state(null), mIdx = $state(0), hit = $state(0);
   let readers: { user_id: number; last_id: number }[] = $state([]), hasMore = $state(false), canMod = $state(false), pins: any[] = $state([]);
-  let panel = $state<'none' | 'search'>('none'), sq = $state(''), results: any[] = $state([]);
+  let panel = $state<'none' | 'search'>('none'), sq = $state('');
   let infoUser: number | null = $state(null);
   let showNew = $state(false), showInfo = $state(false), uploading = $state(false), loaded = $state(false);
   let msgsReady = $state(false);   // переписка открытого чата загружена: до этого — заглушка-пузыри
@@ -206,16 +209,10 @@
   }
   /** Найденная карточка: ждущая — в ленте, обещанная — в списке «Обещано». */
   const cardHits = $derived(panel === 'search' ? findEtas([...waitingAll, ...promised], sq) : []);
-  // набран номер заявки — список не показываем: Enter ведёт сразу к карточке; номер неполный и подходит нескольким — Enter покажет их
+  // набран номер заявки — Enter ведёт сразу к карточке с этим номером
   const byNo = $derived(panel === 'search' ? etaByNo([...waitingAll, ...promised], sq) : null);
-  let noList = $state('');
-  function enterSearch() {
-    if (byNo) { if (byNo.one) void openHit(byNo.one); else if (noList === sq) void openHit(cardHits[0]); else noList = sq; return; }
-    if (cardHits.length) void openHit(cardHits[0]);
-    else if (results.length && searched === sq.trim()) void jump(results[0].id);
-  }
   async function openHit(r: any) {
-    panel = 'none'; sq = noList = ''; results = [];
+    if (narrow) panel = 'none';   // на телефоне поиск закрывает переписку
     if (allEtas.some((x) => x.id === r.id)) { etaWant = 'all'; await tick(); await showEta(r.id); return; }
     etaList = true; etaHit = r.id;
     if (hitTimer) clearTimeout(hitTimer);
@@ -303,6 +300,7 @@
   api.get('/api/people').then((r) => (people = r.people)).catch(() => {});
   const label = (c: any) => (app.lang === 'uz' ? c.name_uz : c.name_ru);
   const cur = $derived(channels.find((c) => c.id === channel));
+  const searching = $derived(panel === 'search' && !!cur);
   const byId = $derived(new Map(people.map((p) => [p.id, p])));
   // «@Имя Фамилия» в тексте → человек: щелчок открывает его профиль, как в Telegram
   const byMention = $derived(new Map(people.map((p) => ['@' + String(p.name ?? '').replace(/\s+/g, ' '), p.id as number])));
@@ -589,7 +587,7 @@
       }
       shownCh = channel;
     });
-    last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; panel = 'none'; sq = ''; results = []; msgs = []; readers = []; msgsReady = false;
+    last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; panel = 'none'; sq = calAt = ''; msgs = []; readers = []; msgsReady = false;
     showInfo = false; infoUser = null; rxFor = null; typers = untrack(() => ({ ...(channel ? listTypers[channel] : {}) })); unreadFrom = 0; newBelow = 0; mnIds = []; mnSeen.clear(); atBottom = true; hasMore = false; sel = []; selMode = false; pinIdx = 0; delAsk = null; fwdIds = null; untrack(() => { clearPending(); cancelVoice(); }); mediaTab = null;
     pinsOpen = false; pinAsk = null; emojiOpen = false; pins = []; threadFor = null; scheduled = []; sendMenu = null; clipMenu = false;
     void loadScheduled();
@@ -817,6 +815,8 @@
       if (sendMenu) { sendMenu = null; stopEsc(e); return; }
       if (delAsk) { delAsk = null; stopEsc(e); return; }
       if (pinAsk) { pinAsk = null; stopEsc(e); return; }
+      // курсор в строке поиска — Esc относится к нему, даже если в переписке начат ответ или выбор
+      if (panel !== 'none' && (e.target as HTMLElement | null)?.closest('.cs') && !document.querySelector('dialog[open], [aria-modal="true"], [role="menu"]')) { escSearch(); stopEsc(e); return; }
       // окна и меню со своим Esc (сведения, медиа, пересылка, удаление, галерея, меню чата, эмодзи, подтверждения) закрываются сами
       if (document.querySelector('dialog[open], [aria-modal="true"], [role="menu"], .ch-read-pop, .ep, .tr-layer, .cl-archhead, .cl-stabs')) return;
       if (threadFor) { threadFor = null; stopEsc(e); return; }
@@ -827,7 +827,7 @@
       if (replyTo) { replyTo = null; stopEsc(e); return; }
       if (fwdHere) { fwdDraft = null; stopEsc(e); return; }
       if (savedSrc != null) { savedSrc = null; stopEsc(e); return; }
-      if (panel !== 'none') { panel = 'none'; sq = ''; results = []; stopEsc(e); return; }
+      if (panel !== 'none') { escSearch(); stopEsc(e); return; }
       const t = e.target as HTMLElement | null;
       if (t && t !== ta && t.closest('input, textarea, select, [contenteditable="true"]')) return; // поиск по списку и прочие поля
       if (!channel && !isReplies && !isAriza) return;
@@ -1271,24 +1271,29 @@
   const voiceItem = (m: any): VoiceItem => ({ id: m.file.id, msgId: m.id, channel: channel!, author: personName(m.author), at: m.created_at, duration_ms: m.file.duration_ms, waveform: m.file.waveform });
   const voiceQueue = () => msgs.filter((m) => m.file?.voice).map(voiceItem);
   // переход к дате: первое сообщение выбранного дня
-  let dateIn: HTMLInputElement | undefined = $state();
+  // календарь чата: из поиска — на сегодня, с даты в переписке — на этот день
+  let calAt = $state('');
+  const calLoad = (from: string, to: string) => api.get(`/api/chat/${encodeURIComponent(channel!)}/calendar?from=${from}&to=${to}`);
   async function jumpDate(d: string) {
     if (!d || !channel) return;
     try {
       const r = await api.get(`/api/chat/${encodeURIComponent(channel)}/date?d=${d}`);
-      if (r.id) { await jump(r.id); panel = 'none'; }
+      if (r.id) await jump(r.id);
     } catch { err = st('c_err'); }
   }
   const today = () => dtf('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date());
-  // ответы приходят не по порядку: показываем только для того, что набрано сейчас
-  let searched = $state('');
-  async function search() {
-    const t = sq.trim(), ch = channel;
-    if (t.length < 2 || !ch) { results = []; searched = ''; return; }
-    const found = await api.get(`/api/chat/${encodeURIComponent(ch)}/search?q=${encodeURIComponent(t)}`).then((r) => r.messages, () => []);
-    if (ch === channel && t === sq.trim()) { results = found; searched = t; }
+  /** Esc в поиске, как в Telegram: сначала очищается строка, потом возвращается список чатов. */
+  function escSearch() { if (!sq) { closeSearch(); return; } sq = ''; document.querySelector<HTMLElement>('.cs input')?.focus(); }
+  function closeSearch() { panel = 'none'; sq = ''; if (!narrow) void tick().then(() => ta?.focus({ preventScroll: true })); }
+  let chatList: ReturnType<typeof ChatList> | undefined = $state();
+  async function searchAll() {
+    const text = sq;
+    panel = 'none'; sq = '';
+    if (narrow) go('/chat'); else if (listW < 200) resetResize();   // в узкой колонке строки поиска нет
+    await tick();
+    chatList?.searchAll(text);
   }
-  const focusNow = (el: HTMLInputElement) => { el.focus(); el.select(); };
+  let msgHitT: ReturnType<typeof setTimeout> | undefined;
   async function jump(id: number) {
     // сообщение раньше загруженного — догружаем историю до него одним запросом
     if (channel && msgs.length && msgs[0].id > id && hasMore && !msgs.some((m) => m.id === id)) {
@@ -1300,7 +1305,7 @@
     }
     await tick();
     const el = box?.querySelector(`[data-id="${id}"]`) as HTMLElement | null;
-    if (el) { panel = 'none'; hold = null; await tick(); (box?.querySelector(`[data-id="${id}"]`) as HTMLElement)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); hit = 0; await tick(); hit = id; setTimeout(() => (hit = 0), 2300); }
+    if (el) { if (narrow) panel = 'none'; hold = null; await tick(); (box?.querySelector(`[data-id="${id}"]`) as HTMLElement)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); hit = 0; await tick(); hit = id; clearTimeout(msgHitT); msgHitT = setTimeout(() => (hit = 0), 2300); }
   }
   const mine = (m: any) => m.user_id === app.user!.id;
   // 2582, 12,4K, 1,2M — как счётчик просмотров в Telegram
@@ -1443,8 +1448,10 @@
   function qrPick(m: any, em: string) { clearTimeout(qrT); qrFor = 0; void react(m, em); }
 </script>
 
-<div class="ch" class:has-chat={!!routeCh} class:resizing style:--cl-w="{listW}px">
-  <ChatList channels={listChannels} ariza={etaSum.mine} loading={!loaded} channel={routeCh} {replies} {people} {drafts} typing={listTyping} {folders} {leftChats} compact={listW < 200 && !narrow} onremove={(c) => (removeAsk = c)} onreturn={returnTo} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
+<div class="ch" class:has-chat={!!routeCh} class:resizing class:searching style:--cl-w="{searching && !narrow ? Math.max(listW, 300) : listW}px">
+  <ChatList bind:this={chatList} channels={listChannels} ariza={etaSum.mine} loading={!loaded} channel={routeCh} {replies} {people} {drafts} typing={listTyping} {folders} {leftChats} compact={listW < 200 && !narrow} onremove={(c) => (removeAsk = c)} onreturn={returnTo} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
+  {#if searching}<ChatSearch chan={cur} bind:q={sq} cards={cardHits} card={byNo ? byNo.one ?? cardHits[0] : null} requests={!!etaData} onmsg={(id) => void jump(id)} oncard={(r) => void openHit(r)} ondate={() => (calAt = today())} onall={() => void searchAll()} onclose={closeSearch} />{/if}
+  {#if calAt && channel}<Calendar value={calAt} max={today()} load={calLoad} onpick={(d) => void jumpDate(d)} onclose={() => (calAt = '')} />{/if}
   <div class="ch-resize" role="separator" aria-orientation="vertical" aria-label={wt('ch_resize')} title={wt('ch_resize')} onpointerdown={startResize} ondblclick={resetResize}></div>
   <section class="ch-main" class:selecting class:drag={dragDepth > 0} ondragenter={onDragEnter} ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} aria-label={cur ? label(cur) : ''}>
     {#if isReplies}
@@ -1483,22 +1490,13 @@
         </span>
       </button>
       {#if cur?.muted}<span class="ch-muted-ic" title={wt('ch_muted_forever')}><Icon name="mute" /></span>{/if}
-      <button class="ch-ib" title={wt('ch_search')} aria-label={wt('ch_search')} onclick={() => (panel = panel === 'search' ? 'none' : 'search')}><Icon name="search" /></button>
+      <button class="ch-ib" class:on={searching} title={wt('ch_search')} aria-label={wt('ch_search')} aria-pressed={searching} onclick={() => { if (searching) closeSearch(); else panel = 'search'; }}><Icon name="search" /></button>
       <ChatMenu {cur} hasPins={pins.length > 0} onact={menuAct} />
     </div>
     {/if}
 
-    {#if panel === 'search'}
-      <div class="ch-panel"><div class="ch-srow"><input placeholder={etaData ? at('Номер заявки, товар, сотрудник или текст', 'Ariza raqami, mahsulot, xodim yoki matn') : wt('ch_search_ph')} bind:value={sq} oninput={search} use:focusNow
-          onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) enterSearch(); }} enterkeyhint="search" />
-        <button type="button" class="ch-ib" title={wt('ch_jump_date')} aria-label={wt('ch_jump_date')} onclick={() => { try { dateIn?.showPicker(); } catch { dateIn?.focus(); } }}><Icon name="calendar" /></button>
-        <input type="date" class="ch-datein" bind:this={dateIn} max={today()} onchange={(e) => jumpDate(e.currentTarget.value)} aria-label={wt('ch_jump_date')} /></div>
-        {#if !byNo || noList === sq}<div class="ch-res">{#each cardHits.slice(0, 30) as r (r.id)}<button class="ch-hit" onclick={() => openHit(r)}><Icon name="request" inline /><b>{at('Заявка', 'Ariza')} {r.request}</b><span>{[r.brand, r.product].filter(Boolean).join(' · ')}</span>
-            <em class:bad={etaBroken(r)} class:ok={r.status === 'answered' && !etaBroken(r)}>{etaBroken(r) ? at('обещание нарушено', 'va’da buzilgan') : r.status === 'answered' ? `${at('срок', 'muddat')} ${String(r.promisedDate).split('-').reverse().slice(0, 2).join('.')}` : at('ждёт ответа', 'javob kutmoqda')}</em></button>{/each}
-          {#each results as m (m.id)}<button onclick={() => jump(m.id)}><b>{personName(m.author)}</b> <span class="muted xs">{fmtDate(m.created_at)} {fmtTime(m.created_at)}</span><br />{plainText(m.body) || `📎 ${m.file?.name ?? ''}`}</button>{:else}{#if sq.trim().length >= 2 && searched === sq.trim() && !cardHits.length}<p class="muted small">{wt('ch_none_found')}</p>{/if}{/each}</div>{/if}</div>
-    {/if}
     <VoiceBar onopen={(id, ch) => { if (ch === channel) void jump(id); else go(`/chat/${encodeURIComponent(ch)}?message=${id}`); }} />
-    {#if pinned && panel !== 'search'}
+    {#if pinned}
       {@const pi = Math.min(pinIdx, pins.length - 1)}
       <div class="ch-pinbar">
         <span class="ch-pinsegs" aria-hidden="true">{#each pins.length > 1 ? pins.slice(0, 4) : [0] as _, i}<i class:on={i === Math.min(pi, 3)}></i>{/each}</span>
@@ -1540,7 +1538,7 @@
         {@const prev = shownMsgs[i - 1]}
         {#if line}{@render etaCards(line.before.get(m.id) ?? [])}{/if}
         {#if unreadFrom === m.id}<div class="ch-unread">{wt('ch_unread_line')}</div>{/if}
-        {#if line ? line.days.has(m.id) : !prev || dayKey(prev.created_at) !== dayKey(m.created_at)}<div class="ch-day">{dayKey(m.created_at) === todayKey() ? st('c_today') : fmtDate(m.created_at)}</div>{/if}
+        {#if line ? line.days.has(m.id) : !prev || dayKey(prev.created_at) !== dayKey(m.created_at)}{@render dayPill(m.created_at)}{/if}
         {#if m.system}
           {#if m.system.type === 'pinned'}<button type="button" class="ch-sys link" onclick={() => jump(m.system.msg)}>{sysText(m.system)}</button>
           {:else}<div class="ch-sys">{sysText(m.system)}</div>{/if}
@@ -1877,7 +1875,8 @@
   <button type="button" class="ch-read-person" onclick={(e) => { e.stopPropagation(); openReader(r.user_id); }}><Avatar u={{ id: r.user_id, name: r.name, avatar_v: r.avatar_v }} size={34} /><span><b>{r.name}</b><small><Icon name="checks" inline />{readWhen(r.read_at)}</small></span></button>
 {/snippet}
 
-{#snippet etaCards(list: Placed[])}{#each list as x (x.r.id)}{#if x.day}<div class="ch-day">{dayKey(x.r.at!) === todayKey() ? st('c_today') : fmtDate(x.r.at!)}</div>{/if}{@render etaRow(x.r, true)}{/each}{/snippet}
+{#snippet dayPill(iso: string)}{@const d = dayKey(iso)}<button type="button" class="ch-day" title={wt('ch_jump_date')} onclick={() => (calAt = d)}>{d === todayKey() ? st('c_today') : dayTitle(d, todayKey(), app.lang === 'uz')}</button>{/snippet}
+{#snippet etaCards(list: Placed[])}{#each list as x (x.r.id)}{#if x.day}{@render dayPill(x.r.at!)}{/if}{@render etaRow(x.r, true)}{/each}{/snippet}
 <!-- pick — строку можно отметить вместе с сообщениями; в списке «Обещано» выбора нет, только «Переслать» -->
 {#snippet etaRow(r: any, pick: boolean)}
   <div class="ch-etarow" class:ctx-selected={pick && sel.includes(etaKey(r.id))} data-id={pick ? etaKey(r.id) : undefined}>

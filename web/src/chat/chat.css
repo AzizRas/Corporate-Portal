@@ -23,7 +23,8 @@
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
 
 .ch-list { flex: 1; overflow-y: auto; padding: 18px 22px; display: flex; flex-direction: column; gap: 4px; overflow-anchor: none; background: color-mix(in srgb, var(--card-2) 40%, var(--card)); }
-.ch-day { align-self: center; font-size: 11px; font-weight: 600; color: var(--muted); background: var(--card); border: 1px solid var(--border); padding: 4px 14px; border-radius: 99px; margin: 12px 0 6px; box-shadow: 0 2px 6px rgba(0,0,0,.04); }
+.ch-day { align-self: center; flex: none; font: inherit; font-size: 14px; line-height: 20px; font-weight: 700; color: var(--text); background: var(--card); border: 1px solid var(--border); padding: 5px 16px; border-radius: 99px; margin: 14px 0 8px; box-shadow: 0 2px 6px rgba(0,0,0,.08); cursor: pointer; }
+.ch-day:hover { background: var(--card-2); }
 
 /* Telegram Chat Bubbles */
 .ch-m { display: flex; gap: 10px; align-items: flex-end; max-width: min(80%, 620px); position: relative; margin-top: 8px; }
@@ -47,7 +48,6 @@
   border-radius: 16px 16px 4px 16px;
 }
 .ch-m.cont .ch-bub { border-radius: 16px; }
-.ch-m.hit .ch-bub { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
 .ch-m.ctx-selected .ch-bub { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .ch-who { font-size: 12px; font-weight: 700; color: var(--accent); display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 2px; }
@@ -183,10 +183,6 @@
 .ch-ib:hover, .ch-ib.on { background: var(--card-2); color: var(--text); }
 .ch-ib svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .ch-pinbar { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--accent) 8%, transparent); color: inherit; padding: 8px 22px; font: inherit; font-size: 13px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ch-panel { border-bottom: 1px solid var(--border); padding: 10px 16px; display: flex; flex-direction: column; gap: 8px; max-height: 40%; overflow: hidden; }
-.ch-res { overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
-.ch-res button { text-align: left; border: 0; background: none; color: inherit; font: inherit; font-size: 13px; padding: 8px 10px; border-radius: 10px; cursor: pointer; }
-.ch-res button:hover { background: var(--card-2); }
 .ch-sys { align-self: center; font-size: 12px; color: var(--muted); background: var(--card-2); padding: 4px 14px; border-radius: 99px; margin: 8px 0; text-align: center; max-width: 90%; }
 .ch-sys.link { border: 0; font-family: inherit; cursor: pointer; }
 .ch-sys.link:hover { color: var(--text); }
@@ -403,9 +399,6 @@
 .ch-m { touch-action: pan-y; }
 .ch-m.swipe-ready .ch-bub { box-shadow: 0 0 0 2px var(--accent); }
 
-.ch-srow { display: flex; align-items: center; gap: 6px; position: relative; }
-.ch-srow > input:first-child { flex: 1; min-width: 0; }
-.ch-datein { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
 .ch-pickone { flex: 1; display: grid; place-items: center; }
 .ch-pickone span { padding: 6px 14px; border-radius: 14px; background: var(--card-2); color: var(--muted); font-size: 13.5px; }
@@ -475,7 +468,7 @@ button.ch-fwd.link:hover { text-decoration: underline; }
    полосы под шапкой — сверху, кнопки — с пружиной. Нулевая специфичность: собственные анимации элементов важнее. */
 :where(.ch .rep) { animation: ch-up var(--dur-2) var(--ease-out); }
 :where(.ch-pop, .ch-fmt) { transform-origin: bottom left; animation: menu-in var(--dur-2) var(--ease-out); }
-:where(.ch-selbar, .ch-panel, .ch-pinbar, .ch-srcbar) { animation: ch-down var(--dur-2) var(--ease-out); }
+:where(.ch-selbar, .ch-pinbar, .ch-srcbar) { animation: ch-down var(--dur-2) var(--ease-out); }
 :where(.ch-down) { animation: ch-pop var(--dur-2) var(--ease-spring); }
 :where(.ch-mic, .ch-send) { animation: ch-pop var(--dur-2) var(--ease-spring); }
 :where(.ch-rec) { animation: ch-up var(--dur-2) var(--ease-out); }
@@ -526,8 +519,12 @@ button.ch-fwd.link:hover { text-decoration: underline; }
 .ch-replybar-t b { color: var(--accent-ink, var(--accent)); font-size: 12.5px; }
 .ch-replybar-t span { color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @keyframes ch-hit { 0%, 55% { opacity: 1; } 100% { opacity: 0; } }
+/* найденное сообщение: полоса во всю ширину ленты, как в Telegram; тень не создаёт прокрутки вбок */
+.ch-m.hit::before { content: ''; position: absolute; inset: -4px 0; z-index: 1; --hit: color-mix(in srgb, var(--accent) 26%, transparent); background: var(--hit); box-shadow: 0 0 0 100vmax var(--hit); clip-path: inset(0 -100vmax); pointer-events: none; animation: ch-hit 2.2s ease-out forwards; }
+/* поиск по чату стоит на месте списка: список под ним остаётся, но недоступен */
+.ch.searching > aside { visibility: hidden; }
 /* оверлей поверх пузыря: виден и на своих сообщениях с градиентным фоном */
-.ch-m.hit .ch-bub::after, .tp-c.hit .tp-bub::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: color-mix(in srgb, var(--accent) 38%, transparent); pointer-events: none; animation: ch-hit 2.2s ease-out forwards; }
+.tp-c.hit .tp-bub::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: color-mix(in srgb, var(--accent) 38%, transparent); pointer-events: none; animation: ch-hit 2.2s ease-out forwards; }
 
 /* компьютер: список и переписка вплотную, во всю область под верхней панелью */
 @media (min-width: 881px) {
@@ -565,5 +562,3 @@ button.ch-fwd.link:hover { text-decoration: underline; }
 .ch-etachips button:hover { border-color: var(--accent); } .ch-etachips b { color: var(--muted); }
 .ch-etachips .on { background: var(--accent); border-color: var(--accent); color: var(--grad-ink); } .ch-etachips .on b { color: inherit; }
 /* найденная карточка заявки — над найденными сообщениями */
-.ch-res .ch-hit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; } .ch-hit svg, .ch-hit span { color: var(--muted); }
-.ch-hit em { margin-left: auto; font-style: normal; font-weight: 700; color: var(--warning); } .ch-hit em.bad { color: var(--danger); } .ch-hit em.ok { color: var(--success); }
