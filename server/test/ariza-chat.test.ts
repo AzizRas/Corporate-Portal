@@ -1,7 +1,7 @@
 // Карточки запросов срока в ленте чата региона: отбор, порядок и плашки дат (web/src/ariza/eta-line.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chatEtas, filterEtas, placeEtas, promisedEtas, waitingEtas } from '../../web/src/ariza/eta-line.ts';
+import { chatEtas, filterEtas, findEtas, placeEtas, promisedEtas, waitingEtas } from '../../web/src/ariza/eta-line.ts';
 
 const day = (iso: string) => iso.slice(0, 10);
 const eta = (id: number, at: string, o: any = {}) => ({ id, request: String(id), status: 'pending', open: true, category: 'info', turn: 'wait', requestedAt: at, comments: [], ...o });
@@ -40,4 +40,11 @@ test('отбор карточек: срочные, нарушенные, сво�
   const rows = [eta(1, at, { category: 'urgent', askers: [7] }), eta(2, at, { askers: [8] }), late, done], pick = (f: any, me = 7, keep?: Set<number>) => filterEtas(rows, f, today, me, keep).map((r) => r.id);
   assert.deepEqual([pick('all'), pick('urgent'), pick('broken'), pick('mine'), pick('mine', 9)], [[1, 2, 3, 4], [1], [3], [1, 3], []]);
   assert.deepEqual(pick('broken', 7, new Set([4])), [3, 4]);
+});
+
+test('поиск по карточкам чата: номер целиком и частью, слово «заявка», товар, люди, комментарии', () => {
+  const at = '2026-12-20T09:00:00Z', rows = [eta(1, at, { request: '12686', brand: 'Hisense', product: 'Холодильник' }), eta(2, at, { request: '26860', brand: 'Ziffler', product: 'Кондиционер', requestedBy: 'Алимов', comments: [{ author: 'Рахимов', text: 'ждём деталь' }] })];
+  const f = (q: string) => findEtas(rows, q).map((r) => r.request);
+  assert.deepEqual([f('26860'), f('2686'), f('Заявка 26860'), f('ariza 126'), f('кондиц'), f('алимов'), f('ДЕТАЛЬ')], [['26860'], ['26860', '12686'], ['26860'], ['12686'], ['26860'], ['26860'], ['26860']]);
+  assert.deepEqual([f('2'), f(''), f('99999')], [[], [], []]);
 });

@@ -33,6 +33,15 @@ export type EtaFilter = 'all' | 'urgent' | 'broken' | 'mine';
 export const filterEtas = (rows: EtaRow[], f: EtaFilter, today: string, me: number, keep: ReadonlySet<number> = new Set()): EtaRow[] => (f === 'all' ? rows : rows.filter((r) =>
   f === 'urgent' ? r.category === 'urgent' : f === 'mine' ? !!r.askers?.includes(me) : broken(r, today) || (keep.has(r.id) && !!r.broken)));
 
+/** Поиск в чате региона по его карточкам: номер (можно часть), бренд, товар, филиал, сотрудники, комментарии. Совпавшие по номеру — первыми. */
+export function findEtas(rows: EtaRow[], query: string): EtaRow[] {
+  const s = query.trim().toLowerCase().replace(/^(?:заявка|ariza|№|#)\s*(?=\d)/, '');
+  if (s.length < 2) return [];
+  const byNo = rows.filter((r) => r.request.includes(s)).sort((a, b) => Number(b.request.startsWith(s)) - Number(a.request.startsWith(s)));
+  const text = (r: EtaRow) => [r.brand, r.product, r.filial, r.requestedBy, r.lastAsk?.by, r.lastAsk?.note, r.note, r.manager, r.replyNote, ...(r.comments ?? []).flatMap((c) => [c.author, c.text])].filter(Boolean).join('\n').toLowerCase();
+  return [...byNo, ...rows.filter((r) => !byNo.includes(r) && text(r).includes(s))];
+}
+
 /** Место карточек между сообщениями; старше первого загруженного сообщения — сверху. */
 export function placeEtas(msgs: { id: number; created_at: string }[], etas: EtaRow[], dayKey: (iso: string) => string) {
   const before = new Map<number, Placed[]>(), tail: Placed[] = [], days = new Set<number>(), at = (r: EtaRow) => r.at ?? r.requestedAt;

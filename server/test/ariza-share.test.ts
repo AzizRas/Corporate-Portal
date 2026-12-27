@@ -68,6 +68,7 @@ test('поделиться: карточка уходит с комментар�
   assert.equal(sent.status, 200);
   const [m] = (await call('plain', 'GET', `/api/chat/${encodeURIComponent(ch)}`)).body.messages;
   assert.deepEqual([m.ariza, m.body], ['102', 'посмотри']);
+  assert.deepEqual((await call('plain', 'GET', `/api/chat/${encodeURIComponent(ch)}/search?q=102`)).body.messages.map((x: any) => x.id), [m.id], 'карточка с комментарием находится по номеру');
   const short = (await card('plain', sent.body.id)).body;
   assert.deepEqual(Object.keys(short).sort(), ['brand', 'broken', 'closed', 'date', 'days', 'filial', 'full', 'open', 'product', 'received', 'request', 'state', 'status'], 'ни комментариев, ни имён, ни телефонов');
   assert.deepEqual([short.state, short.full], ['none', false]); assert.equal((await card('oper', sent.body.id)).body.full, true);

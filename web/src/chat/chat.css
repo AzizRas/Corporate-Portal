@@ -564,3 +564,6 @@ button.ch-fwd.link:hover { text-decoration: underline; }
 .ch-etachips button { flex: none; min-height: 32px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 99px; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
 .ch-etachips button:hover { border-color: var(--accent); } .ch-etachips b { color: var(--muted); }
 .ch-etachips .on { background: var(--accent); border-color: var(--accent); color: var(--grad-ink); } .ch-etachips .on b { color: inherit; }
+/* найденная карточка заявки — над найденными сообщениями */
+.ch-res .ch-hit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; } .ch-hit svg, .ch-hit span { color: var(--muted); }
+.ch-hit em { margin-left: auto; font-style: normal; font-weight: 700; color: var(--warning); } .ch-hit em.bad { color: var(--danger); } .ch-hit em.ok { color: var(--success); }
