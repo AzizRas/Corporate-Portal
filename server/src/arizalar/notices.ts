@@ -42,14 +42,21 @@ export const tell = (ids: number[], link: string, text: Text, sticky = false) =>
 /* ---------- тексты уведомлений: одни и те же для действий в портале и для пришедших из дашборда (bridge-notices.ts) ---------- */
 const dmy = (d: string) => d.split('-').reverse().join('.');
 interface EtaNote { id: number; request: string; filial: string; regionId: number | null }
+/** Регион и филиал: у менеджера регионов несколько, и по одному филиалу не видно, в чьём чате ждут ответа. */
+async function place(e: { filial: string; regionId: number | null }): Promise<string> {
+  const name = e.regionId ? (await q('SELECT name FROM arizalar.regions WHERE id=$1', [e.regionId])).rows[0]?.name as string | undefined : undefined;
+  return name && name !== e.filial ? `${name} · ${e.filial}` : e.filial;
+}
 export async function askedNotice(e: EtaNote & { category: string; by: string }) {
   const manager = await changed('eta', e.regionId), urgent = e.category === 'urgent';
-  if (manager) await tell([manager], etaUrl(e.id), (t) => ({ title: `${urgent ? t('СРОЧНО! ', 'ZARUR! ') : ''}${t(`Новый запрос срока: заявка ${e.request}`, `Yangi muddat so‘rovi: ariza ${e.request}`)}`, body: `${e.filial} · ${t('спрашивает', 'so‘radi')}: ${e.by}` }), urgent);
+  const at = await place(e);
+  if (manager) await tell([manager], etaUrl(e.id), (t) => ({ title: `${urgent ? t('СРОЧНО! ', 'ZARUR! ') : ''}${t(`Новый запрос срока: заявка ${e.request}`, `Yangi muddat so‘rovi: ariza ${e.request}`)}`, body: `${at} · ${t('спрашивает', 'so‘radi')}: ${e.by}` }), urgent);
 }
 /** Клиент спрашивает снова: запрос тот же, менеджеру — не чаще раза в REMIND_HOURS (решает eta.js). */
 export async function againNotice(e: EtaNote & { category: string; by: string; asks: number }) {
   const manager = await changed('eta', e.regionId), urgent = e.category === 'urgent';
-  if (manager) await tell([manager], etaUrl(e.id), (t) => ({ title: `${urgent ? t('СРОЧНО! ', 'ZARUR! ') : ''}${t(`Клиент спрашивает снова: заявка ${e.request}`, `Mijoz yana so‘radi: ariza ${e.request}`)}`, body: `${e.filial} · ${t(`обращений: ${e.asks}`, `${e.asks} marta so‘radi`)} · ${e.by}` }), true);
+  const at = await place(e);
+  if (manager) await tell([manager], etaUrl(e.id), (t) => ({ title: `${urgent ? t('СРОЧНО! ', 'ZARUR! ') : ''}${t(`Клиент спрашивает снова: заявка ${e.request}`, `Mijoz yana so‘radi: ariza ${e.request}`)}`, body: `${at} · ${t(`обращений: ${e.asks}`, `${e.asks} marta so‘radi`)} · ${e.by}` }), true);
 }
 export async function answeredNotice(e: EtaNote & { date: string; note: string; to: number[] }) {
   await changed('eta', e.regionId, e.to);
@@ -73,7 +80,8 @@ export async function answeredManyNotice(list: (EtaNote & { to: number[] })[], d
 }
 export async function commentNotice(e: EtaNote & { author: string; text: string; byManager: boolean; to: number[] }) {
   const manager = await changed('eta', e.regionId, e.to);
-  await tell(e.byManager ? e.to : manager ? [manager] : [], etaUrl(e.id), (t) => ({ title: t(`Заявка ${e.request}: новый комментарий`, `Ariza ${e.request}: yangi izoh`), body: `${e.filial} · ${e.author}: ${e.text}` }));
+  const at = e.byManager ? e.filial : await place(e);
+  await tell(e.byManager ? e.to : manager ? [manager] : [], etaUrl(e.id), (t) => ({ title: t(`Заявка ${e.request}: новый комментарий`, `Ariza ${e.request}: yangi izoh`), body: `${at} · ${e.author}: ${e.text}` }));
 }
 /** Напоминание сразу о нескольких заявках: менеджеру одно сообщение на все. */
 export async function remindManyNotice(list: EtaNote[]) {
@@ -84,13 +92,15 @@ export async function remindManyNotice(list: EtaNote[]) {
   }
   for (const [manager, mine] of people) {
     const nums = mine.slice(0, 8).map((e) => e.request).join(', ') + (mine.length > 8 ? '…' : '');
+    const at = await place(mine[0]);
     await tell([manager], mine.length === 1 ? etaUrl(mine[0].id) : ETA_URL, (t) => ({ title: mine.length === 1 ? t(`Напоминание: заявка ${mine[0].request}`, `Eslatma: ariza ${mine[0].request}`) : t(`Напоминание: ждут срока, заявок: ${mine.length}`, `Eslatma: muddat kutilmoqda, arizalar: ${mine.length}`),
-      body: `${mine.length === 1 ? mine[0].filial : nums} · ${t('ждут ответа о сроке', 'muddat javobi kutilmoqda')}` }), true);
+      body: `${mine.length === 1 ? at : nums} · ${t('ждут ответа о сроке', 'muddat javobi kutilmoqda')}` }), true);
   }
 }
 export async function remindNotice(e: EtaNote) {
   const manager = await changed('eta', e.regionId);
-  if (manager) await tell([manager], etaUrl(e.id), (t) => ({ title: t(`Напоминание: заявка ${e.request}`, `Eslatma: ariza ${e.request}`), body: `${e.filial} · ${t('ждут ответа о сроке', 'muddat javobi kutilmoqda')}` }), true);
+  const at = await place(e);
+  if (manager) await tell([manager], etaUrl(e.id), (t) => ({ title: t(`Напоминание: заявка ${e.request}`, `Eslatma: ariza ${e.request}`), body: `${at} · ${t('ждут ответа о сроке', 'muddat javobi kutilmoqda')}` }), true);
 }
 interface PartNote { request: string; name: string; regionId: number | null }
 /** Менеджеру сообщаем только об отмене (по региону — одним сообщением), остальное таблица обновляет молча. */

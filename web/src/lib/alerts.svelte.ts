@@ -1,6 +1,7 @@
-// Карточки справа вверху и уведомления браузера. Правило одно: сообщение показывается один раз.
+// Карточки справа вверху и уведомления браузера. Правила:
 //   портал в фокусе, открыт этот же чат — ничего; открыт другой раздел — карточка;
-//   человек в другой вкладке или программе — уведомление браузера (service worker, public/sw.js), а если push на устройстве не подключён — отсюда.
+//   человек в другой вкладке или программе — уведомление браузера (service worker, public/sw.js), а если push на устройстве не подключён — отсюда;
+//   карточка при этом ждёт его возвращения: иначе в списке чатов виден только счётчик, и непонятно, откуда сообщение.
 // Кому и что показать, решает сервер (push.ts, alertTo): состав чата, заглушённые чаты, тихие часы.
 import { app, go } from './state.svelte';
 import { onLive } from './live.svelte';
@@ -21,9 +22,9 @@ export const hold = { on: () => false };
 const uz = () => app.lang === 'uz';
 
 let timer: ReturnType<typeof setInterval> | undefined;
-// время идёт, только пока карточку видно и на неё не навели курсор
+// время идёт, только пока человек в портале и на карточку не навели курсор
 function step() {
-  if (hold.on() || document.hidden) return;
+  if (hold.on() || away()) return;
   let gone = false;
   for (const x of toasts.list) if (x.left !== undefined && (x.left -= STEP) <= 0) gone = true;
   if (gone) toasts.list = toasts.list.filter((x) => x.left === undefined || x.left > 0);
@@ -95,18 +96,14 @@ function deliver(id: string, x: Toast) {
     if (x.channel) offer();
     return;
   }
-  if (push === 'on' && granted()) return;   // покажет service worker
   setTimeout(() => {
-    if (shown.has(id)) return;
-    if (granted()) {
-      try {
-        const n = new Notification(x.title, { body: x.body, icon: '/icon-192.png', tag: x.channel ?? id });
-        n.onclick = () => { window.focus(); if (x.link) go(x.link); n.close(); };
-        return;
-      } catch { /* телефон: только через service worker */ }
-    }
-    // уведомление показать нельзя — карточка дождётся возвращения
-    if (!(x.channel && !document.hidden && openChat() === x.channel)) addToast(x);
+    if (shown.has(id)) return;   // показала вкладка, которая в фокусе
+    if (!(x.channel && openChat() === x.channel)) addToast(x);   // дождётся возвращения; в открытом чате сообщение видно и так
+    if (!granted() || push === 'on') return;   // при подключённом push уведомление покажет service worker
+    try {
+      const n = new Notification(x.title, { body: x.body, icon: '/icon-192.png', tag: x.channel ?? id });
+      n.onclick = () => { window.focus(); closeToast(x.key); if (x.link) go(x.link); n.close(); };
+    } catch { /* телефон: только через service worker */ }
   }, 300);
 }
 
@@ -128,5 +125,9 @@ export function startAlerts() {
   // чат открыли или прочитали в другой вкладке — его карточка больше не нужна
   const drop = (ch: string | null | undefined) => { if (ch) closeToast(`c${ch}`); };
   onLive('chat', (ev) => { if (ev.type === 'read' && ev.userId === app.user?.id && !ev.thread_id) drop(ev.channel); });
-  addEventListener('hashchange', () => drop(openChat()));
+  addEventListener('hashchange', () => {
+    drop(openChat());
+    // пришли по уведомлению браузера — та же карточка уже не нужна
+    for (const x of toasts.list) if (x.link?.replace(/^\//, '') === location.hash) closeToast(x.key);
+  });
 }

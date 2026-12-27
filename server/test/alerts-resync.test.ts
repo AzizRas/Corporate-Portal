@@ -48,6 +48,12 @@ test('Восстановление связи не показывает пуст
   send({ scope: 'alert', channel: 'region:5', id: 7, name_ru: 'Jizzax', name_uz: 'Jizzax', author: { id: 2, name: 'Ali', avatar_v: 0 }, body: 'Заявка 28083', link: '#/chat/region%3A5', kind: 'chat' });
   await wait();
   assert.deepEqual(shown.map((n) => [n.title, n.o.body]), [['Jizzax · Ali', 'Заявка 28083']]);
+  assert.deepEqual(M.toasts.list.map((x: any) => x.title), ['Jizzax · Ali'], 'карточка ждёт возвращения: видно, из какого чата сообщение');
   shown[0].onclick();
   assert.deepEqual(g.went, ['#/chat/region%3A5']);
+  assert.equal(M.toasts.list.length, 0, 'открыли из уведомления — карточка больше не нужна');
+  g.location.hash = '#/chat/region%3A5';
+  send({ scope: 'alert', channel: 'region:5', id: 8, name_ru: 'Jizzax', name_uz: 'Jizzax', author: null, body: 'x', link: '#/chat/region%3A5', kind: 'chat' });
+  await wait();
+  assert.equal(M.toasts.list.length, 0, 'этот чат открыт — карточки нет');
 });
