@@ -4,10 +4,10 @@ export type Pt = { x: number; y: number };
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Tool = 'pen' | 'marker' | 'arrow' | 'blur' | 'eraser';
 export type Stroke = { tool: Tool; color: string; size: number; pts: Pt[] };
-export type Shape = 'rect' | 'ellipse' | 'star' | 'bubble';
+export type Shape = 'ellipse' | 'rect' | 'star' | 'bubble' | 'arrow';
 /** Текст, эмодзи, стикер или фигура. x, y — центр, w, h, size — в пикселях исходного фото; rot и flip — как было повёрнуто фото при добавлении:
  *  от этого положения отсчитывается angle, поэтому надпись стоит прямо и на повёрнутом фото. size — кегль текста или толщина линии фигуры. */
-export type Obj = { id: number; kind: 'text' | 'emoji' | 'sticker' | Shape; x: number; y: number; w: number; h: number; size: number; color: string; angle: number; rot: number; flip: boolean; text?: string; /** 0 — без фона, 1 — на цвете, 2 — на тёмной подложке */ look?: number; src?: string };
+export type Obj = { id: number; kind: 'text' | 'emoji' | 'sticker' | Shape; x: number; y: number; w: number; h: number; size: number; color: string; angle: number; rot: number; flip: boolean; text?: string; /** 0 — без фона, 1 — на цвете, 2 — на тёмной подложке */ look?: number; src?: string; /** фигура с заливкой */ fill?: boolean };
 export type Edit = { rot: number; flip: boolean; crop: Rect; ratio: number | null; strokes: Stroke[]; objs: Obj[] };
 export type Handle = 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'w' | 'e' | 'move';
 type M = [number, number, number, number, number, number];
@@ -91,7 +91,13 @@ function drawObj(ctx: CanvasRenderingContext2D, o: Obj) {
     ctx.beginPath();
     if (o.kind === 'rect') ctx.rect(-w / 2, -h / 2, w, h);
     else if (o.kind === 'ellipse') ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2);
-    else if (o.kind === 'star') {
+    else if (o.kind === 'arrow') {
+      // стрелка лежит вдоль ширины рамки; с заливкой — сплошной наконечник
+      const q = Math.min(w, h * 0.9), x = w / 2;
+      ctx.moveTo(-x, 0); ctx.lineTo(o.fill ? x - q / 2 : x, 0); ctx.stroke(); ctx.beginPath();
+      ctx.moveTo(x - q, -h / 2); ctx.lineTo(x, 0); ctx.lineTo(x - q, h / 2);
+      if (o.fill) ctx.closePath();
+    } else if (o.kind === 'star') {
       for (let i = 0; i < 10; i++) { const t = -Math.PI / 2 + (i * Math.PI) / 5, q = i % 2 ? 0.4 : 1; ctx.lineTo((Math.cos(t) * q * w) / 2, (Math.sin(t) * q * h) / 2); }
       ctx.closePath();
     } else {
@@ -100,6 +106,7 @@ function drawObj(ctx: CanvasRenderingContext2D, o: Obj) {
       ctx.moveTo(l + q, t); ctx.arcTo(x, t, x, y, q); ctx.arcTo(x, y, l, y, q); ctx.lineTo(l + w * 0.4, y); ctx.lineTo(l + w * 0.15, h / 2); ctx.lineTo(l + w * 0.2, y);
       ctx.arcTo(l, y, l, t, q); ctx.arcTo(l, t, x, t, q); ctx.closePath();
     }
+    if (o.fill) ctx.fill();
     ctx.stroke();
   }
   ctx.restore();

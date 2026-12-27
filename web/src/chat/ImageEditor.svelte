@@ -12,15 +12,15 @@
 
   let { src, edit, onclose, ondone }: { src: File; edit?: Edit; onclose: () => void; /** edit = null — фото вернули к исходному */ ondone: (file: File, edit: Edit | null) => void } = $props();
   const COLORS = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#32ade6', '#0a5cff', '#af52de', '#ffffff', '#000000'];
-  const TOOLS: Tool[] = ['pen', 'arrow', 'marker', 'blur', 'eraser'], SHAPES: Shape[] = ['rect', 'ellipse', 'star', 'bubble'];
+  const TOOLS: Tool[] = ['pen', 'arrow', 'marker', 'blur', 'eraser'], SHAPES: Shape[] = ['ellipse', 'rect', 'star', 'bubble', 'arrow'];
   type Section = 'brush' | 'sticker' | 'text' | 'shapes';
   const HANDLES: Handle[] = ['nw', 'ne', 'sw', 'se', 'n', 's', 'w', 'e'];
 
   let img: HTMLImageElement | null = $state.raw(null), e: Edit = $state.raw(freshEdit(1, 1)), err = $state(''), busy = $state(false);
   let mode = $state<'crop' | 'paint'>('crop'), ratioOpen = $state(false);
   let tool = $state<Tool>('pen'), color = $state(COLORS[0]), size = $state(6);
-  let section = $state<Section>('brush'), pop = $state<'' | 'colors' | 'stickers' | 'keys'>('');
-  let selId = $state(0), typing = $state(0), textSize = $state(10), look = $state(0);
+  let section = $state<Section>('brush'), pop = $state<'' | 'colors' | 'stickers' | 'shapes' | 'keys'>('');
+  let selId = $state(0), typing = $state(0), textSize = $state(10), look = $state(0), filled = $state(false);
   type Snap = Pick<Edit, 'strokes' | 'objs'>;
   let past: Snap[] = $state.raw([]), future: Snap[] = $state.raw([]), before: Snap = { strokes: [], objs: [] }, tag = '';
   let sw = $state(0), sh = $state(0), cv: HTMLCanvasElement | undefined = $state(), root: HTMLElement | undefined = $state();
@@ -139,7 +139,13 @@
   }
   function addText(p?: Pt) { add({ kind: 'text', text: '', look, w: 0, h: 0, size: (textSize * 4) / k }, p); typing = selId; }
   const side = () => Math.min(area.w, area.h);
-  const addShape = (s: Shape) => add({ kind: s, w: side() * 0.45, h: side() * (s === 'rect' || s === 'bubble' ? 0.32 : 0.45), size: size / k });
+  function addShape(s: Shape) {
+    pop = '';
+    const n = side(), wide = s === 'rect' || s === 'bubble';
+    add({ kind: s, fill: filled, w: n * 0.45, h: n * (s === 'arrow' ? 0.12 : wide ? 0.32 : 0.45), size: size / k, angle: s === 'arrow' ? -Math.PI / 4 : 0 });
+  }
+  /** Заливка: для выбранной фигуры и для следующих */
+  function setFill() { filled = !(sel && isShape(sel) ? sel.fill : filled); if (sel && isShape(sel)) { push(); put({ ...sel, fill: filled }); } }
   const addEmoji = (t: string) => { pop = ''; add({ kind: 'emoji', text: t, w: side() * 0.28, h: side() * 0.28, size: 0 }); };
   async function addSticker(s: any) {
     pop = '';
@@ -178,6 +184,7 @@
     endTyping(); const again = section === s; section = s; pop = '';
     if (s === 'brush') selId = 0;
     else if (s === 'sticker') pop = 'stickers';
+    else if (s === 'shapes') pop = 'shapes';
     else if (s === 'text' && (!again || !sel)) addText();
   }
   const pickTool = (t: Tool) => { open('brush'); tool = t; };
@@ -269,7 +276,7 @@
         {:else if section === 'text'}
           {#each [0, 1, 2] as n (n)}<button type="button" class="ie-i" class:sel={(sel?.kind === 'text' ? sel.look : look) === n} title={wt(`ch_ed_look${n}`)} aria-label={wt(`ch_ed_look${n}`)} onclick={() => setLook(n)}><b class="ie-a l{n}">A</b></button>{/each}
         {:else if section === 'shapes'}
-          {#each SHAPES as t (t)}<button type="button" class="ie-i" title={wt(`ch_ed_${t}`)} aria-label={wt(`ch_ed_${t}`)} onclick={() => addShape(t)}><Icon d={MI[t]} inline /></button>{/each}
+          <button type="button" class="ie-i" class:sel={sel && isShape(sel) ? sel.fill : filled} aria-pressed={!!(sel && isShape(sel) ? sel.fill : filled)} title={wt('ch_ed_fill')} aria-label={wt('ch_ed_fill')} onclick={setFill}><i class="ie-fill"></i></button>
         {/if}
         {#if sel && !typing}<button type="button" class="ie-i" title="{wt('ch_ed_del')} (Delete)" aria-label={wt('ch_ed_del')} onclick={remove}><Icon name="trash" inline /></button>{/if}
       </span>
@@ -304,7 +311,17 @@
       <button type="button" class="ie-i" class:on={section === 'brush'} title={wt('ch_ed_draw')} aria-label={wt('ch_ed_draw')} aria-pressed={section === 'brush'} onclick={() => open('brush')}><Icon d={MI.brush} inline /></button>
       <button type="button" class="ie-i ch-emoji-btn" class:on={section === 'sticker'} title={wt('ch_ed_sticker')} aria-label={wt('ch_ed_sticker')} aria-pressed={section === 'sticker'} onclick={() => { if (pop === 'stickers') pop = ''; else open('sticker'); }}><Icon d={MI.sticker} inline /></button>
       <button type="button" class="ie-i" class:on={section === 'text'} title={wt('ch_ed_text')} aria-label={wt('ch_ed_text')} aria-pressed={section === 'text'} onclick={() => open('text')}><Icon d={MI.text} inline /></button>
-      <button type="button" class="ie-i" class:on={section === 'shapes'} title={wt('ch_ed_shapes')} aria-label={wt('ch_ed_shapes')} aria-pressed={section === 'shapes'} onclick={() => open('shapes')}><Icon d={MI.shapes} inline /></button>
+      <span class="ie-rel">
+        <button type="button" class="ie-i" class:on={section === 'shapes'} title={wt('ch_ed_shapes')} aria-label={wt('ch_ed_shapes')} aria-haspopup="menu" aria-expanded={pop === 'shapes'} onclick={() => { if (pop === 'shapes') pop = ''; else open('shapes'); }}><Icon d={MI.shapes} inline /></button>
+        {#if pop === 'shapes'}
+          {@const on = !!(sel && isShape(sel) ? sel.fill : filled)}
+          <div class="ie-menu ie-shapes" role="menu" use:fitMenu>
+            {#each SHAPES as t (t)}<button type="button" role="menuitem" onclick={() => addShape(t)}><Icon d={t === 'arrow' ? MI.line : MI[t]} inline />{wt(`ch_ed_${t}`)}</button>{/each}
+            <hr />
+            <button type="button" role="menuitemcheckbox" aria-checked={on} onclick={setFill}><i class="ie-fill" class:full={on}></i>{wt('ch_ed_fill')}</button>
+          </div>
+        {/if}
+      </span>
     {/if}
     <button type="button" class="ie-t ok" disabled={!img || busy} onclick={done}>{wt('ch_ed_done')}</button>
   </div>
@@ -357,6 +374,12 @@
   .ie-size input::-moz-range-thumb { width: var(--d); height: var(--d); border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.6); }
   .ie-size input:focus-visible { outline: 2px solid #7cc0ff; border-radius: 10px; }
   .ie-keys { position: absolute; left: 18px; bottom: 24px; }
+  .ie-menu.ie-shapes { z-index: 4; width: 190px; margin-left: -95px; }
+  .ie-shapes button { display: flex; align-items: center; gap: 14px; }
+  .ie-shapes button :global(svg) { width: 20px; height: 20px; }
+  .ie-shapes hr { width: 100%; margin: 6px 0; border: 0; border-top: 1px solid rgba(255,255,255,.14); }
+  .ie-fill { flex: none; width: 18px; height: 18px; box-sizing: border-box; border: 2px solid rgba(255,255,255,.7); border-radius: 50%; }
+  .ie-fill.full, .ie-i.sel .ie-fill { background: #fff; border-color: #fff; }
   .ie-help { position: absolute; z-index: 3; left: 18px; bottom: 74px; margin: 0; display: grid; grid-template-columns: auto auto; gap: 7px 18px; padding: 14px 16px; border-radius: 14px; background: #1d2129; box-shadow: 0 12px 30px rgba(0,0,0,.5); font-size: 13px; }
   .ie-help dt { font-weight: 700; } .ie-help dd { margin: 0; color: rgba(255,255,255,.75); }
   .ie-t, .ie-i, .ie-menu button { border: 0; background: none; color: #fff; font: inherit; cursor: pointer; border-radius: 10px; }
