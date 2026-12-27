@@ -29,6 +29,8 @@
   import ForwardDialog from './ForwardDialog.svelte';
   import FwdOptions from './FwdOptions.svelte';
   import SendMedia from './SendMedia.svelte';
+  import { MAX_FILES, dropPending, mediaForms, pastedFiles, patchPending, toPending, type Pending, type SendOpts as MediaOpts } from './send-media';
+  import { hid, reveal } from './spoil.svelte';
   import VoicePlayer from './VoicePlayer.svelte';
   import LinkPreview from './LinkPreview.svelte';
   import ChatMedia from './ChatMedia.svelte';
@@ -116,11 +118,10 @@
   // просмотр фото: все картинки чата (или раздела «Медиа») по кругу, стрелками
   let gallery: { items: { url: string; name: string; message_id?: number }[]; i: number } | null = $state(null), imageDialog: HTMLDialogElement | undefined = $state();
   // вложения перед отправкой (скрепка, Ctrl+V, перетаскивание): до 10, уходят одним сообщением — альбомом
-  let pending: { file: File; url: string | null }[] = $state([]), uploadPct = $state(0), dragDepth = $state(0);
+  let pending: Pending[] = $state.raw([]), uploadPct = $state(0), dragDepth = $state(0);
   // голосовое
   let recording: Recording | null = $state(null), recMs = $state(0), recLevel = $state(0), recTimer: ReturnType<typeof setInterval> | null = null;
   let mediaTab: string | null = $state(null);
-  const MAX_FILES = 10;
   // кто печатает в чатах списка (канал → пользователь → имя и время): превью «печатает…» видно и в закрытых чатах
   let listTypers: Record<string, Record<number, { name: string; at: number }>> = $state({});
   const listTyping = $derived(Object.fromEntries(Object.entries(listTypers).map(([ch, v]) => [ch, Object.values(v).map((x) => x.name)]).filter(([, v]) => v.length)) as Record<string, string[]>);
@@ -376,8 +377,9 @@
     if (imageDialog && !imageDialog.open) imageDialog.showModal();
   }
   // все фото загруженной части чата по порядку — листать как в Telegram
-  function openImage(fileId: number) {
-    const items = msgs.flatMap((m) => filesOf(m).filter(isImg).map((f) => ({ url: `/api/chat/file/${f.id}`, name: f.name, message_id: m.id, id: f.id })));
+  function openImage(fileId: number, files: any[] = []) {
+    if (files.some((f) => f.id === fileId && hid(f))) { reveal(files); return; }   // первое нажатие снимает спойлер
+    const items = msgs.flatMap((m) => filesOf(m).filter((f) => isImg(f) && !hid(f)).map((f) => ({ url: `/api/chat/file/${f.id}`, name: f.name, message_id: m.id, id: f.id })));
     void openGallery(items, Math.max(0, items.findIndex((x) => x.id === fileId)));
   }
   const galleryStep = (d: number) => { if (gallery && gallery.items.length > 1) gallery = { ...gallery, i: (gallery.i + d + gallery.items.length) % gallery.items.length }; };
@@ -931,33 +933,25 @@
   /* Вложения: Ctrl+V (скриншоты), скрепка (можно несколько), перетаскивание в окно чата */
   function addFiles(list: Iterable<File>) {
     const room = MAX_FILES - pending.length;
-    const add = [...list].slice(0, Math.max(0, room)).map((file) => ({ file, url: /^image\//.test(file.type) ? URL.createObjectURL(file) : null }));
+    err = '';
+    const add = [...list].slice(0, Math.max(0, room)).map(toPending);
     if ([...list].length > room) err = wt('ch_max_files', { n: MAX_FILES });
     if (add.length) pending = [...pending, ...add];
   }
-  function removePending(i: number) { const x = pending[i]; if (x?.url) URL.revokeObjectURL(x.url); pending = pending.filter((_, k) => k !== i); }
-  function clearPending() { for (const x of pending) if (x.url) URL.revokeObjectURL(x.url); pending = []; }
+  function removePending(i: number) { dropPending(pending.slice(i, i + 1)); pending = pending.filter((_, k) => k !== i); }
+  function clearPending() { dropPending(pending); pending = []; }
   // окно отправки вложений (как в Telegram): одним альбомом или по одному, фото как файлы, подпись
-  async function sendMedia(o: { caption: string; group: boolean; asDoc: boolean }) {
+  async function sendMedia(o: MediaOpts) {
     if (uploading || !pending.length) return;
-    const list = [...pending], rt = replyTo?.id;
-    const mk = (files: typeof list, cap: string) => {
-      const fd = new FormData(); fd.append('body', cap);
-      if (rt) fd.append('reply_to', String(rt));
-      if (o.asDoc) fd.append('as_doc', '1');
-      for (const x of files) fd.append('file', x.file, x.file.name);
-      return fd;
-    };
     let ok = true;
-    if (o.group || list.length === 1) ok = await doUpload(mk(list, o.caption), false);
-    else for (let i = 0; i < list.length && ok; i++) ok = await doUpload(mk([list[i]], i === 0 ? o.caption : ''), false);
+    for (const fd of mediaForms(pending, o, replyTo?.id)) { ok = await doUpload(fd, false); if (!ok) break; }
     if (ok) { clearPending(); text = ''; if (ta) ta.style.height = '44px'; ta?.focus(); }
   }
   // скрепка: щелчок — выбрать любые файлы; наведение — меню «Фото или видео», «Документ», «Опрос»
   let mediaIn: HTMLInputElement | undefined = $state(), clipT: ReturnType<typeof setTimeout> | null = null;
   const clipHover = (on: boolean) => { if (clipT) clearTimeout(clipT); clipT = setTimeout(() => (clipMenu = on), on ? 250 : 400); };
   function onPaste(e: ClipboardEvent) {
-    const files = [...(e.clipboardData?.items ?? [])].filter((it) => it.kind === 'file').map((it) => it.getAsFile()).filter((f): f is File => !!f);
+    const files = pastedFiles(e);
     if (files.length) { e.preventDefault(); addFiles(files); }
   }
   const canDrop = () => !!channel && !archived && !peerGone && !editingMsg;
@@ -1023,8 +1017,7 @@
 
   async function submitMessage(opts: SendOpts = {}) {
     if (pending.length && !editingMsg) {
-      const fd = new FormData(); fd.append('body', text.trim()); if (replyTo) fd.append('reply_to', String(replyTo.id));
-      for (const x of pending) fd.append('file', x.file, x.file.name);
+      const [fd] = mediaForms(pending, { caption: text.trim(), group: true, asDoc: false }, replyTo?.id);
       if (await doUpload(fd, true)) clearPending();
       return;
     }
@@ -1172,7 +1165,7 @@
     else {
       const ids = (fwdIds ?? []).filter((x) => !isEtaKey(x));
       const cards = (fwdIds ?? []).filter(isEtaKey).map(etaOf).filter(Boolean).map((r: any) => ({ request: r.request as string, text: [r.brand, r.product].filter(Boolean).join(' · ') }));
-      fwdDraft = { to, ids, cards, hide: false, items: msgs.filter((m) => ids.includes(m.id)).map((m) => ({ author: personName(m.fwd_from ?? m.author), text: fwdText(m), thumb: filesOf(m).find(isImg)?.id })) };
+      fwdDraft = { to, ids, cards, hide: false, items: msgs.filter((m) => ids.includes(m.id)).map((m) => ({ author: personName(m.fwd_from ?? m.author), text: fwdText(m), thumb: filesOf(m).find((f) => isImg(f) && !f.spoiler)?.id })) };
     }
     fwdIds = null; sel = []; fwdChange = false; fwdOpts = false;
     if (to !== channel) go(`/chat/${encodeURIComponent(to)}`); else ta?.focus();
@@ -1648,14 +1641,15 @@
               {:else if m.file}
                 {@const fs = filesOf(m)}
                 {@const imgs = fs.filter(isImg)}
-                {#if imgs.length === 1}<button type="button" class="ch-img-open" aria-label={imgs[0].name} onclick={() => openImage(imgs[0].id)}><img class="ch-img" src="/api/chat/file/{imgs[0].id}?s=m" alt={imgs[0].name} loading="lazy" /></button>
+                {#if imgs.length === 1}<button type="button" class="ch-img-open" class:spoil={hid(imgs[0])} aria-label={hid(imgs[0]) ? wt('ch_spoil_open') : imgs[0].name} onclick={() => openImage(imgs[0].id, fs)}><img class="ch-img" src="/api/chat/file/{imgs[0].id}?s=m" alt={imgs[0].name} loading="lazy" /></button>
                 {:else if imgs.length > 1}
                   <div class="ch-album" class:n2={imgs.length === 2} class:n3={imgs.length === 3}>
-                    {#each imgs as f (f.id)}<button type="button" aria-label={f.name} onclick={() => openImage(f.id)}><img src="/api/chat/file/{f.id}?s=m" alt={f.name} loading="lazy" /></button>{/each}
+                    {#each imgs as f (f.id)}<button type="button" class:spoil={hid(f)} aria-label={hid(f) ? wt('ch_spoil_open') : f.name} onclick={() => openImage(f.id, fs)}><img src="/api/chat/file/{f.id}?s=m" alt={f.name} loading="lazy" /></button>{/each}
                   </div>
                 {/if}
                 {#each fs.filter((f) => !isImg(f)) as f (f.id)}
-                  {#if /^video\//.test(f.mime) && !f.as_doc}<video class="ch-video" src="/api/chat/file/{f.id}" controls preload="metadata"><track kind="captions" /></video>
+                  {#if hid(f)}<button type="button" class="ch-vid-spoil spoil" aria-label={wt('ch_spoil_open')} onclick={() => reveal(fs)}><video src="/api/chat/file/{f.id}#t=0.1" preload="metadata" muted></video></button>
+                  {:else if /^video\//.test(f.mime) && !f.as_doc}<video class="ch-video" src="/api/chat/file/{f.id}" controls preload="metadata"><track kind="captions" /></video>
                   {:else if /^audio\//.test(f.mime)}<div class="ch-audio"><small>{f.name}</small><audio src="/api/chat/file/{f.id}" controls preload="none"></audio></div>
                   {:else}<a class="ch-file" href="/api/chat/file/{f.id}" download={f.name}>📎 <span><b>{f.name}</b><small>{sizeL(f.size)}</small></span></a>{/if}
                 {/each}
@@ -1803,7 +1797,7 @@
             <button class="g-act" aria-label={wt('ch_fwd_cancel')} onclick={() => (fwdDraft = null)}>✕</button>
           </div>
         {/if}
-        {#if pending.length}<SendMedia items={pending} caption={text} busy={uploading} pct={uploadPct} onremove={removePending} onadd={() => fileIn?.click()} oncancel={clearPending} onsend={sendMedia} />{/if}
+        {#if pending.length}<SendMedia items={pending} caption={text} busy={uploading} pct={uploadPct} error={err} onremove={removePending} onpatch={(i, p) => (pending = patchPending(pending, i, p))} onpaste={onPaste} onadd={() => fileIn?.click()} oncancel={clearPending} onsend={sendMedia} />{/if}
         {#if uploading}<div class="ch-progress" role="progressbar" aria-valuenow={uploadPct} aria-valuemin={0} aria-valuemax={100}><i style:width="{uploadPct}%"></i><span>{wt('ch_uploading')} {uploadPct}%</span></div>{/if}
         {#if mentionQ !== null && candidates.length}
           <div class="ch-pop">

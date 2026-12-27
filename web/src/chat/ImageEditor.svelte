@@ -1,0 +1,203 @@
+<script lang="ts">
+  // Редактор фото перед отправкой, как в Telegram: кадр с ручками, отражение, поворот, пропорции и рисование.
+  // «Готово» в рисовании возвращает к кадру, «Готово» в кадре — сохраняет фото.
+  import { onMount, untrack } from 'svelte';
+  import { wt } from '../lib/w18n';
+  import { fitMenu } from '../lib/fit';
+  import { MI } from './media-icons';
+  import Icon from '../components/Icon.svelte';
+  import { dragCrop, exportEdit, flipped, freshEdit, isFresh, ratioCrop, render, rotated, toSource, turned, type Edit, type Handle, type Pt, type Rect, type Stroke, type Tool } from './image-edit';
+
+  let { src, edit, onclose, ondone }: { src: File; edit?: Edit; onclose: () => void; /** edit = null — фото вернули к исходному */ ondone: (file: File, edit: Edit | null) => void } = $props();
+  const COLORS = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#32ade6', '#0a5cff', '#af52de', '#ffffff', '#000000'];
+  const TOOLS: Tool[] = ['pen', 'marker', 'arrow', 'eraser'];
+  const HANDLES: Handle[] = ['nw', 'ne', 'sw', 'se', 'n', 's', 'w', 'e'];
+
+  let img: HTMLImageElement | null = $state.raw(null), e: Edit = $state.raw(freshEdit(1, 1)), err = $state(''), busy = $state(false);
+  let mode = $state<'crop' | 'paint'>('crop'), ratioOpen = $state(false);
+  let tool = $state<Tool>('pen'), color = $state(COLORS[0]), size = $state(6);
+  let undone: Stroke[] = $state.raw([]), before: Stroke[] = [];
+  let sw = $state(0), sh = $state(0), cv: HTMLCanvasElement | undefined = $state(), root: HTMLElement | undefined = $state();
+  const layer = document.createElement('canvas');
+
+  onMount(() => {
+    const url = URL.createObjectURL(src), im = new Image();
+    im.onload = () => { e = untrack(() => edit) ?? freshEdit(im.naturalWidth, im.naturalHeight); img = im; };
+    im.onerror = () => { err = wt('ch_ed_bad'); };
+    im.src = url;
+    const prev = document.activeElement as HTMLElement | null;
+    root?.focus();
+    return () => { URL.revokeObjectURL(url); prev?.focus?.(); };
+  });
+
+  const W = $derived(img?.naturalWidth ?? 1), H = $derived(img?.naturalHeight ?? 1);
+  const full = $derived(turned(e, W, H));
+  // в кадре видно всё фото, в рисовании — только то, что останется
+  const area: Rect = $derived(mode === 'crop' ? { x: 0, y: 0, ...full } : e.crop);
+  const k = $derived(Math.max(0.001, Math.min(sw / area.w, sh / area.h, 3)));
+  const vw = $derived(area.w * k), vh = $derived(area.h * k);
+  const ratios = $derived([
+    { n: wt('ch_ed_free'), r: null }, { n: wt('ch_ed_orig'), r: full.w / full.h }, { n: wt('ch_ed_square'), r: 1 },
+    ...[[4, 3], [3, 4], [3, 2], [2, 3], [16, 9], [9, 16]].map(([a, b]) => ({ n: `${a}:${b}`, r: a / b })),
+  ] as { n: string; r: number | null }[]);
+  const ratioIdx = $derived(ratios.findIndex((x) => (x.r === null || e.ratio === null ? x.r === e.ratio : Math.abs(x.r - e.ratio) < 0.001)));
+
+  $effect(() => {
+    if (!cv || !img || !sw || !sh) return;
+    const c = cv, im = img, ed = e, a = area, dpr = window.devicePixelRatio || 1, w = Math.max(1, Math.round(vw * dpr)), h = Math.max(1, Math.round(vh * dpr));
+    const f = requestAnimationFrame(() => {
+      if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+      render(c, layer, im, ed, a);
+    });
+    return () => cancelAnimationFrame(f);
+  });
+
+  /* кадр */
+  let drag: { h: Handle; x: number; y: number; c: Rect; id: number } | null = null;
+  function grab(ev: PointerEvent, h: Handle) {
+    if (ev.button || drag) return;
+    ev.preventDefault(); ev.stopPropagation();
+    (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
+    drag = { h, x: ev.clientX, y: ev.clientY, c: e.crop, id: ev.pointerId };
+  }
+  function pull(ev: PointerEvent) {
+    if (!drag || drag.id !== ev.pointerId) return;
+    e = { ...e, crop: dragCrop(drag.c, drag.h, (ev.clientX - drag.x) / k, (ev.clientY - drag.y) / k, full.w, full.h, e.ratio, 48 / k) };
+  }
+  const drop = () => { drag = null; };
+  function setRatio(r: number | null) { ratioOpen = false; e = { ...e, ratio: r, crop: r ? ratioCrop(full.w, full.h, r) : e.crop }; }
+
+  /* рисование */
+  let line = -1;
+  const at = (ev: PointerEvent): Pt => {
+    const b = cv!.getBoundingClientRect();
+    return toSource(e, W, H, { x: area.x + (ev.clientX - b.left) / k, y: area.y + (ev.clientY - b.top) / k });
+  };
+  function down(ev: PointerEvent) {
+    if (mode !== 'paint' || ev.button || line >= 0) return;
+    ev.preventDefault(); cv!.setPointerCapture(ev.pointerId); line = ev.pointerId; undone = [];
+    e = { ...e, strokes: [...e.strokes, { tool, color, size: size / k, pts: [at(ev)] }] };
+  }
+  function move(ev: PointerEvent) {
+    if (line !== ev.pointerId) return;
+    const s = e.strokes[e.strokes.length - 1], more = (ev.getCoalescedEvents?.() ?? []).map(at), add = more.length ? more : [at(ev)];
+    e = { ...e, strokes: [...e.strokes.slice(0, -1), { ...s, pts: s.tool === 'arrow' ? [s.pts[0], add[add.length - 1]] : [...s.pts, ...add] }] };
+  }
+  const up = (ev: PointerEvent) => { if (line === ev.pointerId) line = -1; };
+  function undo() { const s = e.strokes[e.strokes.length - 1]; if (!s || line >= 0) return; undone = [...undone, s]; e = { ...e, strokes: e.strokes.slice(0, -1) }; }
+  function redo() { const s = undone[undone.length - 1]; if (!s || line >= 0) return; undone = undone.slice(0, -1); e = { ...e, strokes: [...e.strokes, s] }; }
+
+  function paint() { before = e.strokes; undone = []; ratioOpen = false; mode = 'paint'; }
+  function cancel() {
+    if (busy) return;
+    if (mode === 'paint') { line = -1; e = { ...e, strokes: before }; mode = 'crop'; } else onclose();
+  }
+  async function done() {
+    if (busy || !img) return;
+    if (mode === 'paint') { line = -1; mode = 'crop'; return; }
+    if (isFresh(e, W, H)) { ondone(src, null); return; }
+    busy = true; err = '';
+    try { ondone(await exportEdit(img, e, src.name, src.type), e); }
+    catch { err = wt('ch_ed_bad'); } finally { busy = false; }
+  }
+  function key(ev: KeyboardEvent) {
+    const btn = (ev.target as HTMLElement | null)?.closest?.('button');
+    if (ev.key === 'Escape') { ev.preventDefault(); if (ratioOpen) ratioOpen = false; else cancel(); }
+    else if (ev.key === 'Enter' && !btn) { ev.preventDefault(); void done(); }
+    else if (mode === 'paint' && (ev.ctrlKey || ev.metaKey) && ev.code === 'KeyZ') { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); }
+    // фокус не уходит под редактор
+    else if (ev.key === 'Tab' && root) {
+      const all = [...root.querySelectorAll<HTMLElement>('button:not(:disabled), input')], i = all.indexOf(document.activeElement as HTMLElement);
+      if (!all.length) return;
+      ev.preventDefault(); all[(i + (ev.shiftKey ? (i < 0 ? 0 : -1) : 1) + all.length) % all.length].focus();
+    }
+  }
+</script>
+
+<svelte:window onkeydown={key} />
+<div class="ie" role="dialog" aria-modal="true" aria-label={wt('ch_sm_edit')} tabindex="-1" bind:this={root}>
+  <div class="ie-stage" bind:clientWidth={sw} bind:clientHeight={sh}>
+    {#if img}
+      <div class="ie-view" style:width="{vw}px" style:height="{vh}px">
+        <canvas bind:this={cv} class:draw={mode === 'paint'} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}></canvas>
+        {#if mode === 'crop'}
+          <div class="ie-shade"><div class="ie-crop" role="presentation" style:left="{e.crop.x * k}px" style:top="{e.crop.y * k}px" style:width="{e.crop.w * k}px" style:height="{e.crop.h * k}px"
+            onpointerdown={(ev) => grab(ev, 'move')} onpointermove={pull} onpointerup={drop} onpointercancel={drop}></div></div>
+          <div class="ie-frame" style:left="{e.crop.x * k}px" style:top="{e.crop.y * k}px" style:width="{e.crop.w * k}px" style:height="{e.crop.h * k}px">
+            {#each HANDLES as h (h)}
+              {#if !(e.ratio && h.length === 1)}<i class="ie-h {h}" role="presentation" onpointerdown={(ev) => grab(ev, h)} onpointermove={pull} onpointerup={drop} onpointercancel={drop}></i>{/if}
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {/if}
+  </div>
+  {#if err}<p class="ie-err" role="alert">{err}</p>{/if}
+
+  {#if mode === 'paint'}
+    <div class="ie-bar ie-tune">
+      {#each COLORS as c (c)}<button type="button" class="ie-col" class:on={color === c} style:background={c} aria-label={wt('ch_ed_color', { n: COLORS.indexOf(c) + 1 })} aria-pressed={color === c} disabled={tool === 'eraser'} onclick={() => (color = c)}></button>{/each}
+      <input type="range" min="2" max="28" bind:value={size} aria-label={wt('ch_ed_size')} title={wt('ch_ed_size')} />
+    </div>
+  {/if}
+  <div class="ie-bar">
+    <button type="button" class="ie-t" disabled={busy} onclick={cancel}>{wt('ch_cancel')}</button>
+    {#if mode === 'crop'}
+      <button type="button" class="ie-i" class:on={e.flip} title={wt('ch_ed_flip')} aria-label={wt('ch_ed_flip')} disabled={!img || busy} onclick={() => (e = flipped(e, W, H))}><Icon d={MI.flip} inline /></button>
+      <button type="button" class="ie-i" title={wt('ch_ed_rotate')} aria-label={wt('ch_ed_rotate')} disabled={!img || busy} onclick={() => (e = rotated(e, W, H))}><Icon d={MI.rotate} inline /></button>
+      <button type="button" class="ie-i" class:on={e.strokes.length > 0} title={wt('ch_ed_draw')} aria-label={wt('ch_ed_draw')} disabled={!img || busy} onclick={paint}><Icon d={MI.brush} inline /></button>
+      <span class="ie-rel">
+        <button type="button" class="ie-i" class:on={e.ratio !== null} title={wt('ch_ed_ratio')} aria-label={wt('ch_ed_ratio')} aria-haspopup="menu" aria-expanded={ratioOpen} disabled={!img || busy} onclick={() => (ratioOpen = !ratioOpen)}><Icon d={MI.ratio} inline /></button>
+        {#if ratioOpen}
+          <div class="ie-back" role="presentation" onclick={() => (ratioOpen = false)}></div>
+          <div class="ie-menu" role="menu" use:fitMenu>
+            {#each ratios as x, i (i)}<button type="button" role="menuitemradio" aria-checked={ratioIdx === i} class:on={ratioIdx === i} onclick={() => setRatio(x.r)}>{x.n}</button>{/each}
+          </div>
+        {/if}
+      </span>
+    {:else}
+      <button type="button" class="ie-i" title="{wt('ch_ed_undo')} (Ctrl+Z)" aria-label={wt('ch_ed_undo')} disabled={!e.strokes.length} onclick={undo}><Icon d={MI.undo} inline /></button>
+      <button type="button" class="ie-i" title="{wt('ch_ed_redo')} (Ctrl+Shift+Z)" aria-label={wt('ch_ed_redo')} disabled={!undone.length} onclick={redo}><Icon d={MI.redo} inline /></button>
+      {#each TOOLS as t (t)}<button type="button" class="ie-i" class:on={tool === t} aria-pressed={tool === t} title={wt(`ch_ed_${t}`)} aria-label={wt(`ch_ed_${t}`)} onclick={() => (tool = t)}><Icon name="pencil" d={MI[t]} inline /></button>{/each}
+    {/if}
+    <button type="button" class="ie-t ok" disabled={!img || busy} onclick={done}>{wt('ch_ed_done')}</button>
+  </div>
+</div>
+
+<style>
+  /* тёмный фон в обеих темах: фото оценивают на нейтральном */
+  .ie { position: fixed; inset: 0; z-index: 210; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px 24px max(20px, env(safe-area-inset-bottom)); background: rgba(12,14,18,.96); color: #fff; outline: none; user-select: none; -webkit-user-select: none; }
+  .ie-stage { flex: 1; width: 100%; min-height: 0; display: grid; place-items: center; }
+  .ie-view { position: relative; }
+  canvas { display: block; width: 100%; height: 100%; }
+  canvas.draw { cursor: crosshair; touch-action: none; }
+  .ie-shade { position: absolute; inset: 0; overflow: hidden; }
+  .ie-crop { position: absolute; box-shadow: 0 0 0 9999px rgba(0,0,0,.6); cursor: move; touch-action: none; }
+  .ie-frame { position: absolute; border: 1px solid rgba(255,255,255,.75); pointer-events: none; }
+  .ie-h { position: absolute; width: 32px; height: 32px; pointer-events: auto; touch-action: none; }
+  .ie-h.nw, .ie-h.sw { left: -4px; } .ie-h.ne, .ie-h.se { right: -4px; } .ie-h.nw, .ie-h.ne { top: -4px; } .ie-h.sw, .ie-h.se { bottom: -4px; }
+  .ie-h.nw, .ie-h.se { cursor: nwse-resize; } .ie-h.ne, .ie-h.sw { cursor: nesw-resize; }
+  .ie-h.nw::before, .ie-h.ne::before, .ie-h.sw::before, .ie-h.se::before { content: ''; position: absolute; width: 22px; height: 22px; border: 0 solid #fff; }
+  .ie-h.nw::before { left: 0; top: 0; border-width: 4px 0 0 4px; } .ie-h.ne::before { right: 0; top: 0; border-width: 4px 4px 0 0; }
+  .ie-h.sw::before { left: 0; bottom: 0; border-width: 0 0 4px 4px; } .ie-h.se::before { right: 0; bottom: 0; border-width: 0 4px 4px 0; }
+  .ie-h.n, .ie-h.s { left: 28px; right: 28px; width: auto; height: 18px; cursor: ns-resize; } .ie-h.n { top: -9px; } .ie-h.s { bottom: -9px; }
+  .ie-h.w, .ie-h.e { top: 28px; bottom: 28px; height: auto; width: 18px; cursor: ew-resize; } .ie-h.w { left: -9px; } .ie-h.e { right: -9px; }
+  .ie-err { margin: 0; font-size: 14px; color: #ffb4ab; }
+  .ie-bar { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 6px 10px; border-radius: 16px; background: rgba(0,0,0,.55); }
+  .ie-tune { gap: 10px; padding: 10px 16px; flex-wrap: wrap; justify-content: center; }
+  .ie-t, .ie-i, .ie-menu button { border: 0; background: none; color: #fff; font: inherit; cursor: pointer; border-radius: 10px; }
+  .ie-t { padding: 10px 14px; font-size: 14px; font-weight: 600; }
+  .ie-t.ok, .ie-i.on, .ie-menu button.on { color: #7cc0ff; }
+  .ie-i { width: 42px; height: 42px; display: grid; place-items: center; font-size: 20px; }
+  .ie-t:hover:not(:disabled), .ie-i:hover:not(:disabled), .ie-menu button:hover { background: rgba(255,255,255,.12); }
+  .ie-t:focus-visible, .ie-i:focus-visible, .ie-col:focus-visible, .ie-menu button:focus-visible { outline: 2px solid #7cc0ff; outline-offset: 1px; }
+  .ie-t:disabled, .ie-i:disabled, .ie-col:disabled { opacity: .4; cursor: default; }
+  .ie-col { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); cursor: pointer; }
+  .ie-col.on { border-color: #fff; box-shadow: 0 0 0 2px #7cc0ff; }
+  .ie-tune input { width: 120px; accent-color: #7cc0ff; }
+  .ie-rel { position: relative; }
+  .ie-back { position: fixed; inset: 0; z-index: 1; }
+  .ie-menu { position: absolute; z-index: 2; left: 50%; bottom: calc(100% + 10px); margin-left: -75px; width: 150px; display: flex; flex-direction: column; padding: 6px; border-radius: 12px; background: #1d2129; box-shadow: 0 12px 30px rgba(0,0,0,.5); }
+  .ie-menu button { padding: 8px 12px; font-size: 14px; text-align: left; }
+  @media (max-width: 560px) { .ie { padding: 14px 10px max(14px, env(safe-area-inset-bottom)); } .ie-bar { gap: 0; padding: 4px; } .ie-tune { gap: 8px; padding: 8px 10px; } .ie-t { padding: 10px 8px; } .ie-i { width: 36px; } }
+</style>

@@ -1,5 +1,6 @@
 <script lang="ts">
-  let { name, inline = false }: { name: string; inline?: boolean } = $props();
+  // d — контур из набора раздела (например chat/media-icons.ts): редкие значки не утяжеляют стартовый бандл
+  let { name = '', inline = false, d }: { name?: string; inline?: boolean; d?: string } = $props();
   const P: Record<string, string> = {
     home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
     mic: 'M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
@@ -89,7 +90,7 @@
     smile: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01',
   };
 </script>
-<svg viewBox="0 0 24 24" aria-hidden="true" class:ico={inline}><path d={P[name] ?? P.more} /></svg>
+<svg viewBox="0 0 24 24" aria-hidden="true" class:ico={inline}><path d={d ?? P[name] ?? P.more} /></svg>
 
 <style>
   svg.ico { width: 1.1em; height: 1.1em; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.2em; flex: none; }

@@ -8,9 +8,13 @@
   import Icon from '../components/Icon.svelte';
   import { personName } from '../lib/deleted';
   import { parseRich, plainText, type RichNode } from './rich';
+  import SendMedia from './SendMedia.svelte';
+  import { MAX_FILES, dropPending, mediaForms, pastedFiles, patchPending, toPending, type Pending, type SendOpts } from './send-media';
+  import { hid, reveal } from './spoil.svelte';
   import ReplyBar from './ReplyBar.svelte';
   import EmojiPanel from './EmojiPanel.svelte';
   import { fitMenu } from '../lib/fit';
+  import { portal } from '../lib/portal';
   import { menuLock } from '../lib/menu-lock';
   import VoicePlayer from './VoicePlayer.svelte';
   import type { VoiceItem } from './voice.svelte';
@@ -51,21 +55,31 @@
   let fileIn: HTMLInputElement | undefined = $state(), emojiOpen = $state(false), uploadPct = $state(-1);
   let rec: Recording | null = $state(null), recMs = $state(0), recTimer: ReturnType<typeof setInterval> | null = null;
   async function upload(fd: FormData) {
-    fd.append('thread_id', String(postId)); if (replyTo) fd.append('reply_to', String(replyTo.id));
+    fd.append('thread_id', String(postId));
     uploadPct = 0; err = '';
     try { await uploadWithProgress(`/api/chat/${encodeURIComponent(channel)}/upload`, fd, (p) => (uploadPct = p)); replyTo = null; await load(true); }
     catch (e: any) { err = e?.status === 413 ? wt('ch_too_big') : wt('ch_file_err'); } finally { uploadPct = -1; }
   }
-  async function pickFiles() {
-    const list = [...(fileIn?.files ?? [])].slice(0, 10);
-    if (fileIn) fileIn.value = '';
-    if (!list.length) return;
-    const fd = new FormData(); fd.append('body', text.trim());
-    for (const f of list) fd.append('file', f, f.name);
-    const had = text; text = '';
-    await upload(fd);
-    if (err) text = had;
+  // то же окно отправки, что и в чате: подпись, правка фото, спойлер
+  let pending: Pending[] = $state.raw([]);
+  function addFiles(list: File[]) {
+    err = '';
+    if (list.length > MAX_FILES - pending.length) err = wt('ch_max_files', { n: MAX_FILES });
+    pending = [...pending, ...list.slice(0, MAX_FILES - pending.length).map(toPending)];
   }
+  function clearPending() { dropPending(pending); pending = []; }
+  function pickFiles() {
+    const list = [...(fileIn?.files ?? [])];
+    if (fileIn) fileIn.value = '';
+    addFiles(list);
+  }
+  function onPaste(e: ClipboardEvent) { const files = pastedFiles(e); if (files.length) { e.preventDefault(); addFiles(files); } }
+  async function sendMedia(o: SendOpts) {
+    if (uploadPct >= 0 || !pending.length) return;
+    for (const fd of mediaForms(pending, o, replyTo?.id)) { await upload(fd); if (err) return; }
+    clearPending(); text = ''; ta?.focus();
+  }
+  $effect(() => () => clearPending());
   async function startVoice() {
     if (rec) return;
     err = '';
@@ -80,6 +94,7 @@
     const res = await r.stop(); if (!res) return;
     const fd = new FormData();
     fd.append('voice', '1'); fd.append('duration_ms', String(res.duration_ms)); fd.append('waveform', res.waveform);
+    if (replyTo) fd.append('reply_to', String(replyTo.id));
     fd.append('file', res.blob, `voice.${res.ext}`);
     await upload(fd);
   }
@@ -94,8 +109,9 @@
   const filesOf = (m: any): any[] => m.files ?? (m.file ? [m.file] : []);
   const isImg = (f: any) => /^image\//.test(f.mime ?? '') && !f.as_doc;
   // фото поста и комментариев листаются в том же окне, что и фото чата
-  function openImage(id: number) {
-    const all = [post, ...comments].filter(Boolean).flatMap((m) => filesOf(m).filter(isImg));
+  function openImage(id: number, files: any[]) {
+    if (files.some((f) => f.id === id && hid(f))) { reveal(files); return; }
+    const all = [post, ...comments].filter(Boolean).flatMap((m) => filesOf(m).filter((f) => isImg(f) && !hid(f)));
     onphotos(all.map((f) => ({ url: `/api/chat/file/${f.id}`, name: f.name })), Math.max(0, all.findIndex((f) => f.id === id)));
   }
   const voiceItem = (m: any): VoiceItem => ({ id: m.file.id, msgId: m.id, channel, author: personName(m.author), at: m.created_at, duration_ms: m.file.duration_ms, waveform: m.file.waveform });
@@ -124,7 +140,8 @@
 {#snippet media(m: any)}
   {#if m.file?.voice}<VoicePlayer file={m.file} item={voiceItem(m)} queue={voiceQueue} />
   {:else}{#each filesOf(m) as f (f.id)}
-    {#if isImg(f)}<button type="button" class="tp-img" aria-label={f.name} onclick={() => openImage(f.id)}><img src="/api/chat/file/{f.id}?s=m" alt={f.name} loading="lazy" /></button>
+    {#if isImg(f)}<button type="button" class="tp-img" class:spoil={hid(f)} aria-label={hid(f) ? wt('ch_spoil_open') : f.name} onclick={() => openImage(f.id, filesOf(m))}><img src="/api/chat/file/{f.id}?s=m" alt={f.name} loading="lazy" /></button>
+    {:else if hid(f)}<button type="button" class="ch-vid-spoil spoil" aria-label={wt('ch_spoil_open')} onclick={() => reveal(filesOf(m))}><video src="/api/chat/file/{f.id}#t=0.1" preload="metadata" muted></video></button>
     {:else if /^video\//.test(f.mime ?? '') && !f.as_doc}<video class="tp-video" src="/api/chat/file/{f.id}" controls preload="metadata"><track kind="captions" /></video>
     {:else}<a class="tp-doc" href="/api/chat/file/{f.id}" download={f.name}><span class="tp-doc-ic"><Icon name="file" inline /></span><span>{f.name}</span></a>{/if}
   {/each}{/if}
@@ -166,6 +183,8 @@
   </div>
   {#if err}<div class="tp-err" role="alert">{err}</div>{/if}
   {#if replyTo}<ReplyBar msg={replyTo} onjump={() => void goto(replyTo.id)} onclose={() => (replyTo = null)} />{/if}
+  <!-- панель живёт в своём слое под шапкой портала, поэтому окно выносим в body -->
+  {#if pending.length}<div use:portal><SendMedia items={pending} caption={text} busy={uploadPct >= 0} pct={Math.max(0, uploadPct)} error={err} onremove={(i) => { dropPending(pending.slice(i, i + 1)); pending = pending.filter((_, k) => k !== i); }} onpatch={(i, p) => (pending = patchPending(pending, i, p))} onpaste={onPaste} onadd={() => fileIn?.click()} oncancel={clearPending} onsend={sendMedia} /></div>{/if}
   {#if uploadPct >= 0}<div class="tp-prog"><i style:width="{uploadPct}%"></i></div>{/if}
   <div class="tp-in">
     {#if rec}
@@ -175,7 +194,7 @@
     {:else}
       <button type="button" class="tp-ib" title={wt('ch_attach')} aria-label={wt('ch_attach')} disabled={uploadPct >= 0} onclick={() => fileIn?.click()}><Icon name="clip" inline /></button>
       <input bind:this={fileIn} type="file" multiple hidden onchange={pickFiles} />
-      <textarea bind:this={ta} bind:value={text} rows="1" maxlength="4096" placeholder={wt('ch_comment_ph')} onkeydown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } if (e.key === 'Escape' && replyTo) { replyTo = null; e.stopPropagation(); } }}></textarea>
+      <textarea bind:this={ta} bind:value={text} rows="1" maxlength="4096" placeholder={wt('ch_comment_ph')} onpaste={onPaste} onkeydown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } if (e.key === 'Escape' && replyTo) { replyTo = null; e.stopPropagation(); } }}></textarea>
       <span class="tp-emo">
         <button type="button" class="tp-ib" class:on={emojiOpen} title={wt('ch_emoji')} aria-label={wt('ch_emoji')} onclick={() => (emojiOpen = !emojiOpen)}><Icon name="smile" inline /></button>
         {#if emojiOpen}<EmojiPanel onemoji={addEmoji} onclose={() => (emojiOpen = false)} />{/if}

@@ -477,7 +477,7 @@
       {#if sTab === 'photo' || sTab === 'video'}
         <div class="cl-mgrid">
           {#each mHits as m (m.id)}{#each mFiles(m).slice(0, 1) as f (f.id)}
-            <button type="button" title={`${label(m.chat)} · ${fmtDate(m.created_at)}`} onclick={() => openHit(m)}>
+            <button type="button" class:spoil={f.spoiler} title={`${label(m.chat)} · ${fmtDate(m.created_at)}`} onclick={() => openHit(m)}>
               {#if sTab === 'photo'}<img src="/api/chat/file/{f.id}?s=s" alt={f.name} loading="lazy" />{:else}<video src="/api/chat/file/{f.id}#t=0.1" preload="metadata" muted></video><i class="cl-play"><Icon name="video" inline /></i>{/if}
             </button>
           {/each}{/each}
