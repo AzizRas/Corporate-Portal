@@ -41,8 +41,8 @@ const MSG_SELECT = `SELECT m.id,m.channel,m.body,m.created_at,m.edited_at,m.user
           FROM chat_polls p WHERE p.message_id=m.id) AS poll,(m.pinned_at IS NOT NULL) AS pinned,m.pinned_at AS pinned_at_ts,
        COALESCE(u.name,${DELETED_SQL}) AS author,u.avatar_v,u.status,u.position AS author_position,COALESCE(NOT u.active,true) AS former,${bdaySql('u')} AS bday,
        rp.body AS reply_body, rp.user_id AS reply_user_id, CASE WHEN rp.id IS NOT NULL THEN COALESCE(ru.name,${DELETED_SQL}) END AS reply_author,
-       CASE WHEN f.id IS NULL THEN NULL ELSE json_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size,'voice',f.voice,'duration_ms',f.duration_ms,'waveform',f.waveform,'as_doc',f.as_doc) END AS file,
-       (SELECT json_agg(json_build_object('id',af.id,'name',af.name,'mime',af.mime,'size',af.size,'voice',af.voice,'duration_ms',af.duration_ms,'waveform',af.waveform,'as_doc',af.as_doc) ORDER BY af.id) FROM chat_files af WHERE af.message_id=m.id HAVING count(*) > 1) AS files,
+       CASE WHEN f.id IS NULL THEN NULL ELSE json_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size,'voice',f.voice,'duration_ms',f.duration_ms,'waveform',f.waveform,'as_doc',f.as_doc,'spoiler',f.spoiler) END AS file,
+       (SELECT json_agg(json_build_object('id',af.id,'name',af.name,'mime',af.mime,'size',af.size,'voice',af.voice,'duration_ms',af.duration_ms,'waveform',af.waveform,'as_doc',af.as_doc,'spoiler',af.spoiler) ORDER BY af.id) FROM chat_files af WHERE af.message_id=m.id HAVING count(*) > 1) AS files,
        COALESCE((
          SELECT json_agg(json_build_object('emoji', r.emoji, 'count', r.cnt, 'users', r.users, 'names', r.names, 'people', r.people))
          FROM (
@@ -271,7 +271,7 @@ export async function chatRoutes(app: FastifyInstance) {
     return { people };
   });
 
-  type FileRec = { name: string; mime: string; size: number; path: string; data?: Buffer | null; voice?: boolean; duration_ms?: number | null; waveform?: string | null; as_doc?: boolean };
+  type FileRec = { name: string; mime: string; size: number; path: string; data?: Buffer | null; voice?: boolean; duration_ms?: number | null; waveform?: string | null; as_doc?: boolean; spoiler?: boolean };
   type PostFields = { body: string; reply_to?: number; mentions?: number[]; sticker?: any; fwd_from?: string; fwd?: { channel: string; msg: number; user: number | null }; client_id?: string; thread_id?: number; silent?: boolean;
     poll?: { question: string; options: string[]; multiple: boolean; anonymous: boolean; correct: number | null }; moderated?: boolean; /** номер заявки, которой делятся */ ariza?: string };
   async function post(req: any, reply: any, ch: string, fields: PostFields, fileArg?: FileRec | FileRec[]) {
@@ -345,8 +345,8 @@ export async function chatRoutes(app: FastifyInstance) {
     const id = Number((await q('INSERT INTO chat_messages(channel,user_id,body,reply_to,mentions,sticker,fwd_from,thread_id,silent,fwd_channel,fwd_msg_id,fwd_user_id,ariza_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id', [ch, u.id, finalBody, replyTo, mentions, sticker, fields.fwd_from?.slice(0, 80) ?? null, threadId, silent, fields.fwd?.channel ?? null, fields.fwd?.msg ?? null, fields.fwd?.user ?? null, fields.ariza ?? null])).rows[0].id);
     if (fields.poll) await q('INSERT INTO chat_polls(message_id,question,options,multiple,anonymous,correct) VALUES($1,$2,$3,$4,$5,$6)',
       [id, fields.poll.question, JSON.stringify(fields.poll.options), fields.poll.multiple, fields.poll.anonymous, fields.poll.correct]);
-    for (const f of files) await q('INSERT INTO chat_files(message_id,name,mime,size,path,data,voice,duration_ms,waveform,as_doc) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
-      [id, f.name, f.mime, f.size, f.path, f.data ?? null, !!f.voice, f.duration_ms ?? null, f.waveform ?? null, !!f.as_doc]);
+    for (const f of files) await q('INSERT INTO chat_files(message_id,name,mime,size,path,data,voice,duration_ms,waveform,as_doc,spoiler) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+      [id, f.name, f.mime, f.size, f.path, f.data ?? null, !!f.voice, f.duration_ms ?? null, f.waveform ?? null, !!f.as_doc, !!f.spoiler]);
     if (!threadId) await markRead(u.id, ch, id);
     const link = `#/chat/${encodeURIComponent(ch)}${threadId ? `?message=${threadId}&thread=${threadId}&comment=${id}` : ''}`, preview = (fields.poll ? `📊 ${fields.poll.question}` : fields.ariza ? (body && body !== finalAriza(fields.ariza) ? `${finalAriza(fields.ariza)}: ${body}` : finalAriza(fields.ariza)) : body || (fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : file?.voice ? '🎤 Голосовое сообщение' : files.length > 1 ? `📎 Файлы: ${files.length}` : `📎 ${file?.name ?? ''}`)).slice(0, 160);
     // пост канала без подписи — от имени канала: автора не называем ни в push, ни в карточке
@@ -567,7 +567,7 @@ export async function chatRoutes(app: FastifyInstance) {
     const items = type === 'link'
       ? (await q(`SELECT m.id AS message_id,m.channel,m.thread_id,m.body,m.created_at,COALESCE(us.name,${DELETED_SQL}) AS author FROM chat_messages m LEFT JOIN users us ON us.id=m.user_id
           WHERE ${repliesWhere} AND m.body ~* '(https?://|www\\.)' ORDER BY m.id DESC LIMIT 100`, [u.id, ids])).rows
-      : cond[type] ? (await q(`SELECT f.id,f.name,f.mime,f.size,m.id AS message_id,m.channel,m.thread_id,m.created_at,COALESCE(us.name,${DELETED_SQL}) AS author
+      : cond[type] ? (await q(`SELECT f.id,f.name,f.mime,f.size,f.spoiler,m.id AS message_id,m.channel,m.thread_id,m.created_at,COALESCE(us.name,${DELETED_SQL}) AS author
           FROM chat_messages m JOIN chat_files f ON f.message_id=m.id LEFT JOIN users us ON us.id=m.user_id
           WHERE ${repliesWhere} AND ${cond[type]} ORDER BY m.id DESC, f.id LIMIT 100`, [u.id, ids])).rows : [];
     return { media, items };
@@ -726,7 +726,7 @@ export async function chatRoutes(app: FastifyInstance) {
                              FROM chat_messages m LEFT JOIN users u ON u.id=m.user_id LEFT JOIN chats c ON c.channel=m.channel
                             WHERE m.id = ANY($1::bigint[]) AND m.system IS NULL ORDER BY m.id`, [ids])).rows;
     const filesOf = new Map<number, FileRec[]>();
-    for (const f of (await q(`SELECT message_id,name,mime,size,path,data,voice,duration_ms,waveform,as_doc FROM chat_files WHERE message_id = ANY($1::bigint[]) ORDER BY id`, [ids])).rows)
+    for (const f of (await q(`SELECT message_id,name,mime,size,path,data,voice,duration_ms,waveform,as_doc,spoiler FROM chat_files WHERE message_id = ANY($1::bigint[]) ORDER BY id`, [ids])).rows)
       filesOf.set(Number(f.message_id), [...(filesOf.get(Number(f.message_id)) ?? []), f]);
     if (rows.length !== ids.length) return err(reply, 404, 'not_found');
     for (const ch of new Set(rows.map((r) => r.channel as string))) if (!(await chatAccess(u, ch))) return err(reply, 404, 'not_found');
@@ -819,13 +819,16 @@ export async function chatRoutes(app: FastifyInstance) {
     const voice = fields.voice === '1' && got.length === 1 && VOICE_EXT.has(got[0].ext);
     const duration = voice ? Math.max(0, Math.min(Number(fields.duration_ms) || 0, 60 * 60 * 1000)) : null;
     const wave = voice && /^\d{1,2}(,\d{1,2}){0,99}$/.test(fields.waveform ?? '') ? fields.waveform! : null;
+    // spoiler — номера файлов (с нуля, через запятую), скрытых под спойлер; действует только на фото и видео, показанные в ленте
+    const hidden = new Set((fields.spoiler ?? '').split(',').filter((x) => /^\d$/.test(x)).map(Number));
     const useObjectStorage = storageKind() === 's3';
     const recs: FileRec[] = [];
     try {
-      for (const g of got) {
+      for (const [i, g] of got.entries()) {
         const rel = `chat/${crypto.randomUUID()}.${g.ext}`;
         await putFile(rel, g.buf, MIME[g.ext] ?? 'application/octet-stream');
-        recs.push({ name: voice ? `voice.${g.ext}` : g.filename.slice(0, 120), mime: MIME[g.ext] ?? 'application/octet-stream', size: g.buf.length, path: rel, data: useObjectStorage ? null : g.buf, voice, duration_ms: duration, waveform: wave, as_doc: !voice && fields.as_doc === '1' });
+        recs.push({ name: voice ? `voice.${g.ext}` : g.filename.slice(0, 120), mime: MIME[g.ext] ?? 'application/octet-stream', size: g.buf.length, path: rel, data: useObjectStorage ? null : g.buf, voice, duration_ms: duration, waveform: wave, as_doc: !voice && fields.as_doc === '1',
+          spoiler: hidden.has(i) && fields.as_doc !== '1' && /^(image|video)\//.test(MIME[g.ext] ?? '') });
       }
     } catch (e) { req.log.error(e); for (const r of recs) await deleteFile(r.path).catch(() => {}); return err(reply, 502, 'storage'); }
     const res: any = await post(req, reply, ch, { body: voice ? '' : fields.body ?? '', reply_to: Number(fields.reply_to) || undefined, thread_id: Number(fields.thread_id) || undefined }, recs);
@@ -1097,7 +1100,7 @@ export async function chatRoutes(app: FastifyInstance) {
     };
     if (!cond[type]) return err(reply, 400, 'invalid');
     const rows = (await q(`SELECT m.id AS message_id,m.created_at,COALESCE(u.name,${DELETED_SQL}) AS author,
-                                  json_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size,'voice',f.voice,'duration_ms',f.duration_ms,'waveform',f.waveform) AS file
+                                  json_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size,'voice',f.voice,'duration_ms',f.duration_ms,'waveform',f.waveform,'spoiler',f.spoiler) AS file
                              FROM chat_files f JOIN chat_messages m ON m.id=f.message_id LEFT JOIN users u ON u.id=m.user_id
                             WHERE ${visible} AND ${cond[type]} ORDER BY m.id DESC, f.id LIMIT 120`, [ch, before, u.id])).rows;
     return { items: rows, next: rows.length === 120 ? rows.at(-1)!.message_id : null };
@@ -1191,7 +1194,7 @@ export async function chatRoutes(app: FastifyInstance) {
     const day = `to_char(m.created_at AT TIME ZONE 'Asia/Tashkent','YYYY-MM-DD')`;
     const [first, days] = await Promise.all([
       q(`SELECT to_char(min(m.created_at) AT TIME ZONE 'Asia/Tashkent','YYYY-MM-DD') AS d ${base}`, [ch, req.user!.id]),
-      q(`SELECT ${day} AS d, max((SELECT max(f.id) FROM chat_files f WHERE f.message_id=m.id AND f.mime LIKE 'image/%' AND NOT f.as_doc)) AS photo ${base}
+      q(`SELECT ${day} AS d, max((SELECT max(f.id) FROM chat_files f WHERE f.message_id=m.id AND f.mime LIKE 'image/%' AND NOT f.as_doc AND NOT f.spoiler)) AS photo ${base}
            AND m.created_at >= ($3::date::timestamp AT TIME ZONE 'Asia/Tashkent') AND m.created_at < (($4::date + 1)::timestamp AT TIME ZONE 'Asia/Tashkent') GROUP BY 1 ORDER BY 1`, [ch, req.user!.id, from, to]),
     ]);
     return { first: first.rows[0]?.d ?? null, days: days.rows.map((r) => ({ d: r.d, photo: r.photo ? Number(r.photo) : null })) };

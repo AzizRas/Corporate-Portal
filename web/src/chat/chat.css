@@ -564,3 +564,16 @@ button.ch-fwd.link:hover { text-decoration: underline; }
 .ch-etachips button:hover { border-color: var(--accent); } .ch-etachips b { color: var(--muted); }
 .ch-etachips .on { background: var(--accent); border-color: var(--accent); color: var(--grad-ink); } .ch-etachips .on b { color: inherit; }
 /* найденная карточка заявки — над найденными сообщениями */
+
+/* Спойлер на фото и видео: размытие и «песок» поверх, как в Telegram; снимается нажатием */
+.spoil { position: relative; overflow: hidden; cursor: pointer; }
+.spoil > img, .spoil > video { filter: blur(22px) brightness(.8); transform: scale(1.15); pointer-events: none; }
+.spoil::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+  background-image: radial-gradient(circle, #ffffffd9 .7px, transparent 1.2px), radial-gradient(circle, #ffffff8c .8px, transparent 1.3px), radial-gradient(circle, #ffffffb3 .6px, transparent 1.1px);
+  background-size: 13px 11px, 17px 19px, 7px 9px; animation: spoil-drift 5s linear infinite; }
+.ch-img-open.spoil, .ch-vid-spoil { border-radius: 12px; margin-bottom: 4px; }
+.ch-img-open.spoil .ch-img { margin-bottom: 0; }
+.ch-vid-spoil { display: block; max-width: 100%; padding: 0; border: 0; background: #000; }
+.ch-vid-spoil video { display: block; max-width: min(360px, 100%); max-height: 300px; }
+@keyframes spoil-drift { to { background-position: 26px 22px, -34px 19px, 14px -27px; } }
+@media (prefers-reduced-motion: reduce) { .spoil::after { animation: none; } }

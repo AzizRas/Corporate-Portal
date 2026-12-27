@@ -4,6 +4,7 @@
   import { api } from '../lib/api';
   import { wt } from '../lib/w18n';
   import { fmtDate } from '../lib/format';
+  import { hid, reveal } from './spoil.svelte';
   import Icon from '../components/Icon.svelte';
   import { personName } from '../lib/deleted';
   import VoicePlayer from './VoicePlayer.svelte';
@@ -37,7 +38,7 @@
   }).catch(() => { counts = Object.fromEntries(TABS.map((t) => [COUNT[t], 1])); });
   $effect(() => { const t = tab; if (counts && tabs.includes(t as any)) untrack(() => { next = null; void load(); }); else if (counts) busy = false; });
   const sizeL = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
-  const photos = $derived(items.map((x) => ({ url: `/api/chat/file/${x.file?.id}`, name: x.file?.name ?? '', message_id: x.message_id })));
+  const photos = $derived(items.filter((x) => x.file && !hid(x.file)).map((x) => ({ url: `/api/chat/file/${x.file?.id}`, name: x.file?.name ?? '', message_id: x.message_id })));
   const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
   const vItem = (x: any) => ({ id: x.file.id, msgId: x.message_id ?? x.id, channel, author: personName(x.author), at: x.created_at, duration_ms: x.file.duration_ms, waveform: x.file.waveform });
 </script>
@@ -54,9 +55,9 @@
       {:else if counts && !tabs.length}<p class="md-empty">{wt('ch_media_none')}</p>
       {:else if !items.length && !busy}<p class="md-empty">{wt('ch_media_none')}</p>
       {:else if tab === 'photo'}
-        <div class="md-grid">{#each items as x, i (x.file.id)}<button type="button" onclick={() => onphotos(photos, i)}><img src="/api/chat/file/{x.file.id}?s=s" alt={x.file.name} loading="lazy" /></button>{/each}</div>
+        <div class="md-grid">{#each items as x (x.file.id)}<button type="button" class:spoil={hid(x.file)} aria-label={hid(x.file) ? wt('ch_spoil_open') : x.file.name} onclick={() => { if (hid(x.file)) reveal([x.file]); else onphotos(photos, photos.findIndex((p) => p.url === `/api/chat/file/${x.file.id}`)); }}><img src="/api/chat/file/{x.file.id}?s=s" alt={x.file.name} loading="lazy" /></button>{/each}</div>
       {:else if tab === 'video'}
-        <div class="md-grid">{#each items as x (x.file.id)}<video src="/api/chat/file/{x.file.id}" preload="metadata" controls><track kind="captions" /></video>{/each}</div>
+        <div class="md-grid">{#each items as x (x.file.id)}{#if hid(x.file)}<button type="button" class="spoil" aria-label={wt('ch_spoil_open')} onclick={() => reveal([x.file])}><video src="/api/chat/file/{x.file.id}#t=0.1" preload="metadata" muted></video></button>{:else}<video src="/api/chat/file/{x.file.id}" preload="metadata" controls><track kind="captions" /></video>{/if}{/each}</div>
       {:else if tab === 'voice'}
         {#each items.filter((x) => x.file) as x (x.file.id)}<div class="md-row"><VoicePlayer file={x.file} item={vItem(x)} queue={() => items.map(vItem)} /><span class="md-sub">{personName(x.author)} · {fmtDate(x.created_at)}</span></div>{/each}
       {:else if tab === 'audio'}

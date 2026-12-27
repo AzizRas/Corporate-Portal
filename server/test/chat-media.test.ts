@@ -71,6 +71,25 @@ test('Альбом: несколько файлов одним сообщени�
   assert.ok((await get(op1, `/api/chat/${ch}/search?q=${encodeURIComponent('отчёт')}`)).json().messages.some((x: any) => x.id === m.id));
 });
 
+test('Спойлер: отмечаются только выбранные фото, пересылка сохраняет, документ и PDF не скрываются, в календарь не попадает', async () => {
+  const last = async (c: string) => (await get(op2, `/api/chat/${c}`)).json().messages.at(-1);
+  const c2 = (await send(op1, 'POST', '/api/chat/groups', { name: 'Спойлеры', member_ids: [await uid('op2')] })).json().channel;
+  assert.equal((await up(op1, c2, [['s.png', PNG]], { spoiler: '0' })).statusCode, 200);
+  const one = await last(c2);
+  assert.equal(one.file.spoiler, true);
+  assert.equal((await get(op2, `/api/chat/${c2}/media?type=photo`)).json().items[0].file.spoiler, true);
+  const day = new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
+  const cal = (await get(op2, `/api/chat/${c2}/calendar?from=${day}&to=${day}`)).json();
+  assert.equal(cal.days[0].photo, null, 'скрытое фото не показываем в календаре');
+  await up(op1, c2, [['a.png', PNG], ['b.png', PNG], ['c.pdf', Buffer.from('%PDF-1.4')]], { spoiler: '1,2,x,99' });
+  const album = await last(c2);
+  assert.deepEqual(album.files.map((f: any) => f.spoiler), [false, true, false]);
+  await send(op1, 'POST', '/api/chat/forward', { ids: [album.id], to: c2 });
+  assert.deepEqual((await last(c2)).files.map((f: any) => f.spoiler), [false, true, false], 'пересылка сохраняет спойлер');
+  await up(op1, c2, [['d.png', PNG]], { spoiler: '0', as_doc: '1' });
+  assert.equal((await last(c2)).file.spoiler, false);
+});
+
 test('Голосовое: длительность и волна сохраняются, тело пустое; Range для перемотки', async () => {
   const audio = Buffer.from('OggS-voice-bytes-0123456789');
   const r = await up(op1, ch, [['rec.ogg', audio]], { voice: '1', duration_ms: '4200', waveform: '1,5,9,31,12,0' });
