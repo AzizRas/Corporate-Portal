@@ -121,7 +121,7 @@ test('Исправление: новое время, запрет наложен
 
 const PHONE = { headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 14) Mobile' } };
 const mark = (user: string, m = 0) => send(ctl, '/api/breaks/control/start', { user_id: id[user], kind: 'tea', minutes_ago: m });
-const clean = async () => { await pool.query('DELETE FROM breaks'); await pool.query('DELETE FROM break_pins'); };
+const clean = async () => { await pool.query('DELETE FROM breaks'); await pool.query('DELETE FROM break_clears'); await pool.query('DELETE FROM break_pins'); };
 
 test('Экран перерыва: сервер не отдаёт данные, на телефоне портал открыт, контролёра не закрывает', async () => {
   await clean();
@@ -277,4 +277,43 @@ test('Остаток обеда добавляется к остальным п�
   for (const [k, f, t] of [['lunch', 0, 1200], ['tea', 1200, 5400]] as const) await pool.query('INSERT INTO breaks(user_id,kind,work_date,started_at,ended_at) VALUES($1,$2,$3,$4,$5)', [id.bra, k, day, at(f), at(t)]);
   await pool.query(`UPDATE breaks SET started_at=started_at-interval '1 day', ended_at=ended_at-interval '1 day'`);
   ok(await send(a, '/api/breaks/start', { kind: 'lunch' }), 409, 'lunch_used'); ok(await send(a, '/api/breaks/start', { kind: 'tea' }));
+});
+
+test('Обнулить часть времени: администратор и руководитель сотрудника; контролёр, чужой руководитель и сам сотрудник — нет', async () => {
+  const seed = await import('../src/seed.js'), core = await import('../src/org-core.js'), { tzDate } = await import('../src/settings.js');
+  for (const l of ['brboss', 'brboss2']) id[l] = await seed.createUser({ login: l, name: `Тест ${l}`, roles: ['employee'], dept: 'call', password: 'demo12345' });
+  const node = async (l: string) => (await pool.query(`INSERT INTO org_nodes(parent_id,kind,name_ru,name_uz,head_user_id) VALUES((SELECT id FROM org_nodes WHERE kind='root'),'dept',$2,$2,$1) RETURNING id`, [id[l], l])).rows[0].id;
+  const n = await node('brboss'); await node('brboss2');
+  await pool.query('UPDATE users SET node_id=$1 WHERE id=ANY($2::int[])', [n, [id.bra, id.brboss]]); core.invalidateOrg();
+  const boss = await login('brboss'), boss2 = await login('brboss2'), url = `/api/breaks/person/${id.bra}`;
+  await clean(); const body = (minutes: number, pot = 'rest') => ({ pot, minutes, reason: 'Задержал клиент' });
+  const day = tzDate(), at = (m: number) => new Date(Date.parse(`${day}T00:00:00+05:00`) + m * 1000);
+  const fill = async () => { for (const [k, f, t] of [['lunch', 0, 1800], ['tea', 1800, 3600]] as const) await pool.query('INSERT INTO breaks(user_id,kind,work_date,started_at,ended_at) VALUES($1,$2,$3,$4,$5)', [id.bra, k, day, at(f), at(t)]); };
+  await fill(); await pool.query(`INSERT INTO breaks(user_id,kind,work_date,started_at,ended_at) VALUES($1,'tea','2026-01-15','2026-01-15T10:00:00+05:00','2026-01-15T10:10:00+05:00')`, [id.bra]);
+  for (const w of [ctl, boss2, a]) { ok(await get(w, url), 403); ok(await send(w, `${url}/clear`, body(5)), 403, 'forbidden'); }
+  ok(await send(boss, `/api/breaks/person/${id.brboss}/clear`, body(5)), 403); ok(await get(boss, '/api/breaks/board'), 403);
+  const of = async (w: any) => ok(await get(w, '/api/breaks/board')).seats.find((s: any) => s.user_id === id.bra).can_clear;
+  assert.deepEqual([await of(ctl), await of(admin)], [false, true]);
+  assert.deepEqual(ok(await get(boss, url)).used, { lunch: 1800, rest: 1800 });
+  const used = async () => ok(await get(boss, url)).used, post = (w: any, m: number, pot?: string) => send(w, `${url}/clear`, body(m, pot));
+  ok(await send(boss, `${url}/clear`, { pot: 'rest', minutes: 5 }), 400, 'no_reason'); ok(await post(boss, 0), 400, 'bad_number'); ok(await post(boss, 5, 'all'), 400, 'bad_number'); ok(await post(boss, 31), 409, 'too_much');
+  ok(await post(boss, 10)); assert.deepEqual(await used(), { lunch: 1800, rest: 1200 });
+  assert.deepEqual(ok(await get(a, '/api/breaks/me')).used, { lunch: 1800, rest: 1200 }, 'сотрудник видит то же');
+  // одновременные запросы не списывают больше потраченного
+  assert.deepEqual((await Promise.all([post(boss, 15), post(admin, 15)])).map((r) => r.statusCode).sort(), [200, 409]); assert.equal((await used()).rest, 300);
+  // отмена: чужим нельзя, время возвращается
+  const c = ok(await get(boss, url)).clears; assert.equal(c.length, 2); assert.equal(c[0].reason, 'Задержал клиент');
+  ok(await send(ctl, `/api/breaks/clears/${c[0].id}`, {}, 'DELETE'), 403); ok(await send(boss, `/api/breaks/clears/${c[0].id}`, {}, 'DELETE')); ok(await send(boss, `/api/breaks/clears/${c[0].id}`, {}, 'DELETE'), 409); assert.equal((await used()).rest, 900);
+  const l = ok(await get(ctl, '/api/breaks/log')).items; assert.deepEqual(l.slice(0, 2).map((x: any) => x.action), ['unclear', 'clear']); assert.equal(l[1].meta.sec, 900);
+  assert.equal((await pool.query('SELECT 1 FROM breaks WHERE user_id=$1', [id.bra])).rows.length, 3, 'сами перерывы на месте');
+  // дневной предел — для руководителя, администратору не мешает
+  const set = (clear_max: number) => send(admin, '/api/breaks/settings', { lunch: 30, rest: 60, head_limited: false, max_out: { 1: 3, 2: 2 }, depts: [], clear_max }, 'PUT');
+  ok(await set(20)); assert.equal(ok(await get(boss, url)).clear_max, 20); ok(await post(boss, 6), 409, 'clear_cap'); ok(await post(boss, 5)); ok(await post(admin, 30, 'lunch')); ok(await set(0));
+  assert.deepEqual(await used(), { lunch: 0, rest: 600 }); ok(await post(boss, 1, 'lunch'), 409, 'nothing');
+  ok(await get(admin, '/api/breaks/person/999999'), 404);
+  // отчёт: время прежнее, превышение меньше
+  const { summarize } = await import('../src/break-stats.js'), T = (m: string) => new Date(`2026-01-12T${m}:00+05:00`);
+  const row = { id: 1, user_id: 1, name: 'A', position: null, avatar_v: 0, is_head: false, kind: 'tea', day: '2026-01-12', started_at: T('10:00'), ended_at: T('11:20'), by_control: false, auto_closed: false } as any;
+  const sum = (sec: number) => { const x = summarize([row], { lunch: 30, rest: 60, head_limited: false }, { from: '2026-01-12', to: '2026-01-12' }, Date.now(), sec ? [{ user_id: 1, day: '2026-01-12', pot: 'rest', sec }] : []); return [x.total.rest, x.total.over, x.total.cleared, x.people[0].over_days]; };
+  assert.deepEqual([sum(0), sum(900), sum(1200)], [[4800, 1200, 0, 1], [4800, 300, 900, 1], [4800, 0, 1200, 0]]);
 });

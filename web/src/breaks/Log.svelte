@@ -4,7 +4,7 @@
   import { useLive } from '../lib/live.svelte';
   import ErrorState from '../components/ErrorState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
-  import { bt, seatNo, type Key } from './b18n';
+  import { bt, dur, seatNo, type Key } from './b18n';
   let items: any[] | null = $state(null), err: unknown = $state(null);
   const load = () => api.get('/api/breaks/log').then((r) => { items = r.items; err = null; }).catch((e) => (err = e));
   load();
@@ -16,6 +16,7 @@
     const m = l.meta;
     if (l.action === 'edit') return `${span(m.was)} → ${span(m.now)}`;
     if (l.action === 'seat' || l.action === 'unseat') return `${place(m.from)} → ${place(m.to)}`;
+    if (l.action === 'clear' || l.action === 'unclear') return `${bt(m.pot)}: ${dur(m.sec)}. ${m.reason}`;
     if (m.room) return place(m);
     if (l.action === 'reject' || l.action === 'confirm') return m.at ? fmtTime(m.at) : '';
     return [m.kind && bt(m.kind), m.at && fmtTime(m.at)].filter(Boolean).join(', ');

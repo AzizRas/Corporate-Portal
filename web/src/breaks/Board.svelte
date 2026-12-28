@@ -6,17 +6,20 @@
   import { useLive } from '../lib/live.svelte';
   import ErrorState from '../components/ErrorState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
+  import { esc } from '../lib/esc';
   import { app, go, openColleague } from '../lib/state.svelte';
   import { bt, btErr, seatNo } from './b18n';
   import { PICK_KINDS, clock, elapsed, initials, leftOf, limitOf, openOf, shortName, toCheck, type Item, type Kind, type Person, type Seat } from './core';
   import { SIZE, SPOTS, drawRoom } from './plan';
   import Icon from '../components/Icon.svelte';
   import { KI } from './icons';
+  import ClearBox from './ClearBox.svelte';
+  import Clears from './Clears.svelte';
   import Face from './Face.svelte';
   import Pots from './Pots.svelte';
 
   let d: any = $state(null), err: unknown = $state(null), busy = $state(false), msg = $state(''), now = $state(Date.now()), shift = 0;
-  let sel: { seat?: number; user?: number } = $state({}), ago = $state(0), edit = $state(false), moving = $state(false), find = $state('');
+  let sel: { seat?: number; user?: number } = $state({}), ago = $state(0), clearing: number | null = $state(null), edit = $state(false), moving = $state(false), find = $state('');
   let fix: { id: number; kind: Kind; from: string; to: string } | null = $state(null);
   const load = () => api.get('/api/breaks/board').then((r) => { d = r; err = null; shift = Date.parse(r.server_time) - Date.now(); now = Date.now() + shift; }).catch((e) => { if (!d) err = e; });
   load();
@@ -170,12 +173,25 @@
   }
   const stopDrag = () => { press = null; drag = null; };
   const toggleEdit = () => { edit = !edit; only = null; moving = false; picker = null; undo = null; msg = ''; fix = null; stopDrag(); };
+  /** Esc возвращает на один шаг: перетаскивание → окно «Кого посадить?» → перемещение → правка времени → поиск → выбранный человек или место → фильтр счётчика → «Изменить места». */
+  const canBack = $derived(!!(drag || picker || moving || fix || find || curSeat || cur || only || edit));
+  function stepBack() {
+    if (drag) stopDrag();
+    else if (picker) closePicker(true);
+    else if (moving) moving = false;
+    else if (fix) fix = null;
+    else if (find) find = '';
+    else if (curSeat || cur) pick({});
+    else if (only) only = null;
+    else if (edit) toggleEdit();
+  }
   const hm = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tashkent' });
   const startFix = (i: Item) => (fix = { id: i.id, kind: i.kind === 'work' ? 'other' : i.kind, from: hm(i.started_at), to: hm(i.ended_at!) });
 </script>
 
 <svelte:window onpointermove={moveTo} onpointerup={up} onpointercancel={stopDrag} onblur={stopDrag} onresize={follow} onscrollcapture={follow}
-  onpointerdown={(e) => { if (picker && !(e.target as Element).closest?.('.picker, [data-seat]')) closePicker(); }} onkeydown={(e) => { if (e.key === 'Escape') { stopDrag(); moving = false; closePicker(true); } }} />
+  onpointerdown={(e) => { if (picker && !(e.target as Element).closest?.('.picker, [data-seat]')) closePicker(); }} />
+{#if canBack}<span hidden use:esc={stepBack}></span>{/if}
 
 {#snippet agoRow(title: string)}
   <div class="q">{title}</div>
@@ -235,7 +251,7 @@
         {#if undo}<div class="undo" role="status"><span>{undo.text}</span><button class="btn sm" disabled={busy} onclick={() => place(undo!.back, true)}>{bt('undo')}</button></div>{/if}
         {#if curSeat || cur}
           <div class="who">{#if cur}<button class="pf" aria-label="{bt('profile')}: {cur.name}" title={bt('profile')} onclick={() => openColleague(cur!.user_id)}><Face p={cur} tone={tone(cur)} size={56} /></button>{/if}<div>
-            <h3>{cur ? `${cur.name}${isMe(cur) ? ` ${bt('me')}` : ''}` : bt(curSeat!.closed ? 'closedSeat' : 'freeSeat')}</h3>
+            <h3>{#if cur}<button class="nm" title={bt('profile')} onclick={() => openColleague(cur!.user_id)}>{cur.name}{isMe(cur) ? ` ${bt('me')}` : ''}</button>{:else}{bt(curSeat!.closed ? 'closedSeat' : 'freeSeat')}{/if}</h3>
             <p class="muted">{curSeat ? `${roomName(curSeat.room)}, ${seatNo(curSeat.no)}${curSeat.is_head ? `, ${bt('headTag')}` : ''}` : bt('pool')}</p>
           </div></div>
           {#if cur && !edit && !isMe(cur)}<button class="btn wide talk" disabled={busy} onclick={() => chat(cur!.user_id)}><Icon inline name="chat" /> {bt('chat')}</button>{/if}
@@ -266,6 +282,8 @@
                 <li><span>{fmtTime(i.started_at)}–{fmtTime(i.ended_at!)} {bt(i.kind)}{#if i.auto_closed || i.by_control}<br /><span class="muted small">{bt(i.auto_closed ? 'auto' : 'byControl')}</span>{:else if i.check_state === 'pending' && i !== waiting}<br /><span class="muted small">{bt('unconfirmed')}</span>{/if}</span><button class="link" onclick={() => startFix(i)}>{bt('fix')}</button></li>
               {/each}</ul>
             {/if}
+            {#if cur.clears}<Clears items={cur.clears} can={!!cur.can_clear} onchange={load} />{/if}
+            {#if cur.can_clear && (cur.used.lunch || cur.used.rest)}<button class="btn wide gap" disabled={busy} onclick={() => (clearing = cur!.user_id)}>{bt('clear')}</button>{/if}
             {#if d.admin}<button class="link gap" disabled={busy} onclick={() => act(() => api.post(`/api/breaks/pin/${cur!.user_id}/reset`))}>{bt('resetPin')}</button>{/if}
             {#if fix}
               <form class="fix" onsubmit={saveFix}>
@@ -333,6 +351,7 @@
     </div>
   </div>
 {/if}
+{#if clearing && cur?.user_id === clearing}<ClearBox id={cur.user_id} name={cur.name} used={cur.used} clears={cur.clears ?? []} max={d.clear_max} onclose={() => (clearing = null)} ondone={load} />{/if}
 {#if drag}<div class="ghost" style:left="{drag.x}px" style:top="{drag.y}px"><b>{initials(drag.name)}</b>{shortName(drag.name)}</div>{/if}
 
 <style>
@@ -409,4 +428,5 @@
   .ghost b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: var(--card); }
   @media (max-width: 1100px) { .grid { grid-template-columns: minmax(0, 1fr); } aside { position: static; max-height: none; overflow: visible; } }
   @media (prefers-reduced-motion: reduce) { .halo { animation: none; } }
+  .nm { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; } .nm:hover { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
 </style>

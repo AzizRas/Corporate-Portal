@@ -10,8 +10,8 @@ export const KINDS = ['lunch', 'tea', 'prayer', 'wc', 'personal', 'other', 'work
 export type Kind = (typeof KINDS)[number];
 /** Причины, которые можно отметить. */
 export const PICK_KINDS = KINDS.filter((k) => k !== 'work');
-export interface BreakSettings { lunch: number; rest: number; head_limited: boolean; max_out: Record<string, number>; depts: number[]; office_only: boolean }
-export const DEFAULTS: BreakSettings = { lunch: 30, rest: 60, head_limited: false, max_out: { 1: 3, 2: 2 }, depts: [], office_only: false };
+export interface BreakSettings { lunch: number; rest: number; head_limited: boolean; max_out: Record<string, number>; depts: number[]; office_only: boolean; /** сколько минут в день руководитель может обнулить одному сотруднику; 0 — без предела, администратора не касается */ clear_max: number }
+export const DEFAULTS: BreakSettings = { lunch: 30, rest: 60, head_limited: false, max_out: { 1: 3, 2: 2 }, depts: [], office_only: false, clear_max: 0 };
 export const PIN_TRIES = 3;
 export const breakSettings = async (): Promise<BreakSettings> => ({ ...DEFAULTS, ...(await getSetting<Partial<BreakSettings>>('breaks', {})) });
 
@@ -39,10 +39,18 @@ export async function dayBreaks(ids: number[], day = tzDate()): Promise<Map<numb
   for (const b of r.rows) out.set(b.user_id, [...(out.get(b.user_id) ?? []), b]);
   return out;
 }
+export interface Clear { id: number; user_id: number; pot: 'lunch' | 'rest'; sec: number; reason: string; actor: string | null }
+/** Что обнулено за день: сами перерывы остаются, списанные секунды вычитаются из потраченных. */
+export async function dayClears(ids: number[], day = tzDate(), run: { query: (t: string, p?: any[]) => Promise<any> } = { query: q as any }): Promise<Map<number, Clear[]>> {
+  const out = new Map<number, Clear[]>();
+  for (const c of (await run.query('SELECT c.id, c.user_id, c.pot, c.sec, c.reason, a.name AS actor FROM break_clears c LEFT JOIN users a ON a.id=c.actor_id WHERE c.user_id=ANY($1::int[]) AND c.work_date=$2::date ORDER BY c.id', [ids, day])).rows as Clear[]) out.set(c.user_id, [...(out.get(c.user_id) ?? []), c]);
+  return out;
+}
 /** Потрачено секунд за завершённые перерывы; идущий сейчас страница досчитывает сама от его начала. */
-export function usedSec(rows: BreakRow[]): { lunch: number; rest: number } {
+export function usedSec(rows: BreakRow[], clears: Pick<Clear, 'pot' | 'sec'>[] = []): { lunch: number; rest: number } {
   const u = { lunch: 0, rest: 0 };
   for (const b of rows) if (b.ended_at && b.kind !== 'work') u[b.kind === 'lunch' ? 'lunch' : 'rest'] += Math.round((b.ended_at.getTime() - b.started_at.getTime()) / 1000);
+  for (const c of clears) u[c.pot] = Math.max(0, u[c.pot] - c.sec);
   return u;
 }
 
