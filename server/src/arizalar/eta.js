@@ -344,3 +344,27 @@ export async function etaSpeed(pool) {
   );
   return { rows };
 }
+
+/** Reyting ko'rsatkichlari shuncha kun bo'yicha. */
+export const PROMISE_DAYS = 30;
+/**
+ * Menejerlar va'dasining bajarilishi: due — muddati kelgan va'dalar, kept — shulardan ariza aytilgan kunda yoki undan oldin yopilgani, moved — kechroq sanaga surishlar.
+ * Muddati kelmasdan boshqa sanaga almashtirilgan va'da due ga kirmaydi: u moved da ko'rinadi. Bugungi va'da ariza yopilmaguncha hisoblanmaydi.
+ */
+export async function promiseStats(pool, now = today()) {
+  const { rows } = await pool.query(
+    `WITH p AS (
+       SELECT x.request_id, x.login, x.date, (x.at AT TIME ZONE 'Asia/Tashkent')::date AS given, lag(x.date) OVER w AS was, (lead(x.at) OVER w AT TIME ZONE 'Asia/Tashkent')::date AS until
+       FROM eta_promises x WINDOW w AS (PARTITION BY x.request_id ORDER BY x.at, x.id)),
+     s AS (
+       SELECT p.*, (p.until IS NULL OR p.until > p.date) AS stood, n.closed
+       FROM p CROSS JOIN LATERAL (SELECT CASE WHEN h.status = ANY($1) THEN coalesce(h.closed, h.day) END AS closed FROM history h WHERE h.request_id = p.request_id ORDER BY h.day DESC LIMIT 1) n),
+     k AS (
+       SELECT s.*, coalesce(s.closed <= s.date, false) AS kept, CASE WHEN s.closed <= s.date THEN s.closed ELSE s.date END AS settled FROM s)
+     SELECT m.name AS manager, count(*) FILTER (WHERE stood AND (kept OR date < $2::date) AND settled > $2::date - $3::int)::int AS due,
+       count(*) FILTER (WHERE stood AND kept AND settled > $2::date - $3::int)::int AS kept, count(*) FILTER (WHERE date > was AND given > $2::date - $3::int)::int AS moved
+     FROM k JOIN public.users m ON m.id = who(k.login) GROUP BY m.id, m.name`,
+    [NOT_OPEN, now, PROMISE_DAYS],
+  );
+  return rows.filter((r) => r.due || r.moved);
+}
