@@ -1,4 +1,4 @@
-// «Давомат»: контролёр и администратор каждый день вносят, кто во сколько пришёл, у кого выходной, больничный, отпуск, кто не пришёл. Руководитель видит свою ветку, но не правит.
+// «Посещаемость»: контролёр и администратор каждый день вносят, кто во сколько пришёл, у кого выходной, больничный, отпуск, кто не пришёл. Руководитель видит свою ветку, но не правит.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { audit, isLead, requireRole, teamIds, type AuthUser } from '../auth.js';
 import { davomatSettings, dayTable, monthClosed, type Day } from '../attendance-days.js';
@@ -148,6 +148,6 @@ export async function davomatRoutes(app: FastifyInstance) {
       for (const x of days) { const k = stateOf(x); if (k) b.addRow([x.day.split('-').reverse().join('.'), p.name, `${x.start}–${x.end}`, w.k[k], t(x.first), t(x.last), x.late || '', x.entry?.note ?? '', x.entry ? x.entry.by ?? '' : x.self ? w.self : k === 'no' ? '' : w.plan]); }
     }
     await audit(req, 'davomat_export', `${d.from}..${d.to}`);
-    return reply.header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').header('content-disposition', `attachment; filename="davomat-${d.from}${d.to === d.from ? '' : `_${d.to}`}.xlsx"`).send(Buffer.from(await wb.xlsx.writeBuffer()));
+    return reply.header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').header('content-disposition', `attachment; filename="${u.lang === 'uz' ? 'davomat' : 'poseshchaemost'}-${d.from}${d.to === d.from ? '' : `_${d.to}`}.xlsx"`).send(Buffer.from(await wb.xlsx.writeBuffer()));
   }));
 }

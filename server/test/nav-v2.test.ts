@@ -233,7 +233,7 @@ test('A1 «Меню по персонам»: у любой персоны не �
   assert.deepEqual(tabsOf(user(['employee'], { employment: 'intern' })).work, ['schedule', 'requests']);
   // «Перерывы» видят участники учёта и контролёры (GET /api/me → breaks), внешние — никогда
   assert.deepEqual(tabsOf(user(['employee'], { breaks: 'member' } as any)).work, ['schedule', 'breaks', 'requests', 'pay']);
-  assert.deepEqual(tabsOf(user(['employee'], { breaks: 'control' } as any)).work, ['schedule', 'breaks', 'davomat', 'requests', 'pay'], 'давомат ведёт контролёр');
+  assert.deepEqual(tabsOf(user(['employee'], { breaks: 'control' } as any)).work, ['schedule', 'breaks', 'davomat', 'requests', 'pay'], 'посещаемость ведёт контролёр');
   assert.ok(!visibleIds(user(['employee'], { breaks: 'control', external: ['chat', 'schedule'] } as any)).includes('breaks'));
   // служебной записи недоступны и заявки: те же условия, что у личных разделов (сервер: isStaffUser)
   const items = registry.map((r) => ({ id: r.id, href: r.href }));

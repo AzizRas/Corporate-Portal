@@ -1,4 +1,4 @@
-// Чистые расчёты «Давомата»: период, состояние дня, итоги.
+// Чистые расчёты «Посещаемости»: период, состояние дня, итоги.
 export interface Day { day: string; kind: string; first: string | null; last: string | null; late: number; start: string; end: string; self: string | null; entry: { status: string; note: string; by: string | null; at: string } | null }
 export interface Row { id: number; name: string; position: string | null; avatar_v?: number; room: number | null; days: Day[] }
 export type View = 'day' | 'week' | 'month';

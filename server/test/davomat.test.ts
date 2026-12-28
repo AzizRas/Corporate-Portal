@@ -1,4 +1,4 @@
-// «Давомат»: журнал контролёра главнее отметок, сотрудник видит его в графике, доска — сразу. Запуск: npx tsx --test test/davomat.test.ts (БД portal_test_davomat пересоздаётся)
+// «Посещаемость»: журнал контролёра главнее отметок, сотрудник видит его в графике, доска — сразу. Запуск: npx tsx --test test/davomat.test.ts (БД portal_test_davomat пересоздаётся)
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -43,7 +43,7 @@ test('Доступ: вносят контролёр и администрато�
   ok(await put('dctl', 'da', back(-1), { status: 'off' }), 400, 'future'); ok(await put('dctl', 'da', d, { status: 'in', time: '9' }), 400, 'bad_time'); ok(await put('dctl', 'da', d, { status: 'x' }), 400);
 });
 
-test('Запись: время, опоздание, примечание — в «Давомате» и в графике сотрудника; удалили — день снова по отметкам', async () => {
+test('Запись: время, опоздание, примечание — в «Посещаемости» и в графике сотрудника; удалили — день снова по отметкам', async () => {
   const d = back(2);
   await pool.query(`UPDATE users SET shift_start='09:00', shift_end='19:00' WHERE id=$1`, [id.da]);
   assert.equal((await day('da', d)).kind, 'absent');
