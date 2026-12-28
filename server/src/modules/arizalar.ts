@@ -86,7 +86,11 @@ export async function arizalarRoutes(app: FastifyInstance) {
     return { day: s.day, today: s.today, regions: s.regions, brands: s.brands.filter((b: any) => !own || own.includes(b.id)), current: s.current.filter(mine), trend: s.trend.filter(mine), speed: s.speed.filter(mine), terms: own ? [] : s.terms, cells: d.cells.filter(mine) };
   }));
   // бренд-менеджеру страница не положена, как и в дашборде: загрузки и сроки в ней общие по всем брендам
-  app.get('/api/ariza/stats', allow(...ETA), h(async (req) => stats(pool, today(), [30, 90, 0].find((d) => String(d) === (req.query as any).days) ?? 30)));
+  app.get('/api/ariza/stats', allow(...ETA), h(async (req) => {
+    const d = await stats(pool, today(), [30, 90, 0].find((n) => String(n) === (req.query as any).days) ?? 30) as any;
+    // оператору сравнение менеджеров не показываем, поэтому и имена в статистике не уходят
+    return who(req).role === 'operator' ? { ...d, regions: d.regions.map((r: any) => ({ ...r, manager: '', phone: '' })) } : d;
+  }));
   /* ---------- итоги дня: было, поступило, закрыто, списано, осталось; за любой прошлый день ---------- */
   app.get('/api/ariza/day', allow(...CHIEF, 'brand'), h(async (req) => {
     const day = (req.query as any).day, d = await dashboard(pool, day ? checkDay(String(day)) : today()) as any, own: number[] | null = await brandsOf(pool, who(req));
@@ -213,7 +217,8 @@ export async function arizalarRoutes(app: FastifyInstance) {
     return { ok: true };
   }));
 
-  app.get('/api/ariza/feedback', allow(...ETA), h(async (req) => {
+  // Отзывы клиентов — руководству и операторам: региональным менеджерам их не показываем.
+  app.get('/api/ariza/feedback', allow(...CHIEF, 'operator'), h(async (req) => {
     const { period = 'month', brand = '' } = req.query as any;
     if (typeof brand !== 'string' || !/^[A-Z0-9]{0,40}$/.test(brand)) throw new UserError('Brend noto‘g‘ri', 'Неверный бренд');
     const d = await feedbackStats(pool, { period: String(period), brand });

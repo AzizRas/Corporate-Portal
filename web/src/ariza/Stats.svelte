@@ -12,7 +12,7 @@
   import Flow from './Flow.svelte';
   import { brandCounts, PERIOD } from './map-core';
   import { add, averageOf, avgLate, closedOf, curOf, managerRows, pct, pointsOf, split, trendOf, type Bucket } from './stats-core';
-  import { dmy, errText, place, t } from './core.svelte';
+  import { dmy, errText, place, role, t } from './core.svelte';
 
   let data: any = $state.raw(null), error: unknown = $state(null), msg = $state(''), brand = $state(0), region = $state(''), days = $state(30), seq = 0;
   /** loaded — период, за который пришли данные: график не рисуется по чужому периоду. */
@@ -72,9 +72,9 @@
     <div class="grid2">
       <section class="card"><h3>{t('По областям', 'Viloyatlar kesimida')}</h3>{@render legend()}{@render bars(split(current, (r) => r.region_id).map((s) => ({ ...s, name: regionName(s.k) })), true)}</section>
       <section class="card"><h3>{t('По брендам', 'Brendlar kesimida')}</h3>{@render legend()}{@render bars(split(current, (r) => r.brand_id).map((s) => ({ ...s, name: brandName(s.k) })), true)}</section>
-      <section class="card wide"><h3>{t('Региональные менеджеры', 'Region menejerlar')}</h3><WideScroll><table class="table managers-now"><thead><tr><th>{t('Менеджер', 'Menejer')}</th><th class="n">{t('Открыто', 'Ochiq')}</th><th class="n">{t('Просрочено', 'Muddati o‘tgan')}</th><th class="n">{t('Доля', 'Ulushi')}</th><th class="n">{t('Среднее опоздание', 'O‘rtacha kechikish')}</th><th class="n">P0</th></tr></thead>
+      {#if role() !== 'operator'}<section class="card wide"><h3>{t('Региональные менеджеры', 'Region menejerlar')}</h3><WideScroll><table class="table managers-now"><thead><tr><th>{t('Менеджер', 'Menejer')}</th><th class="n">{t('Открыто', 'Ochiq')}</th><th class="n">{t('Просрочено', 'Muddati o‘tgan')}</th><th class="n">{t('Доля', 'Ulushi')}</th><th class="n">{t('Среднее опоздание', 'O‘rtacha kechikish')}</th><th class="n">P0</th></tr></thead>
         <tbody>{#each managers as m (m.name)}<tr><td>{m.name}</td>{#each m.cells as c, i (i)}<td class="n"><span>{c.v}{i === 2 ? '%' : i === 3 ? ` ${t('дн.', 'kun')}` : ''}{@render arrow(c.v, c.avg)}</span></td>{/each}</tr>{:else}<tr><td colspan="6" class="muted">{t('Нет данных', 'Ma’lumot yo‘q')}</td></tr>{/each}</tbody></table></WideScroll>
-        <p class="muted small">{t(`Стрелка — сравнение со средним за ${PERIOD} дней, разница больше 10%.`, `Strelka — ${PERIOD} kunlik o‘rtachaga nisbatan, farq 10% dan ko‘p bo‘lsa.`)}</p></section>
+        <p class="muted small">{t(`Стрелка — сравнение со средним за ${PERIOD} дней, разница больше 10%.`, `Strelka — ${PERIOD} kunlik o‘rtachaga nisbatan, farq 10% dan ko‘p bo‘lsa.`)}</p></section>{/if}
       <section class="card"><h3>{t('Статусы открытых заявок', 'Ochiq arizalar statusi')}</h3>{@render bars(statuses, false)}</section>
       <section class="card"><h3>{t('Возраст открытых заявок (со дня приёма)', 'Ochiq arizalar yoshi (qabul qilinganidan beri)')}</h3>{@render bars(ages, false)}</section>
     </div>

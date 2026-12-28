@@ -88,6 +88,9 @@ test('расчёты: медиана закрытия, доля, рейтинг,
 test('статистика: доступ как в дашборде (бренд-менеджеру закрыта) и период', async () => {
   assert.deepEqual(await Promise.all(['nobody', 'admin', 'oper', 'rm1', 'sup', 'bm', 'chief'].map(async (w) => (await get(w, 'stats')).status)), [403, 403, 200, 200, 200, 403, 200]);
   assert.deepEqual(await Promise.all(['30', '90', '0', 'x'].map(async (d) => (await get('chief', `stats?days=${d}`)).body.bucket)), ['day', 'week', 'month', 'day']);
+  const names = async (w: string) => (await get(w, 'stats')).body.regions.filter((r: any) => r.manager || r.phone).length;
+  assert.equal(await names('oper'), 0);
+  assert.ok(await names('chief') > 0);
 });
 
 test('статистика: разрезы, менеджеры, поступление и среднее', async () => {
