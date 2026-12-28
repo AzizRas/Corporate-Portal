@@ -114,6 +114,28 @@ test('отзывы: баллы вносит администратор, теле
   assert.deepEqual([(await get()).rows.length, (await call('chief', 'DELETE', `feedback/${m.rows[0].id}`)).code], [0, 400]);
 });
 
+test('обещания менеджера: закрыто в срок, нарушено, перенесено; ещё не наступившее и старое не считается', async () => {
+  const day = (n: number) => new Date(Date.now() + 5 * 36e5 + n * 864e5).toISOString().slice(0, 10), by = `#${id.rm1}`;
+  await ariza.query(`INSERT INTO filials VALUES ('PF',1) ON CONFLICT DO NOTHING`);
+  /** closed — день закрытия или null; promises — [обещанный день, когда назван]. */
+  const request = async (rid: number, closed: number | null, promises: [number, number][]) => {
+    await ariza.query(`INSERT INTO history(request_id,day,received,deadline,kind,status,filial,brand_id,closed) VALUES($1,$2,$3,$3,'G1',$4,'PF',1,$5)`, [rid, day(0), day(-60), closed === null ? 'Создано' : core2.CLOSED[0], closed === null ? null : day(closed)]);
+    const eta = (await ariza.query(`INSERT INTO eta_requests(request_id,requested_by,requested_at) VALUES($1,$2,now()-interval '59 days') RETURNING id`, [rid, `#${id.oper}`])).rows[0].id;
+    for (const [date, at] of promises) await ariza.query(`UPDATE eta_requests SET status='answered',answered_by=$2,user_id=$3,answered_at=$4,promised_date=$5 WHERE id=$1`, [eta, by, id.rm1, `${day(at)}T10:00:00+05:00`, day(date)]);
+  };
+  const core2 = await import('../src/arizalar/data.js') as any;
+  await request(901, -3, [[-3, -5]]);             // закрыта в обещанный день
+  await request(902, -4, [[-2, -5]]);             // раньше обещанного
+  await request(903, -1, [[-2, -5]]);             // на день позже
+  await request(904, null, [[-2, -5]]);           // открыта, день прошёл
+  await request(905, null, [[0, -2]]);            // срок сегодня: ещё не решено
+  await request(906, null, [[-1, -4], [2, -2]]);  // перенесли до срока: только перенос
+  await request(907, -1, [[-4, -6], [-1, -3]]);   // нарушено, потом новая дата выдержана
+  await request(908, -40, [[-40, -45]]);          // давно
+  const mine = (await call('rm1', 'GET', 'rating')).body.promises;
+  assert.deepEqual(mine, [{ manager: 'Имя rm1', due: 6, kept: 3, moved: 2 }]);
+});
+
 test('правила: зоны, сдвиг за день, соревнование, периоды, подсказка сотрудника', () => {
   const sp = (region_id: number, hist: any, handled = 40) => ({ region_id, brand_id: 1, n: 10, fast: 5, open_days: 7, done: 7, handled, hist, past: [] });
   const data = (a: number, b: number) => ({ day: '2026-01-02', regions: [{ id: 1, name: 'R1', manager: 'Али', managerId: 5, photo: 0 }, { id: 2, name: 'R2', manager: 'Вали', managerId: 6, photo: 3 }, { id: 3, name: 'R3', manager: 'Мало', managerId: 7 }, { id: 4, name: 'R4', manager: 'Пусто', managerId: 8 }], current: [], trend: [], speed: [sp(1, [[a, 40, 0]]), sp(2, [[b, 40, 0]]), sp(3, [[1, 5, 0]], 5), sp(4, [])] });

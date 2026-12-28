@@ -13,7 +13,7 @@ import { announce, canImport, draftStatus, syncStatus } from '../arizalar/dcrm.j
 import { fromSheet, listDrafts, saveDrafts } from '../arizalar/drafts.js';
 import { tx } from '../arizalar/db.js';
 import { AKT_STATUS, PART_STATUS, addPhoto, aktNews, aktSeen, brandsOf, listParts, ownRegions, partNames, partsSummary, removePhoto, report, saveParts, setAktStatus, setPartStatus } from '../arizalar/parts.js';
-import { answerEta, commentEta, etaLists, REMIND_HOURS, etaSpeed, getEta, isBroken, isOverdue, latest, pendingCount, remindEta, requestEta, requestHistory, seeEta, skipEta } from '../arizalar/eta.js';
+import { answerEta, commentEta, etaLists, REMIND_HOURS, etaSpeed, getEta, isBroken, isOverdue, latest, pendingCount, promiseStats, remindEta, requestEta, requestHistory, seeEta, skipEta } from '../arizalar/eta.js';
 import { answerOpinion, canRate, myOpinions, opinionsOf, saveOpinion, waitingOpinions } from '../arizalar/opinions.js';
 import { MAX_BYTES, MAX_PHOTOS, photos } from '../arizalar/photos.js';
 import { againNotice, aktNotice, answeredManyNotice, answeredNotice, askedNotice, changed, chiefs, commentNotice, dataMode, fixedNotice, readOnly, remindManyNotice, remindNotice, tell, unhappyAnswered, unhappyNotice } from '../arizalar/notices.js';
@@ -176,7 +176,7 @@ export async function arizalarRoutes(app: FastifyInstance) {
   app.get('/api/ariza/rating', allow(...CHIEF, 'manager'), h(async () => {
     const now = await stats(pool, today(), 0) as any, before = now.day && new Date(Date.parse(`${now.day}T00:00:00Z`) - 864e5).toISOString().slice(0, 10);
     const slim = ({ day, regions, current, trend, speed }: any) => ({ day, regions, current, trend, speed });
-    return { now: slim(now), past: slim(before ? await stats(pool, before, 0) : now), speed: (await etaSpeed(pool)).rows };
+    return { now: slim(now), past: slim(before ? await stats(pool, before, 0) : now), speed: (await etaSpeed(pool)).rows, promises: await promiseStats(pool) };
   }));
 
   const teams = async (): Promise<{ brand: string; name: string }[]> => {
