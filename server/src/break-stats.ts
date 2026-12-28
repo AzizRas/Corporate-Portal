@@ -19,13 +19,13 @@ export function rangeOf(period: Period, day: string): Range {
 }
 export const prevRange = (period: Period, r: Range): Range => rangeOf(period, plus(r.from, -1));
 
-export interface StatRow { id: number; user_id: number; name: string; position: string | null; avatar_v: number; kind: Kind; day: string; started_at: Date; ended_at: Date | null; by_control: boolean; auto_closed: boolean }
+export interface StatRow { id: number; user_id: number; name: string; position: string | null; avatar_v: number; kind: Kind; note: string; day: string; started_at: Date; ended_at: Date | null; by_control: boolean; auto_closed: boolean }
 /** Незакрытый перерыв считается до текущей минуты. Закрытый системой (forgot) времени не даёт: когда человек вернулся, неизвестно. */
 export const secOf = (b: Pick<StatRow, 'started_at' | 'ended_at' | 'auto_closed'>, now: number) => (b.auto_closed ? 0 : Math.max(0, Math.round(((b.ended_at?.getTime() ?? now) - b.started_at.getTime()) / 1000)));
 
 export async function statRows(r: Range, userId: number | null = null): Promise<StatRow[]> {
   return (await q<StatRow>(
-    `SELECT b.id::int AS id, b.user_id, u.name, u.position, u.avatar_v, b.kind, to_char(b.work_date,'YYYY-MM-DD') AS day, b.started_at, b.ended_at,
+    `SELECT b.id::int AS id, b.user_id, u.name, u.position, u.avatar_v, b.kind, b.note, to_char(b.work_date,'YYYY-MM-DD') AS day, b.started_at, b.ended_at,
             (b.started_by IS NOT NULL OR b.ended_by IS NOT NULL) AS by_control, b.auto_closed
        FROM breaks b JOIN users u ON u.id=b.user_id
       WHERE b.work_date BETWEEN $1::date AND $2::date AND ($3::int IS NULL OR b.user_id=$3) ORDER BY b.started_at, b.id`, [r.from, r.to, userId])).rows;
@@ -91,9 +91,11 @@ export async function breakStats(period: Period, date: string, s: BreakSettings)
 /* ---------- Excel ---------- */
 const RU = { sum: 'Сводка', people: 'Сотрудники', log: 'Перерывы', period: 'Период', n: 'Показатель', v: 'Значение', cnt: 'Перерывов', who: 'Брали перерывы, чел.', avg: 'В среднем на человека в день, мин', over: 'Сверх лимита, мин', overDays: 'Дней с превышением', overPeople: 'Превысили лимит, чел.', forgot: 'Не отметили возвращение', ctl: 'Отметил контролёр', cleared: 'Обнулено руководителем, мин',
   limL: 'Лимит обеда, мин в день', limR: 'Лимит других перерывов, мин в день', name: 'ФИО', pos: 'Должность', days: 'Дней с перерывами', lunch: 'Обед, мин', rest: 'Другие перерывы, мин', work: 'По работе, мин', longest: 'Самый долгий, мин', date: 'Дата', kind: 'Причина', from: 'Вышел', to: 'Вернулся', min: 'Минут', note: 'Примечание', still: 'ещё не вернулся',
+  why: 'Пояснение',
   k: { lunch: 'Обед', tea: 'Чай / кофе', prayer: 'Намаз', wc: 'Туалет', personal: 'Личное дело', other: 'Другое', work: 'По работе' } as Record<Kind, string> };
 const UZ: typeof RU = { sum: 'Umumiy', people: 'Xodimlar', log: 'Tanaffuslar', period: 'Davr', n: 'Ko‘rsatkich', v: 'Qiymat', cnt: 'Tanaffuslar soni', who: 'Tanaffusga chiqqanlar', avg: 'Bir kishiga kuniga o‘rtacha, daq', over: 'Limitdan oshgan, daq', overDays: 'Limitdan oshgan kunlar', overPeople: 'Limitdan oshganlar, kishi', forgot: 'Qaytganini belgilamagan', ctl: 'Nazoratchi belgilagan', cleared: 'Rahbar tozalagan, daq',
   limL: 'Tushlik limiti, kuniga daq', limR: 'Boshqa tanaffuslar limiti, kuniga daq', name: 'F.I.Sh.', pos: 'Lavozimi', days: 'Tanaffusli kunlar', lunch: 'Tushlik, daq', rest: 'Boshqa tanaffuslar, daq', work: 'Ish yuzasidan, daq', longest: 'Eng uzuni, daq', date: 'Sana', kind: 'Sababi', from: 'Chiqdi', to: 'Qaytdi', min: 'Daqiqa', note: 'Izoh', still: 'hali qaytmagan',
+  why: 'Izoh (sabab)',
   k: { lunch: 'Tushlik', tea: 'Choy / kofe', prayer: 'Namoz', wc: 'Hojatxona', personal: 'Shaxsiy ish', other: 'Boshqa', work: 'Ish yuzasidan' } };
 const min = (sec: number) => Math.round(sec / 6) / 10;
 const dmy = (d: string) => d.split('-').reverse().join('.');
@@ -112,9 +114,9 @@ export async function statsXlsx(d: Awaited<ReturnType<typeof breakStats>>, lang:
   const b = sheet(w.people, [[w.name, 36], [w.pos, 26], [w.days, 18], [w.cnt, 16], [w.lunch, 14], [w.rest, 24], [w.work, 18], [w.over, 20], [w.overDays, 22], [w.longest, 18], [w.forgot, 26], [w.ctl, 22], [w.cleared, 28]]);
   for (const p of d.people) b.addRow([p.name, p.position ?? '', p.days, p.count, min(p.lunch), min(p.rest), min(p.work), min(p.over), p.over_days, min(p.longest), p.forgot, p.by_control, min(p.cleared)]);
   b.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: 13 } };
-  const c = sheet(w.log, [[w.date, 12], [w.name, 36], [w.kind, 16], [w.from, 10], [w.to, 10], [w.min, 10], [w.note, 28]]);
+  const c = sheet(w.log, [[w.date, 12], [w.name, 36], [w.kind, 16], [w.from, 10], [w.to, 10], [w.min, 10], [w.why, 40], [w.note, 28]]);
   const hm = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' });
-  for (const x of d.rows) c.addRow([dmy(x.day), x.name, w.k[x.kind], hm.format(x.started_at), x.ended_at && !x.auto_closed ? hm.format(x.ended_at) : '', x.auto_closed ? '' : min(secOf(x, Date.now())), x.auto_closed ? w.forgot : !x.ended_at ? w.still : x.by_control ? w.ctl : '']);
-  c.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: 7 } };
+  for (const x of d.rows) c.addRow([dmy(x.day), x.name, w.k[x.kind], hm.format(x.started_at), x.ended_at && !x.auto_closed ? hm.format(x.ended_at) : '', x.auto_closed ? '' : min(secOf(x, Date.now())), x.note, x.auto_closed ? w.forgot : !x.ended_at ? w.still : x.by_control ? w.ctl : '']);
+  c.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: 8 } };
   return Buffer.from(await wb.xlsx.writeBuffer());
 }

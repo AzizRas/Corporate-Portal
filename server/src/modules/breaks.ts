@@ -12,7 +12,15 @@ import { PICK_KINDS, lunchDone, lunchSpent, breakSettings, isPhone, changed, cha
 class Bad extends Error { constructor(public status: number, public code: string, public extra: object = {}) { super(code); } }
 const int = (x: unknown): number => { const n = Number(x); if (!Number.isInteger(n) || n < 1 || n > 2147483647) throw new Bad(400, 'bad_id'); return n; };
 const idOrNull = (x: unknown): number | null => (x == null ? null : int(x));
-const kindOf = (x: unknown): Kind => { if (!(PICK_KINDS as readonly unknown[]).includes(x)) throw new Bad(400, 'bad_kind'); return x as Kind; };
+/** was — прежняя причина исправляемой записи: у старых она могла быть из тех, что больше не выбирают. */
+const kindOf = (x: unknown, was?: Kind): Kind => { if (x !== was && !(PICK_KINDS as readonly unknown[]).includes(x)) throw new Bad(400, 'bad_kind'); return x as Kind; };
+/** Пояснение обязательно у «Другое», у остальных причин его нет. */
+const noteOf = (kind: Kind, x: unknown): string => {
+  if (kind !== 'other') return '';
+  const s = typeof x === 'string' ? x.trim().replace(/\s+/g, ' ') : '';
+  if (s.length < 3 || s.length > 200) throw new Bad(400, 'no_note');
+  return s;
+};
 /** «Вышел N минут назад»: от 0 до 4 часов. */
 const ago = (x: unknown): Date => { const n = Number(x ?? 0); if (!Number.isInteger(n) || n < 0 || n > 240) throw new Bad(400, 'bad_time'); return new Date(Date.now() - n * 60_000); };
 
@@ -31,7 +39,7 @@ export async function breakRoutes(app: FastifyInstance) {
     }
   };
 
-  async function start(userId: number, kind: Kind, at: Date, by: number | null) {
+  async function start(userId: number, kind: Kind, note: string, at: Date, by: number | null) {
     if (by != null && !(await q(`SELECT 1 FROM users WHERE id=$1 AND active AND employment<>'dismissed'`, [userId])).rows.length) throw new Bad(404, 'not_found');
     // перерыв бывает только у того, кто на работе: отметил приход и ещё не отметил уход
     const here = (await presenceOf([userId])).get(userId);
@@ -49,9 +57,9 @@ export async function breakRoutes(app: FastifyInstance) {
     const r = await tx(async (c) => {
       const room = by == null ? await lockRoom(c, userId) : null;
       if (room && room.out >= room.max) throw new Bad(409, 'room_full', { room: room.no, max: room.max });
-      return c.query('INSERT INTO breaks(user_id,kind,work_date,started_at,started_by) VALUES($1,$2,$3,$4,$5) RETURNING id::int AS id', [userId, kind, day, at, by]);
+      return c.query('INSERT INTO breaks(user_id,kind,work_date,started_at,started_by,note) VALUES($1,$2,$3,$4,$5,$6) RETURNING id::int AS id', [userId, kind, day, at, by, note]);
     });
-    if (by != null) await logBreak(by, userId, 'out', { id: r.rows[0].id, kind, at });
+    if (by != null) await logBreak(by, userId, 'out', { id: r.rows[0].id, kind, at, ...(note ? { note } : {}) });
     const ev = await changed(userId);
     return { ok: true, id: r.rows[0].id, live: by == null ? mine(ev) : ev };
   }
@@ -77,7 +85,8 @@ export async function breakRoutes(app: FastifyInstance) {
   });
   app.post('/api/breaks/start', me, async (req, reply) => run(reply, async () => {
     if (!isMember(req.user!)) throw new Bad(403, 'forbidden');
-    return start(req.user!.id, kindOf((req.body as any)?.kind), new Date(), null);
+    const b = (req.body ?? {}) as any, kind = kindOf(b.kind);
+    return start(req.user!.id, kind, noteOf(kind, b.note), new Date(), null);
   }));
   /** Возвращение отмечают за рабочим компьютером: с телефона и (если включено) не из сети офиса — нельзя. У кого нет места в зале, тот работает на ходу, компьютера у него нет: ему можно с телефона. */
   async function atDesk(req: FastifyRequest) {
@@ -137,7 +146,8 @@ export async function breakRoutes(app: FastifyInstance) {
     return { v, linked: pr.size > 0, seats: seats.map(fill), pool: pool.map(fill), limits: { lunch: s.lunch, rest: s.rest }, max_out: s.max_out, clear_max: clearMax(req.user!, s), admin: req.user!.roles.includes('admin'), server_time: new Date().toISOString() };
   });
   app.post('/api/breaks/control/start', ctl, async (req, reply) => run(reply, async () => {
-    const b = (req.body ?? {}) as any; return start(await markable(req, int(b.user_id), true), kindOf(b.kind), ago(b.minutes_ago), req.user!.id);
+    const b = (req.body ?? {}) as any, user = await markable(req, int(b.user_id), true), kind = kindOf(b.kind);
+    return start(user, kind, noteOf(kind, b.note), ago(b.minutes_ago), req.user!.id);
   }));
   app.post('/api/breaks/control/stop', ctl, async (req, reply) => run(reply, async () => {
     const b = (req.body ?? {}) as any; return stop(await markable(req, int(b.user_id)), ago(b.minutes_ago), req.user!.id);
@@ -159,9 +169,9 @@ export async function breakRoutes(app: FastifyInstance) {
   }));
   /** Отметили по ошибке: идущий перерыв удаляется, время не вычитается; что было — в журнале. */
   app.delete('/api/breaks/:id', ctl, async (req, reply) => run(reply, async () => {
-    const r = (await q('DELETE FROM breaks WHERE id=$1 AND ended_at IS NULL RETURNING user_id, kind, started_at', [await markableRow(req)])).rows[0];
+    const r = (await q('DELETE FROM breaks WHERE id=$1 AND ended_at IS NULL RETURNING user_id, kind, note, started_at', [await markableRow(req)])).rows[0];
     if (!r) throw new Bad(409, 'changed');
-    await logBreak(req.user!.id, r.user_id, 'cancel', { kind: r.kind, at: r.started_at });
+    await logBreak(req.user!.id, r.user_id, 'cancel', { kind: r.kind, at: r.started_at, ...(r.note ? { note: r.note } : {}) });
     return { ok: true, live: await changed(r.user_id) };
   }));
   /** Обнулить может администратор и руководитель сотрудника (по ветке структуры); оба — и себе. Контролёр и сотрудник без этих прав — нет, даже себе. */
@@ -216,16 +226,17 @@ export async function breakRoutes(app: FastifyInstance) {
   }));
   /** Исправить завершённый перерыв: время «ЧЧ:ММ» того же дня и причина. Прежние значения остаются в журнале. */
   app.patch('/api/breaks/:id', ctl, async (req, reply) => run(reply, async () => {
-    const id = await markableRow(req), b = (req.body ?? {}) as any, kind = kindOf(b.kind);
-    const old = (await q(`SELECT user_id, kind, to_char(work_date,'YYYY-MM-DD') AS day, started_at, ended_at FROM breaks WHERE id=$1`, [id])).rows[0];
+    const id = await markableRow(req), b = (req.body ?? {}) as any;
+    const old = (await q(`SELECT user_id, kind, note, to_char(work_date,'YYYY-MM-DD') AS day, started_at, ended_at FROM breaks WHERE id=$1`, [id])).rows[0];
     if (!old) throw new Bad(404, 'not_found');
     if (!old.ended_at) throw new Bad(409, 'still_out');
+    const kind = kindOf(b.kind, old.kind), note = noteOf(kind, b.note);
     const at = (x: unknown) => { if (typeof x !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(x)) throw new Bad(400, 'bad_time'); return new Date(`${old.day}T${x}:00+05:00`); };
     const from = at(b.from), to = at(b.to);
     if (to < from || to.getTime() > Date.now()) throw new Bad(400, 'bad_time');
     if ((await q('SELECT 1 FROM breaks WHERE user_id=$1 AND id<>$2 AND started_at < $4 AND COALESCE(ended_at,now()) > $3', [old.user_id, id, from, to])).rows.length) throw new Bad(409, 'overlap');
-    await q('UPDATE breaks SET kind=$2, started_at=$3, ended_at=$4, ended_by=$5, auto_closed=false, check_state=NULL WHERE id=$1', [id, kind, from, to, req.user!.id]);
-    await logBreak(req.user!.id, old.user_id, 'edit', { id, was: { kind: old.kind, from: old.started_at, to: old.ended_at }, now: { kind, from, to } });
+    await q('UPDATE breaks SET kind=$2, started_at=$3, ended_at=$4, ended_by=$5, note=$6, auto_closed=false, check_state=NULL WHERE id=$1', [id, kind, from, to, req.user!.id, note]);
+    await logBreak(req.user!.id, old.user_id, 'edit', { id, was: { kind: old.kind, note: old.note, from: old.started_at, to: old.ended_at }, now: { kind, note, from, to } });
     return { ok: true, live: await changed(old.user_id) };
   }));
 
@@ -293,7 +304,7 @@ export async function breakRoutes(app: FastifyInstance) {
   /** Перерывы одного человека за тот же период. */
   app.get('/api/breaks/stats/:id', ctl, async (req, reply) => run(reply, async () => {
     const rows = await statRows(rangeOf(...span(req.query)), int((req.params as any).id)), now = Date.now();
-    return { items: rows.map((b) => ({ id: b.id, day: b.day, kind: b.kind, started_at: b.started_at, ended_at: b.ended_at, auto_closed: b.auto_closed, by_control: b.by_control, sec: secOf(b, now) })) };
+    return { items: rows.map((b) => ({ id: b.id, day: b.day, kind: b.kind, note: b.note, started_at: b.started_at, ended_at: b.ended_at, auto_closed: b.auto_closed, by_control: b.by_control, sec: secOf(b, now) })) };
   }));
 
   /* ---------- настройки ---------- */

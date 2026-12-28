@@ -1,5 +1,6 @@
 <script lang="ts">
   // «Запросы в работе»: обращения DCRM, которые ещё не стали заявками. Только просмотр; отбор и поиск — на сервере.
+  import { untrack } from 'svelte';
   import { api } from '../lib/api';
   import { fmtDateTime } from '../lib/format';
   import ErrorState from '../components/ErrorState.svelte';
@@ -13,7 +14,9 @@
   type Row = { id: string; createdAt: string; clientType: string; group: string; brand: string; model: string; kind: string; status: string; amoProfile: string; amoLead: string; registered: string | null; sold: string | null; converted: boolean; requestId: string | null; closedAt: string | null; cancelled: boolean; description: string; cancelReason: string; comments: { at: string | null; by: string; text: string }[]; client: { name: string; code: string; phones: string[]; address: string } | null };
   type Data = { statuses: string[]; groups: string[]; brands: string[]; total: number; page: number; pages: number; rows: Row[]; canImport: boolean; sync: { on: boolean; at: string | null; error: { ru: string; uz: string } | null } };
   let d: Data | null = $state(null), error: unknown = $state(null), msg = $state(''), done = $state(''), busy = $state(false), seq = 0;
-  let f = $state({ q: '', group: '', brand: '', status: '', converted: '', cancelled: '' }), page = $state(0);
+  /** focus — номер, с которым пришли из общего поиска. */
+  let { focus = '' }: { focus?: string } = $props();
+  let f = $state({ q: untrack(() => focus), group: '', brand: '', status: '', converted: '', cancelled: '' }), page = $state(0);
   const HEAD = $derived(['ID', t('Дата', 'Sana'), t('Клиент', 'Mijoz'), t('Телефон клиента', 'Mijoz telefon raqami'), t('Тип клиента', 'Mijoz turi'), t('Адрес', 'Manzil'), t('Группа', 'Guruh'), t('Бренд', 'Brend'), t('Модель', 'Model'), t('Дата продажи', 'Sotish sanasi'), t('Тип услуги', 'Xizmat turi'), t('Подробности', 'Batafsil'), t('Статус', 'Holat'), t('Конвертация', 'Konvertatsiya'), t('Отмена', 'Bekor qilish'), 'amoCRM', t('Комментарии', 'Izohlar')]);
   const HIDDEN = $derived(d?.canImport ? t('Ещё не получено заново из DCRM', 'DCRM’dan qayta olinmagan') : t('В копии данных клиента нет', 'Nusxada mijoz ma’lumoti yo‘q'));
   // ответ на прежний запрос может прийти позже нового: показываем только последний

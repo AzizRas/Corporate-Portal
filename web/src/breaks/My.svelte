@@ -6,9 +6,9 @@
   import ErrorState from '../components/ErrorState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import { bt, btErr } from './b18n';
-  import { PICK_KINDS, canBreak, clock, elapsed, leftOf, limitOf, lunchSpent, openOf, returnsHere, roomFull, type Kind } from './core';
+  import { canBreak, clock, elapsed, leftOf, limitOf, lunchSpent, openOf, returnsHere, roomFull, type Kind } from './core';
   import Icon from '../components/Icon.svelte';
-  import { KI } from './icons';
+  import Kinds from './Kinds.svelte';
   import { applyRoom, sync, type LiveBreaks } from './sync';
   import Pots from './Pots.svelte';
   import Presence from './Presence.svelte';
@@ -35,7 +35,7 @@
     return ok;
   }
   const back = async () => { if (await act('/api/breaks/stop')) note = bt(d?.items?.at(-1)?.check_state === 'pending' ? 'returned' : 'returnedOk'); };
-  const start = (kind: Kind) => act('/api/breaks/start', { kind });
+  const start = (kind: Kind, note?: string) => act('/api/breaks/start', { kind, note });
 </script>
 
 <section class="card my">
@@ -55,7 +55,7 @@
     {:else}
       {#if canBreak(d)}<h3>{bt('askOut')}</h3>{/if}
       <Pots p={d} limits={d.limits} {now} />
-      {#if canBreak(d)}{#if d.room}<p class={roomFull(d.room) ? 'bad' : 'muted'} role="status">{bt(roomFull(d.room) ? 'e_room_full' : 'roomOut')}{roomFull(d.room) ? '' : `: ${d.room.out} / ${d.room.max}`}</p>{/if}<div class="kinds">{#each PICK_KINDS as k}<button class="btn" disabled={busy || roomFull(d.room) || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onclick={() => start(k)}><Icon d={KI[k]} />{bt(k)}</button>{/each}</div>{/if}
+      {#if canBreak(d)}{#if d.room}<p class={roomFull(d.room) ? 'bad' : 'muted'} role="status">{bt(roomFull(d.room) ? 'e_room_full' : 'roomOut')}{roomFull(d.room) ? '' : `: ${d.room.out} / ${d.room.max}`}</p>{/if}<Kinds {busy} big off={(k) => roomFull(d.room) || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onpick={start} />{/if}
     {/if}
     {#if msg}<p class="bad" role="alert">{msg}</p>{/if}
     {#if note}<p class="ok" role="status">{note}</p>{/if}
@@ -65,7 +65,7 @@
     {/if}
     {#if d.items.some((i: any) => i.ended_at)}
       <h4>{bt('today')}</h4>
-      <ul>{#each d.items.filter((i: any) => i.ended_at) as i (i.id)}<li><span>{bt(i.kind)}{#if i.auto_closed} · {bt('auto')}{:else if i.by_control} · {bt('byControl')}{/if}</span><b>{fmtTime(i.started_at)}–{fmtTime(i.ended_at)}</b></li>{/each}</ul>
+      <ul>{#each d.items.filter((i: any) => i.ended_at) as i (i.id)}<li><span>{bt(i.kind)}{#if i.note}: {i.note}{/if}{#if i.auto_closed} · {bt('auto')}{:else if i.by_control} · {bt('byControl')}{/if}</span><b>{fmtTime(i.started_at)}–{fmtTime(i.ended_at)}</b></li>{/each}</ul>
     {/if}
   {/if}
 </section>
@@ -81,14 +81,11 @@
   .bad { color: var(--bad); } .ok { padding: 10px 14px; border-radius: 12px; font-weight: 700; color: var(--good); background: color-mix(in srgb, var(--good) 12%, var(--card)); }
   .ret { min-height: 60px; margin-bottom: 10px; font-size: 17px; } .ret :global(svg) { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .wide { width: 100%; min-height: 52px; justify-content: center; }
-  .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .kinds .btn { min-height: 52px; justify-content: flex-start; text-align: left; padding-inline: 14px; line-height: 1.2; }
-  .kinds :global(svg) { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .btn { justify-content: center; }
   ul { list-style: none; margin: 0; padding: 0; }
   li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
   li b { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .clr { margin-top: 14px; }
   /* телефон: крупные плитки под большой палец */
-  @media (max-width: 880px) { .my { max-width: 560px; } .kinds .btn { flex-direction: column; justify-content: center; gap: 8px; min-height: 88px; padding: 10px; font-size: 15px; text-align: center; white-space: normal; } .kinds :global(svg) { width: 26px; height: 26px; } }
+  @media (max-width: 880px) { .my { max-width: 560px; } }
 </style>

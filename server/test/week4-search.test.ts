@@ -72,3 +72,27 @@ test('Поиск по порталу: статьи базы знаний не о
   assert.deepEqual((await find(await login('acc1'))).kb, [], 'бухгалтерии тоже');
   assert.ok((await find(await login('rec1'))).tests !== undefined, 'тесты и библиотека открыты всем');
 });
+
+test('Поиск по всему порталу: поручения, новости, отделы, курсы, вакансии, вопросы — в пределах прав', async () => {
+  const uid = async (l: string) => (await pool.query('SELECT id FROM users WHERE login=$1', [l])).rows[0].id;
+  const rec = await login('rec1'), acc = await login('acc1'), hr = await login('hr'), rid = await uid('rec1'), aid = await uid('acc1');
+  const find = async (who: any, q: string) => { const r = await send(who, 'POST', '/api/search', { q }); assert.equal(r.statusCode, 200, r.body); return r.json(); };
+  await pool.query(`INSERT INTO tasks(user_id,title,note) VALUES($1,'Сверить кварц-отчёт','')`, [rid]);
+  await pool.query(`INSERT INTO posts(user_id,body) VALUES($1,'Кварц-турнир в пятницу')`, [aid]);
+  await pool.query(`INSERT INTO open_questions(user_id,anonymous,body,norm) VALUES($1,true,'Где лежит кварц?','кварц')`, [aid]);
+  await pool.query(`INSERT INTO hire_vacancies(title,owner_id) VALUES('Мастер кварц',$1)`, [rid]);
+  await pool.query(`INSERT INTO org_nodes(parent_id,kind,name_ru) SELECT id,'dept','Кварц отдел' FROM org_nodes WHERE kind='root'`);
+  const c = (await pool.query(`INSERT INTO courses(code,title_ru,status) VALUES('kv','Кварц курс','published') RETURNING id`)).rows[0].id;
+  await pool.query(`INSERT INTO lessons(course_id,title_ru) VALUES($1,'Кварц урок')`, [c]);
+  await pool.query(`UPDATE courses SET required=true WHERE id=$1`, [c]); await pool.query(`INSERT INTO enrollments(user_id,course_id,source) VALUES($1,$2,'self')`, [aid, c]);
+  const r = await find(rec, 'кварц'), a = await find(acc, 'кварц');
+  assert.deepEqual([r.tasks.length, a.tasks.length], [1, 0], 'поручение — только исполнителю');
+  assert.deepEqual([r.vacancies.length, a.vacancies.length], [1, 0]); assert.equal((await find(hr, 'кварц')).vacancies.length, 1);
+  assert.deepEqual([r.questions.length, a.questions.length], [0, 1], 'вопрос — автору и руководителю'); assert.ok(!('user_id' in a.questions[0]));
+  assert.deepEqual([a.posts.length, a.nodes.length], [1, 1]);
+  assert.deepEqual([r.courses.length, r.lessons.length], [0, 0], 'не записан и курса в каталоге нет');
+  const adm = await find(await login('admin', 'admin-test-1'), 'кварц'); assert.equal(adm.questions.length, 1); assert.equal(adm.questions[0].queue, true);
+  // слова имени — в любом порядке; знаки шаблона не работают как шаблон
+  assert.equal((await find(rec, 'новый бухгалтер')).people[0].id, aid); assert.equal((await find(rec, '%%')).people.length, 0); assert.equal((await find(rec, '%%')).posts.length, 0);
+  const id = a.posts[0].id; assert.deepEqual((await get(acc, `/api/feed?post=${id}`)).json().posts.map((p: any) => p.id), [id]);
+});

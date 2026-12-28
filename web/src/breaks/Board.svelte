@@ -9,6 +9,7 @@
   import { esc } from '../lib/esc';
   import { app, go, openColleague } from '../lib/state.svelte';
   import { bt, btErr, seatNo } from './b18n';
+  import Kinds from './Kinds.svelte';
   import { PICK_KINDS, canBreak, clock, elapsed, initials, leftOf, limitOf, openOf, shortName, toCheck as unchecked, type Item, type Kind, type Person, type Seat } from './core';
   import { sync, type LiveBreaks } from './sync';
   import { SIZE, SPOTS, drawRoom } from './plan';
@@ -21,7 +22,7 @@
 
   let d: any = $state(null), err: unknown = $state(null), busy = $state(false), msg = $state(''), now = $state(Date.now()), shift = 0;
   let sel: { seat?: number; user?: number } = $state({}), ago = $state(0), clearing: number | null = $state(null), edit = $state(false), moving = $state(false), find = $state('');
-  let fix: { id: number; kind: Kind; from: string; to: string } | null = $state(null);
+  let fix: { id: number; kind: Kind; note: string; from: string; to: string } | null = $state(null);
   /** Телефон: план зала не помещается, поэтому сначала список людей по залам, план — по переключателю. Перестановка мест — всегда на плане. */
   const mq = matchMedia('(max-width: 880px)');
   let narrow = $state(mq.matches), plan = $state(false);
@@ -94,7 +95,7 @@
     return ok;
   }
   const full = $derived(!!curSeat?.user_id && !curSeat.no_limit && count(curSeat.room).out >= d.max_out[curSeat.room]);   // контролёра предел не держит, но предупреждаем
-  const goOut = (kind: Kind) => act(() => api.post('/api/breaks/control/start', { user_id: cur!.user_id, kind, minutes_ago: ago }));
+  const goOut = (kind: Kind, note?: string) => act(() => api.post('/api/breaks/control/start', { user_id: cur!.user_id, kind, note, minutes_ago: ago }));
   const check = (i: Item, ok: boolean) => act(() => api.post(`/api/breaks/${i.id}/check`, { ok }));
   const alarms = $derived([...seats, ...pool].filter((p) => p.can_mark !== false && !isMe(p) && (toCheck(p) || p.items?.some((i) => i.objected))) as (Person & Partial<Seat>)[]);
   const locked = $derived(cur?.can_mark === false);
@@ -208,7 +209,7 @@
     else if (edit) toggleEdit();
   }
   const hm = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tashkent' });
-  const startFix = (i: Item) => (fix = { id: i.id, kind: i.kind === 'work' ? 'other' : i.kind, from: hm(i.started_at), to: hm(i.ended_at!) });
+  const startFix = (i: Item) => (fix = { id: i.id, kind: i.kind === 'work' ? 'other' : i.kind, note: i.note ?? '', from: hm(i.started_at), to: hm(i.ended_at!) });
 </script>
 
 <svelte:window onpointermove={moveTo} onpointerup={up} onpointercancel={stopDrag} onblur={stopDrag} onresize={follow} onscrollcapture={follow}
@@ -307,7 +308,7 @@
               </div>
             {:else if curSeat && d.admin}<button class="btn" disabled={busy} onclick={() => act(() => api.post(`/api/breaks/seats/${curSeat!.id}/closed`, { closed: !curSeat!.closed }))}>{bt(curSeat.closed ? 'open' : 'close')}</button>{/if}
           {:else if cur}
-            {#if open}<div class="state {tone(cur)}"><Icon d={KI[open.kind]} /><div>{bt(open.kind)}, {bt('since')} {fmtTime(open.started_at)}{#if open.by_control}<small>{bt('byControl')}</small>{/if}</div></div>{/if}
+            {#if open}<div class="state {tone(cur)}"><Icon d={KI[open.kind]} /><div>{bt(open.kind)}{#if open.note}: {open.note}{/if}, {bt('since')} {fmtTime(open.started_at)}{#if open.by_control}<small>{bt('byControl')}</small>{/if}</div></div>{/if}
             {#if cur.presence}<p class="muted">{bt(cur.presence.state === 'in' ? 'here' : cur.presence.state === 'out' ? 'goneAt' : 'notCame')}{#if cur.presence.at}&nbsp;<b>{fmtTime(cur.presence.at)}</b>{/if}</p>{/if}
             <Pots p={cur} limits={lim(cur)} {now} />
             {#if locked}<p class="muted">{bt('headOnly')}</p>
@@ -324,18 +325,19 @@
             {:else}
               {@render agoRow(bt('whenOut'))}
               {#if full}<p class="bad" role="status">{bt('roomOver')}</p>{/if}
-              <div class="kinds">{#each PICK_KINDS as k}<button class="btn" disabled={busy} onclick={() => goOut(k)}><Icon d={KI[k]} />{bt(k)}</button>{/each}</div>
+              {#key cur.user_id}<Kinds {busy} onpick={goOut} />{/key}
             {/if}
             {#if cur.items.some((i) => i.ended_at)}
               <ul>{#each cur.items.filter((i) => i.ended_at) as i (i.id)}
-                <li><span>{fmtTime(i.started_at)}–{fmtTime(i.ended_at!)} {bt(i.kind)}{#if i.auto_closed || i.by_control}<br /><span class="muted small">{bt(i.auto_closed ? 'auto' : 'byControl')}</span>{:else if i.check_state === 'pending' && i !== waiting}<br /><span class="muted small">{bt('unconfirmed')}</span>{/if}</span>{#if !locked && !isMe(cur)}<button class="link" onclick={() => startFix(i)}>{bt('fix')}</button>{/if}</li>
+                <li><span>{fmtTime(i.started_at)}–{fmtTime(i.ended_at!)} {bt(i.kind)}{#if i.note}: {i.note}{/if}{#if i.auto_closed || i.by_control}<br /><span class="muted small">{bt(i.auto_closed ? 'auto' : 'byControl')}</span>{:else if i.check_state === 'pending' && i !== waiting}<br /><span class="muted small">{bt('unconfirmed')}</span>{/if}</span>{#if !locked && !isMe(cur)}<button class="link" onclick={() => startFix(i)}>{bt('fix')}</button>{/if}</li>
               {/each}</ul>
             {/if}
             {#if cur.clears}<Clears items={cur.clears} can={!!cur.can_clear} onchange={load} />{/if}
             {#if cur.can_clear && (cur.used.lunch || cur.used.rest)}<button class="btn wide gap" disabled={busy} onclick={() => (clearing = cur!.user_id)}>{bt('clear')}</button>{/if}
             {#if fix}
               <form class="fix" onsubmit={saveFix}>
-                <label>{bt('reason')}<select bind:value={fix.kind}>{#each PICK_KINDS as k}<option value={k}>{bt(k)}</option>{/each}</select></label>
+                <label>{bt('reason')}<select bind:value={fix.kind}>{#each fix.kind === 'personal' ? [...PICK_KINDS, fix.kind] : PICK_KINDS as k}<option value={k}>{bt(k)}</option>{/each}</select></label>
+                {#if fix.kind === 'other'}<label>{bt('noteAsk')}<input required minlength="3" maxlength="200" bind:value={fix.note} /></label>{/if}
                 <label>{bt('from')}<input type="time" required bind:value={fix.from} /></label><label>{bt('to')}<input type="time" required bind:value={fix.to} /></label>
                 <div class="row"><button class="btn grad sm" disabled={busy}>{bt('save')}</button><button type="button" class="btn sm" onclick={() => (fix = null)}>{bt('cancel')}</button></div>
               </form>
@@ -459,12 +461,11 @@
   .pf { flex: none; padding: 0; border: 0; border-radius: 50%; background: none; font: inherit; cursor: pointer; } .pf:hover { filter: brightness(1.08); } .talk { margin-bottom: 16px; }
   .plus { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border: 1.5px dashed var(--muted); border-radius: 50%; color: var(--muted); font-size: 18px; }
   .state { --tone: var(--warn); display: flex; align-items: center; gap: 10px; padding: 11px 14px; margin-bottom: 16px; border-radius: 12px; font-weight: 700; color: var(--tone); background: color-mix(in srgb, var(--tone) 12%, var(--card)); } .state.over { --tone: var(--bad); } .state small { display: block; font-size: 13px; font-weight: 600; }
-  .state :global(svg), .kinds :global(svg) { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; } .kinds :global(svg) { stroke: var(--accent); }
+  .state :global(svg) { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .undo { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 12px; border-radius: 12px; background: var(--card-2); }
   .ago { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; margin-bottom: 12px; border-radius: 12px; background: var(--card-2); } .q { margin-bottom: 8px; font-weight: 700; }
   .chip { justify-content: center; min-height: 38px; padding: 0 2px; text-align: center; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; } .chip[aria-pressed='true'] { background: var(--card); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
-  .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .kinds .btn, .stack .btn, .wide { justify-content: center; min-height: 46px; } .wide { width: 100%; }
-  .kinds .btn { justify-content: flex-start; padding: 0 12px; font-size: 14px; line-height: 1.2; text-align: left; }
+  .stack .btn, .wide { justify-content: center; min-height: 46px; } .wide { width: 100%; }
   .stack { display: grid; gap: 8px; }
   ul { list-style: none; padding: 0; margin: 14px 0 0; } li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); font-variant-numeric: tabular-nums; }
   .link { border: 0; background: none; color: var(--accent-ink); font: inherit; cursor: pointer; padding: 0; }
@@ -492,7 +493,7 @@
     .shade { position: fixed; inset: 0; z-index: 60; background: rgb(0 0 0 / .5); animation: fade .2s; }
     .sheet { position: fixed; z-index: 61; left: 0; right: 0; bottom: 0; max-height: 86dvh; overflow-y: auto; overscroll-behavior: contain; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); border-radius: 22px 22px 0 0; animation: up .24s var(--ease-out); }
     .sheet .who { padding-right: 44px; } .shx { position: absolute; top: 14px; right: 14px; width: 44px; height: 44px; }
-    .sheet .chip { min-height: 44px; } .sheet .kinds .btn { min-height: 54px; }
+    .sheet .chip { min-height: 44px; }
     .picker { left: 8px !important; right: 8px; top: auto !important; bottom: calc(8px + env(safe-area-inset-bottom)); width: auto; height: min(460px, 70dvh); }
   }
   @keyframes up { from { transform: translateY(40%); opacity: 0; } } @keyframes fade { from { opacity: 0; } }

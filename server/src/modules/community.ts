@@ -17,7 +17,9 @@ export async function communityRoutes(app: FastifyInstance) {
     FROM posts p JOIN users u ON u.id=p.user_id`;
 
   app.get('/api/feed', auth, async (req) => {
-    const uid = Number((req.query as any).user) || null;
+    const uid = Number((req.query as any).user) || null, one = Number((req.query as any).post) || null;
+    // одна запись — для перехода из поиска: старой может не быть в первых ста
+    if (one) return { posts: (await q(`${POSTS()} WHERE p.id=$2`, [req.user!.id, one])).rows, can_announce: canAnnounce(req.user!) };
     const r = uid
       ? await q(`${POSTS()} WHERE p.user_id=$2 ORDER BY p.created_at DESC, p.id DESC LIMIT 100`, [req.user!.id, uid])
       : await q(`${POSTS()} ORDER BY p.pinned DESC, p.created_at DESC, p.id DESC LIMIT 100`, [req.user!.id]);

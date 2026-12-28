@@ -7,7 +7,7 @@ const ru: Record<string, string> = {
   af_helpful: 'Полезно', af_not: 'Не помогло', af_thanks: 'Спасибо за оценку',
   nt_chat_unread: 'Непрочитанные сообщения',
   // поиск
-  sr_cands: 'Кандидаты', sr_ph: 'Поиск по порталу: база знаний, тесты, люди, чаты…', sr_sections: 'Разделы', sr_kb: 'База знаний', sr_tests: 'Тесты', sr_library: 'Библиотека', sr_people: 'Люди', sr_chats: 'Чаты',
+  sr_cands: 'Кандидаты', sr_ariza: 'Заявки клиентов', sr_drafts: 'Заявки в процессе', sr_tasks: 'Поручения', sr_news: 'Новости', sr_nodes: 'Подразделения', sr_courses: 'Курсы и уроки', sr_vac: 'Вакансии', sr_questions: 'Вопросы', sr_assist: 'Помощник оператора', sr_ph: 'Номер заявки, человек, чат, статья, курс…', sr_sections: 'Разделы', sr_kb: 'База знаний', sr_tests: 'Тесты', sr_library: 'Библиотека', sr_people: 'Люди', sr_chats: 'Чаты',
   sr_none: 'Ничего не найдено', sr_ask: 'Спросить ИИ по базе знаний', sr_ask_hint: 'Нажмите Enter, чтобы спросить ИИ', sr_asking: 'Ищу ответ в базе знаний…', sr_answer: 'Ответ ИИ', sr_sources: 'Источники',
   sr_to_leader: 'Задать вопрос руководителю', sr_sent: 'Вопрос передан руководителю. Ответ вы увидите в «Заявках».', sr_ai_off: 'ИИ сейчас не подключён.', sr_err: 'Ошибка ИИ',
   sr_hint: 'Ctrl+K', sr_hint_keys: '↑↓ — выбор, Enter — открыть, Esc — закрыть', sr_person: 'Сотрудник', sr_msg_in: 'в канале',
@@ -60,7 +60,7 @@ const ru: Record<string, string> = {
 const uz: Record<string, string> = {
   af_helpful: 'Foydali', af_not: 'Yordam bermadi', af_thanks: 'Bahoyingiz uchun rahmat',
   nt_chat_unread: 'O‘qilmagan xabarlar',
-  sr_cands: 'Nomzodlar', sr_ph: 'Portal bo‘yicha qidiruv: bilimlar bazasi, testlar, odamlar, chatlar…', sr_sections: 'Bo‘limlar', sr_kb: 'Bilimlar bazasi', sr_tests: 'Testlar', sr_library: 'Kutubxona', sr_people: 'Odamlar', sr_chats: 'Chatlar',
+  sr_cands: 'Nomzodlar', sr_ariza: 'Mijozlar arizalari', sr_drafts: 'Jarayondagi arizalar', sr_tasks: 'Topshiriqlar', sr_news: 'Yangiliklar', sr_nodes: 'Bo‘linmalar', sr_courses: 'Kurslar va darslar', sr_vac: 'Vakansiyalar', sr_questions: 'Savollar', sr_assist: 'Operator yordamchisi', sr_ph: 'Ariza raqami, xodim, chat, maqola, kurs…', sr_sections: 'Bo‘limlar', sr_kb: 'Bilimlar bazasi', sr_tests: 'Testlar', sr_library: 'Kutubxona', sr_people: 'Odamlar', sr_chats: 'Chatlar',
   sr_none: 'Hech narsa topilmadi', sr_ask: 'Bilimlar bazasi bo‘yicha AIdan so‘rash', sr_ask_hint: 'AIdan so‘rash uchun Enter bosing', sr_asking: 'Bilimlar bazasidan javob qidiryapman…', sr_answer: 'AI javobi', sr_sources: 'Manbalar',
   sr_to_leader: 'Rahbarga savol berish', sr_sent: 'Savol rahbarga yuborildi. Javobni «Arizalar»da ko‘rasiz.', sr_ai_off: 'AI hozir ulanmagan.', sr_err: 'AI xatosi',
   sr_hint: 'Ctrl+K', sr_hint_keys: '↑↓ — tanlash, Enter — ochish, Esc — yopish', sr_person: 'Xodim', sr_msg_in: 'kanalda',

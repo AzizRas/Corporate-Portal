@@ -313,3 +313,20 @@ test('меню: пункты заявок — по роли в заявках', 
   assert.deepEqual(nav.mobileTabs('operator', () => true, true), ['home', 'chat', 'ariza', 'schedule', 'more']);
   assert.ok(readFileSync(new URL('../../web/src/lib/w18n-core.ts', import.meta.url), 'utf8').includes('mt_ariza'));
 });
+
+test('общий поиск: заявка по номеру, его началу и телефону — только тем, кому она открыта в разделе', async () => {
+  const day = core.today();
+  await pool.query(`INSERT INTO arizalar.history(request_id,day,received,deadline,kind,status,filial,brand_id,product,model) VALUES (770123,$1,$1,$1,'G1','Создано','F1',1,'TV','M1'),(770199,$1,$1,$1,'G1','Готов','F2',2,'TV','M1'),(770150,$1,$1,$1,'G1','Создано','F2',2,'TV','M1')`, [day]);
+  const { phoneHash } = await import('../src/arizalar/phone.js');
+  await pool.query('INSERT INTO arizalar.request_phones(request_id,hash) VALUES (770123,$1)', [phoneHash('901112233')]);
+  try {
+    const find = async (who: string, q: string) => { const r = await call(who, 'POST', '/api/search', { q }); assert.equal(r.status, 200); return r.body.ariza.map((x: any) => x.id); };
+    for (const who of ['oper', 'chief', 'sup', 'rm1']) assert.deepEqual(await find(who, '770123'), ['770123'], who);
+    for (const q of ['№ 770123', 'ariza 770123', 'Заявка №770123', '#770123']) assert.deepEqual(await find('oper', q), ['770123'], q);
+    assert.deepEqual(await find('oper', '7701'), ['770199', '770150', '770123']); assert.deepEqual(await find('oper', '77'), []);
+    assert.deepEqual(await find('oper', '+998 90 111-22-33'), ['770123']); assert.deepEqual(await find('oper', '901112244'), []);
+    assert.deepEqual(await find('bm', '7701'), ['770150'], 'бренд-менеджер: свой бренд и только открытые'); assert.deepEqual(await find('bm', '901112233'), []);
+    assert.deepEqual(await find('admin', '770123'), [], 'администратор портала без роли в заявках их не видит');
+    assert.deepEqual(await find('oper', 'экран 770123'), []);
+  } finally { await pool.query('DELETE FROM arizalar.request_phones WHERE request_id=770123'); await pool.query('DELETE FROM arizalar.history WHERE request_id BETWEEN 770000 AND 770999'); }
+});

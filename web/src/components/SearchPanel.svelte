@@ -1,7 +1,7 @@
 <script lang="ts">
   // Окно поиска: результаты, справка «как …?», ответ по базе знаний. Отдельный кусок кода — грузится при первом открытии (Search.svelte).
   import { api, ApiError } from '../lib/api';
-  import { openColleague, app, go } from '../lib/state.svelte';
+  import { openColleague, app, can, go } from '../lib/state.svelte';
   import { visibleItems, hubLabel, fillPaths } from '../lib/nav';
   import { hubOfItem } from '../lib/nav-core';
   import { st } from '../lib/s18n';
@@ -14,6 +14,7 @@
   import { pointAt, visitSearch } from '../lib/tour.svelte';
   import Avatar from './Avatar.svelte';
   import AiFeedback from './AiFeedback.svelte';
+  import Lazy from './Lazy.svelte';
 
   let q = $state(''), sel = $state(0), res: any = $state(null), busy = $state(false);
   const open = $derived(ui.open);
@@ -22,13 +23,22 @@
   const lang = $derived(app.lang);
   const tr = (r: any, k: string) => (lang === 'uz' && r[`${k}_uz`]) || r[`${k}_ru`];
 
+  let request = $state('');   // заявка, открытая из результатов: окно «Подробнее» поверх текущей страницы
+  const detailsLoader = () => import('../ariza/Details.svelte');
+  // «Помощник оператора» ищет по своему справочнику прямо в браузере; грузится при первом открытии поиска и только тем, кому раздел открыт
+  let assistant: typeof import('../assist/store.svelte') | null = $state(null);
+  async function loadAssistant() {
+    if (assistant || app.user?.external || !can('assist')) return;
+    try { const m = await import('../assist/store.svelte'); await m.loadAssist(); if (m.searchIndex()) assistant = m; } catch { /* остальной поиск работает и без него */ }
+  }
+
   const hide = () => { ui.open = false; };
   // при открытии поле очищается и получает фокус (откуда бы ни открыли), при закрытии отложенный запрос отменяется
   let wasOpen = false;   // панель создаётся уже открытой: первый проход эффекта тоже готовит поле
   $effect(() => {
     if (ui.open === wasOpen) return;
     wasOpen = ui.open;
-    if (ui.open) { q = ''; res = null; ans = null; sel = 0; visitSearch(); void loadHelp(); setTimeout(() => input?.focus(), 30); }
+    if (ui.open) { q = ''; res = null; ans = null; sel = 0; visitSearch(); void loadHelp(); void loadAssistant(); setTimeout(() => input?.focus(), 30); }
     else clearTimeout(timer);
   });
 
@@ -40,7 +50,7 @@
     busy = true;
     const my = ++seq;
     timer = setTimeout(async () => {
-      try { const r = await api.get('/api/search?q=' + encodeURIComponent(text)); if (my === seq) res = r; } catch { if (my === seq) res = null; }
+      try { const r = await api.post('/api/search', { q: text }); if (my === seq) res = r; } catch { if (my === seq) res = null; }
       // вопрос вида «как …?» — сначала показываем инструкцию из справки с подсветкой нужной кнопки
       if (my === seq && /^(как|где|что делать|куда|qanday|qayerda|nima qilish|qayerga)(?=\s|$)/i.test(text)) {
         try { const h = await api.post('/api/help/ask', { query: text }); if (my === seq) helpHit = h.topic ? { help: h } : null; } catch { /* без подсказки */ }
@@ -49,25 +59,40 @@
     }, 220);
   });
 
-  type Row = { key: string; group: string; label: string; sub?: string; href?: string; person?: any };
+  type Row = { key: string; group: string; label: string; sub?: string; href?: string; person?: any; request?: string };
   const rows = $derived.by<Row[]>(() => {
     const text = q.trim().toLowerCase();
     if (text.length < 2) return [];
     const out: Row[] = [];
     for (const i of visibleItems()) if (i.label().toLowerCase().includes(text)) out.push({ key: `s${i.id}`, group: wt('sr_sections'), label: i.label(), sub: hubLabel(hubOfItem(i.id) ?? i.hub), href: i.href });
+    const own = (...r: string[]) => r.some((x) => (app.user!.roles as string[]).includes(x)), dot = (...x: unknown[]) => x.filter(Boolean).join(' · ');
+    const recruit = own('admin', 'recruiter');   // остальным подбор открыт в «Моей команде»
     if (res) {
+      for (const z of res.ariza) out.push({ key: `z${z.id}`, group: wt('sr_ariza'), label: `№ ${z.id}`, sub: dot(z.status, z.brand, z.product, z.filial), ...(app.user!.arizalar_role === 'brand' ? { href: '/ariza/day' } : { request: z.id }) });
+      for (const z of res.drafts) out.push({ key: `d${z.id}`, group: wt('sr_drafts'), label: `№ ${z.id}`, sub: dot(z.status, z.brand, z.group, z.model), href: `/ariza/drafts/${z.id}` });
       for (const a of res.kb) out.push({ key: `k${a.id}`, group: wt('sr_kb'), label: tr(a, 'title'), sub: (lang === 'uz' && a.snippet_uz ? a.snippet_uz : a.snippet_ru)?.slice(0, 90), href: `/kb/${a.id}` });
       for (const x of res.tests) out.push({ key: `t${x.slug}`, group: wt('sr_tests'), label: tr(x, 'title'), href: `/tests/${x.slug}` });
       for (const b of res.library) out.push({ key: `l${b.id}`, group: wt('sr_library'), label: b.title, sub: b.author, href: '/library' });
-      for (const c of res.candidates ?? []) out.push({ key: `a${c.id}`, group: wt('sr_cands'), label: `${c.last_name ?? ''} ${c.first_name}`.trim(), sub: c.position, href: `/hire/a/${c.id}` });
+      for (const c of res.candidates ?? []) out.push({ key: `a${c.id}`, group: wt('sr_cands'), label: `${c.last_name ?? ''} ${c.first_name}`.trim(), sub: c.position, href: recruit ? `/hire/a/${c.id}` : `/team/hire?tab=candidates&applicant=${c.id}` });
       for (const p of res.people) out.push({ key: `p${p.id}`, group: wt('sr_people'), label: p.name, sub: p.position, person: p, href: `/people/${p.id}?tab=profile` });
       for (const c of res.chats.channels) out.push({ key: `c${c.id}`, group: wt('sr_chats'), label: tr(c, 'name'), href: `/chat/${encodeURIComponent(c.id)}` });
-      for (const m of res.chats.messages) out.push({ key: `m${m.id}`, group: wt('sr_chats'), label: m.snippet, sub: `${personName(m.author)} · ${wt('sr_msg_in')} ${m.channel === 'general' ? st('c_channels') : m.channel.replace('dept:', '')}`, href: `/chat/${encodeURIComponent(m.channel)}` });
+      for (const m of res.chats.messages) out.push({ key: `m${m.id}`, group: wt('sr_chats'), label: m.snippet, sub: `${personName(m.author)} · ${wt('sr_msg_in')} ${m.channel === 'general' ? st('c_channels') : m.channel.replace('dept:', '')}`, href: `/chat/${encodeURIComponent(m.channel)}?message=${m.id}` });
+      for (const x of res.tasks) out.push({ key: `j${x.id}`, group: wt('sr_tasks'), label: x.title, sub: x.due ? x.due.split('-').reverse().join('.') : '', href: `/inbox?id=task-${x.id}` });
+      for (const x of res.posts) out.push({ key: `n${x.id}`, group: wt('sr_news'), label: x.body, sub: x.author, href: `/news?post=${x.id}` });
+      for (const x of res.courses) out.push({ key: `u${x.id}`, group: wt('sr_courses'), label: tr(x, 'title'), href: `/training/course/${x.id}` });
+      for (const x of res.lessons) out.push({ key: `y${x.id}`, group: wt('sr_courses'), label: tr(x, 'title'), sub: tr(x, 'c'), href: `/training/lesson/${x.id}` });
+      for (const x of res.nodes) out.push({ key: `o${x.id}`, group: wt('sr_nodes'), label: tr(x, 'name'), sub: x.head ?? '', href: own('admin') ? `/admin/org?node=${x.id}` : '/people?view=chart' });
+      for (const x of res.vacancies) out.push({ key: `v${x.id}`, group: wt('sr_vac'), label: x.title, href: recruit ? `/hire/v/${x.id}` : `/team/hire?tab=vacancies&open=${x.id}` });
+      for (const x of res.questions) out.push({ key: `q${x.id}`, group: wt('sr_questions'), label: x.body, href: !x.queue ? '/requests' : own('admin', 'editor') ? '/admin/questions' : '/inbox?type=question' });
     }
+    // справочник угадывает и по созвучию; здесь — только то, где слова запроса действительно есть (похожее — в самом «Помощнике»)
+    const stems = text.split(/\s+/).map((w) => w.slice(0, 5));
+    if (assistant) for (const h of assistant.searchIndex()!.search(q.trim(), { brandId: assistant.A.brandId }).hits.filter((x) => stems.every((w) => `${x.title} ${x.sub ?? ''}`.toLowerCase().includes(w))).slice(0, 5)) out.push({ key: `h${h.id}`, group: wt('sr_assist'), label: h.title, sub: h.sub, href: `/assist/${h.to}` });
     return out;
   });
 
   function pick(r: Row) {
+    if (r.request) { hide(); request = r.request; return; }
     if (r.href) {
       hide();
       if (r.person) openColleague(r.person.id);
@@ -114,6 +139,8 @@
 </script>
 
 <svelte:window onkeydown={key} />
+
+{#if request}{#key request}<Lazy load={detailsLoader} id={request} onuser={(id: number) => openColleague(id)} onclose={() => (request = '')} />{/key}{/if}
 
 {#snippet helpCard(h: any)}
   {@const t = h.topic}

@@ -26,8 +26,8 @@
   <section class="card stack">
     <h3 class="card-title">{bt('dayBreaks')}</h3>
     <Pots p={d} limits={d.limits} {now} />
-    {#if cur}<p>{bt('lgOut')}: <b>{bt(cur.kind)}</b>, {bt('since')} {fmtTime(cur.started_at)}</p>{/if}
-    {#each done as i (i.id)}<div class="rw"><span>{bt(i.kind)}</span><span class="muted">{fmtTime(i.started_at)}–{fmtTime(i.ended_at)}</span></div>{:else}{#if !cur}<p class="muted small">{bt('noneToday')}</p>{/if}{/each}
+    {#if cur}<p>{bt('lgOut')}: <b>{bt(cur.kind)}{#if cur.note}: {cur.note}{/if}</b>, {bt('since')} {fmtTime(cur.started_at)}</p>{/if}
+    {#each done as i (i.id)}<div class="rw"><span>{bt(i.kind)}{#if i.note}: {i.note}{/if}</span><span class="muted">{fmtTime(i.started_at)}–{fmtTime(i.ended_at)}</span></div>{:else}{#if !cur}<p class="muted small">{bt('noneToday')}</p>{/if}{/each}
     <Clears items={d.clears} can onchange={load} />
     {#if d.used.lunch || d.used.rest}<button class="btn sm" onclick={() => (clearing = true)}>{bt('clear')}</button>{/if}
   </section>

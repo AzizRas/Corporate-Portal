@@ -14,7 +14,7 @@
   $effect(() => () => clearTimeout(wait));
   const day = (s: string) => new Date(s).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
   const place = (p: any) => (p ? `${bt(p.room === 1 ? 'room1' : 'room2')}, ${seatNo(p.no)}` : bt('pool'));
-  const span = (x: any) => `${bt(x.kind)} ${fmtTime(x.from)}–${fmtTime(x.to)}`;
+  const span = (x: any) => `${bt(x.kind)}${x.note ? ` (${x.note})` : ''} ${fmtTime(x.from)}–${fmtTime(x.to)}`;
   const detail = (l: any) => {
     const m = l.meta;
     if (l.action === 'edit') return `${span(m.was)} → ${span(m.now)}`;
@@ -22,7 +22,7 @@
     if (l.action === 'clear' || l.action === 'unclear') return `${bt(m.pot)}: ${dur(m.sec)}. ${m.reason}`;
     if (m.room) return place(m);
     if (l.action === 'reject' || l.action === 'confirm') return m.at ? fmtTime(m.at) : '';
-    return [m.kind && bt(m.kind), m.at && fmtTime(m.at)].filter(Boolean).join(', ');
+    return [m.kind && bt(m.kind), m.note, m.at && fmtTime(m.at)].filter(Boolean).join(', ');
   };
 </script>
 
