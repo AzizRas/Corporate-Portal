@@ -7,7 +7,7 @@ import { dayTable } from '../attendance-days.js';
 import { getSetting } from '../settings.js';
 import { breakStats, isDate, rangeOf, secOf, statRows, statsXlsx, type Period } from '../break-stats.js';
 import { hashPasswordAsync, verifyPasswordAsync } from '../security.js';
-import { PICK_KINDS, PIN_TRIES, lunchDone, lunchSpent, breakSettings, isPhone, changed, dayBreaks, dayClears, isControl, isMember, logBreak, tidy, usedSec, type BreakSettings, type Kind } from '../breaks.js';
+import { PICK_KINDS, PIN_TRIES, lunchDone, lunchSpent, breakSettings, isPhone, changed, changedAll, mine, nextV, dayBreaks, dayClears, isControl, isMember, logBreak, tidy, usedSec, type BreakSettings, type Kind } from '../breaks.js';
 
 class Bad extends Error { constructor(public status: number, public code: string, public extra: object = {}) { super(code); } }
 const int = (x: unknown): number => { const n = Number(x); if (!Number.isInteger(n) || n < 1 || n > 2147483647) throw new Bad(400, 'bad_id'); return n; };
@@ -43,8 +43,8 @@ export async function breakRoutes(app: FastifyInstance) {
     }
     const r = await q('INSERT INTO breaks(user_id,kind,work_date,started_at,started_by) VALUES($1,$2,$3,$4,$5) RETURNING id::int AS id', [userId, kind, day, at, by]);
     if (by != null) await logBreak(by, userId, 'out', { id: r.rows[0].id, kind, at });
-    changed(userId);
-    return { ok: true, id: r.rows[0].id };
+    const ev = await changed(userId);
+    return { ok: true, id: r.rows[0].id, live: by == null ? mine(ev) : ev };
   }
   async function stop(userId: number, at: Date, by: number | null) {
     const b = (await q('SELECT id::int AS id, started_at FROM breaks WHERE user_id=$1 AND ended_at IS NULL', [userId])).rows[0];
@@ -52,23 +52,23 @@ export async function breakRoutes(app: FastifyInstance) {
     if (at < b.started_at) throw new Bad(409, 'before_start');
     await q('UPDATE breaks SET ended_at=$2, ended_by=$3 WHERE id=$1 AND ended_at IS NULL', [b.id, at, by]);
     if (by != null) await logBreak(by, userId, 'back', { id: b.id, at });
-    changed(userId);
-    return { ok: true };
+    const ev = await changed(userId);
+    return { ok: true, live: by == null ? mine(ev) : ev };
   }
 
   /* ---------- сотрудник ---------- */
   app.get('/api/breaks/me', me, async (req) => {
     const u = req.user!;
-    await tidy();
-    if (!(await isMember(u))) return { member: false };
+    await tidy(); const v = nextV();
+    if (!isMember(u)) return { v, user_id: u.id, member: false };
     const s = await breakSettings();
     const seat = (await q('SELECT room, no, is_head FROM break_seats WHERE user_id=$1', [u.id])).rows[0] ?? null;
     const rows = (await dayBreaks([u.id])).get(u.id) ?? [];
-    return { member: true, seat, limits: seat?.is_head && !s.head_limited ? null : { lunch: s.lunch, rest: s.rest }, used: usedSec(rows, (await dayClears([u.id])).get(u.id)), items: rows, phone: isPhone(req.headers['user-agent']), control: isControl(u),
+    return { v, user_id: u.id, member: true, seat, limits: { lunch: s.lunch, rest: s.rest }, used: usedSec(rows, (await dayClears([u.id])).get(u.id)), items: rows, phone: isPhone(req.headers['user-agent']), control: isControl(u),
       has_pin: (await q('SELECT 1 FROM break_pins WHERE user_id=$1', [u.id])).rows.length > 0, server_time: new Date().toISOString() };
   });
   app.post('/api/breaks/start', me, async (req, reply) => run(reply, async () => {
-    if (!(await isMember(req.user!))) throw new Bad(403, 'forbidden');
+    if (!isMember(req.user!)) throw new Bad(403, 'forbidden');
     return start(req.user!.id, kindOf((req.body as any)?.kind), new Date(), null);
   }));
   /** Попытка снять экран: счётчик растёт до проверки, поэтому параллельные запросы лишних попыток не дают. */
@@ -78,7 +78,7 @@ export async function breakRoutes(app: FastifyInstance) {
     throw (await q('SELECT 1 FROM breaks WHERE user_id=$1 AND ended_at IS NULL', [userId])).rows.length ? new Bad(409, 'pin_locked') : new Bad(409, 'not_out');
   }
   async function failed(userId: number, t: { left: number }, code: string): Promise<never> {
-    if (!t.left) { await logBreak(null, userId, 'pin_locked'); changed(userId); }
+    if (!t.left) { await logBreak(null, userId, 'pin_locked'); await changed(userId); }
     throw new Bad(403, code, { left: t.left });
   }
   /** Возвращение отмечают за рабочим компьютером: с телефона и (если включено) не из сети офиса — нельзя. */
@@ -91,7 +91,6 @@ export async function breakRoutes(app: FastifyInstance) {
   }
   app.post('/api/breaks/stop', me, async (req, reply) => run(reply, async () => {
     const u = req.user!;
-    if (isControl(u)) return stop(u.id, new Date(), null);
     await atDesk(req);
     const pin = (await q('SELECT pin_hash FROM break_pins WHERE user_id=$1', [u.id])).rows[0];
     if (!pin) throw new Bad(409, 'no_pin');
@@ -99,13 +98,13 @@ export async function breakRoutes(app: FastifyInstance) {
     if (!(await verifyPasswordAsync(String((req.body as any)?.pin ?? ''), pin.pin_hash))) return failed(u.id, t, 'bad_pin');
     await q(`UPDATE breaks SET ended_at=GREATEST(now(), started_at), ended_by=NULL, check_state='pending' WHERE id=$1 AND ended_at IS NULL`, [t.id]);
     await logBreak(u.id, u.id, 'return', { id: t.id });
-    changed(u.id);
+    changedAll(u.id);   // PIN в событии не передаётся — страница перечитает
     return { ok: true };
   }));
   /** Задать или сменить PIN. Нужен пароль от портала: иначе PIN за отошедшего задал бы сосед. */
   app.post('/api/breaks/pin', me, async (req, reply) => run(reply, async () => {
     const u = req.user!, b = (req.body ?? {}) as any, pin = String(b.pin ?? '');
-    if (!(await isMember(u))) throw new Bad(403, 'forbidden');
+    if (!isMember(u)) throw new Bad(403, 'forbidden');
     if (!/^\d{4}$/.test(pin)) throw new Bad(400, 'bad_pin_format');
     if (/^(\d)\1{3}$/.test(pin) || '0123456789'.includes(pin) || '9876543210'.includes(pin)) throw new Bad(400, 'weak_pin');
     const out = (await q('SELECT 1 FROM breaks WHERE user_id=$1 AND ended_at IS NULL', [u.id])).rows.length > 0;
@@ -120,61 +119,73 @@ export async function breakRoutes(app: FastifyInstance) {
   }));
   app.post('/api/breaks/object', me, async (req, reply) => run(reply, async () => {
     const r = await q('UPDATE breaks SET objected_at=now() WHERE user_id=$1 AND ended_at IS NULL AND started_by IS NOT NULL AND objected_at IS NULL RETURNING id::int AS id', [req.user!.id]);
-    if (r.rows[0]) { await logBreak(req.user!.id, req.user!.id, 'object', r.rows[0]); changed(req.user!.id); }
+    if (r.rows[0]) { await logBreak(req.user!.id, req.user!.id, 'object', r.rows[0]); await changed(req.user!.id); }
     return { ok: true };
   }));
 
   /* ---------- контролёр ---------- */
+  /** Руководителю (место is_head) контролёр время не ставит и не правит: только администратор или он сам. */
+  const mayMark = (u: NonNullable<FastifyRequest['user']>, x: { user_id: number; is_head?: boolean }) => !x.is_head || x.user_id === u.id || u.roles.includes('admin');
+  const markable = async (req: FastifyRequest, userId: number, start = false) => {
+    // на перерыв себя отметить можно, а вернуться, отменить или исправить — нет: контролёр и администратор возвращаются по PIN, как все
+    if (!start && userId === req.user!.id) throw new Bad(403, 'own_break');
+    const is_head = (await q('SELECT 1 FROM break_seats WHERE user_id=$1 AND is_head', [userId])).rows.length > 0;
+    if (!mayMark(req.user!, { user_id: userId, is_head })) { await audit(req, 'access_denied', req.url); throw new Bad(403, 'head_only'); }
+    return userId;
+  };
+  /** То же для уже записанного перерыва: чей он. */
+  const markableRow = async (req: FastifyRequest) => {
+    const id = int((req.params as any).id), r = (await q('SELECT user_id FROM breaks WHERE id=$1', [id])).rows[0];
+    if (r) await markable(req, r.user_id);
+    return id;
+  };
   app.get('/api/breaks/board', ctl, async (req) => {
     await tidy();
-    const s = await breakSettings(), day = tzDate();
+    const v = nextV(), s = await breakSettings(), day = tzDate();
     const seats = (await q(
       `SELECT s.id, s.room, s.no, s.is_head, s.closed, u.id AS user_id, u.name, u.position, u.avatar_v
          FROM break_seats s LEFT JOIN users u ON u.id=s.user_id ORDER BY s.room, s.no`)).rows;
     const pool = (await q(
       `SELECT u.id AS user_id, u.name, u.position, u.avatar_v FROM users u
         WHERE u.active AND NOT u.is_system AND u.employment<>'dismissed' AND NOT EXISTS (SELECT 1 FROM break_seats s WHERE s.user_id=u.id)
-          AND (cardinality($1::int[])=0 OR u.dept_id=ANY($1::int[]) OR EXISTS (SELECT 1 FROM breaks b WHERE b.user_id=u.id AND b.ended_at IS NULL))
-        ORDER BY u.name`, [s.depts])).rows;
+        ORDER BY u.name`)).rows;
     const ids = [...seats, ...pool].map((x) => x.user_id).filter(Boolean) as number[];
     const [br, cl, days, may] = await Promise.all([dayBreaks(ids, day), dayClears(ids, day), dayTable(ids, day, day), mayClear(req.user!)]);
     const fill = (x: any) => {
       if (!x.user_id) return x;
       const rows = br.get(x.user_id) ?? [], kind = days.get(x.user_id)?.[0]?.kind;
-      return { ...x, items: rows, clears: cl.get(x.user_id) ?? [], used: usedSec(rows, cl.get(x.user_id)), off: kind === 'off' || kind === 'vacation' || kind === 'sick' ? kind : null, limited: !x.is_head || s.head_limited, can_clear: may(x.user_id) };
+      return { ...x, items: rows, clears: cl.get(x.user_id) ?? [], used: usedSec(rows, cl.get(x.user_id)), off: kind === 'off' || kind === 'vacation' || kind === 'sick' ? kind : null, can_clear: may(x.user_id), can_mark: mayMark(req.user!, x) };
     };
-    return { seats: seats.map(fill), pool: pool.map(fill), limits: { lunch: s.lunch, rest: s.rest }, max_out: s.max_out, clear_max: clearMax(req.user!, s), admin: req.user!.roles.includes('admin'), server_time: new Date().toISOString() };
+    return { v, seats: seats.map(fill), pool: pool.map(fill), limits: { lunch: s.lunch, rest: s.rest }, max_out: s.max_out, clear_max: clearMax(req.user!, s), admin: req.user!.roles.includes('admin'), server_time: new Date().toISOString() };
   });
-  app.post('/api/breaks/control/start', ctl, async (req, reply) => run(reply, () => {
-    const b = (req.body ?? {}) as any; return start(int(b.user_id), kindOf(b.kind), ago(b.minutes_ago), req.user!.id);
+  app.post('/api/breaks/control/start', ctl, async (req, reply) => run(reply, async () => {
+    const b = (req.body ?? {}) as any; return start(await markable(req, int(b.user_id), true), kindOf(b.kind), ago(b.minutes_ago), req.user!.id);
   }));
-  app.post('/api/breaks/control/stop', ctl, async (req, reply) => run(reply, () => {
-    const b = (req.body ?? {}) as any; return stop(int(b.user_id), ago(b.minutes_ago), req.user!.id);
+  app.post('/api/breaks/control/stop', ctl, async (req, reply) => run(reply, async () => {
+    const b = (req.body ?? {}) as any; return stop(await markable(req, int(b.user_id)), ago(b.minutes_ago), req.user!.id);
   }));
   /** «Действительно на месте?»: да — подтверждён; нет — перерыв продолжается с прежнего начала, будто его не завершали. */
   app.post('/api/breaks/:id/check', ctl, async (req, reply) => run(reply, async () => {
-    const id = int((req.params as any).id), ok = (req.body as any)?.ok === true;
+    const id = await markableRow(req), ok = (req.body as any)?.ok === true;
     const r = (await q(ok
       ? `UPDATE breaks SET check_state='ok' WHERE id=$1 AND check_state='pending' RETURNING user_id, ended_at`
       : `UPDATE breaks b SET check_state=NULL, ended_at=NULL, pin_fails=0 FROM breaks o WHERE b.id=$1 AND o.id=b.id AND b.check_state='pending' AND b.work_date=$2::date
            AND NOT EXISTS (SELECT 1 FROM breaks n WHERE n.user_id=b.user_id AND n.started_at > b.started_at) RETURNING b.user_id, o.ended_at`, ok ? [id] : [id, tzDate()])).rows[0];
     if (!r) throw new Bad(409, 'changed');
     await logBreak(req.user!.id, r.user_id, ok ? 'confirm' : 'reject', { id, at: r.ended_at });
-    changed(r.user_id);
-    return { ok: true };
+    return { ok: true, live: await changed(r.user_id) };
   }));
   /** Отметили по ошибке: идущий перерыв удаляется, время не вычитается; что было — в журнале. */
   app.delete('/api/breaks/:id', ctl, async (req, reply) => run(reply, async () => {
-    const r = (await q('DELETE FROM breaks WHERE id=$1 AND ended_at IS NULL RETURNING user_id, kind, started_at', [int((req.params as any).id)])).rows[0];
+    const r = (await q('DELETE FROM breaks WHERE id=$1 AND ended_at IS NULL RETURNING user_id, kind, started_at', [await markableRow(req)])).rows[0];
     if (!r) throw new Bad(409, 'changed');
     await logBreak(req.user!.id, r.user_id, 'cancel', { kind: r.kind, at: r.started_at });
-    changed(r.user_id);
-    return { ok: true };
+    return { ok: true, live: await changed(r.user_id) };
   }));
-  /** Обнулить может администратор и руководитель сотрудника (по ветке структуры, себя — нет). Контролёр без этих прав — нет. */
+  /** Обнулить может администратор и руководитель сотрудника (по ветке структуры). Себе — никто. Контролёр без этих прав — нет. */
   const mayClear = async (u: NonNullable<FastifyRequest['user']>): Promise<(id: number) => boolean> => {
     if (u.external) return () => false;
-    if (u.roles.includes('admin')) return () => true;
+    if (u.roles.includes('admin')) return (id) => id !== u.id;
     if (!u.branch_nodes.length) return () => false;
     const team = new Set(await teamIds(u));
     return (id) => team.has(id);
@@ -187,11 +198,11 @@ export async function breakRoutes(app: FastifyInstance) {
   };
   /** Перерывы сотрудника за сегодня — для карточки в «Моей команде»: руководителю доска не открыта. */
   app.get('/api/breaks/person/:id', me, async (req, reply) => run(reply, async () => {
-    const id = await guard(req); await tidy();
-    const p = (await q('SELECT u.id, u.dept_id, u.is_system, COALESCE(s.is_head,false) AS is_head FROM users u LEFT JOIN break_seats s ON s.user_id=u.id WHERE u.id=$1', [id])).rows[0];
+    const id = await guard(req); await tidy(); const v = nextV();
+    const p = (await q('SELECT id, is_system, employment FROM users WHERE id=$1', [id])).rows[0];
     if (!p) throw new Bad(404, 'not_found');
     const s = await breakSettings(), rows = (await dayBreaks([id])).get(id) ?? [], clears = (await dayClears([id])).get(id) ?? [];
-    return { clears, clear_max: clearMax(req.user!, s), member: rows.length > 0 || await isMember({ ...p, external: null }), limits: p.is_head && !s.head_limited ? null : { lunch: s.lunch, rest: s.rest }, used: usedSec(rows, clears), items: rows, server_time: new Date().toISOString() };
+    return { v, user_id: id, clears, clear_max: clearMax(req.user!, s), member: isMember({ ...p, external: null }), limits: { lunch: s.lunch, rest: s.rest }, used: usedSec(rows, clears), items: rows, server_time: new Date().toISOString() };
   }));
   /** Обнулить часть времени за сегодня: из какого лимита (pot), сколько минут, почему. Перерывы остаются как были, списание можно отменить. */
   app.post('/api/breaks/person/:id/clear', me, async (req, reply) => run(reply, async () => {
@@ -209,8 +220,7 @@ export async function breakRoutes(app: FastifyInstance) {
       await c.query('INSERT INTO break_clears(user_id,work_date,pot,sec,reason,actor_id) VALUES($1,$2,$3,$4,$5,$6)', [id, day, pot, sec, reason, req.user!.id]);
       await logBreak(req.user!.id, id, 'clear', { pot, sec, reason }, c as any);
     });
-    changed(id);
-    return { ok: true };
+    return { ok: true, live: await changed(id) };
   }));
   app.delete('/api/breaks/clears/:id', me, async (req, reply) => run(reply, async () => {
     const cid = int((req.params as any).id), r = (await q('SELECT user_id FROM break_clears WHERE id=$1', [cid])).rows[0];
@@ -219,20 +229,19 @@ export async function breakRoutes(app: FastifyInstance) {
     const x = (await q('DELETE FROM break_clears WHERE id=$1 AND work_date=$2::date RETURNING pot, sec, reason', [cid, tzDate()])).rows[0];   // прошлые дни уже в отчётах
     if (!x) throw new Bad(409, 'changed');
     await logBreak(req.user!.id, r.user_id, 'unclear', x);
-    changed(r.user_id);
-    return { ok: true };
+    return { ok: true, live: await changed(r.user_id) };
   }));
   app.post('/api/breaks/pin/:id/reset', adm, async (req, reply) => run(reply, async () => {
     const id = int((req.params as any).id);
     await q('DELETE FROM break_pins WHERE user_id=$1', [id]);
     await q('UPDATE breaks SET pin_fails=0 WHERE user_id=$1 AND ended_at IS NULL', [id]);
     await logBreak(req.user!.id, id, 'pin_reset');
-    changed(id);
+    changedAll(id);
     return { ok: true };
   }));
   /** Исправить завершённый перерыв: время «ЧЧ:ММ» того же дня и причина. Прежние значения остаются в журнале. */
   app.patch('/api/breaks/:id', ctl, async (req, reply) => run(reply, async () => {
-    const id = int((req.params as any).id), b = (req.body ?? {}) as any, kind = kindOf(b.kind);
+    const id = await markableRow(req), b = (req.body ?? {}) as any, kind = kindOf(b.kind);
     const old = (await q(`SELECT user_id, kind, to_char(work_date,'YYYY-MM-DD') AS day, started_at, ended_at FROM breaks WHERE id=$1`, [id])).rows[0];
     if (!old) throw new Bad(404, 'not_found');
     if (!old.ended_at) throw new Bad(409, 'still_out');
@@ -242,13 +251,12 @@ export async function breakRoutes(app: FastifyInstance) {
     if ((await q('SELECT 1 FROM breaks WHERE user_id=$1 AND id<>$2 AND started_at < $4 AND COALESCE(ended_at,now()) > $3', [old.user_id, id, from, to])).rows.length) throw new Bad(409, 'overlap');
     await q('UPDATE breaks SET kind=$2, started_at=$3, ended_at=$4, ended_by=$5, auto_closed=false, check_state=NULL WHERE id=$1', [id, kind, from, to, req.user!.id]);
     await logBreak(req.user!.id, old.user_id, 'edit', { id, was: { kind: old.kind, from: old.started_at, to: old.ended_at }, now: { kind, from, to } });
-    changed(old.user_id);
-    return { ok: true };
+    return { ok: true, live: await changed(old.user_id) };
   }));
 
   /* ---------- места ---------- */
   const lock = async (c: { query: (t: string, p?: any[]) => Promise<any> }, ids: number[]) => {
-    const r = (await c.query('SELECT id, room, no, closed, user_id FROM break_seats WHERE id=ANY($1::int[]) ORDER BY id FOR UPDATE', [ids])).rows;
+    const r = (await c.query('SELECT id, room, no, closed, is_head, user_id FROM break_seats WHERE id=ANY($1::int[]) ORDER BY id FOR UPDATE', [ids])).rows;
     return (id: number) => { const s = r.find((x: any) => x.id === id); if (!s) throw new Bad(404, 'not_found'); return s; };
   };
   /** Посадить человека (user_id) на место to: с другого места или из списка «без места». На занятом месте сосед меняется с ним местами, а если тот был без места — сосед остаётся без места.
@@ -262,6 +270,8 @@ export async function breakRoutes(app: FastifyInstance) {
       const a = from === null ? null : at(from), z = to === null ? null : at(to);
       if (a ? a.user_id !== user : (await c.query('SELECT 1 FROM break_seats WHERE user_id=$1', [user])).rows.length) throw new Bad(409, 'changed');
       if (z && z.user_id !== other) throw new Bad(409, 'changed');
+      // иначе запрет обходится: пересадил руководителя — и отмечай
+      if ([a, z].some((x) => x?.user_id && !mayMark(req.user!, x))) throw new Bad(403, 'head_only');
       if (z?.closed) throw new Bad(409, 'seat_closed');
       if (!a && !(await c.query(`SELECT 1 FROM users WHERE id=$1 AND active AND NOT is_system AND employment<>'dismissed'`, [user])).rows.length) throw new Bad(404, 'not_found');
       await c.query('UPDATE break_seats SET user_id=NULL WHERE id=ANY($1::int[])', [[from, to].filter((x) => x !== null)]);
@@ -271,7 +281,7 @@ export async function breakRoutes(app: FastifyInstance) {
       await logBreak(req.user!.id, user, z ? 'seat' : 'unseat', { from: place(a), to: place(z) }, c as any);
       if (z?.user_id) await logBreak(req.user!.id, z.user_id, a ? 'seat' : 'unseat', { from: place(z), to: place(a) }, c as any);
     });
-    changed(user, other);
+    changedAll(user, other);
     return { ok: true };
   }));
   app.post('/api/breaks/seats/:id/closed', adm, async (req, reply) => run(reply, async () => {
@@ -279,7 +289,7 @@ export async function breakRoutes(app: FastifyInstance) {
     const r = (await q('UPDATE break_seats SET closed=$2 WHERE id=$1 AND (NOT $2 OR user_id IS NULL) RETURNING room, no', [id, closed])).rows[0];
     if (!r) throw new Bad(409, 'seat_busy');
     await logBreak(req.user!.id, null, closed ? 'close' : 'open', r);
-    changed();
+    changedAll();
     return { ok: true };
   }));
   app.get('/api/breaks/log', ctl, async () => ({
@@ -315,7 +325,6 @@ export async function breakRoutes(app: FastifyInstance) {
   app.get('/api/breaks/settings', adm, async (req) => ({
     office_ips: await getSetting<string[]>('attendance_wifi_ips', []), my_ip: req.ip,
     settings: await breakSettings(),
-    depts: (await q('SELECT * FROM departments ORDER BY id')).rows,
     controllers: (await q(`SELECT u.id, u.name, u.position, u.avatar_v FROM users u JOIN user_roles r ON r.user_id=u.id AND r.role='break_control' WHERE u.active ORDER BY u.name`)).rows,
   }));
   /** Сеть офиса — общая с «Учётом прихода»: добавить адрес, с которого сейчас открыт портал. */
@@ -328,12 +337,11 @@ export async function breakRoutes(app: FastifyInstance) {
   app.put('/api/breaks/settings', adm, async (req, reply) => run(reply, async () => {
     const b = (req.body ?? {}) as any;
     const num = (x: unknown, min: number, max: number) => { const n = Number(x); if (!Number.isInteger(n) || n < min || n > max) throw new Bad(400, 'bad_number'); return n; };
-    const ids = (x: unknown) => { if (!Array.isArray(x)) throw new Bad(400, 'bad_id'); return [...new Set(x.map(int))]; };
-    const s = { lunch: num(b.lunch, 5, 240), rest: num(b.rest, 5, 240), head_limited: !!b.head_limited, max_out: { 1: num(b.max_out?.[1], 1, 50), 2: num(b.max_out?.[2], 1, 50) }, depts: ids(b.depts), office_only: !!b.office_only, clear_max: num(b.clear_max ?? 0, 0, 240) };
+    const s = { lunch: num(b.lunch, 5, 240), rest: num(b.rest, 5, 240), max_out: { 1: num(b.max_out?.[1], 1, 50), 2: num(b.max_out?.[2], 1, 50) }, office_only: !!b.office_only, clear_max: num(b.clear_max ?? 0, 0, 240) };
     if (s.office_only && !(await getSetting<string[]>('attendance_wifi_ips', [])).length) throw new Bad(400, 'no_office');
     await setSetting('breaks', s);
     await audit(req, 'breaks_settings', undefined, s);
-    changed();
+    changedAll();
     return { ok: true, settings: s };
   }));
 }

@@ -9,15 +9,17 @@
   import { bt, btErr } from './b18n';
   import { PICK_KINDS, clock, elapsed, leftOf, lunchSpent, openOf, type Kind } from './core';
   import { KI } from './icons';
+  import { sync, type LiveBreaks } from './sync';
   import Pots from './Pots.svelte';
 
   let d: any = $state(null), open = $state(false), busy = $state(false), msg = $state(''), pos = $state(''), now = $state(Date.now()), shift = 0, btn: HTMLButtonElement | undefined = $state();
+  const live = sync<any>((x) => [x], true);
   async function load() {
     if (!btn?.offsetParent) return;
-    try { d = await api.get('/api/breaks/me'); shift = d.server_time ? Date.parse(d.server_time) - Date.now() : 0; now = Date.now() + shift; } catch (e) { if (open) msg = btErr(e); }
+    try { d = live.fresh(await api.get('/api/breaks/me'), d); shift = d.server_time ? Date.parse(d.server_time) - Date.now() : 0; now = Date.now() + shift; } catch (e) { if (open) msg = btErr(e); }
   }
   $effect(() => { if (btn) void load(); });
-  useLive('breaks', load);
+  useLive('breaks', (ev) => { if (!live.apply(d, ev)) void load(); });
   const cur = $derived(openOf(d?.items)), left = $derived(cur ? leftOf(d, d.limits, now) : null);
   $effect(() => { if (!cur && !open) return; const t = setInterval(() => (now = Date.now() + shift), 1000); return () => clearInterval(t); });
   function place() {
@@ -25,14 +27,16 @@
     pos = `left:${Math.max(12, Math.min(r.right - w, innerWidth - w - 12))}px;width:${w}px;top:${r.bottom + 10}px;max-height:${innerHeight - r.bottom - 24}px`;
   }
   function toggle() {
-    if (d && !d.member) { go('/breaks'); return; }   // администратор или контролёр без своего места: ему нужна доска
+    if (d && !d.member) { go('/breaks'); return; }   // служебная учётная запись администратора: ей нужна доска
     msg = ''; if (!open) { place(); void load(); } open = !open; }
   const close = () => { open = false; btn?.focus(); };
   async function act(path: string, body = {}) {
     if (busy) return;
     busy = true; msg = '';
-    try { await api.post(path, body); open = false; } catch (e) { msg = btErr(e); }
-    await load(); busy = false;
+    let r: { live?: LiveBreaks } | undefined;
+    try { r = await api.post(path, body); open = false; } catch (e) { msg = btErr(e); }
+    if (!live.apply(d, r?.live)) await load();
+    busy = false;
   }
   const start = (kind: Kind) => act('/api/breaks/start', { kind });
 </script>
@@ -52,7 +56,7 @@
           <Pots p={d} limits={d.limits} {now} />
           {#if cur}
             <p><b>{bt(cur.kind)}</b> · {clock(left ?? elapsed(cur, now))} {left === null ? '' : bt(left < 0 ? 'wasOver' : 'wasLeft')}</p>
-            {#if d.control}<button class="btn grad" disabled={busy} onclick={() => act('/api/breaks/stop')}>{bt('imBack')}</button>{:else}<p class="muted">{bt('byDesk')}</p>{/if}
+            <p class="muted">{bt('byDesk')}</p>
           {:else}
             <div class="ks">{#each PICK_KINDS as k}<button class="btn" disabled={busy || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onclick={() => start(k)}><Icon d={KI[k]} />{bt(k)}</button>{/each}</div>
           {/if}

@@ -10,6 +10,7 @@
   import { app, go, openColleague } from '../lib/state.svelte';
   import { bt, btErr, seatNo } from './b18n';
   import { PICK_KINDS, clock, elapsed, initials, leftOf, limitOf, openOf, shortName, toCheck, type Item, type Kind, type Person, type Seat } from './core';
+  import { sync, type LiveBreaks } from './sync';
   import { SIZE, SPOTS, drawRoom } from './plan';
   import Icon from '../components/Icon.svelte';
   import { KI } from './icons';
@@ -21,9 +22,10 @@
   let d: any = $state(null), err: unknown = $state(null), busy = $state(false), msg = $state(''), now = $state(Date.now()), shift = 0;
   let sel: { seat?: number; user?: number } = $state({}), ago = $state(0), clearing: number | null = $state(null), edit = $state(false), moving = $state(false), find = $state('');
   let fix: { id: number; kind: Kind; from: string; to: string } | null = $state(null);
-  const load = () => api.get('/api/breaks/board').then((r) => { d = r; err = null; shift = Date.parse(r.server_time) - Date.now(); now = Date.now() + shift; }).catch((e) => { if (!d) err = e; });
+  const live = sync<any>((x) => [...x.seats, ...x.pool]);
+  const load = () => api.get('/api/breaks/board').then((r) => { d = live.fresh(r, d); err = null; shift = Date.parse(r.server_time) - Date.now(); now = Date.now() + shift; }).catch((e) => { if (!d) err = e; });
   load();
-  useLive('breaks', load);
+  useLive('breaks', (ev) => { if (!live.apply(d, ev)) void load(); });
   $effect(() => { const t = setInterval(() => (now = Date.now() + shift), 1000), r = setInterval(load, 60_000); return () => { clearInterval(t); clearInterval(r); }; });
 
   const seats = $derived((d?.seats ?? []) as Seat[]), pool = $derived((d?.pool ?? []) as Person[]);
@@ -31,7 +33,7 @@
   const curSeat = $derived(sel.seat ? seatOf(sel.seat) : undefined);
   const cur = $derived((curSeat?.user_id ? curSeat : sel.user ? pool.find((p) => p.user_id === sel.user) : undefined) as Person | undefined);
   const open = $derived(openOf(cur?.items));
-  const lim = (p: Partial<Person>) => (p.limited ? d.limits : null);
+  const lim = (p: Partial<Person>) => (p.user_id ? d.limits : null);
   const left = (p: any) => leftOf(p, lim(p), now);
   const out = $derived([...seats, ...pool].filter((p) => openOf(p.items)).sort((a, b) => (left(a) ?? 1e9) - (left(b) ?? 1e9)) as (Person & Partial<Seat>)[]);
   const found = $derived(pool.filter((p) => p.name.toLowerCase().includes(find.trim().toLowerCase())));
@@ -70,13 +72,16 @@
   async function act(fn: () => Promise<unknown>) {
     if (busy) return false;
     busy = true; msg = ''; let ok = true;
-    try { await fn(); ago = 0; fix = null; } catch (e) { msg = btErr(e); ok = false; }
-    await load(); busy = false;
+    let r: { live?: LiveBreaks } | undefined;
+    try { r = (await fn()) as typeof r; ago = 0; fix = null; } catch (e) { msg = btErr(e); ok = false; }
+    if (!live.apply(d, r?.live)) await load();
+    busy = false;
     return ok;
   }
   const goOut = (kind: Kind) => act(() => api.post('/api/breaks/control/start', { user_id: cur!.user_id, kind, minutes_ago: ago }));
   const check = (i: Item, ok: boolean) => act(() => api.post(`/api/breaks/${i.id}/check`, { ok }));
-  const alarms = $derived([...seats, ...pool].filter((p) => toCheck(p.items) || p.items?.some((i) => i.pin_locked || i.objected)) as (Person & Partial<Seat>)[]);
+  const alarms = $derived([...seats, ...pool].filter((p) => p.can_mark !== false && !isMe(p) && (toCheck(p.items) || p.items?.some((i) => i.pin_locked || i.objected))) as (Person & Partial<Seat>)[]);
+  const locked = $derived(cur?.can_mark === false);
   const waiting = $derived(toCheck(cur?.items));
   const goBack = () => act(() => api.post('/api/breaks/control/stop', { user_id: cur!.user_id, minutes_ago: ago }));
   const saveFix = (e: Event) => { e.preventDefault(); const f = fix!; void act(() => api.patch(`/api/breaks/${f.id}`, f)); };
@@ -256,7 +261,8 @@
           </div></div>
           {#if cur && !edit && !isMe(cur)}<button class="btn wide talk" disabled={busy} onclick={() => chat(cur!.user_id)}><Icon inline name="chat" /> {bt('chat')}</button>{/if}
           {#if edit}
-            {#if cur}
+            {#if locked}<p class="muted">{bt('headOnly')}</p>
+            {:else if cur}
               <div class="stack">
                 <button class="btn" class:grad={!moving} onclick={() => (moving = !moving)}>{bt(moving ? 'cancel' : 'move')}</button>
                 {#if moving}<p>{bt('moveHint')}</p>{:else if curSeat}<button class="btn" disabled={busy} onclick={() => drop({ user: cur!.user_id, from: curSeat!.id }, 'pool')}>{bt('unseat')}</button>{/if}
@@ -265,7 +271,9 @@
           {:else if cur}
             {#if open}<div class="state {tone(cur)}"><Icon d={KI[open.kind]} /><div>{bt(open.kind)}, {bt('since')} {fmtTime(open.started_at)}{#if open.by_control}<small>{bt('byControl')}</small>{/if}</div></div>{/if}
             <Pots p={cur} limits={lim(cur)} {now} />
-            {#if waiting}
+            {#if locked}<p class="muted">{bt('headOnly')}</p>
+            {:else if isMe(cur) && (waiting || open)}<p class="muted">{bt('ownBreak')}</p>
+            {:else if waiting}
               <p>{bt('really')} <span class="muted">{fmtTime(waiting.ended_at!)}</span></p>
               <div class="stack"><button class="btn grad" disabled={busy} onclick={() => check(waiting!, true)}>{bt('yesHere')}</button><button class="btn" disabled={busy} onclick={() => check(waiting!, false)}>{bt('noHere')}</button></div>
             {:else if open}
@@ -279,7 +287,7 @@
             {/if}
             {#if cur.items.some((i) => i.ended_at)}
               <ul>{#each cur.items.filter((i) => i.ended_at) as i (i.id)}
-                <li><span>{fmtTime(i.started_at)}–{fmtTime(i.ended_at!)} {bt(i.kind)}{#if i.auto_closed || i.by_control}<br /><span class="muted small">{bt(i.auto_closed ? 'auto' : 'byControl')}</span>{:else if i.check_state === 'pending' && i !== waiting}<br /><span class="muted small">{bt('unconfirmed')}</span>{/if}</span><button class="link" onclick={() => startFix(i)}>{bt('fix')}</button></li>
+                <li><span>{fmtTime(i.started_at)}–{fmtTime(i.ended_at!)} {bt(i.kind)}{#if i.auto_closed || i.by_control}<br /><span class="muted small">{bt(i.auto_closed ? 'auto' : 'byControl')}</span>{:else if i.check_state === 'pending' && i !== waiting}<br /><span class="muted small">{bt('unconfirmed')}</span>{/if}</span>{#if !locked && !isMe(cur)}<button class="link" onclick={() => startFix(i)}>{bt('fix')}</button>{/if}</li>
               {/each}</ul>
             {/if}
             {#if cur.clears}<Clears items={cur.clears} can={!!cur.can_clear} onchange={load} />{/if}

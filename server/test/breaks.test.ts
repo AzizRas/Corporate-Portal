@@ -43,7 +43,7 @@ before(async () => {
   for (const r of (await pool.query(`SELECT id, login FROM users`)).rows) id[r.login] = r.id;
   await pool.query(`INSERT INTO user_roles VALUES($1,'break_control')`, [id.brctl]);
   admin = await login('admin', 'admin-test-1'); ctl = await login('brctl'); a = await login('bra'); b = await login('brb');
-  ok(await send(admin, '/api/breaks/settings', { lunch: 30, rest: 60, head_limited: false, max_out: { 1: 3, 2: 2 }, depts: [] }, 'PUT'));
+  ok(await send(admin, '/api/breaks/settings', { lunch: 30, rest: 60, max_out: { 1: 3, 2: 2 } }, 'PUT'));
 });
 after(async () => { await app.close(); await pool.end(); });
 
@@ -56,8 +56,8 @@ test('Доступ: доска — контролёру и админу, мес�
   assert.equal(d.seats.filter((s: any) => s.room === 1).length, 19); assert.equal(d.seats.filter((s: any) => s.room === 2).length, 13);
   assert.equal(d.seats.filter((s: any) => s.is_head).length, 1);
   const brk = async (w: any) => (await get(w, '/api/me')).json().user.breaks;
-  assert.deepEqual([await brk(admin), await brk(ctl), await brk(a)], ['control', 'control', null]);
-  ok(await send(a, '/api/breaks/start', { kind: 'tea' }), 403);
+  assert.deepEqual([await brk(admin), await brk(ctl), await brk(a)], ['control', 'control', 'member'], 'места на доске нет, но перерывы отмечают все');
+  ok(await send(admin, '/api/breaks/start', { kind: 'tea' }), 403);   // служебная учётная запись — не человек
 });
 
 test('Места: посадить, поменять местами, освободить; устаревшая доска получает отказ', async () => {
@@ -123,7 +123,7 @@ const PHONE = { headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 14) Mobile
 const mark = (user: string, m = 0) => send(ctl, '/api/breaks/control/start', { user_id: id[user], kind: 'tea', minutes_ago: m });
 const clean = async () => { await pool.query('DELETE FROM breaks'); await pool.query('DELETE FROM break_clears'); await pool.query('DELETE FROM break_pins'); };
 
-test('Экран перерыва: сервер не отдаёт данные, на телефоне портал открыт, контролёра не закрывает', async () => {
+test('Экран перерыва: сервер не отдаёт данные, на телефоне портал открыт', async () => {
   await clean();
   ok(await get(a, '/api/feed')); ok(await mark('bra'));
   ok(await get(a, '/api/feed'), 423, 'on_break'); ok(await get(a, '/api/me/telegram'), 423);
@@ -131,10 +131,6 @@ test('Экран перерыва: сервер не отдаёт данные, 
   ok(await get({ ...a, ...PHONE }, '/api/feed')); assert.equal(ok(await get({ ...a, ...PHONE }, '/api/me')).user.on_break, false);
   ok(await send({ ...a, ...PHONE }, '/api/breaks/stop', { pin: '2580' }), 403, 'phone');
   ok(await send(ctl, '/api/breaks/control/stop', { user_id: id.bra })); ok(await get(a, '/api/feed'));
-  const s = (await seat(2, 5)).id;
-  ok(await send(ctl, '/api/breaks/seats/move', { user_id: id.brctl, from: null, to: s }));
-  ok(await send(ctl, '/api/breaks/start', { kind: 'tea' })); ok(await get(ctl, '/api/breaks/board')); ok(await send(ctl, '/api/breaks/stop'));
-  ok(await send(ctl, '/api/breaks/seats/move', { user_id: id.brctl, from: s, to: null }));
 });
 
 test('PIN: задаётся с паролем, три ошибки закрывают ввод, сброс — администратором', async () => {
@@ -177,7 +173,7 @@ test('«Я не выходил»: контролёр отменяет отмет
 
 test('Только из сети офиса: включается, когда сеть задана', async () => {
   await clean(); ok(await send(a, '/api/breaks/pin', { pin: '2580', password: 'demo12345' }));
-  const set = (office_only: boolean) => send(admin, '/api/breaks/settings', { lunch: 30, rest: 60, head_limited: false, max_out: { 1: 3, 2: 2 }, depts: [], office_only }, 'PUT');
+  const set = (office_only: boolean) => send(admin, '/api/breaks/settings', { lunch: 30, rest: 60, max_out: { 1: 3, 2: 2 }, office_only }, 'PUT');
   ok(await set(true), 400, 'no_office');
   ok(await send(admin, '/api/breaks/settings/office')); ok(await set(true)); ok(await mark('bra'));
   assert.equal((await app.inject({ method: 'POST', url: '/api/breaks/stop', payload: { pin: '2580' }, remoteAddress: '10.9.9.9', ...a })).json().error, 'not_office');
@@ -256,7 +252,7 @@ test('Имена на доске: «Имя Ф.», фото отдаётся вм
 test('Остаток обеда добавляется к остальным перерывам: сервер, отчёт и страница считают одинаково', async () => {
   const { overSec, lunchDone, lunchSpent, usedSec } = await import('../src/breaks.js'), web = await import('../../web/src/breaks/core.js');
   const { tzDate } = await import('../src/settings.js'), { summarize } = await import('../src/break-stats.js');
-  const s = { lunch: 30, rest: 60, head_limited: false }, day = tzDate(), t0 = Date.parse('2026-01-12T08:00:00+05:00');
+  const s = { lunch: 30, rest: 60 }, day = tzDate(), t0 = Date.parse('2026-01-12T08:00:00+05:00');
   const mk = (list: [string, number, boolean?][]) => { let t = t0; return list.map(([kind, m, auto], i) => { const x = { id: i + 1, user_id: 1, name: 'A B', position: null, avatar_v: 0, is_head: false, day: '2026-01-12', kind, started_at: new Date(t), ended_at: new Date(t + m * 60_000), auto_closed: !!auto, by_control: false } as any; t += m * 60_000; return x; }); };
   // [перерывы, лимит остальных в минутах, превышение в минутах, обед закончился]
   for (const [list, rest, over, spent] of [
@@ -307,13 +303,101 @@ test('Обнулить часть времени: администратор и 
   const l = ok(await get(ctl, '/api/breaks/log')).items; assert.deepEqual(l.slice(0, 2).map((x: any) => x.action), ['unclear', 'clear']); assert.equal(l[1].meta.sec, 900);
   assert.equal((await pool.query('SELECT 1 FROM breaks WHERE user_id=$1', [id.bra])).rows.length, 3, 'сами перерывы на месте');
   // дневной предел — для руководителя, администратору не мешает
-  const set = (clear_max: number) => send(admin, '/api/breaks/settings', { lunch: 30, rest: 60, head_limited: false, max_out: { 1: 3, 2: 2 }, depts: [], clear_max }, 'PUT');
+  const set = (clear_max: number) => send(admin, '/api/breaks/settings', { lunch: 30, rest: 60, max_out: { 1: 3, 2: 2 }, clear_max }, 'PUT');
   ok(await set(20)); assert.equal(ok(await get(boss, url)).clear_max, 20); ok(await post(boss, 6), 409, 'clear_cap'); ok(await post(boss, 5)); ok(await post(admin, 30, 'lunch')); ok(await set(0));
   assert.deepEqual(await used(), { lunch: 0, rest: 600 }); ok(await post(boss, 1, 'lunch'), 409, 'nothing');
   ok(await get(admin, '/api/breaks/person/999999'), 404);
   // отчёт: время прежнее, превышение меньше
   const { summarize } = await import('../src/break-stats.js'), T = (m: string) => new Date(`2026-01-12T${m}:00+05:00`);
   const row = { id: 1, user_id: 1, name: 'A', position: null, avatar_v: 0, is_head: false, kind: 'tea', day: '2026-01-12', started_at: T('10:00'), ended_at: T('11:20'), by_control: false, auto_closed: false } as any;
-  const sum = (sec: number) => { const x = summarize([row], { lunch: 30, rest: 60, head_limited: false }, { from: '2026-01-12', to: '2026-01-12' }, Date.now(), sec ? [{ user_id: 1, day: '2026-01-12', pot: 'rest', sec }] : []); return [x.total.rest, x.total.over, x.total.cleared, x.people[0].over_days]; };
+  const sum = (sec: number) => { const x = summarize([row], { lunch: 30, rest: 60 }, { from: '2026-01-12', to: '2026-01-12' }, Date.now(), sec ? [{ user_id: 1, day: '2026-01-12', pot: 'rest', sec }] : []); return [x.total.rest, x.total.over, x.total.cleared, x.people[0].over_days]; };
   assert.deepEqual([sum(0), sum(900), sum(1200)], [[4800, 1200, 0, 1], [4800, 300, 900, 1], [4800, 0, 1200, 0]]);
+});
+
+test('Руководитель на своём месте: контролёр не ставит и не правит ему время и не пересаживает, администратор и он сам — да', async () => {
+  const seed = await import('../src/seed.js');
+  for (const l of ['brhead', 'brnew']) id[l] = await seed.createUser({ login: l, name: `Тест ${l}`, roles: ['employee'], dept: 'call', password: 'demo12345' });
+  await clean(); await pool.query('UPDATE break_seats SET user_id=NULL WHERE is_head');
+  const h = (await pool.query('SELECT id FROM break_seats WHERE is_head')).rows[0].id, free = (await pool.query('SELECT id FROM break_seats WHERE user_id IS NULL AND NOT is_head AND NOT closed ORDER BY id LIMIT 1')).rows[0].id;
+  ok(await send(ctl, '/api/breaks/seats/move', { user_id: id.brhead, from: null, to: h, other_id: null }));   // на пустое место посадить можно
+  const go = (w: any) => send(w, '/api/breaks/control/start', { user_id: id.brhead, kind: 'tea' }), back = (w: any) => send(w, '/api/breaks/control/stop', { user_id: id.brhead });
+  const can = async (w: any) => ok(await get(w, '/api/breaks/board')).seats.find((s: any) => s.user_id === id.brhead).can_mark;
+  assert.deepEqual([await can(ctl), await can(admin)], [false, true]);
+  ok(await go(ctl), 403, 'head_only');
+  const r = ok(await go(admin)).id;
+  ok(await back(ctl), 403, 'head_only'); ok(await send(ctl, `/api/breaks/${r}`, {}, 'DELETE'), 403, 'head_only'); ok(await back(admin));
+  await pool.query(`UPDATE breaks SET check_state='pending' WHERE id=$1`, [r]);
+  for (const v of [true, false]) ok(await send(ctl, `/api/breaks/${r}/check`, { ok: v }), 403, 'head_only');
+  ok(await send(ctl, `/api/breaks/${r}`, { kind: 'tea', from: '00:00', to: '00:00' }, 'PATCH'), 403, 'head_only');
+  ok(await send(admin, `/api/breaks/${r}/check`, { ok: true }));
+  // запрет не обойти пересадкой: ни на другое место, ни в список, ни заменой другим человеком
+  for (const to of [free, null]) ok(await send(ctl, '/api/breaks/seats/move', { user_id: id.brhead, from: h, to, other_id: null }), 403, 'head_only');
+  ok(await send(ctl, '/api/breaks/seats/move', { user_id: id.brnew, from: null, to: h, other_id: id.brhead }), 403, 'head_only');
+  // сам себе; остальным контролёр отмечает как раньше
+  ok(await send(admin, '/api/breaks/seats/move', { user_id: id.brhead, from: h, to: null, other_id: null })); ok(await go(ctl)); ok(await back(ctl));
+  await pool.query('UPDATE break_seats SET user_id=NULL WHERE user_id=$1', [id.brctl]); await pool.query('UPDATE break_seats SET user_id=$1 WHERE id=$2', [id.brctl, h]);
+  ok(await send(ctl, '/api/breaks/control/start', { user_id: id.brctl, kind: 'tea' })); await clean();
+});
+
+test('Живые обновления: событие несёт готовое состояние; контролёру — всё, руководителю — его люди, сотруднику — он сам без причин обнуления', async () => {
+  await clean();
+  const { liveBus } = await import('../src/live.js'), url = await app.listen({ port: 0, host: '127.0.0.1' });
+  const open = async (who: any) => {
+    const [n, v] = Object.entries(who.cookies)[0], stop = new AbortController(), got: any[] = [];
+    const r = await fetch(`${url}/api/live`, { headers: { cookie: `${n}=${v}` }, signal: stop.signal });
+    void (async () => { let buf = ''; const dec = new TextDecoder(); try { for await (const c of r.body as any) { buf += dec.decode(c, { stream: true }); for (let i; (i = buf.indexOf('\n\n')) >= 0; buf = buf.slice(i + 2)) if (buf.startsWith('data: ')) { const e = JSON.parse(buf.slice(6, i)); if (e.scope === 'breaks') got.push(e); } } } catch { /* закрыли сами */ } })();
+    return { got, stop: () => stop.abort() };
+  };
+  const seen = async (w: { got: any[] }, n: number) => { for (let i = 0; i < 100 && w.got.length < n; i++) await new Promise((r) => setTimeout(r, 10)); assert.equal(w.got.length, n); return w.got[n - 1]; };
+  const boss = await login('brboss'), boss2 = await login('brboss2');
+  const w = { ctl: await open(ctl), a: await open(a), boss: await open(boss), boss2: await open(boss2) };
+  for (let i = 0; i < 100 && liveBus.listenerCount('breaks') < 4; i++) await new Promise((r) => setTimeout(r, 10));
+  const r = ok(await send(admin, '/api/breaks/control/start', { user_id: id.bra, kind: 'tea' }));
+  for (const k of ['ctl', 'a', 'boss'] as const) { const e = await seen(w[k], 1); assert.equal(e.v, r.live.v); assert.deepEqual(e.people.map((p: any) => [p.user_id, p.items.length, p.items[0].ended_at]), [[id.bra, 1, null]]); }
+  assert.equal(w.a.got[0].people[0].clears, undefined); assert.deepEqual(w.boss.got[0].people[0].clears, []);
+  assert.deepEqual(r.live.people, w.ctl.got[0].people, 'ответ на действие — то же самое');
+  // версия доски, прочитанной после, больше; второе событие новее первого
+  assert.ok(ok(await get(ctl, '/api/breaks/board')).v > r.live.v);
+  const r2 = ok(await send(admin, '/api/breaks/control/stop', { user_id: id.bra })); assert.ok(r2.live.v > r.live.v); assert.ok((await seen(w.boss, 2)).people[0].items[0].ended_at);
+  // места и настройки — «перечитайте»; чужому руководителю не приходило ничего
+  const s = ok(await get(ctl, '/api/breaks/board')).seats.find((x: any) => x.user_id === id.bra);
+  if (s) { ok(await send(admin, '/api/breaks/seats/move', { user_id: id.bra, from: s.id, to: null, other_id: null })); assert.equal((await seen(w.ctl, 3)).people, undefined); }
+  assert.equal(w.boss2.got.length, 0);
+  // роль сняли при открытой вкладке: после проверки сеанса чужие данные больше не идут
+  const before = w.ctl.got.length; await pool.query(`DELETE FROM user_roles WHERE user_id=$1 AND role='break_control'`, [id.brctl]); liveBus.emit('sessions', id.brctl); await new Promise((x) => setTimeout(x, 150));
+  ok(await send(admin, '/api/breaks/control/start', { user_id: id.bra, kind: 'tea' })); await seen(w.boss, 3); assert.equal(w.ctl.got.length, before);
+  await pool.query(`INSERT INTO user_roles VALUES($1,'break_control')`, [id.brctl]);
+  for (const x of Object.values(w)) x.stop();
+});
+
+test('Страница: опоздавший ответ не затирает новое событие, событие до ответа не теряется', async () => {
+  const { sync } = await import('../../web/src/breaks/sync.js') as any;
+  const page = (v: number, n = 0) => ({ v, list: [{ user_id: 1, items: Array(n).fill({}), used: { lunch: 0, rest: n } }] }), ev = (v: number, n: number, user_id = 1) => ({ v, people: [{ user_id, items: Array(n).fill({}), used: { lunch: 0, rest: n } }] });
+  const s = sync((d: any) => d.list); let d: any = s.fresh(page(10), null);
+  assert.equal(s.apply(d, ev(12, 2)), true); assert.equal(d.list[0].used.rest, 2);
+  assert.equal(s.apply(d, ev(11, 1)), true); assert.equal(d.list[0].used.rest, 2, 'старое событие не применяется');
+  d = s.fresh(page(11, 1), d); assert.equal(d.list[0].used.rest, 2, 'ответ, прочитанный раньше события');
+  d = s.fresh(page(20, 5), d); assert.equal(d.list[0].used.rest, 5); assert.equal(s.fresh(page(15, 3), d), d, 'опоздавший ответ');
+  assert.equal(s.apply(d, ev(21, 1, 9)), false, 'человека нет на странице'); assert.equal(sync((x: any) => x.list, true).apply(d, ev(21, 1, 9)), true, 'страница одного человека: чужое событие не повод перечитывать'); assert.equal(s.apply(d, { v: 22 }), false); assert.equal(s.apply(d, { type: 'resync' }), false);
+});
+
+test('Без исключений: руководитель, администратор и контролёр — с лимитом, экраном и PIN; свой перерыв на доске не закрыть', async () => {
+  await clean(); const seed = await import('../src/seed.js');
+  for (const [l, role] of [['brchief', 'head'], ['bradmin', 'admin'], ['brctl2', 'break_control']]) { id[l] = await seed.createUser({ login: l, name: `Тест ${l}`, roles: ['employee', role], dept: 'call', password: 'demo12345' } as any); }
+  await pool.query('UPDATE break_seats SET user_id=NULL WHERE is_head'); await pool.query('UPDATE break_seats SET user_id=$1 WHERE is_head', [id.brchief]);
+  for (const l of ['brchief', 'bradmin', 'brctl2']) {
+    const w = await login(l), phone = { ...w, ...PHONE }, m = ok(await get(w, '/api/breaks/me'));
+    assert.equal(m.member, true, l); assert.deepEqual(m.limits, { lunch: 30, rest: 60 }, l);
+    ok(await send(w, '/api/breaks/pin', { pin: '2580', password: 'demo12345' })); const r = ok(await send(w, '/api/breaks/start', { kind: 'tea' })).id;
+    ok(await get(w, '/api/feed'), 423, 'on_break'); assert.equal(ok(await get(w, '/api/me')).user.on_break, true, l);
+    ok(await send(w, '/api/breaks/stop'), 403, 'bad_pin');
+    if (l !== 'brchief') {   // с телефона доска открыта, но обойти PIN через неё нельзя
+      ok(await send(phone, '/api/breaks/control/stop', { user_id: id[l] }), 403, 'own_break'); ok(await send(phone, `/api/breaks/${r}`, {}, 'DELETE'), 403, 'own_break');
+    }
+    ok(await send(w, '/api/breaks/stop', { pin: '2580' })); ok(await get(w, '/api/feed'));
+    if (l !== 'brchief') { ok(await send(w, `/api/breaks/${r}/check`, { ok: true }), 403, 'own_break'); ok(await send(w, `/api/breaks/${r}`, { kind: 'tea', from: '00:00', to: '00:00' }, 'PATCH'), 403, 'own_break'); }
+    ok(await send(w, `/api/breaks/person/${id[l]}/clear`, { pot: 'rest', minutes: 1, reason: 'Проверка' }), 403);
+  }
+  const d = ok(await get(admin, '/api/breaks/board')), n = (await pool.query(`SELECT count(*)::int AS n FROM users WHERE active AND NOT is_system AND employment<>'dismissed'`)).rows[0].n;
+  assert.equal(d.seats.filter((x: any) => x.user_id).length + d.pool.length, n, 'на доске все сотрудники');
 });

@@ -10,23 +10,17 @@ export const KINDS = ['lunch', 'tea', 'prayer', 'wc', 'personal', 'other', 'work
 export type Kind = (typeof KINDS)[number];
 /** Причины, которые можно отметить. */
 export const PICK_KINDS = KINDS.filter((k) => k !== 'work');
-export interface BreakSettings { lunch: number; rest: number; head_limited: boolean; max_out: Record<string, number>; depts: number[]; office_only: boolean; /** сколько минут в день руководитель может обнулить одному сотруднику; 0 — без предела, администратора не касается */ clear_max: number }
-export const DEFAULTS: BreakSettings = { lunch: 30, rest: 60, head_limited: false, max_out: { 1: 3, 2: 2 }, depts: [], office_only: false, clear_max: 0 };
+export interface BreakSettings { lunch: number; rest: number; max_out: Record<string, number>; office_only: boolean; /** сколько минут в день руководитель может обнулить одному сотруднику; 0 — без предела, администратора не касается */ clear_max: number }
+export const DEFAULTS: BreakSettings = { lunch: 30, rest: 60, max_out: { 1: 3, 2: 2 }, office_only: false, clear_max: 0 };
 export const PIN_TRIES = 3;
 export const breakSettings = async (): Promise<BreakSettings> => ({ ...DEFAULTS, ...(await getSetting<Partial<BreakSettings>>('breaks', {})) });
 
 /** Доску видят и правят администратор (всегда) и люди с ролью «Контролёр перерывов» — её выдаёт администратор в «Управлении». */
 export const isControl = (u: Pick<AuthUser, 'roles' | 'external'>): boolean => !u.external && (u.roles.includes('admin') || u.roles.includes('break_control'));
-/** Участник: сидит на месте доски или работает в отделе из настроек (новичок без места тоже отмечает перерывы). */
-export async function isMember(u: Pick<AuthUser, 'id' | 'dept_id' | 'external' | 'is_system'>): Promise<boolean> {
-  if (u.external || u.is_system) return false;
-  if (u.dept_id != null && (await breakSettings()).depts.includes(u.dept_id)) return true;
-  return (await q('SELECT 1 FROM break_seats WHERE user_id=$1', [u.id])).rows.length > 0;
-}
+/** Перерывы отмечают все сотрудники без исключений: и руководители, и администраторы, и контролёры, с местом на доске и без него. Не люди (служебная учётная запись) и внешние — нет. */
+export const isMember = (u: Pick<AuthUser, 'external' | 'is_system' | 'employment'>): boolean => !u.external && !u.is_system && u.employment !== 'dismissed';
 /** Для меню (GET /api/me). */
-export async function breakAccess(u: AuthUser): Promise<'control' | 'member' | null> {
-  return isControl(u) ? 'control' : (await isMember(u)) ? 'member' : null;
-}
+export const breakAccess = (u: AuthUser): 'control' | 'member' | null => (isControl(u) ? 'control' : isMember(u) ? 'member' : null);
 
 export interface BreakRow { id: number; user_id: number; kind: Kind; started_at: Date; ended_at: Date | null; by_control: boolean; auto_closed: boolean; check_state: 'pending' | 'ok' | null; pin_locked: boolean; objected: boolean }
 /** Перерывы дня по людям; время идёт в порядке начала. */
@@ -66,31 +60,60 @@ export const lunchSpent = (u: { lunch: number; rest: number }, done: boolean, s:
 export const logBreak = (actor: number | null, user: number | null, action: string, meta: unknown = {}, run: { query: (t: string, p?: any[]) => Promise<unknown> } = { query: q as any }) =>
   run.query('INSERT INTO break_log(actor_id,user_id,action,meta) VALUES($1,$2,$3,$4)', [actor, user, action, JSON.stringify(meta)]);
 
-/** Открытым доскам и самим сотрудникам: «перечитайте». Содержимого в событии нет. */
-export const changed = (...users: (number | null | undefined)[]) => { for (const u of users) if (u != null) outCache.delete(u); liveBus.emit('breaks', users.filter((x): x is number => x != null)); };
+/* ---------- живые обновления ----------
+ * Событие несёт готовое состояние людей: читаем его один раз и рассылаем всем, доски не перечитывают себя целиком. Кому что отправить, решает modules/live.ts. */
+export interface LivePerson { user_id: number; items: BreakRow[]; used: { lunch: number; rest: number }; clears?: Clear[] }
+/** people нет — изменились места или настройки: перечитать. ids — чьи данные затронуты, nodes — их отделы (руководителю шлём только его людей). */
+export interface LiveBreaks { v: number; ids: number[]; people?: LivePerson[]; nodes?: Record<number, number | null> }
+let lastV = 0;
+/** Номер версии: берётся ДО чтения, поэтому больший номер всегда видит не меньше изменений. */
+export const nextV = () => (lastV = Math.max(Date.now(), lastV + 1));
+/** Перерывы этих людей изменились. Возвращает то, что разослано: ответ на действие отдаёт это же, и страница обновляется без второго запроса. */
+export async function changed(...ids: number[]): Promise<{ v: number; people?: LivePerson[] }> {
+  for (const u of ids) outCache.delete(u);
+  const v = nextV();
+  try {
+    const [br, cl, nd] = await Promise.all([dayBreaks(ids), dayClears(ids), q('SELECT id, node_id FROM users WHERE id=ANY($1::int[])', [ids])]);
+    const people = ids.map((id) => ({ user_id: id, items: br.get(id) ?? [], clears: cl.get(id) ?? [], used: usedSec(br.get(id) ?? [], cl.get(id)) }));
+    liveBus.emit('breaks', { v, ids, people, nodes: Object.fromEntries(nd.rows.map((r: any) => [r.id, r.node_id])) } satisfies LiveBreaks);
+    return { v, people };
+  } catch { changedAll(...ids); return { v }; }
+}
+/** Изменились места, настройки или состав: открытые страницы перечитывают себя. */
+export function changedAll(...users: (number | null | undefined)[]) {
+  const ids = users.filter((x): x is number => x != null);
+  for (const u of ids) outCache.delete(u);
+  liveBus.emit('breaks', { v: nextV(), ids } satisfies LiveBreaks);
+}
+/** Самому сотруднику — без причин обнуления: они для руководителя. */
+export const mine = (e: { v: number; people?: LivePerson[] }) => ({ v: e.v, people: e.people?.map(({ clears: _, ...p }) => p) });
 
 /* ---------- экран перерыва ----------
  * Пока идёт перерыв, портал на рабочем компьютере закрыт: не только размыт в браузере, но и сервер не отдаёт данные (423 on_break).
- * На телефоне портал открыт (таймер, чаты), но отметить возвращение с него нельзя. Контролёров и админа экран не закрывает: иначе некому снять блокировку. */
+ * На телефоне портал открыт (таймер, чаты), но отметить возвращение с него нельзя. Правило одно для всех, и для администратора: заблокировал свой PIN — сбросит его с телефона или попросит другого контролёра. */
 export const isPhone = (ua: string | undefined) => /Mobi|Android|iPhone|iPad/i.test(ua ?? '');
 const outCache = new Map<number, { at: number; out: boolean }>();
 const OUT_TTL = process.env.NODE_TEST_CONTEXT ? 0 : 10_000;
-export async function isLocked(u: Pick<AuthUser, 'id' | 'roles' | 'external' | 'dept_id' | 'is_system'>, ua: string | undefined): Promise<boolean> {
-  if (u.external || isPhone(ua)) return false;
+export async function isLocked(u: Pick<AuthUser, 'id' | 'external' | 'is_system' | 'employment'>, ua: string | undefined): Promise<boolean> {
+  if (!isMember(u) || isPhone(ua)) return false;
   let c = outCache.get(u.id);
   if (!c || Date.now() - c.at >= OUT_TTL) {
     c = { at: Date.now(), out: (await q('SELECT 1 FROM breaks WHERE user_id=$1 AND ended_at IS NULL AND work_date=$2::date', [u.id, tzDate()])).rows.length > 0 };   // забытый со вчера утром портал не закрывает
     if (outCache.size > 5000) outCache.clear();
     outCache.set(u.id, c);
   }
-  return c.out && !isControl(u) && await isMember(u);
+  return c.out;
 }
 const OPEN_API = new Set(['/api/me', '/api/me/consent', '/api/login', '/api/logout', '/api/live', '/api/breaks/me', '/api/breaks/stop', '/api/breaks/pin', '/api/breaks/object']);
 /** Что доступно на экране перерыва. */
 export const openOnBreak = (url: string) => OPEN_API.has(url.split('?')[0]);
 
 /** Уборка перед чтением: место уволенного освобождается, а забытый со вчера перерыв закрывается (полночь по Ташкенту) с пометкой auto_closed. */
+let tidied = 0;
 export async function tidy(): Promise<void> {
+  // два UPDATE на каждое открытие доски не нужны: уборка раз в полминуты
+  if (!process.env.NODE_TEST_CONTEXT && Date.now() - tidied < 30_000) return;
+  tidied = Date.now();
   const gone = (await q(
     `WITH g AS (SELECT s.id, s.user_id FROM break_seats s JOIN users u ON u.id=s.user_id WHERE NOT u.active OR u.employment='dismissed' FOR UPDATE OF s)
      UPDATE break_seats s SET user_id=NULL FROM g WHERE s.id=g.id RETURNING g.user_id, s.room, s.no`)).rows;
@@ -99,5 +122,5 @@ export async function tidy(): Promise<void> {
     `UPDATE breaks SET ended_at = GREATEST(started_at, ((work_date + 1)::timestamp AT TIME ZONE 'Asia/Tashkent')), auto_closed=true
       WHERE ended_at IS NULL AND work_date < $1::date AND started_at < now() - interval '4 hours' RETURNING id::int AS id, user_id`, [tzDate()])).rows;
   for (const b of old) await logBreak(null, b.user_id, 'auto_closed', { id: b.id });
-  if (gone.length || old.length) changed(...old.map((b) => b.user_id));
+  if (gone.length || old.length) changedAll(...old.map((b) => b.user_id));
 }

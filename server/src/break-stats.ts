@@ -19,15 +19,15 @@ export function rangeOf(period: Period, day: string): Range {
 }
 export const prevRange = (period: Period, r: Range): Range => rangeOf(period, plus(r.from, -1));
 
-export interface StatRow { id: number; user_id: number; name: string; position: string | null; avatar_v: number; is_head: boolean; kind: Kind; day: string; started_at: Date; ended_at: Date | null; by_control: boolean; auto_closed: boolean }
+export interface StatRow { id: number; user_id: number; name: string; position: string | null; avatar_v: number; kind: Kind; day: string; started_at: Date; ended_at: Date | null; by_control: boolean; auto_closed: boolean }
 /** Незакрытый перерыв считается до текущей минуты. Закрытый системой (forgot) времени не даёт: когда человек вернулся, неизвестно. */
 export const secOf = (b: Pick<StatRow, 'started_at' | 'ended_at' | 'auto_closed'>, now: number) => (b.auto_closed ? 0 : Math.max(0, Math.round(((b.ended_at?.getTime() ?? now) - b.started_at.getTime()) / 1000)));
 
 export async function statRows(r: Range, userId: number | null = null): Promise<StatRow[]> {
   return (await q<StatRow>(
-    `SELECT b.id::int AS id, b.user_id, u.name, u.position, u.avatar_v, COALESCE(s.is_head,false) AS is_head, b.kind, to_char(b.work_date,'YYYY-MM-DD') AS day, b.started_at, b.ended_at,
+    `SELECT b.id::int AS id, b.user_id, u.name, u.position, u.avatar_v, b.kind, to_char(b.work_date,'YYYY-MM-DD') AS day, b.started_at, b.ended_at,
             (b.started_by IS NOT NULL OR b.ended_by IS NOT NULL) AS by_control, b.auto_closed
-       FROM breaks b JOIN users u ON u.id=b.user_id LEFT JOIN break_seats s ON s.user_id=u.id
+       FROM breaks b JOIN users u ON u.id=b.user_id
       WHERE b.work_date BETWEEN $1::date AND $2::date AND ($3::int IS NULL OR b.user_id=$3) ORDER BY b.started_at, b.id`, [r.from, r.to, userId])).rows;
 }
 
@@ -45,8 +45,8 @@ export interface PersonStat extends Sums { user_id: number; name: string; positi
 
 /** Сводка. Превышение считается за каждый день отдельно (правило лимитов — overSec: остаток обеда переходит на остальные перерывы) и складывается.
  *  Обнулённое руководителем время (clears) уменьшает только превышение: сколько человек отсутствовал на самом деле, в отчёте не меняется. */
-export function summarize(rows: StatRow[], s: Pick<BreakSettings, 'lunch' | 'rest' | 'head_limited'>, r: Range, now = Date.now(), clears: StatClear[] = []) {
-  const people = new Map<number, PersonStat>(), perDay = new Map<string, { p: PersonStat; day: string; lunch: number; rest: number; done: boolean; limited: boolean }>();
+export function summarize(rows: StatRow[], s: Pick<BreakSettings, 'lunch' | 'rest'>, r: Range, now = Date.now(), clears: StatClear[] = []) {
+  const people = new Map<number, PersonStat>(), perDay = new Map<string, { p: PersonStat; day: string; lunch: number; rest: number; done: boolean }>();
   const kinds = new Map<Kind, { count: number; sec: number }>(KINDS.map((k) => [k, { count: 0, sec: 0 }]));
   const days = new Map<string, Sums & { day: string; people: number; over_people: number }>();
   for (let d = r.from; d <= r.to; d = plus(d, 1)) days.set(d, { day: d, people: 0, over_people: 0, ...zero() });
@@ -62,7 +62,7 @@ export function summarize(rows: StatRow[], s: Pick<BreakSettings, 'lunch' | 'res
     const h = hours[Math.floor(tzMinutes(b.started_at) / 60)]; h.count++; if (b.kind === 'lunch') h.lunch++;
     const key = `${b.user_id} ${b.day}`;
     let x = perDay.get(key);
-    if (!x) perDay.set(key, x = { p, day: b.day, lunch: 0, rest: 0, done: false, limited: !b.is_head || s.head_limited });
+    if (!x) perDay.set(key, x = { p, day: b.day, lunch: 0, rest: 0, done: false });
     if (lunchDone([b])) x.done = true;
     if (b.kind !== 'work') x[b.kind === 'lunch' ? 'lunch' : 'rest'] += sec;
   }
@@ -73,7 +73,7 @@ export function summarize(rows: StatRow[], s: Pick<BreakSettings, 'lunch' | 'res
     x[c.pot] -= sec; x.p.cleared += sec; total.cleared += sec;
   }
   for (const x of perDay.values()) {
-    const over = x.limited ? overSec(x, x.done, s) : 0, d = days.get(x.day)!;
+    const over = overSec(x, x.done, s), d = days.get(x.day)!;
     x.p.days++; d.people++; total.person_days++;
     if (over) { x.p.over += over; x.p.over_days++; d.over_people++; total.over += over; total.over_days++; }
   }
