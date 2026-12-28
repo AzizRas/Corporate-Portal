@@ -9,8 +9,8 @@ import { REGION_MANAGER, sectionsFor, urlAllowed } from './access.js';
 import type { ArizaRole } from './arizalar-access.js';
 
 // Иерархия операторов: employee (оператор) → senior (старший оператор) → manager (супервайзер) → head (руководитель отдела)
-export type Role = 'employee' | 'newbie' | 'senior' | 'mentor' | 'manager' | 'head' | 'hr' | 'recruiter' | 'accountant' | 'editor' | 'admin';
-export const ALL_ROLES: Role[] = ['employee', 'newbie', 'senior', 'mentor', 'manager', 'head', 'hr', 'recruiter', 'accountant', 'editor', 'admin'];
+export type Role = 'employee' | 'newbie' | 'senior' | 'mentor' | 'manager' | 'head' | 'hr' | 'recruiter' | 'accountant' | 'editor' | 'break_control' | 'admin';
+export const ALL_ROLES: Role[] = ['employee', 'newbie', 'senior', 'mentor', 'manager', 'head', 'hr', 'recruiter', 'accountant', 'editor', 'break_control', 'admin'];
 
 export interface AuthUser {
   id: number;

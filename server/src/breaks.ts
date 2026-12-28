@@ -1,5 +1,6 @@
 // Перерывы сотрудников: лимиты, подсчёт времени, кто контролёр. Адреса — modules/breaks.ts.
-// Обед и остальные перерывы считаются раздельно; «по работе» (work) время не тратит.
+// Обед и остальные перерывы считаются раздельно; что не потрачено на обед, после возвращения с него добавляется к остальным перерывам.
+// «По работе» (work) больше не выбирают: вид остался только у старых записей, времени он не тратит.
 import type { AuthUser } from './auth.js';
 import { q } from './db.js';
 import { liveBus } from './live.js';
@@ -7,14 +8,15 @@ import { getSetting, tzDate } from './settings.js';
 
 export const KINDS = ['lunch', 'tea', 'prayer', 'wc', 'personal', 'other', 'work'] as const;
 export type Kind = (typeof KINDS)[number];
-export interface BreakSettings { lunch: number; rest: number; head_limited: boolean; max_out: Record<string, number>; controllers: number[]; depts: number[]; office_only: boolean }
-export const DEFAULTS: BreakSettings = { lunch: 30, rest: 60, head_limited: false, max_out: { 1: 3, 2: 2 }, controllers: [], depts: [], office_only: false };
+/** Причины, которые можно отметить. */
+export const PICK_KINDS = KINDS.filter((k) => k !== 'work');
+export interface BreakSettings { lunch: number; rest: number; head_limited: boolean; max_out: Record<string, number>; depts: number[]; office_only: boolean }
+export const DEFAULTS: BreakSettings = { lunch: 30, rest: 60, head_limited: false, max_out: { 1: 3, 2: 2 }, depts: [], office_only: false };
 export const PIN_TRIES = 3;
 export const breakSettings = async (): Promise<BreakSettings> => ({ ...DEFAULTS, ...(await getSetting<Partial<BreakSettings>>('breaks', {})) });
 
-/** Доску видят и правят администратор и назначенные им контролёры. */
-export const isControl = async (u: Pick<AuthUser, 'id' | 'roles' | 'external'>): Promise<boolean> =>
-  !u.external && (u.roles.includes('admin') || (await breakSettings()).controllers.includes(u.id));
+/** Доску видят и правят администратор (всегда) и люди с ролью «Контролёр перерывов» — её выдаёт администратор в «Управлении». */
+export const isControl = (u: Pick<AuthUser, 'roles' | 'external'>): boolean => !u.external && (u.roles.includes('admin') || u.roles.includes('break_control'));
 /** Участник: сидит на месте доски или работает в отделе из настроек (новичок без места тоже отмечает перерывы). */
 export async function isMember(u: Pick<AuthUser, 'id' | 'dept_id' | 'external' | 'is_system'>): Promise<boolean> {
   if (u.external || u.is_system) return false;
@@ -23,7 +25,7 @@ export async function isMember(u: Pick<AuthUser, 'id' | 'dept_id' | 'external' |
 }
 /** Для меню (GET /api/me). */
 export async function breakAccess(u: AuthUser): Promise<'control' | 'member' | null> {
-  return (await isControl(u)) ? 'control' : (await isMember(u)) ? 'member' : null;
+  return isControl(u) ? 'control' : (await isMember(u)) ? 'member' : null;
 }
 
 export interface BreakRow { id: number; user_id: number; kind: Kind; started_at: Date; ended_at: Date | null; by_control: boolean; auto_closed: boolean; check_state: 'pending' | 'ok' | null; pin_locked: boolean; objected: boolean }
@@ -43,6 +45,15 @@ export function usedSec(rows: BreakRow[]): { lunch: number; rest: number } {
   for (const b of rows) if (b.ended_at && b.kind !== 'work') u[b.kind === 'lunch' ? 'lunch' : 'rest'] += Math.round((b.ended_at.getTime() - b.started_at.getTime()) / 1000);
   return u;
 }
+
+/** Обед состоялся: с него вернулись. Закрытый системой не в счёт — сколько он длился, неизвестно. */
+export const lunchDone = (rows: Pick<BreakRow, 'kind' | 'ended_at' | 'auto_closed'>[]) => rows.some((b) => b.kind === 'lunch' && !!b.ended_at && !b.auto_closed);
+type Lims = Pick<BreakSettings, 'lunch' | 'rest'>;
+/** Лимит остальных перерывов в секундах с остатком обеда. То же правило на странице — web/src/breaks/core.ts (restLimit). */
+export const restLimit = (lunchSec: number, done: boolean, s: Lims) => s.rest * 60 + (done ? Math.max(0, s.lunch * 60 - lunchSec) : 0);
+export const overSec = (u: { lunch: number; rest: number }, done: boolean, s: Lims) => Math.max(0, u.lunch - s.lunch * 60) + Math.max(0, u.rest - restLimit(u.lunch, done, s));
+/** Можно ли ещё обедать: остаток первого обеда мог уже уйти на другие перерывы. */
+export const lunchSpent = (u: { lunch: number; rest: number }, done: boolean, s: Lims) => u.lunch >= s.lunch * 60 || (done && u.rest >= restLimit(u.lunch, done, s));
 
 export const logBreak = (actor: number | null, user: number | null, action: string, meta: unknown = {}, run: { query: (t: string, p?: any[]) => Promise<unknown> } = { query: q as any }) =>
   run.query('INSERT INTO break_log(actor_id,user_id,action,meta) VALUES($1,$2,$3,$4)', [actor, user, action, JSON.stringify(meta)]);
@@ -64,7 +75,7 @@ export async function isLocked(u: Pick<AuthUser, 'id' | 'roles' | 'external' | '
     if (outCache.size > 5000) outCache.clear();
     outCache.set(u.id, c);
   }
-  return c.out && !(await isControl(u)) && await isMember(u);
+  return c.out && !isControl(u) && await isMember(u);
 }
 const OPEN_API = new Set(['/api/me', '/api/me/consent', '/api/login', '/api/logout', '/api/live', '/api/breaks/me', '/api/breaks/stop', '/api/breaks/pin', '/api/breaks/object']);
 /** Что доступно на экране перерыва. */

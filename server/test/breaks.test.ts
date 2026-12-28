@@ -41,8 +41,9 @@ before(async () => {
   app = await (await import('../src/app.js')).buildApp();
   pool = (await import('../src/db.js')).pool;
   for (const r of (await pool.query(`SELECT id, login FROM users`)).rows) id[r.login] = r.id;
+  await pool.query(`INSERT INTO user_roles VALUES($1,'break_control')`, [id.brctl]);
   admin = await login('admin', 'admin-test-1'); ctl = await login('brctl'); a = await login('bra'); b = await login('brb');
-  ok(await send(admin, '/api/breaks/settings', { lunch: 30, rest: 60, head_limited: false, max_out: { 1: 3, 2: 2 }, controllers: [id.brctl], depts: [] }, 'PUT'));
+  ok(await send(admin, '/api/breaks/settings', { lunch: 30, rest: 60, head_limited: false, max_out: { 1: 3, 2: 2 }, depts: [] }, 'PUT'));
 });
 after(async () => { await app.close(); await pool.end(); });
 
@@ -80,7 +81,7 @@ test('Места: посадить, поменять местами, освоб�
 });
 
 test('Перерыв: сотрудник сам, контролёр задним числом; обед и остальное считаются отдельно', async () => {
-  ok(await send(a, '/api/breaks/start', { kind: 'нет' }), 400);
+  ok(await send(a, '/api/breaks/start', { kind: 'нет' }), 400); ok(await send(a, '/api/breaks/start', { kind: 'work' }), 400, 'bad_kind');
   ok(await send(a, '/api/breaks/start', { kind: 'tea' })); ok(await send(a, '/api/breaks/start', { kind: 'wc' }), 423, 'on_break'); ok(await send({ ...a, headers: { 'user-agent': 'Android Mobile' } }, '/api/breaks/start', { kind: 'wc' }), 409, 'already_out');
   assert.equal((await seat(1, 1)).items.at(-1).ended_at, null);
   ok(await send(a, '/api/breaks/pin', { pin: '2580', password: 'demo12345' }));
@@ -176,7 +177,7 @@ test('«Я не выходил»: контролёр отменяет отмет
 
 test('Только из сети офиса: включается, когда сеть задана', async () => {
   await clean(); ok(await send(a, '/api/breaks/pin', { pin: '2580', password: 'demo12345' }));
-  const set = (office_only: boolean) => send(admin, '/api/breaks/settings', { lunch: 30, rest: 60, head_limited: false, max_out: { 1: 3, 2: 2 }, controllers: [id.brctl], depts: [], office_only }, 'PUT');
+  const set = (office_only: boolean) => send(admin, '/api/breaks/settings', { lunch: 30, rest: 60, head_limited: false, max_out: { 1: 3, 2: 2 }, depts: [], office_only }, 'PUT');
   ok(await set(true), 400, 'no_office');
   ok(await send(admin, '/api/breaks/settings/office')); ok(await set(true)); ok(await mark('bra'));
   assert.equal((await app.inject({ method: 'POST', url: '/api/breaks/stop', payload: { pin: '2580' }, remoteAddress: '10.9.9.9', ...a })).json().error, 'not_office');
@@ -193,4 +194,87 @@ test('Забытый со вчера перерыв закрывается с п
   assert.equal((await seat(1, 2)).user_id, null);
   assert.ok(!(await board()).pool.some((p: any) => p.user_id === id.brb));
   assert.ok((await get(ctl, '/api/breaks/log')).json().items.some((x: any) => x.action === 'left'));
+});
+
+test('Роль контролёра выдаёт только администратор; перенос прежнего списка из настроек', async () => {
+  const roles = async (who: string) => (await pool.query('SELECT role FROM user_roles WHERE user_id=$1 ORDER BY 1', [id[who]])).rows.map((r) => r.role);
+  const hr = await login('hr'), body = { roles: ['employee', 'break_control'] };
+  ok(await send(hr, `/api/admin/users/${id.brout}`, body, 'PATCH'), 403);
+  ok(await send(hr, '/api/admin/users', { name: 'Новый Контролёр', login: 'brnew', ...body }), 403);
+  const o = await login('brout'); ok(await get(o, '/api/breaks/board'), 403);
+  ok(await send(admin, `/api/admin/users/${id.brout}`, body, 'PATCH')); ok(await get(o, '/api/breaks/board')); ok(await get(o, '/api/breaks/settings'), 403);
+  assert.ok(ok(await get(admin, '/api/breaks/settings')).controllers.some((c: any) => c.id === id.brout));
+  ok(await send(admin, `/api/admin/users/${id.brout}`, { roles: ['employee'] }, 'PATCH')); ok(await get(o, '/api/breaks/board'), 403);
+  // миграция 105 на старых настройках
+  await pool.query(`UPDATE settings SET value = value || $1 WHERE key='breaks'`, [JSON.stringify({ controllers: [id.brout, 999999] })]);
+  const sql = fs.readFileSync(new URL('../migrations/105_break_control_role.sql', import.meta.url), 'utf8');
+  await pool.query(sql); await pool.query(sql);
+  assert.deepEqual(await roles('brout'), ['break_control', 'employee']);
+  assert.equal((await pool.query(`SELECT value ? 'controllers' AS x FROM settings WHERE key='breaks'`)).rows[0].x, false);
+  await pool.query(`DELETE FROM user_roles WHERE user_id=$1 AND role='break_control'`, [id.brout]);
+});
+
+test('Отчёт: границы периодов', async () => {
+  const { rangeOf, prevRange, isDate } = await import('../src/break-stats.js');
+  assert.deepEqual(rangeOf('week', '2026-03-01'), { from: '2026-02-23', to: '2026-03-01' }); assert.deepEqual(rangeOf('week', '2026-03-02'), { from: '2026-03-02', to: '2026-03-08' });
+  assert.deepEqual(rangeOf('month', '2028-02-10'), { from: '2028-02-01', to: '2028-02-29' }); assert.deepEqual(prevRange('month', rangeOf('month', '2026-01-31')), { from: '2025-12-01', to: '2025-12-31' });
+  assert.equal(isDate('2026-02-30'), false); assert.equal(isDate('2026-02-28'), true);
+});
+
+test('Отчёт: суммы, превышение за каждый день, забытые отметки, прошлый период, Excel', async () => {
+  await pool.query('DELETE FROM breaks');
+  const ins = (who: string, kind: string, day: string, f: string, t: string, auto = false, by: number | null = null) =>
+    pool.query('INSERT INTO breaks(user_id,kind,work_date,started_at,ended_at,auto_closed,started_by) VALUES($1,$2,$3,$4,$5,$6,$7)', [id[who], kind, day, `${day}T${f}:00+05:00`, `${day}T${t}:00+05:00`, auto, by]);
+  await ins('bra', 'lunch', '2026-01-12', '13:00', '13:40');              // обед +10 минут
+  await ins('bra', 'tea', '2026-01-12', '10:00', '10:20'); await ins('bra', 'work', '2026-01-12', '15:00', '17:00');
+  await ins('bra', 'lunch', '2026-01-14', '13:00', '13:20');              // другой день: недобор превышение не гасит
+  await ins('brout', 'tea', '2026-01-14', '10:30', '23:59', true); await ins('brout', 'wc', '2026-01-18', '11:00', '11:05', false, id.brctl);
+  await ins('bra', 'tea', '2026-01-09', '10:00', '10:10');                // прошлая неделя
+  const url = (p: string, x = '') => `/api/breaks/stats${x}?period=${p}&date=2026-01-14`;
+  ok(await get(a, url('week')), 403); ok(await get(a, url('week', '.xlsx')), 403); ok(await get(a, url('week', `/${id.bra}`)), 403);
+  ok(await get(ctl, url('year')), 400, 'bad_period'); ok(await get(ctl, '/api/breaks/stats?date=2026-13-01'), 400, 'bad_period');
+  const w = ok(await get(ctl, url('week')));
+  assert.deepEqual([w.from, w.to, w.days.length, w.rows], ['2026-01-12', '2026-01-18', 7, undefined]);
+  const p = w.people.find((x: any) => x.user_id === id.bra);
+  assert.deepEqual([p.count, p.days, p.lunch, p.rest, p.work, p.over, p.over_days, p.longest], [4, 2, 3600, 1200, 7200, 600, 1, 2400]);
+  assert.deepEqual([w.total.people, w.total.count, w.total.forgot, w.total.by_control, w.total.over_people, w.total.rest], [2, 6, 1, 1, 1, 1500]);
+  assert.equal(w.total.avg, Math.round((3600 + 1500) / 4)); assert.equal(w.prev.total.count, 1);
+  assert.equal(w.hours[13].lunch, 2); assert.equal(w.hours[10].count, 2); assert.equal(w.days[0].over_people, 1);
+  const day = ok(await get(ctl, url('day'))); assert.equal(day.total.count, 2); assert.equal(ok(await get(ctl, url('month'))).total.count, 7);
+  const one = ok(await get(ctl, url('week', `/${id.brout}`))).items; assert.deepEqual(one.map((x: any) => x.sec), [0, 300]);
+  const f = await get(ctl, url('week', '.xlsx')); assert.equal(f.statusCode, 200);
+  const { default: ExcelJS } = await import('exceljs'); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(f.rawPayload as any);
+  assert.equal(wb.worksheets.length, 3); assert.equal(wb.worksheets[2].rowCount, 7); assert.equal(wb.worksheets[1].getRow(2).getCell(8).value, 10);
+});
+
+test('Имена на доске: «Имя Ф.», фото отдаётся вместе с человеком', async () => {
+  const { shortName, initials } = await import('../../web/src/breaks/core.js');
+  for (const [full, short, ini] of [['KARIMOV DAVRON ALISHER O‘G‘LI', 'Davron K.', 'DK'], ['Каримова Нигора', 'Нигора К.', 'НК'], ['Рустам А.', 'Рустам А.', 'РА'], ['Dilnoza Karimova', 'Dilnoza K.', 'DK'], ['Малика (HR)', 'Малика', 'М'], ['Admin', 'Admin', 'A']]) assert.deepEqual([shortName(full), initials(full)], [short, ini], full);
+  assert.ok('avatar_v' in (await seat(1, 1)));
+});
+
+test('Остаток обеда добавляется к остальным перерывам: сервер, отчёт и страница считают одинаково', async () => {
+  const { overSec, lunchDone, lunchSpent, usedSec } = await import('../src/breaks.js'), web = await import('../../web/src/breaks/core.js');
+  const { tzDate } = await import('../src/settings.js'), { summarize } = await import('../src/break-stats.js');
+  const s = { lunch: 30, rest: 60, head_limited: false }, day = tzDate(), t0 = Date.parse('2026-01-12T08:00:00+05:00');
+  const mk = (list: [string, number, boolean?][]) => { let t = t0; return list.map(([kind, m, auto], i) => { const x = { id: i + 1, user_id: 1, name: 'A B', position: null, avatar_v: 0, is_head: false, day: '2026-01-12', kind, started_at: new Date(t), ended_at: new Date(t + m * 60_000), auto_closed: !!auto, by_control: false } as any; t += m * 60_000; return x; }); };
+  // [перерывы, лимит остальных в минутах, превышение в минутах, обед закончился]
+  for (const [list, rest, over, spent] of [
+    [[['lunch', 20], ['tea', 70]], 70, 0, true], [[['lunch', 15], ['tea', 80]], 75, 5, true], [[['tea', 65]], 60, 5, false], [[['lunch', 40], ['tea', 10]], 60, 10, true],
+    [[['tea', 70], ['lunch', 20]], 70, 0, true], [[['lunch', 20], ['tea', 30]], 70, 0, false], [[['lunch', 10], ['lunch', 10], ['wc', 65]], 70, 0, false],
+  ] as [[string, number][], number, number, boolean][]) {
+    const rows = mk(list), u = usedSec(rows), items = rows.map((r) => ({ ...r, started_at: r.started_at.toISOString(), ended_at: r.ended_at.toISOString() })), p = { used: u, items } as any, m = JSON.stringify(list);
+    assert.equal(overSec(u, lunchDone(rows), s), over * 60, m); assert.equal(web.restLimit(p, s, t0), rest * 60, m);
+    assert.equal(lunchSpent(u, lunchDone(rows), s), spent, m); assert.equal(web.lunchSpent(p, s, t0), spent, m);
+    assert.equal(summarize(rows, s, { from: '2026-01-12', to: '2026-01-12' }).total.over, over * 60, m);
+  }
+  assert.equal(lunchDone(mk([['lunch', 5, true]])), false);
+  // идущий перерыв: обед 20 из 30, чай идёт 65-ю минуту — осталось 5
+  const [l] = mk([['lunch', 20]]), tea = { id: 9, kind: 'tea', started_at: new Date(t0 + 20 * 60_000).toISOString(), ended_at: null };
+  assert.equal(web.leftOf({ used: usedSec([l]), items: [{ ...l, started_at: l.started_at.toISOString(), ended_at: l.ended_at.toISOString() }, tea] } as any, s, t0 + 85 * 60_000), 300);
+  // остаток обеда уже ушёл на чай — второй раз на обед сам сотрудник не выйдет
+  await clean(); const at = (m: number) => new Date(Date.parse(`${day}T00:00:00+05:00`) + m * 1000);
+  for (const [k, f, t] of [['lunch', 0, 1200], ['tea', 1200, 5400]] as const) await pool.query('INSERT INTO breaks(user_id,kind,work_date,started_at,ended_at) VALUES($1,$2,$3,$4,$5)', [id.bra, k, day, at(f), at(t)]);
+  await pool.query(`UPDATE breaks SET started_at=started_at-interval '1 day', ended_at=ended_at-interval '1 day'`);
+  ok(await send(a, '/api/breaks/start', { kind: 'lunch' }), 409, 'lunch_used'); ok(await send(a, '/api/breaks/start', { kind: 'tea' }));
 });

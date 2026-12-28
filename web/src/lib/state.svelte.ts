@@ -2,7 +2,7 @@ import { tick } from 'svelte';
 import { api } from './api';
 import { applyDensity } from './density';
 
-export type Role = 'employee' | 'newbie' | 'senior' | 'mentor' | 'manager' | 'head' | 'hr' | 'recruiter' | 'accountant' | 'editor' | 'admin';
+export type Role = 'employee' | 'newbie' | 'senior' | 'mentor' | 'manager' | 'head' | 'hr' | 'recruiter' | 'accountant' | 'editor' | 'break_control' | 'admin';
 export interface User {
   is_lead?: boolean; team_nodes?: number; dept_head?: boolean;
   /** Роль в заявках (с ролями портала не связана); in_review — регионального менеджера позвали в цикл 360°. */

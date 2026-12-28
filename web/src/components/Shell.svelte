@@ -161,6 +161,7 @@
     </div>
   </aside>
 
+  {#snippet breakBtn()}{#if app.user?.breaks}{#await import('../breaks/Quick.svelte') then m}<m.default />{:catch}{/await}{/if}{/snippet}
   <div class="shell-col">
   <!-- верхняя панель компьютера; на телефоне вместо неё .topbar -->
   <header class="hdr">
@@ -170,7 +171,8 @@
     </div>
     <div class="hdr-tools">
       <span class="tr-wrap" data-tour="search"><Search /></span>
-      <span class="tr-wrap" data-tour="bell"><NotifyBell /></span>
+      {@render breakBtn()}
+        <span class="tr-wrap" data-tour="bell"><NotifyBell /></span>
       <button class="tb-btn" aria-label={t('profile_theme')} title={t('profile_theme')} onclick={toggleTheme}><Icon name={dark ? 'sun' : 'moon'} /></button>
     </div>
   </header>
@@ -183,6 +185,7 @@
       {/if}
       <div class="row">
         <button class="tb-btn" data-tour="search" aria-label={wt('sr_open')} title="{wt('sr_open')} (Ctrl+K)" onclick={openSearch}><Icon name="search" /></button>
+        {@render breakBtn()}
         <span class="tr-wrap" data-tour="bell"><NotifyBell /></span>
         <a class="tb-btn" href="#/help" aria-label={wt('ut_help')} title={wt('ut_help')}><Icon name="help" /></a>
         <a href="#/profile" data-tour="me-card" aria-label={wt('ut_profile_settings')}><Avatar u={{ ...app.user!, bday: false }} size={36} /></a>

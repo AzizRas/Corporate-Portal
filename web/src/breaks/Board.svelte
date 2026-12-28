@@ -6,11 +6,13 @@
   import { useLive } from '../lib/live.svelte';
   import ErrorState from '../components/ErrorState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
+  import { app, go, openColleague } from '../lib/state.svelte';
   import { bt, btErr, seatNo } from './b18n';
-  import { KINDS, clock, elapsed, initials, leftOf, openOf, pot, shortName, toCheck, type Item, type Kind, type Person, type Seat } from './core';
+  import { PICK_KINDS, clock, elapsed, initials, leftOf, limitOf, openOf, shortName, toCheck, type Item, type Kind, type Person, type Seat } from './core';
   import { SIZE, SPOTS, drawRoom } from './plan';
   import Icon from '../components/Icon.svelte';
   import { KI } from './icons';
+  import Face from './Face.svelte';
   import Pots from './Pots.svelte';
 
   let d: any = $state(null), err: unknown = $state(null), busy = $state(false), msg = $state(''), now = $state(Date.now()), shift = 0;
@@ -37,12 +39,29 @@
   const sub = (s: Seat) => { const o = openOf(s.items); return edit ? `№ ${s.no}` : o ? clock(elapsed(o, now)) : ''; };
   const word = { closed: 'closedSeat', vac: 'freeSeat', over: 'lgOver', out: 'lgOut', off: 'lgOff', in: 'lgIn', chk: 'lgCheck' } as const;
   /** Доля оставшегося времени (0…100) для дуги вокруг кружка; null — дуги нет. */
-  const share = (s: Seat) => { const l = left(s), o = openOf(s.items), m = lim(s); return l === null || l < 0 || !o || !m ? null : l / (m[pot(o.kind)] * .6); };
+  const share = (s: Seat) => { const l = left(s), o = openOf(s.items), m = lim(s); return l === null || l < 0 || !o || !m ? null : (l / limitOf(s as Person, o.kind, m, now)) * 100; };
   const tone = (p: any) => { if (!openOf(p.items)) return ''; const l = left(p); return l !== null && l < 0 ? 'over' : 'out'; };
-  const kpi = $derived.by(() => {
-    const n = (...st: string[]) => seats.filter((s) => st.includes(look(s))).length, over = out.filter((p) => tone(p) === 'over').length, chk = [...seats, ...pool].filter((p) => toCheck(p.items)).length;
-    return ([['in', n('in', 'chk'), 'lgIn'], ['out', out.length, 'lgOut'], ['over', over, 'ofOver'], ['chk', chk, 'lgCheck'], ['off', n('off'), 'lgOff'], ['vac', n('vac'), 'lgFree']] as const).filter((x) => x[0] !== 'chk' || x[1]);
+  type Group = 'in' | 'out' | 'over' | 'chk' | 'off' | 'vac';
+  const groups = $derived.by(() => {
+    const at = (...st: string[]) => seats.filter((s) => st.includes(look(s))), chk = [...seats, ...pool].filter((p) => toCheck(p.items));
+    return { in: at('in', 'chk'), out, over: out.filter((p) => tone(p) === 'over'), chk, off: at('off'), vac: at('vac') } as Record<Group, (Partial<Person> & Partial<Seat>)[]>;
   });
+  const kpi = $derived.by(() => {
+    return ([['in', 'lgIn'], ['out', 'lgOut'], ['over', 'ofOver'], ['chk', 'lgCheck'], ['off', 'lgOff'], ['vac', 'lgFree']] as const).map(([c, k]) => [c, groups[c].length, k] as const).filter((x) => x[0] !== 'chk' || x[1] || only === 'chk');
+  });
+  /** Плитка счётчика — фильтр: на плане остаются яркими только её места, рядом — список. Число и список берутся из одной группы. */
+  let only: Group | null = $state(null), listBox: HTMLElement | undefined = $state();
+  const lit = $derived(only ? new Set(groups[only].filter((p) => p.room).map((p) => p.id)) : null);
+  function filter(c: Group) { only = only === c ? null : c; pick({}); if (only) void reveal(() => listBox); }
+  const isMe = (p: Partial<Person>) => !!p.user_id && p.user_id === app.user?.id;
+  /** Себя на доске человек видит словом «(Men)», остальных — «Davron K.». */
+  const tag = (p: Partial<Person>) => (isMe(p) ? bt('me') : shortName(p.name ?? ''));
+  async function chat(id: number) {
+    if (busy) return;
+    busy = true; msg = '';
+    try { go(`/chat/${encodeURIComponent((await api.post('/api/chat/dm', { user_id: id })).channel)}`); } catch (e) { msg = btErr(e); }
+    busy = false;
+  }
   const count = (room: number) => { const a = seats.filter((s) => s.room === room); return { in: a.filter((s) => ['in', 'chk'].includes(look(s))).length, out: a.filter((s) => openOf(s.items)).length, free: a.filter((s) => look(s) === 'vac').length }; };
 
   async function act(fn: () => Promise<unknown>) {
@@ -87,7 +106,7 @@
     const vacant = !s.user_id && !s.closed;
     if (edit && cur && (moving || (vacant && !curSeat))) { drop({ user: cur.user_id, from: curFrom() }, s.id); return; }
     pick({ seat: s.id });
-    if (vacant) openPicker(s.id); else void showCard();
+    if (vacant) openPicker(s.id); else void reveal(() => card);
   }
 
   /* ---------- окно «Кого посадить?» у свободного места ---------- */
@@ -118,10 +137,10 @@
     drop({ user: p.user_id, from: p.room ? p.id! : null }, to);
   }
   /** На узком экране карточка стоит под планом: показываем её после выбора. */
-  async function showCard() {
+  async function reveal(box: () => HTMLElement | undefined) {
     await tick();
-    const r = card?.getBoundingClientRect();
-    if (r && (r.top > innerHeight - 120 || r.bottom < 120)) card!.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    const el = box(), r = el?.getBoundingClientRect();
+    if (r && (r.top > innerHeight - 120 || r.bottom < 120)) el!.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
 
   let drag: { user: number; from: number | null; name: string; x: number; y: number; over: number | 'pool' | null } | null = $state(null);
@@ -150,9 +169,9 @@
     if (to !== null) drop(g, to);
   }
   const stopDrag = () => { press = null; drag = null; };
-  const toggleEdit = () => { edit = !edit; moving = false; picker = null; undo = null; msg = ''; fix = null; stopDrag(); };
+  const toggleEdit = () => { edit = !edit; only = null; moving = false; picker = null; undo = null; msg = ''; fix = null; stopDrag(); };
   const hm = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tashkent' });
-  const startFix = (i: Item) => (fix = { id: i.id, kind: i.kind, from: hm(i.started_at), to: hm(i.ended_at!) });
+  const startFix = (i: Item) => (fix = { id: i.id, kind: i.kind === 'work' ? 'other' : i.kind, from: hm(i.started_at), to: hm(i.ended_at!) });
 </script>
 
 <svelte:window onpointermove={moveTo} onpointerup={up} onpointercancel={stopDrag} onblur={stopDrag} onresize={follow} onscrollcapture={follow}
@@ -169,7 +188,7 @@
 {:else if !d}<section class="card"><Skeleton rows={8} /></section>
 {:else}
   <div class="top">
-    <div class="kpi">{#each kpi as [c, n, k] (c)}<div class={c} class:on={n > 0}><i></i><b>{n}</b><span>{bt(k)}</span></div>{/each}</div>
+    <div class="kpi">{#each kpi as [c, n, k] (c)}<button class={c} class:on={n > 0} aria-pressed={only === c} disabled={edit} onclick={() => filter(c)}><i></i><b>{n}</b><span>{bt(k)}</span></button>{/each}</div>
     <button class="btn" class:grad={edit} aria-pressed={edit} onclick={toggleEdit}>{bt(edit ? 'editDone' : 'edit')}</button>
   </div>
   <div class="grid" class:edit class:dragging={!!drag}>
@@ -181,24 +200,27 @@
             <span class="cap" class:full={c.out > d.max_out[r]}>{c.out} {bt('outNow')}, {bt('limitN')} {d.max_out[r]}{#each { length: Math.min(12, Math.max(c.out, d.max_out[r])) } as _, i}<i class:on={i < c.out}></i>{/each}</span></div>
           <div class="scroll">
             <svg viewBox="0 0 {SIZE[r][0]} {SIZE[r][1]}" role="group" aria-label={roomName(r)}>
+              <defs><clipPath id="face{r}"><circle r="25" /></clipPath></defs>
               {@html art[r]}
               {#each seats.filter((s) => s.room === r) as s (s.id)}
                 {@const p = SPOTS[r][s.no - 1]}
                 {@const st = look(s)}
                 {@const t = sub(s)}
                 {@const arc = share(s)}
-                <g class="seat {st}" class:sel={sel.seat === s.id} class:target={drag?.over === s.id && drag.from !== s.id && !s.closed} class:src={drag?.from === s.id} data-seat={s.id} transform="translate({p.x} {p.y})" role="button" tabindex="0"
-                  aria-label="{roomName(r)}, {seatNo(s.no)}: {s.name ?? ''} {bt(word[st])}" onpointerdown={(e) => down(e, s, s.id)} onclick={() => clickSeat(s)} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); clickSeat(s); } }}>
-                  <circle class="hit" r="38" />
-                  {#if st === 'over'}<circle class="halo" r="30" />{/if}
-                  <circle class="ring" r="31" />
-                  {#if s.user_id && st !== 'off'}<circle class="sh" cy="4" r="22" />{/if}
-                  {#if arc !== null}<circle class="trk" r="25" /><circle class="arc" r="25" pathLength="100" stroke-dasharray="{arc} 200" transform="rotate(-90)" />{/if}
-                  <circle class="disc" r="21" />
-                  {#if st === 'in'}<circle class="dot" cx="15" cy="15" r="6" />{/if}
+                <g class="seat {st}" class:me={isMe(s)} class:dim={lit && !lit.has(s.id)} class:sel={sel.seat === s.id} class:target={drag?.over === s.id && drag.from !== s.id && !s.closed} class:src={drag?.from === s.id} data-seat={s.id} transform="translate({p.x} {p.y})" role="button" tabindex="0"
+                  aria-label="{roomName(r)}, {seatNo(s.no)}: {s.name ?? ''} {isMe(s) ? bt('me') : ''} {bt(word[st])}" onpointerdown={(e) => down(e, s, s.id)} onclick={() => clickSeat(s)} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); clickSeat(s); } }}>
+                  {#if s.name}<title>{s.name}{isMe(s) ? ` — ${bt('meTip')}` : ''}</title>{/if}
+                  <circle class="hit" r="40" />
+                  {#if st === 'over'}<circle class="halo" r="34" />{/if}
+                  <circle class="ring" r="35" />
+                  {#if s.user_id && st !== 'off'}<circle class="sh" cy="4" r="26" />{/if}
+                  {#if arc !== null}<circle class="trk" r="30" /><circle class="arc" r="30" pathLength="100" stroke-dasharray="{arc} 200" transform="rotate(-90)" />{/if}
+                  <circle class="disc" r="25" />
                   <text class="ini" y="5">{s.name ? initials(s.name) : st === 'closed' ? '×' : '+'}</text>
-                  <text class="nm" y={p.up ? (t ? -60 : -36) : 45}>{s.name ? shortName(s.name) : bt(st === 'closed' ? 'closedSeat' : 'freeSeat')}</text>
-                  {#if t}<rect class="pill" x="-29" y={p.up ? -53 : 52} width="58" height="19" rx="9.5" /><text class="tm" y={p.up ? -39 : 66}>{t}</text>{/if}
+                  {#if s.avatar_v}{#key s.avatar_v}<image href="/api/avatar/{s.user_id}?v={s.avatar_v}" x="-25" y="-25" width="50" height="50" preserveAspectRatio="xMidYMid slice" clip-path="url(#face{r})" onerror={(e) => e.currentTarget.remove()} />{/key}<circle class="frame" r="25" />{/if}
+                  {#if st === 'in'}<circle class="dot" cx="18" cy="18" r="6.5" />{/if}
+                  <text class="nm" y={p.up ? (t ? -65 : -41) : 50}>{s.name ? tag(s) : bt(st === 'closed' ? 'closedSeat' : 'freeSeat')}</text>
+                  {#if t}<rect class="pill" x="-29" y={p.up ? -58 : 57} width="58" height="19" rx="9.5" /><text class="tm" y={p.up ? -44 : 71}>{t}</text>{/if}
                 </g>
               {/each}
             </svg>
@@ -212,10 +234,11 @@
         {#if msg}<p class="bad" role="alert">{msg}</p>{/if}
         {#if undo}<div class="undo" role="status"><span>{undo.text}</span><button class="btn sm" disabled={busy} onclick={() => place(undo!.back, true)}>{bt('undo')}</button></div>{/if}
         {#if curSeat || cur}
-          <div class="who">{#if cur}<span class="av {tone(cur)}">{initials(cur.name)}</span>{/if}<div>
-            <h3>{cur ? cur.name : bt(curSeat!.closed ? 'closedSeat' : 'freeSeat')}</h3>
+          <div class="who">{#if cur}<button class="pf" aria-label="{bt('profile')}: {cur.name}" title={bt('profile')} onclick={() => openColleague(cur!.user_id)}><Face p={cur} tone={tone(cur)} size={56} /></button>{/if}<div>
+            <h3>{cur ? `${cur.name}${isMe(cur) ? ` ${bt('me')}` : ''}` : bt(curSeat!.closed ? 'closedSeat' : 'freeSeat')}</h3>
             <p class="muted">{curSeat ? `${roomName(curSeat.room)}, ${seatNo(curSeat.no)}${curSeat.is_head ? `, ${bt('headTag')}` : ''}` : bt('pool')}</p>
           </div></div>
+          {#if cur && !edit && !isMe(cur)}<button class="btn wide talk" disabled={busy} onclick={() => chat(cur!.user_id)}><Icon inline name="chat" /> {bt('chat')}</button>{/if}
           {#if edit}
             {#if cur}
               <div class="stack">
@@ -236,7 +259,7 @@
               <button class="btn wide gap" disabled={busy} onclick={() => act(() => api.del(`/api/breaks/${open!.id}`))}>{bt('cancelMark')}</button>
             {:else}
               {@render agoRow(bt('whenOut'))}
-              <div class="kinds">{#each KINDS as k}<button class="btn" disabled={busy} onclick={() => goOut(k)}><Icon d={KI[k]} />{bt(k)}</button>{/each}</div>
+              <div class="kinds">{#each PICK_KINDS as k}<button class="btn" disabled={busy} onclick={() => goOut(k)}><Icon d={KI[k]} />{bt(k)}</button>{/each}</div>
             {/if}
             {#if cur.items.some((i) => i.ended_at)}
               <ul>{#each cur.items.filter((i) => i.ended_at) as i (i.id)}
@@ -246,7 +269,7 @@
             {#if d.admin}<button class="link gap" disabled={busy} onclick={() => act(() => api.post(`/api/breaks/pin/${cur!.user_id}/reset`))}>{bt('resetPin')}</button>{/if}
             {#if fix}
               <form class="fix" onsubmit={saveFix}>
-                <label>{bt('reason')}<select bind:value={fix.kind}>{#each KINDS as k}<option value={k}>{bt(k)}</option>{/each}</select></label>
+                <label>{bt('reason')}<select bind:value={fix.kind}>{#each PICK_KINDS as k}<option value={k}>{bt(k)}</option>{/each}</select></label>
                 <label>{bt('from')}<input type="time" required bind:value={fix.from} /></label><label>{bt('to')}<input type="time" required bind:value={fix.to} /></label>
                 <div class="row"><button class="btn grad sm" disabled={busy}>{bt('save')}</button><button type="button" class="btn sm" onclick={() => (fix = null)}>{bt('cancel')}</button></div>
               </form>
@@ -259,15 +282,27 @@
         <section class="card box alarm">
           <h3>{bt('lgCheck')} · {alarms.length}</h3>
           {#each alarms as p (p.user_id)}{@const o = openOf(p.items)}
-            <button class="line" onclick={() => pick(p.room ? { seat: p.id } : { user: p.user_id })}><span class="av {tone(p)}">{initials(p.name)}</span><span>{shortName(p.name)}<small>{o?.pin_locked ? bt('pinBlocked') : o?.objected ? bt('saysNo') : bt('l_return')}</small></span></button>{/each}
+            <button class="line" onclick={() => pick(p.room ? { seat: p.id } : { user: p.user_id })}><Face {p} tone={tone(p)} /><span>{tag(p)}<small>{o?.pin_locked ? bt('pinBlocked') : o?.objected ? bt('saysNo') : bt('l_return')}</small></span></button>{/each}
         </section>
       {/if}
-      {#if !edit}
+      {#if only}
+        <section class="card box" bind:this={listBox}>
+          <div class="ph"><h3>{bt(kpi.find((k) => k[0] === only)![2])} · {groups[only].length}</h3><button class="x" aria-label={bt('showAll')} title={bt('showAll')} onclick={() => (only = null)}><Icon name="close" /></button></div>
+          {#each groups[only] as p (p.user_id ?? `s${p.id}`)}
+            {@const o = openOf(p.items)}
+            {@const l = o ? left(p) : null}
+            <button class="line" class:on={p.room ? sel.seat === p.id : sel.user === p.user_id} onclick={() => { if (p.user_id) { pick(p.room ? { seat: p.id } : { user: p.user_id }); void reveal(() => card); } else { pick({ seat: p.id }); openPicker(p.id!); } }}>
+              {#if p.user_id}<Face {p} tone={tone(p)} />{:else}<span class="plus" aria-hidden="true">+</span>{/if}
+              <span>{p.user_id ? tag(p) : seatNo(p.no!)}<small>{o ? `${bt(o.kind)}, ` : ''}{p.room ? `${roomName(p.room)}${p.user_id ? `, ${seatNo(p.no!)}` : ''}` : bt('pool')}</small></span>
+              {#if o}<b class={l === null ? 'muted' : l < 0 ? 'bad' : ''}>{l === null ? clock(elapsed(o, now)) : `${clock(l)} ${bt(l < 0 ? 'over' : 'left')}`}</b>{/if}</button>
+          {:else}<p class="muted">{bt(only === 'vac' ? 'noSeats' : 'noneHere')}</p>{/each}
+        </section>
+      {:else if !edit}
         <section class="card box">
           <h3>{bt('nowOut')}</h3>
           {#each out as p (p.user_id)}
             {@const l = left(p)}
-            <button class="line" onclick={() => pick(p.room ? { seat: p.id } : { user: p.user_id })}><span class="av {tone(p)}">{initials(p.name)}</span><span>{shortName(p.name)}<small>{bt(openOf(p.items)!.kind)}, {p.room ? roomName(p.room) : bt('pool')}</small></span>
+            <button class="line" onclick={() => pick(p.room ? { seat: p.id } : { user: p.user_id })}><Face {p} tone={tone(p)} /><span>{tag(p)}<small>{bt(openOf(p.items)!.kind)}, {p.room ? roomName(p.room) : bt('pool')}</small></span>
               <b class={l === null ? 'muted' : l < 0 ? 'bad' : ''}>{l === null ? bt(openOf(p.items)!.kind === 'work' ? 'notCounted' : 'noLimit') : `${clock(l)} ${bt(l < 0 ? 'over' : 'left')}`}</b></button>
           {:else}<p class="muted">{bt('allIn')}</p>{/each}
         </section>
@@ -278,7 +313,7 @@
         {#if pool.length > 8}<input type="search" placeholder={bt('find')} aria-label={bt('find')} bind:value={find} />{/if}
         {#each found.slice(0, 30) as p (p.user_id)}
           <button class="line grab" class:on={!curSeat && sel.user === p.user_id} onpointerdown={(e) => down(e, p, null)} onclick={() => { if (skipClick) return; if (edit && curSeat && !curSeat.user_id && !curSeat.closed) drop({ user: p.user_id, from: null }, curSeat.id); else pick({ user: p.user_id }); }}>
-            <span class="av {tone(p)}">{initials(p.name)}</span><span>{p.name}<small>{p.position}</small></span>{#if edit && curSeat && !curSeat.user_id && !curSeat.closed}<b class="good">{bt('seatHere')}</b>{/if}</button>
+            <Face {p} tone={tone(p)} /><span>{p.name}{isMe(p) ? ` ${bt('me')}` : ''}<small>{p.position}</small></span>{#if edit && curSeat && !curSeat.user_id && !curSeat.closed}<b class="good">{bt('seatHere')}</b>{/if}</button>
         {:else}<p class="muted">{bt('poolEmpty')}</p>{/each}
         {#if found.length > 30}<p class="muted small">{bt('more')} 30</p>{/if}
       </section>
@@ -293,7 +328,7 @@
     <input type="search" placeholder={bt('find')} aria-label={bt('find')} bind:value={who} onkeydown={(e) => { if (e.key === 'Enter' && options[0]) { e.preventDefault(); seatHere(options[0]); } }} />
     <div class="opts">
       {#each options as p, i (p.user_id)}
-        <button class="line" class:on={i === 0 && !!who.trim()} disabled={busy} onclick={() => seatHere(p)}><span class="av">{initials(p.name)}</span><span>{p.name}<small>{p.room ? `${roomName(p.room)}, ${seatNo(p.no!)}` : (p.position ?? '')}</small></span></button>
+        <button class="line" class:on={i === 0 && !!who.trim()} disabled={busy} onclick={() => seatHere(p)}><Face {p} /><span>{p.name}<small>{p.room ? `${roomName(p.room)}, ${seatNo(p.no!)}` : (p.position ?? '')}</small></span></button>
       {:else}<p class="muted">{bt('nobody')}</p>{/each}
     </div>
   </div>
@@ -303,9 +338,10 @@
 <style>
   .top { display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px; margin-bottom: 18px; } .top > .btn { justify-content: center; }
   .kpi { flex: 1 1 560px; display: flex; flex-wrap: wrap; gap: 1px; overflow: hidden; border: 1px solid var(--border); border-radius: 18px; background: var(--border); }
-  .kpi div { flex: 1 1 128px; display: flex; align-items: center; gap: 10px; padding: 11px 16px; background: var(--card); color: var(--muted); font-weight: 600; line-height: 1.2; }
+  .kpi button { flex: 1 1 128px; display: flex; border: 0; font: inherit; text-align: left; cursor: pointer; align-items: center; gap: 10px; padding: 11px 16px; background: var(--card); color: var(--muted); font-weight: 600; line-height: 1.2; }
   .kpi b { font-size: 28px; font-weight: 800; line-height: 1; letter-spacing: -.03em; color: var(--text); font-variant-numeric: tabular-nums; }
   .kpi .out.on, .kpi .over.on, .kpi .chk { color: var(--tone); background: color-mix(in srgb, var(--tone) 12%, var(--card)); } .kpi .on b, .kpi .chk b { color: inherit; }
+  .kpi button:hover:not(:disabled) { color: var(--text); background: var(--card-2); } .kpi button:disabled { cursor: default; opacity: 1; } .kpi button[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--accent); color: var(--text); } .kpi button:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--accent); } .kpi button:first-child { border-radius: 17px 0 0 17px; } .kpi button:last-child { border-radius: 0 17px 17px 0; }
   .kpi .out { --tone: var(--warn); } .kpi .over { --tone: var(--bad); } .kpi .chk { --tone: var(--accent-ink); }
   .kpi i { flex: none; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--muted); } .kpi .in i { border-color: var(--good); background: var(--good); } .kpi .out i { border-color: var(--warn); background: var(--warn); } .kpi .over i { border-color: var(--bad); background: var(--bad); } .kpi .vac i, .kpi .chk i { border-style: dashed; } .kpi .chk i { border-color: currentColor; }
   .grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start;
@@ -333,6 +369,9 @@
   .chk .disc { stroke: var(--accent); stroke-width: 4; stroke-dasharray: 7 5; }
   .off .disc, .vac .disc, .closed .disc { fill: var(--floor); stroke: var(--muted); stroke-dasharray: 4 4; } .seat.off :is(.ini, .nm), .seat.vac :is(.ini, .nm), .seat.closed :is(.ini, .nm) { fill: var(--muted); }
   .sel .ring, .seat:focus-visible .ring { stroke: var(--accent); stroke-width: 3; }
+  .frame { fill: none; stroke: var(--card); stroke-width: 2; } .out .frame { stroke: var(--warn); stroke-width: 4; } .over .frame { stroke: var(--bad); stroke-width: 4; } .chk .frame { stroke: var(--accent); stroke-width: 4; stroke-dasharray: 7 5; } .seat:hover .frame { stroke: var(--accent); } .seat.off image { opacity: .45; filter: grayscale(1); }
+  .seat.me .nm { fill: var(--accent-ink); font-size: 14.5px; font-weight: 800; } .seat.me:not(.sel) .ring { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 3 4; }
+  .seat { transition: opacity .15s; } .seat.dim { opacity: .16; }
   .halo { fill: var(--bad); opacity: .2; animation: halo 2s ease-out infinite; }
   @keyframes halo { from { opacity: .4; transform: scale(.8); } to { opacity: 0; transform: scale(1.35); } }
   .edit .seat.in, .edit .seat.chk, .edit .seat.out, .edit .seat.over, .edit .seat.off, .edit .grab { cursor: grab; touch-action: none; }
@@ -345,15 +384,15 @@
   .box input[type='search'] { width: 100%; margin-bottom: 6px; }
   .bad { color: var(--bad); } .warn { color: var(--warn); } .good { color: var(--good); } .gap { margin-top: 8px; }
   .who { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; } .who > div { min-width: 0; overflow-wrap: anywhere; } .who h3, .who p { margin: 0; }
-  .av { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; font-size: 13px; font-weight: 800; background: color-mix(in srgb, var(--accent) 14%, var(--card)); color: var(--accent-ink); } .who .av { width: 46px; height: 46px; font-size: 15px; }
-  .av.out { background: var(--warn); color: var(--card); } .av.over { background: var(--bad); color: var(--card); }
+  .pf { flex: none; padding: 0; border: 0; border-radius: 50%; background: none; font: inherit; cursor: pointer; } .pf:hover { filter: brightness(1.08); } .talk { margin-bottom: 16px; }
+  .plus { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border: 1.5px dashed var(--muted); border-radius: 50%; color: var(--muted); font-size: 18px; }
   .state { --tone: var(--warn); display: flex; align-items: center; gap: 10px; padding: 11px 14px; margin-bottom: 16px; border-radius: 12px; font-weight: 700; color: var(--tone); background: color-mix(in srgb, var(--tone) 12%, var(--card)); } .state.over { --tone: var(--bad); } .state small { display: block; font-size: 13px; font-weight: 600; }
   .state :global(svg), .kinds :global(svg) { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; } .kinds :global(svg) { stroke: var(--accent); }
   .undo { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 12px; border-radius: 12px; background: var(--card-2); }
   .ago { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; margin-bottom: 12px; border-radius: 12px; background: var(--card-2); } .q { margin-bottom: 8px; font-weight: 700; }
   .chip { justify-content: center; min-height: 38px; padding: 0 2px; text-align: center; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; } .chip[aria-pressed='true'] { background: var(--card); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
   .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .kinds .btn, .stack .btn, .wide { justify-content: center; min-height: 46px; } .wide { width: 100%; }
-  .kinds .btn { justify-content: flex-start; padding: 0 12px; font-size: 14px; line-height: 1.2; text-align: left; } .kinds .btn:last-child { grid-column: 1 / -1; }
+  .kinds .btn { justify-content: flex-start; padding: 0 12px; font-size: 14px; line-height: 1.2; text-align: left; }
   .stack { display: grid; gap: 8px; }
   ul { list-style: none; padding: 0; margin: 14px 0 0; } li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); font-variant-numeric: tabular-nums; }
   .link { border: 0; background: none; color: var(--accent-ink); font: inherit; cursor: pointer; padding: 0; }
