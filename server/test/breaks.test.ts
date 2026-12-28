@@ -394,6 +394,8 @@ test('Без исключений: руководитель, администр�
       ok(await send(phone, '/api/breaks/control/stop', { user_id: id[l] }), 403, 'own_break'); ok(await send(phone, `/api/breaks/${r}`, {}, 'DELETE'), 403, 'own_break');
     }
     ok(await send(w, '/api/breaks/stop')); ok(await get(w, '/api/feed'));
+    // возвращение администратора, контролёра и руководителя никто не подтверждает
+    assert.equal(ok(await get(w, '/api/breaks/me')).items.at(-1).check_state, null, l); ok(await send(admin, `/api/breaks/${r}/check`, { ok: false }), 409, 'changed');
     if (l !== 'brchief') { ok(await send(w, `/api/breaks/${r}/check`, { ok: true }), 403, 'own_break'); ok(await send(w, `/api/breaks/${r}`, { kind: 'tea', from: '00:00', to: '00:00' }, 'PATCH'), 403, 'own_break'); }
     // обнулить себе время могут администратор и руководитель, контролёр — нет
     await pool.query(`UPDATE breaks SET started_at=started_at - interval '2 minutes' WHERE id=$1`, [r]);
