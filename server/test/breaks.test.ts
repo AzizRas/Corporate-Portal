@@ -132,6 +132,23 @@ test('Экран перерыва: сервер не отдаёт данные, 
   ok(await send(ctl, '/api/breaks/control/stop', { user_id: id.bra })); ok(await get(a, '/api/feed'));
 });
 
+test('Возвращение с телефона: можно только тому, у кого нет места в зале', async () => {
+  await clean();
+  const was = (await pool.query('SELECT id FROM break_seats WHERE user_id=$1', [id.brb])).rows[0]?.id ?? null, phone = { ...b, ...PHONE };
+  await pool.query('UPDATE break_seats SET user_id=NULL WHERE user_id=$1', [id.brb]);
+  ok(await send(phone, '/api/breaks/start', { kind: 'tea' }));
+  const me = ok(await get(phone, '/api/breaks/me')); assert.equal(me.phone, true); assert.equal(me.seat, null);
+  ok(await send(phone, '/api/breaks/stop')); ok(await send(phone, '/api/breaks/stop'), 409, 'not_out');
+  const it = ok(await get(phone, '/api/breaks/me')).items.at(-1);
+  assert.ok(it.ended_at); assert.equal(it.check_state, 'pending', 'возвращение по-прежнему подтверждает контролёр');
+  // посадили за стол — правило рабочего компьютера снова действует
+  const free = was ?? (await pool.query('SELECT id FROM break_seats WHERE user_id IS NULL AND NOT closed AND NOT is_head ORDER BY id LIMIT 1')).rows[0].id;
+  await pool.query('UPDATE break_seats SET user_id=$1 WHERE id=$2', [id.brb, free]); await pool.query('DELETE FROM breaks');
+  ok(await send(phone, '/api/breaks/start', { kind: 'tea' })); ok(await send(phone, '/api/breaks/stop'), 403, 'phone');
+  if (was === null) await pool.query('UPDATE break_seats SET user_id=NULL WHERE id=$1', [free]);
+  await clean();
+});
+
 test('Возвращение без PIN: одно нажатие, двойное нажатие записывается один раз, доска узнаёт сразу', async () => {
   await clean(); ok(await mark('bra'));
   const r = await Promise.all([1, 2, 3].map(() => send(a, '/api/breaks/stop')));
@@ -409,7 +426,7 @@ test('Без исключений: руководитель, администр�
 test('Приход и уход: отметка только из офиса, доска и перерывы идут за ней', async () => {
   await clean(); await pool.query('DELETE FROM attendance_marks');
   const seen: any[] = [], { liveBus } = await import('../src/live.js'), on = (e: any) => seen.push(e); liveBus.on('breaks', on);
-  const mark = (w: any, kind: string, ip = '10.7.7.7', extra = {}) => app.inject({ method: 'POST', url: '/api/attendance/mark', payload: { kind, ...extra }, remoteAddress: ip, ...w });
+  const mark = (w: any, kind: string, ip = '10.7.7.7', extra = {}) => app.inject({ method: 'POST', url: '/api/attendance/mark', payload: { kind, ...(kind === 'out' ? { early: { reason: 'family' } } : {}), ...extra }, remoteAddress: ip, ...w });
   const who = async (u: string) => { const d = await board(); return [...d.seats, ...d.pool].find((p: any) => p.user_id === id[u]); };
   // офис не задан: отметиться нельзя, перерывы работают как раньше
   ok(await send(admin, '/api/admin/attendance/wifi', { ips: [] }, 'PUT')); await pool.query('UPDATE attendance_settings SET geo=false, selfie=false, qr=false, wifi=false');

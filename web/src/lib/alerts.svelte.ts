@@ -16,7 +16,9 @@ export type Toast = {
   channel?: string; offer?: boolean;
   ms?: number; left?: number;
 };
-const MAX = 3, MS = 6000, STEP = 200;
+/** На телефоне карточки закрывали пол-экрана: там видна одна, самая новая (остальное — в колокольчике); предложение включить уведомления — вторым. */
+const max = (list: Toast[]) => (globalThis.matchMedia?.('(max-width: 880px)').matches ? (list.some((x) => x.offer) ? 2 : 1) : 3);
+const MS = 6000, STEP = 200;
 export const toasts = $state({ list: [] as Toast[], more: 0 });
 /** Карточку держат: курсор, фокус с клавиатуры или палец (задаёт Toasts.svelte). */
 export const hold = { on: () => false };
@@ -41,7 +43,7 @@ export function addToast(x: Toast) {
   const rest = toasts.list.filter((y) => y.key !== x.key);
   // новое — сверху; лишнее уходит в строку «Ещё N». Предложение включить уведомления не вытесняется
   const list = x.offer ? [...rest, card] : [card, ...rest];
-  while (list.length > MAX) {
+  while (list.length > max(list)) {
     let i = list.length - 1;
     if (list[i].offer) i--;
     const [out] = list.splice(i, 1);

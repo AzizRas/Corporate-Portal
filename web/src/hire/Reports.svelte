@@ -83,7 +83,7 @@
 {/if}
 
 <style>
-  .cols { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+  .cols { grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); }
   .wide { grid-column: 1 / -1; }
   .fun { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(180px, .7fr); gap: 28px; }
   .fcol h4 { margin: 0 0 12px; font-size: 13px; color: var(--muted); font-weight: 600; }

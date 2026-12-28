@@ -9,6 +9,7 @@ import { inOfficeNet, officeIps, officeReady, presenceOf } from '../presence.js'
 import { config } from '../config.js';
 import { audit, hasRole, requireAuth, requireRole, teamIds, requireLead } from '../auth.js';
 import { tzDate, tzMinutes } from '../settings.js';
+import { earlyOf, leaveEarly, shiftToday, tellLeader } from '../early-leave.js';
 import { dayTable, summarize } from '../attendance-days.js';
 
 const QR_PERIOD_S = 60;
@@ -65,8 +66,9 @@ export async function attendanceRoutes(app: FastifyInstance) {
     // приход мог внести контролёр: показываем и его
     const e = (await q(`SELECT at FROM attendance_days WHERE user_id=$1 AND day=$2 AND status='in'`, [u.id, tzDate()])).rows[0];
     if (e) today.unshift({ kind: 'in', at: e.at, status: 'ok', methods: [], by_control: true });
-    const here = (await presenceOf([u.id])).get(u.id);
+    const [pr, shift, early] = await Promise.all([presenceOf([u.id]), shiftToday(u.id), earlyOf(u.id)]), here = pr.get(u.id);
     return {
+      presence: here ?? null, shift, early,
       methods: { geo: s.geo, selfie: s.selfie, qr: s.qr, wifi: (await officeIps()).length > 0 },
       ready: await officeReady(), in_net: await inOfficeNet(req.ip),   // в сети офиса место и QR не спрашиваем
       photo_days: s.photo_days, points, consents, today,
@@ -122,12 +124,14 @@ export async function attendanceRoutes(app: FastifyInstance) {
     }
 
     const late = 0;   // опоздание не фиксируется: отметка — просто факт прихода
-    let replaced: unknown;
+    const shift = await shiftToday(u.id);
+    let replaced: unknown, early = 'fine';
     const r = await tx(async (c) => {
       await c.query('SELECT 1 FROM users WHERE id=$1 FOR UPDATE', [u.id]);   // двойное нажатие не превращает «Пришёл» в «Ушёл»
       const kind: 'in' | 'out' = (await presenceOf([u.id], c)).get(u.id)?.state === 'in' ? 'out' : 'in';
       if (b.kind && b.kind !== kind) return 'changed';
       if (kind === 'out' && (await c.query('SELECT 1 FROM breaks WHERE user_id=$1 AND ended_at IS NULL AND work_date=$2::date', [u.id, today])).rows.length) return 'on_break';
+      if (kind === 'out' && shift && (early = await leaveEarly(c, u.id, shift.end, now, b.early)) === 'need') return 'early_reason';
       // контролёр внёс «не пришёл» или «выходной», а человек отметился в офисе: верим отметке
       if (kind === 'in') replaced = (await c.query(`DELETE FROM attendance_days WHERE user_id=$1 AND day=$2 AND status<>'in' RETURNING status, note, entered_by`, [u.id, today])).rows[0];
       return c.query(
@@ -137,8 +141,9 @@ export async function attendanceRoutes(app: FastifyInstance) {
        needManual ? String(b.reason).slice(0, 500) : null, needManual ? 'pending' : 'ok'],
       );
     });
-    if (typeof r === 'string') { if (photoPath) await deleteFile(photoPath); return reply.code(409).send({ error: r }); }
+    if (typeof r === 'string') { if (photoPath) await deleteFile(photoPath); return reply.code(r === 'early_reason' ? 422 : 409).send({ error: r, ...(r === 'early_reason' ? { end: shift!.end } : {}) }); }
     if (replaced) await audit(req, 'davomat_replaced', String(u.id), { day: today, was: replaced });
+    if (early === 'ask') await tellLeader(u, 'Ушёл до конца смены', `в ${String(Math.floor(tzMinutes(now) / 60)).padStart(2, '0')}:${String(tzMinutes(now) % 60).padStart(2, '0')}`, (await earlyOf(u.id))!);
     await changed(u.id);   // доска перерывов сразу видит, кто пришёл и ушёл
     return { mark: r.rows[0], problems };
   });

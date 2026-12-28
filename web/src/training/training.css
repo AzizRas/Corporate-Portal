@@ -483,7 +483,7 @@ a.tr-course:hover { text-decoration: none; border-color: var(--accent); }
 .tr-i.c-blue { background: color-mix(in srgb, #3b82f6 16%, var(--card-2)); color: #60a5fa; }
 .tr-course.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
 .tr-due { color: var(--warn); font-weight: 600; }
-.tr-cat { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.tr-cat { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 12px; }
 .tr-catc { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px 18px; }
 .tr-catc-h { display: flex; gap: 12px; align-items: center; color: var(--text); text-decoration: none; }
 .tr-catc-h b { font-size: 16px; }
@@ -555,7 +555,7 @@ a.tr-course:hover { text-decoration: none; border-color: var(--accent); }
 .trb-foot { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
 .trb-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 60vh; overflow: auto; }
 .trb-people li { display: flex; gap: 10px; align-items: center; }
-.tra-courses { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 12px; }
+.tra-courses { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 12px; }
 .tra-cc { display: flex; gap: 14px; align-items: center; padding: 16px; text-align: left; font: inherit; color: var(--text); cursor: pointer; width: 100%; }
 .tra-cc:hover { border-color: var(--accent); }
 .tra-cc-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -686,7 +686,7 @@ a.tr-course:hover { text-decoration: none; border-color: var(--accent); }
 .trt-head { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; margin-bottom: 18px; }
 .trt-head h2 { margin: 0; font-size: 26px; }
 .trt-head p { margin: 0; }
-.trt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.trt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 14px; }
 .trt-card { font: inherit; text-align: left; color: var(--text); cursor: pointer; background: var(--card); border: 1.5px solid var(--border); border-radius: 20px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
 .trt-card:hover, .trt-card:focus-visible { border-color: var(--accent); }
 .trt-card.rec { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--card)); }
@@ -783,7 +783,7 @@ a.tro-line:hover .tro-name { color: var(--accent-ink); }
 .trv-sec { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
 .trv-sec h3 { margin: 0; font-size: 17px; }
 .trv-between { justify-content: space-between; align-items: center; gap: 10px; }
-.trv-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+.trv-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 12px; }
 .trv-card { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
 .trv-card.lock { border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
 .trv-card.clear { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }

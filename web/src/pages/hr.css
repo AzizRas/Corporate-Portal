@@ -1,4 +1,4 @@
-.hr-grid { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.hr-grid { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
 .hr-sub { margin: 10px 0 2px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
 .hr-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .hr-row > span:first-child { flex: 1; min-width: 160px; }

@@ -22,6 +22,7 @@ export const openMonth = async (ym: string): Promise<boolean> => !!(await q('DEL
 /** Что ещё ждёт решения за месяц: после закрытия подтвердить это будет нельзя. */
 export const monthPending = async (ym: string): Promise<number> => (await q(
   `SELECT (SELECT count(*) FROM attendance_corrections WHERE status='pending' AND work_date BETWEEN $1::date AND $2::date)::int
+        + (SELECT count(*) FROM attendance_early WHERE status='pending' AND left_at IS NOT NULL AND work_date BETWEEN $1::date AND $2::date)::int
         + (SELECT count(*) FROM attendance_marks WHERE status='pending' AND work_date BETWEEN $1::date AND $2::date)::int AS n`, [`${ym}-01`, lastDay(ym)])).rows[0].n;
 
 /** Кто не отмечен через remind минут после начала смены — контролёрам. О каждом сотруднике за день сообщаем один раз. */

@@ -13,6 +13,8 @@
   import { monthLong, fmtTime } from '../lib/format';
   import { at, hm } from '../team/att18n';
   import { useLive } from '../lib/live.svelte';
+  import DayMark from '../components/DayMark.svelte';
+  import { mt } from '../components/mark18n';
   import AttFix from '../components/AttFix.svelte';
   import Modal from '../components/Modal.svelte';
   import Avatar from '../components/Avatar.svelte';
@@ -239,6 +241,7 @@
 {#if msg}<div class="alert ok row wrap flash-bar" role="status"><span class="u-97445a8">{msg}</span>{#if undoFn}<button type="button" class="btn sm" onclick={doUndo}>{sc('undo')}</button>{/if}</div>{/if}
 
 {#if tab === 'my' && my}
+  <DayMark onchange={loadAtt} />
   <div class="my-grid">
     <section class="card">
       <div class="mcal">
@@ -253,7 +256,7 @@
               disabled={past || d.kind === 'off'} onclick={() => { reqDay = d; err = ''; note = ''; }}>
               <b>{num(d.day)}</b>
               {#if d.kind === 'work'}<small>{d.shift_start}–{d.shift_end}</small>{:else}<small>{d.source === 'leave' ? '' : st('s_off')}</small>{/if}
-              {#if a}<small class="att att-{noMark(a) ? 'not_yet' : a.kind}" title={a.entry ? `${at('byControl')}${a.entry.note ? `: ${a.entry.note}` : ''}` : undefined}>{attLabel(a)}</small>{#if a.late}<small class="att att-incomplete">{at('lateFor')} {a.late} {at('minutes')}</small>{/if}{/if}
+              {#if a}<small class="att att-{noMark(a) ? 'not_yet' : a.kind}" title={a.entry ? `${at('byControl')}${a.entry.note ? `: ${a.entry.note}` : ''}` : undefined}>{attLabel(a)}</small>{#if a.late}<small class="att att-incomplete">{at('lateFor')} {a.late} {at('minutes')}</small>{/if}{#if a.early}<small class="att att-{a.early_ok === 'approved' ? 'present' : 'incomplete'}">{mt('earlyFor')} {a.early} {at('minutes')}{a.early_ok === 'approved' ? `, ${mt('earlyOk')}` : a.early_ok === 'pending' ? `, ${mt('earlyWait')}` : ''}</small>{/if}{/if}
               {#if d.source === 'pending'}<i title={st('s_pending')}><Icon inline name="hourglass" /></i>{:else if d.source === 'rejected'}<i title={st('s_rejected')}>✖</i>{/if}
             </button>
           {/each}
@@ -264,6 +267,7 @@
       <div class="row wrap small u-9b334c5"><span><i class="dot w"></i>{sc('legendWork')}</span><span><i class="dot o"></i>{sc('legendOff')}</span><span><i class="dot p"></i>{sc('legendPending')}</span></div>
       {#if attTot?.minutes}<p class="small">{at('worked')}: <b>{hm(attTot.minutes)}</b> <span class="muted">· {at('norm')} {hm(attTot.planned)}</span></p>{/if}
       {#if attTot?.late_days}<p class="small">{at('lateSum')}: <b>{attTot.late_days} {at('timesN')}, {attTot.late_min} {at('minutes')}</b></p>{/if}
+      {#if attTot?.early_days}<p class="small">{mt('earlySum')}: <b>{attTot.early_days} {at('timesN')}, {attTot.early_min} {at('minutes')}</b></p>{/if}
       <AttFix />
     </section>
     <aside class="stack">
