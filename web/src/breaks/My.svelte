@@ -5,7 +5,7 @@
   import ErrorState from '../components/ErrorState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import { bt, btErr } from './b18n';
-  import { KINDS, clock, elapsed, leftOf, openOf, pot, type Kind } from './core';
+  import { PICK_KINDS, clock, elapsed, leftOf, limitOf, lunchSpent, openOf, type Kind } from './core';
   import Icon from '../components/Icon.svelte';
   import { KI } from './icons';
   import Pots from './Pots.svelte';
@@ -17,7 +17,7 @@
   $effect(() => { const t = setInterval(() => (now = Date.now() + shift), 1000); return () => clearInterval(t); });
   const cur = $derived(openOf(d?.items));
   const left = $derived(d?.member && cur ? leftOf(d, d.limits, now) : null);
-  const share = $derived(left === null || !cur ? 100 : left < 0 ? 100 : left / (d.limits[pot(cur.kind)] * .6));
+  const share = $derived(left === null || !cur ? 100 : left < 0 ? 100 : (left / limitOf(d, cur.kind, d.limits, now)) * 100);
   async function act(path: string, body = {}) {
     busy = true; msg = '';
     try { await api.post(path, body); } catch (e) { msg = btErr(e); }
@@ -43,7 +43,7 @@
     {:else}
       <h3>{bt('askOut')}</h3>
       <Pots p={d} limits={d.limits} {now} />
-      <div class="kinds">{#each KINDS as k}<button class="btn" disabled={busy || (k === 'lunch' && !!d.limits && d.used.lunch >= d.limits.lunch * 60)} onclick={() => start(k)}><Icon d={KI[k]} />{bt(k)}</button>{/each}</div>
+      <div class="kinds">{#each PICK_KINDS as k}<button class="btn" disabled={busy || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onclick={() => start(k)}><Icon d={KI[k]} />{bt(k)}</button>{/each}</div>
     {/if}
     {#if msg}<p class="bad" role="alert">{msg}</p>{/if}
     {#if !cur && !d.control}
@@ -74,7 +74,7 @@
   .bad { color: var(--bad); }
   .wide { width: 100%; min-height: 52px; justify-content: center; }
   .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .kinds .btn { min-height: 52px; justify-content: flex-start; text-align: left; padding-inline: 14px; line-height: 1.2; } .kinds .btn:last-child { grid-column: 1 / -1; }
+  .kinds .btn { min-height: 52px; justify-content: flex-start; text-align: left; padding-inline: 14px; line-height: 1.2; }
   .kinds :global(svg) { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   details { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 12px; } summary { cursor: pointer; font-weight: 700; margin-bottom: 8px; }
   form { display: grid; gap: 10px; } label { display: grid; gap: 4px; } .btn { justify-content: center; }

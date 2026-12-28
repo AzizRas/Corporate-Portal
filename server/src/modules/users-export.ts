@@ -7,7 +7,7 @@ import { q } from '../db.js';
 import { orgNodes, pathName } from '../org-core.js';
 
 const ROLE_RU: Record<string, string> = { employee: 'Сотрудник', newbie: 'Новичок', senior: 'Старший оператор', mentor: 'Наставник', manager: 'Руководитель группы', head: 'Руководитель отдела', hr: 'HR',
-  recruiter: 'Рекрутер', accountant: 'Бухгалтерия', editor: 'Редактор базы знаний', admin: 'Администратор' };
+  recruiter: 'Рекрутер', accountant: 'Бухгалтерия', editor: 'Редактор базы знаний', break_control: 'Контролёр перерывов', admin: 'Администратор' };
 const STATE: Record<string, string> = { intern: 'стажёр', retraining: 'повторное обучение', staff: 'штат', dismissed: 'уволен' };
 const HEAD: [string, number][] = [['Табельный', 12], ['ФИО', 38], ['Логин', 24], ['Должность', 28], ['Подразделение', 40], ['Руководитель', 32], ['Статус', 20], ['Роли', 32], ['Телефон', 20],
   ['Принят', 12], ['Испытательный срок до', 22], ['Смена', 14], ['Уволен', 12], ['Причина увольнения', 32]];

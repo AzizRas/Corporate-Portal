@@ -55,6 +55,8 @@ async function parseEmployees(buf: Buffer) {
 const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 
 export const PRIVILEGED = ['admin', 'hr', 'accountant'];
+/** Эти роли выдаёт и снимает только администратор, но самого человека HR по-прежнему может править. */
+const GRANTED = [...PRIVILEGED, 'break_control'];
 const rolesNow = async (id: number) => (await q('SELECT role FROM user_roles WHERE user_id=$1', [id])).rows.map((r) => r.role as string);
 const isAdmin = (u: any) => (u?.roles ?? []).includes('admin');
 
@@ -112,7 +114,7 @@ export async function usersRoutes(app: FastifyInstance) {
     if (!b.name) return reply.code(400).send({ error: 'invalid_name' });
     if (!/^[a-z0-9_.-]{3,32}$/.test(login)) return reply.code(400).send({ error: 'invalid_login' });
     const password = b.password ? String(b.password) : simplePassword();
-    if (!isAdmin(req.user) && (rolesOf(b).some((r) => PRIVILEGED.includes(r)) || b.is_system)) { await audit(req, 'access_denied', 'user_create_privileged'); return reply.code(403).send({ error: 'forbidden_role' }); }
+    if (!isAdmin(req.user) && (rolesOf(b).some((r) => GRANTED.includes(r)) || b.is_system)) { await audit(req, 'access_denied', 'user_create_privileged'); return reply.code(403).send({ error: 'forbidden_role' }); }
     if (b.is_system) {
       // служебная учётная запись — не сотрудник: без структуры, журнала «Принят», испытательного срока и обучения
       try {
@@ -175,7 +177,7 @@ export async function usersRoutes(app: FastifyInstance) {
     if (!isAdmin(req.user)) {
       // HR не трогает привилегированных людей и не выдаёт/не снимает привилегированные роли
       const after = b.roles ? rolesOf(b) : before;
-      const changed = PRIVILEGED.filter((r) => before.includes(r) !== after.includes(r));
+      const changed = GRANTED.filter((r) => before.includes(r) !== after.includes(r));
       if (before.some((r) => PRIVILEGED.includes(r) && r !== 'hr') || changed.length || 'is_system' in b) { await audit(req, 'access_denied', `user_update:${id}`); return reply.code(403).send({ error: 'forbidden_role' }); }
     }
     if ('manager_id' in b) delete b.manager_id;   // прямой руководитель вычисляется из структуры (syncManager), вручную не задаётся

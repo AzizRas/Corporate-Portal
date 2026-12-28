@@ -1,9 +1,12 @@
 // Чистые расчёты перерывов: сколько потрачено и осталось. Время — в секундах.
+import { firstName } from '../lib/person-name';
 export const KINDS = ['lunch', 'tea', 'prayer', 'wc', 'personal', 'other', 'work'] as const;
 export type Kind = (typeof KINDS)[number];
+/** Причины на кнопках. «По работе» осталась только в старых записях. */
+export const PICK_KINDS = KINDS.filter((k) => k !== 'work');
 export interface Item { id: number; kind: Kind; started_at: string; ended_at: string | null; by_control: boolean; auto_closed: boolean; check_state: 'pending' | 'ok' | null; pin_locked: boolean; objected: boolean }
 export interface Limits { lunch: number; rest: number }
-export interface Person { user_id: number; name: string; position?: string; items: Item[]; used: { lunch: number; rest: number }; off: string | null; limited: boolean }
+export interface Person { user_id: number; name: string; position?: string; avatar_v?: number; items: Item[]; used: { lunch: number; rest: number }; off: string | null; limited: boolean }
 export interface Seat extends Partial<Person> { id: number; room: number; no: number; is_head: boolean; closed: boolean }
 
 export const openOf = (items?: Item[]) => items?.find((i) => !i.ended_at) ?? null;
@@ -20,8 +23,22 @@ export function spent(p: { used: Limits; items: Item[] }, which: 'lunch' | 'rest
 export function leftOf(p: { used: Limits; items: Item[] }, limits: Limits | null, now: number): number | null {
   const o = openOf(p.items);
   if (!o || !limits || o.kind === 'work') return null;
-  return limits[pot(o.kind)] * 60 - spent(p, pot(o.kind), now);
+  const L = limits.lunch * 60 - spent(p, 'lunch', now), R = restLimit(p, limits, now) - spent(p, 'rest', now);
+  return pot(o.kind) === 'rest' ? R : lunchDone(p.items) ? Math.min(L, limits.rest * 60 + L - spent(p, 'rest', now)) : L;
 }
+const lunchDone = (items: Item[]) => items.some((i) => i.kind === 'lunch' && !!i.ended_at && !i.auto_closed);
+/** Лимит остальных перерывов в секундах: вернулся с обеда раньше — остаток обеда добавляется сюда. То же правило на сервере — server/src/breaks.ts. */
+export const restLimit = (p: { used: Limits; items: Item[] }, limits: Limits, now: number) => limits.rest * 60 + (lunchDone(p.items) ? Math.max(0, limits.lunch * 60 - spent(p, 'lunch', now)) : 0);
+/** Лимит (секунды) того вида, к которому относится перерыв. */
+export const limitOf = (p: { used: Limits; items: Item[] }, k: Kind, limits: Limits, now: number) => (pot(k) === 'lunch' ? limits.lunch * 60 : restLimit(p, limits, now));
+/** Обед на сегодня закончился: потрачен сам или его остаток ушёл на другие перерывы. */
+export const lunchSpent = (p: { used: Limits; items: Item[] }, limits: Limits, now: number) => spent(p, 'lunch', now) >= limits.lunch * 60 || (lunchDone(p.items) && spent(p, 'rest', now) >= restLimit(p, limits, now));
 export const clock = (sec: number) => { const s = Math.abs(Math.trunc(sec)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
-export const shortName = (n: string) => { const p = n.trim().split(/\s+/); return p.length > 1 ? `${p[0]} ${p[1][0]}.` : p[0]; };
-export const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
+/** ФИО в базе обычно начинается с фамилии: «KARIMOV DAVRON …» → имя «Davron» и первая буква фамилии «K». */
+function nameParts(n: string): [string, string] {
+  const [a = '', b = ''] = n.trim().split(/\s+/), first = firstName(n), last = first.toLowerCase() === a.toLowerCase() ? b : a;
+  return [first, /^\p{L}/u.test(last) ? last[0].toUpperCase() : ''];
+}
+/** «Davron K.» — так люди подписаны на доске. */
+export const shortName = (n: string) => { const [f, l] = nameParts(n); return l ? `${f} ${l}.` : f; };
+export const initials = (n: string) => nameParts(n).map((x) => x[0] ?? '').join('').toUpperCase();

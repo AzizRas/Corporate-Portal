@@ -79,7 +79,7 @@
   const ROLE_GROUPS: { ru: string; uz: string; roles: string[]; hint?: [string, string] }[] = [
     { ru: 'Руководство', uz: 'Rahbarlik', roles: ['manager', 'head'], hint: ['обычно — у того, кто возглавляет узел структуры', 'odatda — tuzilma bo‘linmasi rahbarida'] },
     { ru: 'Дополнительно', uz: 'Qo‘shimcha', roles: ['mentor', 'senior'] },
-    { ru: 'Доступ к разделам', uz: 'Bo‘limlarga kirish', roles: ['hr', 'recruiter', 'accountant', 'editor', 'admin'] },
+    { ru: 'Доступ к разделам', uz: 'Bo‘limlarga kirish', roles: ['hr', 'recruiter', 'accountant', 'editor', 'break_control', 'admin'] },
   ];
   let positions: { code: string; ru: string; uz: string }[] = $state([]);
   const names = $derived(countNames(users.filter((u) => u.active)));

@@ -1391,12 +1391,12 @@ test('E5 «Спросить ИИ» (сервер): askKb вызывается д
 test('E6 «Роли»: для каждой роли из ALL_ROLES есть role_<код> на русском и узбекском; функция roleLabel; employee — «Сотрудник», а не «Оператор»', () => {
   const auth = fs.readFileSync(serverUrl('auth.ts'), 'utf8');
   const all = [...(/export const ALL_ROLES: Role\[\] = \[(.*?)\];/s.exec(auth)?.[1] ?? '').matchAll(/'(\w+)'/g)].map((m) => m[1]);
-  assert.equal(all.length, 11, `ролей в ALL_ROLES: ${all}`);
+  assert.equal(all.length, 12, `ролей в ALL_ROLES: ${all}`);
   const d = dictOf(web('lib/w18n.ts'));
   const want: Record<string, [string, string]> = {
     employee: ['Сотрудник', 'Xodim'], newbie: ['Новичок', 'Yangi xodim'], senior: ['Старший оператор', 'Katta operator'], mentor: ['Наставник', 'Ustoz'], manager: ['Руководитель группы', 'Guruh rahbari'],
     head: ['Руководитель отдела', 'Bo‘lim rahbari'], hr: ['HR', 'HR'], recruiter: ['Рекрутёр', 'Rekruter'], accountant: ['Бухгалтерия', 'Buxgalteriya'],
-    editor: ['Редактор базы знаний', 'Bilimlar bazasi muharriri'], admin: ['Администратор', 'Administrator'],
+    editor: ['Редактор базы знаний', 'Bilimlar bazasi muharriri'], break_control: ['Контролёр перерывов', 'Tanaffus nazoratchisi'], admin: ['Администратор', 'Administrator'],
   };
   assert.deepEqual(Object.keys(want).sort(), [...all].sort(), 'таблица ТЗ и ALL_ROLES описывают одни и те же роли');
   for (const code of all) {

@@ -54,7 +54,7 @@ export async function liveRoutes(app: FastifyInstance) {
       else if (ev.kind === 'eta' || ev.kind === 'data') send({ scope: 'ariza_card' });
     };
     // перерывы: сигнал «перечитать» — самому сотруднику и тем, кто видит доску
-    const onBreaks = async (ids: number[]) => { if (ids.includes(u.id)) quiet = await isLocked(u, ua).catch(() => false); if (ids.includes(u.id) || await isControl(u).catch(() => false)) send({ scope: 'breaks' }); };
+    const onBreaks = async (ids: number[]) => { if (ids.includes(u.id)) quiet = await isLocked(u, ua).catch(() => false); if (ids.includes(u.id) || isControl(u)) send({ scope: 'breaks' }); };
     liveBus.on('breaks', onBreaks); liveBus.on('notify', onNotify); liveBus.on('alert', onAlert); liveBus.on('ariza', onAriza); hireBus.on('change', onHire);
     // состав чатов меняется (исключили, вышел) — кэш доступа освежаем раз в минуту
     // сеанс закрыт (выход, смена пароля, увольнение) — поток от имени этого человека тоже закрываем
