@@ -16,7 +16,7 @@ import { AKT_STATUS, PART_STATUS, addPhoto, aktNews, aktSeen, brandsOf, listPart
 import { answerEta, commentEta, etaLists, REMIND_HOURS, etaSpeed, getEta, isBroken, isOverdue, latest, pendingCount, remindEta, requestEta, requestHistory, seeEta, skipEta } from '../arizalar/eta.js';
 import { answerOpinion, canRate, myOpinions, opinionsOf, saveOpinion, waitingOpinions } from '../arizalar/opinions.js';
 import { MAX_BYTES, MAX_PHOTOS, photos } from '../arizalar/photos.js';
-import { againNotice, aktNotice, answeredManyNotice, answeredNotice, askedNotice, changed, chiefs, commentNotice, dataMode, fixedNotice, readOnly, remindManyNotice, remindNotice, tell, unhappyAnswered, unhappyNotice } from '../arizalar/notices.js';
+import { againNotice, aktNotice, answeredManyNotice, answeredNotice, askedNotice, changed, chiefs, commentNotice, dataMode, fixedNotice, movedNotice, readOnly, remindManyNotice, remindNotice, tell, unhappyAnswered, unhappyNotice } from '../arizalar/notices.js';
 import { phoneSearch } from '../arizalar/phone.js';
 import { checkLeader, importLeader, leaderData, leaderToken, renewLeaderLink } from '../arizalar/leader.js';
 import { saveLogo } from '../arizalar/brands.js';
@@ -500,6 +500,7 @@ export async function arizalarRoutes(app: FastifyInstance) {
   app.put('/api/ariza/eta/:id', write('manager'), h(async (req) => {
     const b = (req.body ?? {}) as any, note = str(b.note, 200), date = str(b.date, 10), done = await answerEta(pool, who(req), intId(req), date, note);
     await answeredNotice({ ...done, id: intId(req), date, note });
+    await movedNotice([intId(req)]);
     return { ok: true };
   }));
   /** Один срок нескольким заявкам. Правила те же, что для одной; не прошедшие проверку возвращаются с причиной, остальные сохраняются. */
@@ -511,7 +512,7 @@ export async function arizalarRoutes(app: FastifyInstance) {
       try { done.push({ ...await answerEta(pool, who(req), id, date, note), id }); }
       catch (e) { if (!(e instanceof UserError)) { if (done.length) await answeredManyNotice(done, date, note); throw e; } failed.push({ id, message: req.user!.lang === 'uz' ? e.message : (e as any).ru }); }
     }
-    if (done.length) await answeredManyNotice(done, date, note);
+    if (done.length) { await answeredManyNotice(done, date, note); await movedNotice(done.map((x) => x.id)); }
     return { done: done.map((x) => x.id), failed };
   }));
   app.post('/api/ariza/eta/:id/comments', write(...ETA), h(async (req) => {

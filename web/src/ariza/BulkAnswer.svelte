@@ -2,13 +2,13 @@
   // Один срок сразу по нескольким заявкам: менеджер отметил карточки в чате региона.
   import { api } from '../lib/api';
   import Modal from '../components/Modal.svelte';
-  import { addDays, dmy, errText, st, t, toast, viewOnly, weekday } from './core.svelte';
+  import { addDays, dmy, errText, st, standing, t, toast, viewOnly, weekday } from './core.svelte';
   let { rows, onclose, done }: { rows: any[]; onclose: () => void; /** остались неотвеченными */ done: (left: number[]) => void } = $props();
   const MAX_AHEAD = 7, REASON_AFTER = 3;   // те же пределы проверяет сервер
   const today = $derived(st.cur!.today);
   let date = $state(''), note = $state(''), msg = $state(''), busy = $state(false), failed: { id: number; message: string }[] = $state([]);
-  const redo = $derived(rows.filter((r) => r.broken > 0).length);
-  const need = $derived(redo > 0 || (!!date && date > addDays(today, REASON_AFTER)));
+  const redo = $derived(rows.filter((r) => r.broken > 0 && !standing(r)).length);
+  const need = $derived(redo > 0 || (!!date && rows.some((r) => date > (standing(r) ?? addDays(today, REASON_AFTER)))));
   const left = $derived(failed.length ? rows.filter((r) => failed.some((f) => f.id === r.id)) : rows);
   const label = (n: number, d: string) => (n === 0 ? t('Сегодня', 'Bugun') : n === 1 ? t('Завтра', 'Ertaga') : weekday(d));
   async function save() {

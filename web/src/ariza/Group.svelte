@@ -7,7 +7,7 @@
   import Copy from './Copy.svelte';
   import EtaCard from './EtaCard.svelte';
   import { pin } from './motion';
-  import { canAsk, dmy, etaFromRow, longWait, many, onTop, partTitle, requests, st, t, waited, when } from './core.svelte';
+  import { canAsk, dmy, etaFromRow, isPromised, longWait, many, onTop, partTitle, requests, st, t, waited, when } from './core.svelte';
   let { g, onshow, changed }: { g: { name: string; phone: string; regions: string; n: number; rows: any[] }; onshow: (r: any) => void; changed: () => void } = $props();
   let ask: any = $state(null), talk = $state('');
   // то же условие, что на сервере: прошло больше трёх календарных дней с приёма
@@ -29,8 +29,8 @@
               {#if r.eta.status === 'answered'}<b class:az-late={late(r) > 0}>{dmy(r.eta.promisedDate)}</b>{#if late(r) > 0}&nbsp;<small class="az-late">{t(`просрочка ${late(r)} дн.`, `${late(r)} kun kechikdi`)}</small>{/if}{#if r.eta.replyNote}<span>{r.eta.replyNote}</span>{/if}<span class="az-sub">{[r.eta.manager, r.eta.answeredAt && when(r.eta.answeredAt)].filter(Boolean).join(', ')}</span>
               {:else}<span class:az-late={longWait(r.eta.requestedAt)}><Icon name="hourglass" inline /> {t(`ждёт ${waited(r.eta.requestedAt)}`, `${waited(r.eta.requestedAt)} kutmoqda`)}</span>{/if}
               {#if r.eta.moved}<span class="az-sub az-late">{t(`Срок переносили: ${r.eta.moved}`, `Muddat ${r.eta.moved} marta surildi`)}</span>{/if}{#if r.eta.comments?.length}<span class="az-sub"><Icon name="chat" inline /> {many(r.eta.comments.length, 'комментарий', 'комментария', 'комментариев', 'ta izoh')}</span>{/if}</button>{/if}
-            {#if mayAsk(r)}<button class="btn sm" onclick={() => (ask = r)}>{t('Отправить запрос', 'So‘rov yuborish')}</button>{:else if !r.eta}<span class="muted">—</span>{/if}</div></td>{/if}
+            {#if mayAsk(r)}<button class="btn sm" onclick={() => (ask = r)}>{r.eta && isPromised(r.eta) ? t('Попросить ускорить', 'Tezlashtirishni so‘rash') : t('Отправить запрос', 'So‘rov yuborish')}</button>{:else if !r.eta}<span class="muted">—</span>{/if}</div></td>{/if}
       <td class="az-nowrap">{dmy(r.received)}</td>
     </tr>{/each}</tbody></table></WideScroll></section>
-{#if ask}<div use:onTop><Modal onclose={() => (ask = null)}><div class="row wrap mb-4"><h2 class="az-h">{t('Заявка', 'Ariza')} <Copy text={ask.id} /></h2><button class="btn sm az-end" onclick={() => (ask = null)}>{t('Закрыть', 'Yopish')}</button></div><p class="muted">{ask.filial} · {t(`просрочка ${ask.late} дн.`, `${ask.late} kun kechikdi`)}</p>{#if ask.description}<p>{ask.description}</p>{/if}<Ask id={ask.id} done={() => { ask = null; changed(); }} /></Modal></div>{/if}
+{#if ask}<div use:onTop><Modal onclose={() => (ask = null)}><div class="row wrap mb-4"><h2 class="az-h">{t('Заявка', 'Ariza')} <Copy text={ask.id} /></h2><button class="btn sm az-end" onclick={() => (ask = null)}>{t('Закрыть', 'Yopish')}</button></div><p class="muted">{ask.filial} · {t(`просрочка ${ask.late} дн.`, `${ask.late} kun kechikdi`)}</p>{#if ask.description}<p>{ask.description}</p>{/if}<Ask id={ask.id} open speed={ask.eta && isPromised(ask.eta) ? ask.eta.answeredAt : null} done={() => { ask = null; changed(); }} /></Modal></div>{/if}
 {#if talking}<div use:onTop><Modal wide onclose={() => (talk = '')}><EtaCard r={etaFromRow(talking)} {changed} /></Modal></div>{/if}

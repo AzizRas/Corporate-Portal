@@ -138,6 +138,20 @@ test('нарушенное обещание: повторное обращени
   assert.equal(events.length, 0); await d.query('DELETE FROM sync_inbox');
 });
 
+test('просьба ускорить до срока: новый запрос и ответ на него доходят до дашборда, оба запроса на месте', async () => {
+  const day = (n: number) => new Date(Date.now() + 5 * 36e5 + n * 864e5).toISOString().slice(0, 10);
+  const old = (await one(d, `INSERT INTO eta_requests(request_id,requested_by,requested_at,category,status,answered_by,manager_id,answered_at,promised_date) VALUES (13,'op1',now()-interval '1 day','info','answered','aliev',5,now()-interval '5 hours',$1) RETURNING id`, [day(5)])).id;
+  await settle(); await same(); await d.query('DELETE FROM sync_inbox');
+  const made = await eta.requestEta(p, me('p_new', 'operator'), '13', 'repeat', '');
+  assert.deepEqual([made.id > old, made.prior], [true, day(5)]);
+  await settle(); await same();
+  assert.deepEqual((await d.query('SELECT kind,refs FROM sync_inbox')).rows, [{ kind: 'asked', refs: [made.id] }]);
+  await eta.answerEta(p, me('p_aliev', 'manager'), made.id, day(5));
+  await settle(); await same();
+  assert.deepEqual((await d.query('SELECT status,promised_date=$1::date AS kept FROM eta_requests WHERE id=ANY($2::int[]) ORDER BY id', [day(5), [old, made.id]])).rows, [{ status: 'answered', kept: true }, { status: 'answered', kept: true }]);
+  await d.query('DELETE FROM eta_requests WHERE id=ANY($1::int[])', [[old, made.id]]); await settle(); await same(); await d.query('DELETE FROM sync_inbox'); events = [];
+});
+
 test('фото идут в обе стороны вместе с файлами, удаление — тоже', async () => {
   files[file('a')] = JPEG;
   await d.query(`INSERT INTO part_photos(part_id,file,created_by) VALUES (7,$1,'aliev')`, [file('a')]);

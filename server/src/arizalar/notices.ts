@@ -3,8 +3,8 @@ import { q } from '../db.js';
 import { liveBus } from '../live.js';
 import { notify } from '../notify.js';
 import { pushTo } from '../push.js';
-import { NOT_OPEN } from './data.js';
-import { BROKEN, hearers } from './eta.js';
+import { NOT_OPEN, today } from './data.js';
+import { BROKEN, hearers, PRIOR, REMIND_HOURS } from './eta.js';
 import { arizaPool } from './pool.js';
 
 export type Text = (t: (ru: string, uz: string) => string) => { title: string; body: string };
@@ -47,10 +47,10 @@ async function place(e: { filial: string; regionId: number | null }): Promise<st
   const name = e.regionId ? (await q('SELECT name FROM arizalar.regions WHERE id=$1', [e.regionId])).rows[0]?.name as string | undefined : undefined;
   return name && name !== e.filial ? `${name} · ${e.filial}` : e.filial;
 }
-export async function askedNotice(e: EtaNote & { category: string; by: string }) {
+export async function askedNotice(e: EtaNote & { category: string; by: string; /** обещанный раньше срок: просят ускорить */ prior?: string | null }) {
   const manager = await changed('eta', e.regionId), urgent = e.category === 'urgent';
-  const at = await place(e);
-  if (manager) await tell([manager], etaUrl(e.id), (t) => ({ title: `${urgent ? t('СРОЧНО! ', 'ZARUR! ') : ''}${t(`Новый запрос срока: заявка ${e.request}`, `Yangi muddat so‘rovi: ariza ${e.request}`)}`, body: `${at} · ${t('спрашивает', 'so‘radi')}: ${e.by}` }), urgent);
+  const at = await place(e), prior = e.prior && e.prior >= today() ? e.prior : null;
+  if (manager) await tell([manager], etaUrl(e.id), (t) => ({ title: `${urgent ? t('СРОЧНО! ', 'ZARUR! ') : ''}${prior ? t(`Просят ускорить: заявка ${e.request}`, `Tezlashtirish so‘raldi: ariza ${e.request}`) : t(`Новый запрос срока: заявка ${e.request}`, `Yangi muddat so‘rovi: ariza ${e.request}`)}`, body: `${at} · ${prior ? `${t('обещано', 'va’da')} ${dmy(prior)} · ` : ''}${t('спрашивает', 'so‘radi')}: ${e.by}` }), urgent);
 }
 /** Клиент спрашивает снова: запрос тот же, менеджеру — не чаще раза в REMIND_HOURS (решает eta.js). */
 export async function againNotice(e: EtaNote & { category: string; by: string; asks: number }) {
@@ -77,6 +77,20 @@ export async function answeredManyNotice(list: (EtaNote & { to: number[] })[], d
     const nums = mine.slice(0, 8).map((e) => e.request).join(', ') + (mine.length > 8 ? '…' : '');
     await tell([u], ETA_URL, (t) => ({ title: t(`Срок ${dmy(date)}, заявок: ${mine.length}`, `Muddat ${dmy(date)}, arizalar: ${mine.length}`), body: `${nums}${note.trim() ? ` · ${note.trim()}` : ''}` }));
   }
+}
+/** Срок перенесли на более поздний, не дождавшись обещанного дня, и это уже не первый перенос: старшему менеджеру, одним сообщением.
+ *  Нарушенные обещания сюда не попадают — о них сообщает brokenPromises. */
+export async function movedNotice(ids: number[]) {
+  const rows = (await arizaPool().query(
+    `SELECT s.request, s.moved FROM (SELECT x.eta_id, x.request_id::text AS request, x.date, x.at, row_number() OVER (PARTITION BY x.request_id ORDER BY x.at DESC, x.id DESC) AS n,
+        lag(x.date) OVER w AS was, (SELECT count(*) FROM (SELECT y.date > lag(y.date) OVER (ORDER BY y.at, y.id) AS later FROM eta_promises y WHERE y.request_id = x.request_id) l WHERE l.later)::int AS moved
+      FROM eta_promises x WHERE x.request_id IN (SELECT request_id FROM eta_requests WHERE id = ANY($1::int[])) WINDOW w AS (PARTITION BY x.request_id ORDER BY x.at, x.id)) s
+     WHERE s.n = 1 AND s.eta_id = ANY($1::int[]) AND s.date > s.was AND (s.at AT TIME ZONE 'Asia/Tashkent')::date <= s.was AND s.moved > 1 ORDER BY s.request`, [ids])).rows as { request: string; moved: number }[];
+  if (!rows.length) return;
+  const nums = rows.slice(0, 5).map((r) => r.request).join(', ') + (rows.length > 5 ? ' …' : '');
+  await tell(await chiefs('senior'), rows.length === 1 && ids.length === 1 ? etaUrl(ids[0]) : ETA_URL, (t) => (rows.length === 1
+    ? { title: t(`Срок переносят снова: заявка ${nums}`, `Muddat yana surildi: ariza ${nums}`), body: t(`Переносов: ${rows[0].moved}`, `${rows[0].moved} marta surilgan`) }
+    : { title: t(`Срок переносят снова, заявок: ${rows.length}`, `Muddat yana surildi: ${rows.length} ta ariza`), body: nums }));
 }
 export async function commentNotice(e: EtaNote & { author: string; text: string; byManager: boolean; to: number[] }) {
   const manager = await changed('eta', e.regionId, e.to);
@@ -164,15 +178,16 @@ async function brokenPromises(now: Date, day: string, hour: number): Promise<num
   if (!(await q(`INSERT INTO settings(key,value) VALUES('ariza_slot',$1) ON CONFLICT (key) DO UPDATE SET value=$1,updated_at=now() WHERE settings.value IS DISTINCT FROM $1 RETURNING 1`, [mark])).rowCount) return 0;
   const pool = arizaPool();
   const rows = (await pool.query(
-    `SELECT e.id, e.request_id::text AS request, r.id AS "regionId", e.status, e.requested_at AS asked, e.broken_notified_at AS told, e.senior_notified_at AS senior, ${BROKEN('e.request_id', '$2::date')} AS broken
+    `SELECT e.id, e.request_id::text AS request, r.id AS "regionId", e.status, e.requested_at AS asked, e.broken_notified_at AS told, e.senior_notified_at AS senior, CASE WHEN e.status = 'pending' THEN ${PRIOR('e')} END AS prior, ${BROKEN('e.request_id', '$2::date')} AS broken
      FROM (SELECT DISTINCT ON (request_id) * FROM eta_requests ORDER BY request_id, id DESC) e
        CROSS JOIN LATERAL (SELECT h.filial, h.status FROM history h WHERE h.request_id = e.request_id ORDER BY h.day DESC LIMIT 1) n
        JOIN filials f ON f.name = n.filial JOIN regions r ON r.id = f.region_id AND r.active
      WHERE n.status <> ALL($1) AND (e.status = 'pending' OR e.promised_date < $2::date)
-     ORDER BY 8 DESC, (SELECT count(*) FROM eta_asks a WHERE a.request_id = e.request_id) DESC, e.id`, [NOT_OPEN, day])).rows as (Row & { id: number; status: string; asked: Date; told: Date | null; senior: Date | null; broken: number })[];
-  const late = rows.filter((r) => r.status === 'answered'), fresh = late.filter((r) => !r.told);
+     ORDER BY 9 DESC, (SELECT count(*) FROM eta_asks a WHERE a.request_id = e.request_id) DESC, e.id`, [NOT_OPEN, day])).rows as (Row & { id: number; status: string; asked: Date; told: Date | null; senior: Date | null; prior: string | null; broken: number })[];
+  // просили ускорить, менеджер промолчал, и обещанный день прошёл: обещание нарушено, хотя ответа ещё ждут
+  const late = rows.filter((r) => r.status === 'answered' || (!!r.prior && r.prior < day)), fresh = late.filter((r) => !r.told);
   for (const [id, mine] of await byManager(late)) {
-    const url = mine.length === 1 ? etaUrl((mine[0] as any).id) : `${ETA_URL}/broken`;
+    const url = mine.length === 1 ? etaUrl((mine[0] as any).id) : mine.some((r) => (r as any).status === 'pending') ? ETA_URL : `${ETA_URL}/broken`;
     const text: Text = (t) => ({ title: t(`Обещанный срок прошёл, заявок: ${mine.length}`, `Va’da muddati o‘tdi: ${mine.length} ta ariza`), body: `${list(mine)} · ${t('назовите новую дату и причину', 'yangi sana va sababini yozing')}` });
     // новое — в колокольчик, повтор о том же — только push
     if (mine.some((r) => !(r as any).told)) await tell([id], url, text, true);
@@ -183,7 +198,7 @@ async function brokenPromises(now: Date, day: string, hour: number): Promise<num
   for (const [id, mine] of askers) await tell([id], mine.length === 1 ? etaUrl((mine[0] as any).id) : '/#/chat/ariza', (t) => ({ title: t(`Срок прошёл, заявка открыта: ${mine.length}`, `Muddat o‘tdi, ariza ochiq: ${mine.length} ta`), body: `${list(mine)} · ${t('у менеджера запрошена новая дата', 'menejerdan yangi sana so‘raldi')}` }));
 
   const silent = (r: (typeof rows)[number]) => { const from = r.status === 'pending' ? r.asked : r.told; return !!from && afterWorkday(from).getTime() <= now.getTime() + 15 * 60_000; };
-  const again = rows.filter((r) => !r.senior && r.status === 'answered' && r.broken > 1), quiet = rows.filter((r) => !r.senior && !again.includes(r) && silent(r)), seniors = again.length + quiet.length ? await chiefs('senior') : [];
+  const again = rows.filter((r) => !r.senior && late.includes(r) && r.broken > 1), quiet = rows.filter((r) => !r.senior && !again.includes(r) && silent(r)), seniors = again.length + quiet.length ? await chiefs('senior') : [];
   if (seniors.length) await tell(seniors, `${ETA_URL}/senior`, (t) => ({ title: t(`Менеджер не держит срок, заявок: ${again.length + quiet.length}`, `Menejer muddatni bajarmayapti: ${again.length + quiet.length} ta ariza`),
     body: [again.length && `${t('Нарушено повторно', 'Takror buzilgan')}: ${list(again)}`, quiet.length && `${t('Нет ответа рабочий день', 'Bir ish kuni javob yo‘q')}: ${list(quiet)}`].filter(Boolean).join(' · ') }), true);
   await pool.query('UPDATE eta_requests SET broken_notified_at = $2 WHERE id = ANY($1::int[])', [fresh.map((r) => r.id), now]);
@@ -192,7 +207,7 @@ async function brokenPromises(now: Date, day: string, hour: number): Promise<num
   return late.length;
 }
 
-/** Менеджеру: утром в обещанный день — «сегодня срок», а по запросам без ответа — каждые 5 минут в рабочее время (WORK_HOURS, WORK_DAYS). В колокольчик не пишем, только push. */
+/** Менеджеру: утром в обещанный день — «сегодня срок», а по запросам без ответа — каждые 5 минут в рабочее время (WORK_HOURS, WORK_DAYS); просьба ускорить, пока обещанный день не прошёл, — раз в REMIND_HOURS. В колокольчик не пишем, только push. */
 export async function remind(now = new Date()): Promise<number> {
   if (await readOnly()) return 0;   // напоминает дашборд
   const d = new Date(now.getTime() + 5 * 3600_000), day = d.toISOString().slice(0, 10), hour = d.getUTCHours(), weekday = d.getUTCDay() || 7;
@@ -210,8 +225,8 @@ export async function remind(now = new Date()): Promise<number> {
   const late = await brokenPromises(now, day, hour);
   const waiting = (await pool.query(
     `UPDATE eta_requests e SET auto_reminded_at = $1 FROM ${LATEST("status = 'pending'")}
-     WHERE n.request_id = e.request_id AND n.status <> ALL($2) AND e.status = 'pending' AND coalesce(e.auto_reminded_at, e.requested_at) <= $3
-     RETURNING e.request_id::text AS request, r.id AS "regionId", e.category`, [now, NOT_OPEN, new Date(now.getTime() - REMIND_MINUTES * 60_000 + SLACK_MS)])).rows as Row[];
+     WHERE n.request_id = e.request_id AND n.status <> ALL($2) AND e.status = 'pending' AND coalesce(e.auto_reminded_at, e.requested_at) <= CASE WHEN ${PRIOR('e')} >= $4::date THEN $5::timestamptz ELSE $3::timestamptz END
+     RETURNING e.request_id::text AS request, r.id AS "regionId", e.category`, [now, NOT_OPEN, new Date(now.getTime() - REMIND_MINUTES * 60_000 + SLACK_MS), day, new Date(now.getTime() - REMIND_HOURS * 3600_000 + SLACK_MS)])).rows as Row[];
   for (const [id, rows] of await byManager(waiting)) {
     const urgent = rows.some((r) => r.category === 'urgent');
     await push([id], (t) => ({ title: `${urgent ? t('СРОЧНО! ', 'ZARUR! ') : ''}${t(`Ждут ответа, запросов: ${rows.length}`, `Javob kutilmoqda: ${rows.length} ta so‘rov`)}`, body: list(rows) }), 'wait', urgent);

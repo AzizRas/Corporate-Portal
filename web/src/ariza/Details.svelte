@@ -16,7 +16,7 @@
   import OpinionCard from './OpinionCard.svelte';
   import Who from './Who.svelte';
   import ShareDialog from './ShareDialog.svelte';
-  import { aktStatus, asksText, catName, dmy, etaFromRow, isBroken, loadState, partStatus, partTitle, photoUrl, place, roleShort, stale, t, weekday, when } from './core.svelte';
+  import { aktStatus, asksText, catName, dmy, etaFromRow, isBroken, isPromised, loadState, partStatus, partTitle, photoUrl, place, roleShort, stale, t, weekday, when } from './core.svelte';
   let { id, onclose, changed = () => {}, onuser, known }: { /** профиль по нажатию на имя */ onuser?: (id: number) => void; /** у бывших сотрудников профиля нет */ known?: (id: number) => boolean; id: string; onclose: () => void; changed?: () => void } = $props();
   let r: any = $state(null), error: unknown = $state(null), sharing = $state(false);
   const load = async () => { try { if (stale()) await loadState(); r = await api.get(`/api/ariza/requests/${id}/details`); error = null; } catch (e) { if (!r) error = e; } };
@@ -44,7 +44,7 @@
       <p class="muted">{[r.region && place(r.region), r.filial, t(`принята ${dmy(r.received)}`, `qabul qilingan ${dmy(r.received)}`)].filter(Boolean).join(' · ')}</p>
       <p>{t('Региональный менеджер', 'Region menejer')}: {#if r.manager}<b><Who id={r.managerId} name={r.manager} {onuser} {known} /></b>{#if r.phone}&nbsp;<a href="tel:{r.phone.replace(/[^\d+]/g, '')}">{r.phone}</a>{/if}{:else}{t('не назначен', 'biriktirilmagan')}{/if}</p>
       {#if eta}{#key eta.id}<EtaCard bare r={eta} changed={done} {onuser} {known} />{/key}{/if}
-      {#if canRepeat}<Ask {id} repeat={!!eta} {done} />{/if}
+      {#if canRepeat}<Ask {id} repeat={!!eta} {done} />{:else if r.open && r.canAsk && r.manager && eta && isPromised(eta)}<Ask {id} speed={eta.answeredAt} {done} />{/if}
       {#if r.canRate || r.opinions.length}<section class="stack"><h3>{t('Мнение клиента', 'Mijoz fikri')}</h3>
         {#each r.opinions as o (o.id)}<OpinionCard bare {o} changed={done} {onuser} {known} />{/each}
         {#if r.canRate}<Opinion {id} again={r.opinions.length > 0} {done} />{/if}</section>{/if}

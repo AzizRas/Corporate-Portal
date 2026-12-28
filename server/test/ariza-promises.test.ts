@@ -179,3 +179,53 @@ test('напомнить о нескольких: менеджеру одно с
   assert.equal((await bell('rm2')).length, 1);
   assert.deepEqual((await many('sup', [a, b])).body.done, [], 'не чаще раза в 3 часа'); assert.equal((await bell('rm1')).length, 1);
 });
+
+/** Ответ дан h часов назад, обещанный день ещё впереди. */
+const kept = async (rid: number, date: string, h = 4) => { const eid = (await ask('oper', rid)).body.id; await pool.query(`UPDATE arizalar.eta_requests SET requested_at=now()-interval '9 hours' WHERE id=$1`, [eid]); await pool.query(`UPDATE arizalar.eta_asks SET at=now()-interval '9 hours' WHERE eta_id=$1`, [eid]); await promised(eid, date, new Date(Date.now() - h * 36e5).toISOString()); await pool.query('DELETE FROM notifications'); return eid; };
+
+test('ускорить до срока: новый запрос, прежняя дата в силе, менеджер подтверждает её без причины', async () => {
+  const first = await kept(101, plus(5)), r = await ask('oper2', 101, 'repeat', 'клиент уезжает');
+  assert.equal(r.status, 200); assert.notEqual(r.body.id, first); assert.equal(r.body.again, false);
+  const got = await bell('rm1'); assert.match(got[0].title, /Просят ускорить: заявка 101/); assert.match(got[0].body, new RegExp(plus(5).split('-').reverse().join('\\.')));
+  const l = await lists('rm1');
+  assert.deepEqual([l.pending[0].priorDate, l.pending[0].asks, l.pending[0].broken, l.answered[0].superseded, l.answered[0].turn], [plus(5), 2, 0, true, 'done']);
+  assert.deepEqual((await ask('sup', 101, 'info')).body.id, r.body.id, 'пока ждут ответа, третьего запроса нет');
+  assert.match((await answer('rm1', r.body.id, plus(6))).body.message, /Позже обещанного/);
+  assert.equal((await answer('rm1', r.body.id, plus(5))).status, 200, 'срок в силе: причина не нужна, хотя это дольше 3 дней');
+  const now = (await lists('sup')).answered[0];
+  assert.deepEqual([now.promisedDate, now.moved, now.broken, now.priorDate], [plus(5), 0, 0, null]);
+});
+
+test('ускорить можно через 3 часа после ответа; срочно — сразу, но раз в день', async () => {
+  await kept(101, plus(3), 1);
+  assert.match((await ask('oper', 101, 'repeat')).body.message, /недавно ответил/);
+  const r = await ask('oper', 101, 'urgent'); assert.equal(r.status, 200);
+  assert.equal((await answer('rm1', r.body.id, plus(1))).status, 200, 'раньше обещанного — без причины');
+  assert.match((await ask('oper2', 101, 'urgent')).body.message, /уже просили срочно/);
+  await pool.query(`UPDATE arizalar.eta_requests SET answered_at=now()-interval '4 hours' WHERE id=$1`, [r.body.id]);
+  assert.equal((await ask('oper2', 101, 'info')).status, 200);
+});
+
+test('перенос до срока: второй — старшему менеджеру, нарушением не считается', async () => {
+  await kept(101, plus(1));
+  let r = (await ask('oper', 101, 'repeat')).body.id;
+  await answer('rm1', r, plus(2), 'ждём деталь'); assert.equal((await bell('big')).length, 0);
+  await pool.query(`UPDATE arizalar.eta_requests SET answered_at=now()-interval '3 hours 5 minutes' WHERE id=$1`, [r]);
+  r = (await ask('oper', 101, 'repeat')).body.id;
+  assert.equal((await call('rm1', 'POST', '/api/ariza/eta/answers', { ids: [r], date: plus(3), note: 'деталь не пришла' })).body.done.length, 1);
+  const got = await bell('big'); assert.equal(got.length, 1); assert.match(got[0].title, /Срок переносят снова: заявка 101/);
+  const now = (await lists('sup')).answered[0]; assert.deepEqual([now.moved, now.broken], [2, 0]);
+});
+
+test('просьба ускорить: напоминания раз в 3 часа, а когда обещанный день прошёл — обычный порядок', async () => {
+  const eid = (await ask('oper', 101)).body.id;
+  await promised(eid, '2026-06-09', '2026-06-05T10:00:00+05:00');
+  await pool.query(`INSERT INTO arizalar.eta_requests(request_id,requested_by,category,requested_at) VALUES(101,$1,'repeat','2026-06-08T10:00:00+05:00')`, [`#${id.oper}`]);
+  await pool.query('DELETE FROM notifications'); sent.length = 0;
+  const waits = () => sent.filter((p) => p.url.endsWith('/wait')).length;
+  await at('2026-06-08T10:06:00'); await at('2026-06-08T12:50:00'); assert.equal(waits(), 0);
+  await at('2026-06-08T13:00:00'); await at('2026-06-08T13:06:00'); assert.equal(waits(), 1);
+  await at('2026-06-10T09:00:05');
+  assert.match((await bell('rm1'))[0].title, /Обещанный срок прошёл, заявок: 1/); assert.match((await bell('oper'))[0].title, /Срок прошёл/);
+  const n = waits(); await at('2026-06-10T09:06:00'); assert.equal(waits(), n + 1, 'снова каждые 5 минут');
+});

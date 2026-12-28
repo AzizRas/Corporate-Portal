@@ -55,6 +55,10 @@ export const many = (n: number, one: string, few: string, lots: string, uz: stri
 export const requests = (n: number) => many(n, 'заявка', 'заявки', 'заявок', 'ta ariza');
 /** Обещанный день прошёл, а заявка открыта: новую дату менеджер называет в этом же запросе. */
 export const isBroken = (r: any) => (r.open ?? true) && !r.superseded && r.status === 'answered' && r.promisedDate < st.cur!.today;
+/** Обещание в силе, день ещё не прошёл: можно попросить ускорить, не дожидаясь срока. */
+export const isPromised = (r: any) => (r.open ?? true) && !r.superseded && r.status === 'answered' && r.promisedDate >= st.cur!.today;
+/** Просят ускорить: ответа ждут, а обещанный раньше день ещё не прошёл и остаётся в силе. */
+export const standing = (r: any): string | null => (r.status === 'pending' && r.priorDate && r.priorDate >= st.cur!.today ? r.priorDate : null);
 /** «Обещание нарушено, прошёл 1 день, 2-й раз». */
 export const brokenText = (r: any) => { const n = Math.round((Date.parse(st.cur!.today) - Date.parse(r.promisedDate)) / 864e5); return `${t('Обещание нарушено', 'Va’da buzildi')}, ${app.lang === 'uz' ? `${n} kun o‘tdi` : `${n % 10 === 1 && n % 100 !== 11 ? 'прошёл' : 'прошло'} ${many(n, 'день', 'дня', 'дней', '')}`}${r.broken > 1 ? `, ${t(`${r.broken}-й раз`, `${r.broken}-marta`)}` : ''}`; };
 export const asksText = (n: number) => t(`Клиент спрашивал ${many(n, 'раз', 'раза', 'раз', '')}`, `Mijoz ${n} marta so‘radi`);
