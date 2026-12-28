@@ -84,7 +84,7 @@
 .ch-m .ch-bub .ch-meta.over .tick { color: #fff; }
 .ch-m.me .ch-meta { color: color-mix(in srgb, var(--text) 60%, transparent); }
 .ch-edited { font-size: 10px; font-style: italic; opacity: .8; }
-.tick { display: inline-grid; vertical-align: -3px; margin-left: 4px; font-size: 14px; }
+.tick { display: inline-grid; vertical-align: -4px; margin-left: 2px; font-size: 18px; }
 .tick.seen, .ch-m.me .tick.seen { color: var(--chat-seen); }
 .ch-read-wrap { position: relative; display: inline-flex; }
 .ch-read-trigger { border: 0; padding: 0 2px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
@@ -117,9 +117,6 @@
 .ch-forward-pick button:disabled { opacity: .5; cursor: default; }
 
 /* Цитаты */
-.ch-quote { display: block; max-width: 100%; box-sizing: border-box; border: 0; border-left: 3px solid var(--accent); color: inherit; font-family: inherit; text-align: left; padding: 4px 10px; margin-bottom: 6px; background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 0 8px 8px 0; font-size: 12.5px; cursor: pointer; }
-.ch-quote b { display: block; font-size: 11.5px; color: var(--accent); }
-.ch-quote span { color: var(--muted); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }
 
 /* Реакции эмодзи под сообщением */
 .ch-reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
@@ -259,7 +256,7 @@
 .ch-danger { color: var(--bad); }
 .ch-main.selecting .ch-m { align-self: stretch; max-width: none; padding-left: 34px; cursor: pointer; border-radius: 10px; }
 .ch-main.selecting .ch-m.me { justify-content: flex-start; }
-.ch-main.selecting .ch-bub { max-width: 78%; pointer-events: none; }
+.ch-main.selecting .ch-bw { max-width: 78%; pointer-events: none; }
 .ch-main.selecting .ch-m.ctx-selected { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .ch-main.selecting .ch-m.ctx-selected .ch-bub { outline: none; }
 .ch-check { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--muted); display: grid; place-items: center; color: #fff; }
@@ -492,7 +489,7 @@ button.ch-fwd.link:hover { text-decoration: underline; }
 .ch-qr { position: absolute; bottom: 0; left: 100%; padding-left: 8px; z-index: 6; opacity: 0; pointer-events: none; translate: -4px 0;
   transition: opacity var(--dur-2) var(--ease-out) 60ms, translate var(--dur-2) var(--ease-out) 60ms; }
 .ch-m.me .ch-qr { left: auto; right: 100%; padding-left: 0; padding-right: 8px; translate: 4px 0; }
-.ch-bub:has(~ .ch-share) .ch-qr { bottom: 42px; }
+.ch-bw:has(~ .ch-share) .ch-qr { bottom: 42px; }
 .ch-m:hover .ch-qr, .ch-qr.open { opacity: 1; pointer-events: auto; translate: 0 0; }
 .ch-qr-main, .ch-qr-list { background: var(--card); border: 1px solid var(--border); box-shadow: 0 4px 14px rgba(0,0,0,.18); }
 .ch-qr-main { position: relative; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; padding: 0; font-size: 18px; line-height: 1; cursor: pointer; }
@@ -577,3 +574,64 @@ button.ch-fwd.link:hover { text-decoration: underline; }
 .ch-vid-spoil video { display: block; max-width: min(360px, 100%); max-height: 300px; }
 @keyframes spoil-drift { to { background-position: 26px 22px, -34px 19px, 14px -27px; } }
 @media (prefers-reduced-motion: reduce) { .spoil::after { animation: none; } }
+
+/* ============ Снимок во весь пузырь, цитата с миниатюрой, цвет имени (как в Telegram Desktop) ============ */
+.nc0 { --nc: #ff8a80; } .nc1 { --nc: #ffb066; } .nc2 { --nc: #b9a2ff; } .nc3 { --nc: #7fd68a; } .nc4 { --nc: #62d2dc; } .nc5 { --nc: #7db8ff; } .nc6 { --nc: #ff93c4; }
+:root[data-theme='light'] :is(.nc0) { --nc: #c03a30; } :root[data-theme='light'] :is(.nc1) { --nc: #a85a0c; } :root[data-theme='light'] :is(.nc2) { --nc: #7146cf; }
+:root[data-theme='light'] :is(.nc3) { --nc: #27803a; } :root[data-theme='light'] :is(.nc4) { --nc: #0f7884; } :root[data-theme='light'] :is(.nc5) { --nc: #2368b8; } :root[data-theme='light'] :is(.nc6) { --nc: #b83274; }
+.ch-m.me .ch-quote, .tp-c.me .ch-quote { --nc: var(--chat-mine-ink); }
+.ch-who[class*=' nc'], .ch-who[class*=' nc'] a { color: var(--nc); }
+
+/* пузырь и реакции под ним — одной колонкой */
+.ch-bw { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.ch-m.me .ch-bw { align-items: flex-end; }
+.ch-bw > .ch-bub { max-width: 100%; box-sizing: border-box; }
+.ch-bw > .ch-reactions { margin-top: 4px; }
+.ch-m.me .ch-bw > .ch-reactions { justify-content: flex-end; }
+
+.ch-quote { display: flex; align-items: center; gap: 8px; max-width: 100%; box-sizing: border-box; min-width: 0; border: 0; border-left: 3px solid var(--nc, var(--accent)); color: inherit; font: inherit; font-size: 13px; line-height: 1.35; text-align: left; padding: 4px 10px 4px 7px; margin: 2px 0 5px; background: color-mix(in srgb, var(--nc, var(--accent)) 14%, transparent); border-radius: 5px; cursor: pointer; }
+.ch-quote:hover { background: color-mix(in srgb, var(--nc, var(--accent)) 21%, transparent); }
+.ch-quote-t { min-width: 0; display: flex; flex-direction: column; }
+.ch-quote-t > * { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-quote-t b { color: var(--nc, var(--accent)); font-weight: 700; }
+.ch-quote-t span { color: var(--text); opacity: .85; }
+.ch-quote-t .kind { color: var(--nc, var(--accent)); }
+.ch-quote-t .kind svg { margin-right: 4px; }
+
+.ch-th { flex: none; width: 36px; height: 36px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--text) 12%, transparent) center / cover; }
+.ch-th img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ch-th.hidden-pic { position: relative; }
+.ch-th.hidden-pic::after { content: ''; position: absolute; inset: 0; background-image: radial-gradient(circle, #ffffffd9 .6px, transparent 1.1px), radial-gradient(circle, #ffffff8c .6px, transparent 1.1px); background-size: 7px 6px, 9px 10px; animation: spoil-drift 5s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .ch-th.hidden-pic::after { animation: none; } }
+.ch-replybar .ch-replybar-t { border-left-color: var(--nc, var(--accent)); }
+.ch-replybar .ch-replybar-t b { color: var(--nc, var(--accent-ink, var(--accent))); }
+.ch-pinbar .ch-th { width: 38px; height: 38px; }
+
+.ch-m .ch-bub.media { padding: 0; }
+.ch-bub.media > .ch-media { position: relative; border-radius: inherit; }
+.ch-bub.media:not(.headless) > .ch-media { border-top-left-radius: 0; border-top-right-radius: 0; }
+.ch-bub.media:not(.bare) > .ch-media, .ch-bub.media:has(> .ch-comments) > .ch-media { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+/* подпись и цитата не растягивают пузырь шире снимка */
+.ch-bub.media > :is(.ch-who, .ch-fwd, .ch-quote, .ch-body, .ch-reactions) { box-sizing: border-box; width: 0; min-width: 100%; }
+.ch-bub.media > .ch-who { padding: 6px 12px 0; margin-bottom: 5px; }
+.ch-bub.media > .ch-fwd { padding: 5px 12px 0; margin-bottom: 5px; }
+.ch-bub.media > .ch-quote { width: 0; min-width: calc(100% - 20px); margin: 6px 10px; }
+.ch-bub.media > .ch-body { padding: 6px 12px 6px; }
+.ch-bub.media > .ch-reactions { padding: 0 10px 7px; margin-top: 0; }
+.ch-bub.media > .ch-comments { width: 100%; margin: 0; }
+.ch-media .ch-img-open { max-width: 100%; margin: 0; border-radius: inherit; overflow: hidden; background: color-mix(in srgb, var(--text) 8%, transparent) center / cover; }
+.ch-media .ch-img { max-width: 100%; max-height: 430px; margin: 0; border-radius: 0; }
+.ch-media .sized .ch-img { width: 100%; height: 100%; max-height: none; object-fit: cover; }
+.ch-media .ch-album { width: 430px; max-width: 100%; gap: 2px; margin: 0; border-radius: inherit; }
+.ch-media .ch-album.n4 { grid-template-columns: repeat(2, 1fr); }
+.ch-media .ch-album button { background-position: center; background-size: cover; }
+.ch-media > :is(.ch-video, .ch-vid-spoil) { margin: 0; border-radius: inherit; }
+.ch-media > .ch-video, .ch-media > .ch-vid-spoil video { width: 430px; max-width: 100%; max-height: 430px; }
+.ch-media > * + :is(.ch-video, .ch-vid-spoil, .ch-img-open) { margin-top: 2px; }
+.ch-media.ch-files > :is(.ch-img-open, .ch-album, .ch-video, .ch-vid-spoil) { border-radius: 12px; margin-bottom: 4px; }
+.ch-meta.over { right: 8px; bottom: 8px; }
+.ch-meta.over.top { bottom: auto; top: 8px; }
+.ch-m .ch-bub.media { border: 0; }
+/* галочки крупнее строки времени, но строку не раздвигают */
+.ch-meta .tick { font-size: 19px; line-height: 1; margin: -4px 0 -4px 1px; padding: 0; vertical-align: middle; }
+.ch-meta .tick svg { width: 1em; height: 1em; stroke-width: 2; }
