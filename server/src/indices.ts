@@ -1,5 +1,5 @@
 // Два индекса по сотруднику, шкала 0–100, расчёт правилами без ИИ и без новых таблиц:
-//   «Нагрузка»     — переработки, работа без выходных, давно не было отпуска, пропуск пауз, ночная активность, рост обращений к помощнику;
+//   «Нагрузка»     — переработки, работа без выходных, давно не было отпуска, ночная активность, рост обращений к помощнику;
 //   «Вовлечённость» — активность в портале, результаты тестов и тренажёра, настроение, просроченные задачи.
 // Сигнал «стоит поговорить» по этим индексам: нагрузка высокая, а вовлечённость падает две недели подряд.
 // Индексы — мягкий ориентир для беседы, не оценка человека: причины называются простыми словами, диагнозов нет.
@@ -13,12 +13,11 @@ export const LOAD_HIGH = 50, LOAD_MID = 25; // уровни нагрузки: <2
 export const ENG_LOW = 40, ENG_MID = 65;    // вовлечённость: <40 низкая, 40–64 средняя, от 65 нормальная
 
 export type Level = 'low' | 'mid' | 'high';
-export type LoadCode = 'overtime' | 'no_days_off' | 'no_vacation' | 'skipped_breaks' | 'night' | 'questions_up';
+export type LoadCode = 'overtime' | 'no_days_off' | 'no_vacation' | 'night' | 'questions_up';
 export interface LoadFactors {
   overtime14: number;                 // дней с уходом позже конца смены за 14 дней
   streak: number;                     // дней подряд с отметкой «пришёл» (до сегодня или вчера)
   vacationMonths: number | null;      // месяцев с последнего отпуска (null — нет данных или человек работает меньше полугода)
-  breaksN14: number; breaksSkipped14: number;
   night14: number;                    // действий в портале ночью (22:00–06:00) за 14 дней
   questionsNow: number; questionsPrev: number;   // обращений к помощнику за 14 дней и за предыдущие 14
 }
@@ -31,7 +30,6 @@ export function loadScore(f: LoadFactors): { score: number; level: Level; reason
   if (f.overtime14 >= 3) { score += Math.min(40, f.overtime14 * 8); reasons.push({ code: 'overtime', n: f.overtime14 }); }
   if (f.streak >= 7) { score += f.streak >= 10 ? 25 : 10; reasons.push({ code: 'no_days_off', n: f.streak }); }
   if (f.vacationMonths != null && f.vacationMonths >= 6) { score += f.vacationMonths >= 12 ? 20 : 15; reasons.push({ code: 'no_vacation', n: f.vacationMonths }); }
-  if (f.breaksN14 >= 5 && f.breaksSkipped14 / f.breaksN14 >= 0.7) { score += 15; reasons.push({ code: 'skipped_breaks', n: Math.round((100 * f.breaksSkipped14) / f.breaksN14) }); }
   if (f.night14 >= 5) { score += f.night14 >= 10 ? 15 : 10; reasons.push({ code: 'night', n: f.night14 }); }
   if (f.questionsNow >= 10 && f.questionsNow >= 1.8 * Math.max(1, f.questionsPrev)) { score += 10; reasons.push({ code: 'questions_up', n: f.questionsNow, extra: f.questionsPrev }); }
   score = Math.min(100, score);
@@ -135,14 +133,6 @@ export async function computeIndices(ids: number[], stats: Map<number, WorkStats
     cell(events, r.user_id)[r.k] = r.n; cell(night, r.user_id)[r.k] = r.night;
   }
 
-  // паузы (разминка, вода): всего и пропущено
-  const brN = grid(), brSkip = grid();
-  for (const r of (await q(
-    `SELECT user_id, ${bucket(`created_at AT TIME ZONE ${TZ}`)} AS k, count(*)::int AS n, count(*) FILTER (WHERE action<>'done')::int AS skipped
-       FROM wellness_log WHERE user_id = ANY($1::int[]) AND (created_at AT TIME ZONE ${TZ})::date > $2::date - 56 AND (created_at AT TIME ZONE ${TZ})::date <= $2::date GROUP BY 1,2`, [ids, today])).rows) {
-    cell(brN, r.user_id)[r.k] = r.n; cell(brSkip, r.user_id)[r.k] = r.skipped;
-  }
-
   // обращения к помощнику
   const asks = grid();
   for (const r of (await q(
@@ -175,7 +165,7 @@ export async function computeIndices(ids: number[], stats: Map<number, WorkStats
   const zero = Array(WEEKS).fill(0) as number[];
   for (const id of ids) {
     const s = stats.get(id);
-    const ov = overtime.get(id) ?? zero, ev = events.get(id) ?? zero, ni = night.get(id) ?? zero, bn = brN.get(id) ?? zero, bs = brSkip.get(id) ?? zero, ak = asks.get(id) ?? zero;
+    const ov = overtime.get(id) ?? zero, ev = events.get(id) ?? zero, ni = night.get(id) ?? zero, ak = asks.get(id) ?? zero;
     const ql = quality.get(id) ?? Array(WEEKS).fill(null), md = mood.get(id) ?? Array(WEEKS).fill(null);
     const days = worked.get(id) ?? new Set<string>();
     const v = vac.get(id), vm = (() => {
@@ -189,7 +179,7 @@ export async function computeIndices(ids: number[], stats: Map<number, WorkStats
     const two = (a: number[], k: number) => (k < WEEKS ? a[k] : 0) + (k + 1 < WEEKS ? a[k + 1] : 0);
     const loadAt = (k: number) => loadScore({
       overtime14: two(ov, k), streak: streakEnding(days, new Date(todayMs - 7 * k * DAY).toISOString().slice(0, 10)), vacationMonths: vm,
-      breaksN14: two(bn, k), breaksSkipped14: two(bs, k), night14: two(ni, k), questionsNow: two(ak, k), questionsPrev: two(ak, k + 2),
+      night14: two(ni, k), questionsNow: two(ak, k), questionsPrev: two(ak, k + 2),
     });
     const engAt = (k: number) => engagementScore({ activity: ev[k], baseline, quality: ql[k], mood: md[k], overdue: k === 0 ? (s?.tasks.overdue ?? 0) : 0 });
     // ряд от старой недели к новой; недели без единого события и без результатов не считаем «падением» — для них вовлечённость неизвестна, если нет и истории

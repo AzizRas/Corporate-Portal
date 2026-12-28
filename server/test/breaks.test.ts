@@ -275,7 +275,7 @@ test('Остаток обеда добавляется к остальным п�
   ok(await send(a, '/api/breaks/start', { kind: 'lunch' }), 409, 'lunch_used'); ok(await send(a, '/api/breaks/start', { kind: 'tea' }));
 });
 
-test('Обнулить часть времени: администратор и руководитель сотрудника; контролёр, чужой руководитель и сам сотрудник — нет', async () => {
+test('Обнулить часть времени: администратор и руководитель сотрудника; оба и себе; контролёр, чужой руководитель и сам сотрудник — нет', async () => {
   const seed = await import('../src/seed.js'), core = await import('../src/org-core.js'), { tzDate } = await import('../src/settings.js');
   for (const l of ['brboss', 'brboss2']) id[l] = await seed.createUser({ login: l, name: `Тест ${l}`, roles: ['employee'], dept: 'call', password: 'demo12345' });
   const node = async (l: string) => (await pool.query(`INSERT INTO org_nodes(parent_id,kind,name_ru,name_uz,head_user_id) VALUES((SELECT id FROM org_nodes WHERE kind='root'),'dept',$2,$2,$1) RETURNING id`, [id[l], l])).rows[0].id;
@@ -287,7 +287,12 @@ test('Обнулить часть времени: администратор и 
   const fill = async () => { for (const [k, f, t] of [['lunch', 0, 1800], ['tea', 1800, 3600]] as const) await pool.query('INSERT INTO breaks(user_id,kind,work_date,started_at,ended_at) VALUES($1,$2,$3,$4,$5)', [id.bra, k, day, at(f), at(t)]); };
   await fill(); await pool.query(`INSERT INTO breaks(user_id,kind,work_date,started_at,ended_at) VALUES($1,'tea','2026-01-15','2026-01-15T10:00:00+05:00','2026-01-15T10:10:00+05:00')`, [id.bra]);
   for (const w of [ctl, boss2, a]) { ok(await get(w, url), 403); ok(await send(w, `${url}/clear`, body(5)), 403, 'forbidden'); }
-  ok(await send(boss, `/api/breaks/person/${id.brboss}/clear`, body(5)), 403); ok(await get(boss, '/api/breaks/board'), 403);
+  // себе: руководитель — да, и отменить может; вышестоящему и чужому — нет
+  await pool.query(`INSERT INTO breaks(user_id,kind,work_date,started_at,ended_at) VALUES($1,'tea',$2,$3,$4)`, [id.brboss, day, at(0), at(600)]);
+  ok(await send(boss, `/api/breaks/person/${id.brboss}/clear`, body(4)));
+  const self = ok(await get(boss, '/api/breaks/me')); assert.deepEqual([self.can_clear, self.used.rest, self.clears.length], [true, 360, 1]);
+  ok(await send(boss2, `/api/breaks/clears/${self.clears[0].id}`, {}, 'DELETE'), 403); ok(await send(boss, `/api/breaks/clears/${self.clears[0].id}`, {}, 'DELETE')); assert.equal(ok(await get(boss, '/api/breaks/me')).used.rest, 600);
+  ok(await send(boss, `/api/breaks/person/${id.brboss2}/clear`, body(5)), 403); ok(await get(boss, '/api/breaks/board'), 403);
   const of = async (w: any) => ok(await get(w, '/api/breaks/board')).seats.find((s: any) => s.user_id === id.bra).can_clear;
   assert.deepEqual([await of(ctl), await of(admin)], [false, true]);
   assert.deepEqual(ok(await get(boss, url)).used, { lunch: 1800, rest: 1800 });
@@ -396,9 +401,10 @@ test('Без исключений: руководитель, администр�
     }
     ok(await send(w, '/api/breaks/stop', { pin: '2580' })); ok(await get(w, '/api/feed'));
     if (l !== 'brchief') { ok(await send(w, `/api/breaks/${r}/check`, { ok: true }), 403, 'own_break'); ok(await send(w, `/api/breaks/${r}`, { kind: 'tea', from: '00:00', to: '00:00' }, 'PATCH'), 403, 'own_break'); }
-    // обнулить себе время может только администратор
+    // обнулить себе время могут администратор и руководитель, контролёр — нет
     await pool.query(`UPDATE breaks SET started_at=started_at - interval '2 minutes' WHERE id=$1`, [r]);
-    ok(await send(w, `/api/breaks/person/${id[l]}/clear`, { pot: 'rest', minutes: 1, reason: 'Проверка' }), l === 'bradmin' ? 200 : 403);
+    ok(await send(w, `/api/breaks/person/${id[l]}/clear`, { pot: 'rest', minutes: 1, reason: 'Проверка' }), l === 'brctl2' ? 403 : 200);
+    const own = ok(await get(w, '/api/breaks/me')); assert.deepEqual([own.can_clear, own.clears?.length], l === 'brctl2' ? [undefined, undefined] : [true, 1], 'кнопка в «Моих перерывах» — администратору и руководителю');
   }
   const d = ok(await get(admin, '/api/breaks/board')), n = (await pool.query(`SELECT count(*)::int AS n FROM users WHERE active AND NOT is_system AND employment<>'dismissed'`)).rows[0].n;
   assert.equal(d.seats.filter((x: any) => x.user_id).length + d.pool.length, n, 'на доске все сотрудники');

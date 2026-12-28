@@ -107,11 +107,11 @@ test('Классы u-… из перенесённых стилей: кажды�
 
 test('Иконки: в интерфейсе нет эмодзи-картинок (кроме опроса настроения, чата и напоминаний об отдыхе); значки берутся из Icon', () => {
   const rx = /[\u{1F300}-\u{1FAFF}✅✨➤⏳⏰]/u;
-  const allowed = ['MoodCard.svelte', 'Chat.svelte', 'stickers.ts', 'WellnessAdmin.svelte', 'Wellness.svelte', 'WellnessSettings.svelte', 'w18n.ts', 'help-content.ts', 'tour.svelte.ts'];
+  const allowed = ['MoodCard.svelte', 'Chat.svelte', 'stickers.ts', 'w18n.ts', 'help-content.ts', 'tour.svelte.ts'];
   const bad: string[] = [];
   for (const f of walk(srcDir).filter((x) => /\.(svelte|ts)$/.test(x))) {
     const g = f.split(path.sep).join('/');
-    if (allowed.includes(path.basename(f)) || g.includes('/assist/') || g.includes('/wellness/')) continue;
+    if (allowed.includes(path.basename(f)) || g.includes('/assist/')) continue;
     fs.readFileSync(f, 'utf8').split('\n').forEach((l, i) => { if (rx.test(l)) bad.push(`${path.basename(f)}:${i + 1}`); });
   }
   assert.deepEqual(bad, [], 'эмодзи в интерфейсе: ' + bad.join(', '));

@@ -49,7 +49,7 @@ const adm = () => login('admin', 'admin-test-1');
 
 test('HR: весь режим «Управление» и чужие данные закрыты, найм — открыт', async () => {
   const hr = await login('hr');
-  const closed = ['/api/admin/users', '/api/admin/requests', '/api/admin/wellness/tips',
+  const closed = ['/api/admin/users', '/api/admin/requests',
     '/api/org/archive', '/api/org/log', '/api/org/export.xlsx', '/api/hr/probations', '/api/leaves/calendar', '/api/panel', '/api/panel/units',
     '/api/path/team', '/api/tests/team', '/api/growth/settings', '/api/growth/reserve', '/api/questions/queue', '/api/training/team'];
   // (кабинеты контента — тесты, стикеры — открыты роли editor, а не HR; у демо-HR она есть, поэтому здесь не проверяются)

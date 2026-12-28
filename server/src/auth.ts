@@ -29,8 +29,6 @@ export interface AuthUser {
   days_off: number[];
   shift_start: string;
   shift_end: string;
-  wellness: boolean;
-  wellness_min: number;
   lang: 'ru' | 'uz';
   theme: 'system' | 'light' | 'dark';
   must_change_password: boolean;
@@ -100,7 +98,7 @@ async function loadUserWhere(from: string, param: unknown): Promise<AuthUser | n
   const r = await q(
     `SELECT u.id,u.name,u.login,u.tab_number,u.position,u.position_code,u.target_position_code,u.dept_id,
             u.manager_id,u.node_id,u.employment,u.is_system,u.lang,u.theme,u.must_change_password,u.totp_enabled,u.status,to_char(u.birthday,'YYYY-MM-DD') AS birthday,u.avatar_v,u.cover_v,u.days_off,
-            to_char(u.shift_start,'HH24:MI') AS shift_start,to_char(u.shift_end,'HH24:MI') AS shift_end,u.wellness,u.wellness_min,
+            to_char(u.shift_start,'HH24:MI') AS shift_start,to_char(u.shift_end,'HH24:MI') AS shift_end,
             COALESCE((SELECT array_agg(role) FROM user_roles WHERE user_id=u.id),'{}') AS roles,
             (SELECT code FROM departments d WHERE d.id=u.dept_id) AS dept_code,
             (SELECT role FROM arizalar.access a WHERE a.user_id=u.id) AS arizalar_role
@@ -119,7 +117,7 @@ async function loadUserWhere(from: string, param: unknown): Promise<AuthUser | n
 }
 
 // Внешнее подразделение видит только разрешённые разделы: остальное закрыто на сервере.
-const ALWAYS = ['/api/me', '/api/login', '/api/logout', '/api/notify', '/api/avatar', '/api/wellness', '/api/health-user', '/api/tour', '/api/visit', '/api/checklist', '/api/help'];
+const ALWAYS = ['/api/me', '/api/login', '/api/logout', '/api/notify', '/api/avatar', '/api/health-user', '/api/tour', '/api/visit', '/api/checklist', '/api/help'];
 const SECTION_API: Record<string, string[]> = {
   chat: ['/api/chat', '/api/people'], training: ['/api/training'], tests: ['/api/tests'], library: ['/api/library'], kb: ['/api/kb'],
   schedule: ['/api/schedule', '/api/checkin', '/api/attendance'], news: ['/api/feed', '/api/birthdays'],

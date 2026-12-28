@@ -51,8 +51,8 @@ const send = (who: any, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string
 const uid = async (l: string) => (await pool.query(`SELECT id FROM users WHERE login=$1`, [l])).rows[0].id as number;
 
 /* ---------------- чистые функции ---------------- */
-test('Нагрузка: пороги и причины по ТЗ (переработки ≥5 за 2 недели, ≥10 дней без выходных, отпуск >6 мес., пропуск пауз ≥70%, ночь, вопросы)', () => {
-  const none = { overtime14: 0, streak: 0, vacationMonths: null, breaksN14: 0, breaksSkipped14: 0, night14: 0, questionsNow: 0, questionsPrev: 0 };
+test('Нагрузка: пороги и причины по ТЗ (переработки ≥5 за 2 недели, ≥10 дней без выходных, отпуск >6 мес., ночь, вопросы)', () => {
+  const none = { overtime14: 0, streak: 0, vacationMonths: null, night14: 0, questionsNow: 0, questionsPrev: 0 };
   assert.deepEqual(ix.loadScore(none), { score: 0, level: 'low', reasons: [] });
   assert.equal(ix.loadScore({ ...none, overtime14: 2 }).score, 0, 'две переработки — не повод');
   assert.deepEqual(ix.loadScore({ ...none, overtime14: 5 }), { score: 40, level: 'mid', reasons: [{ code: 'overtime', n: 5 }] });
@@ -63,16 +63,13 @@ test('Нагрузка: пороги и причины по ТЗ (перераб
   assert.equal(ix.loadScore({ ...none, vacationMonths: 5 }).score, 0);
   assert.equal(ix.loadScore({ ...none, vacationMonths: 7 }).score, 15);
   assert.equal(ix.loadScore({ ...none, vacationMonths: 14 }).score, 20);
-  assert.equal(ix.loadScore({ ...none, breaksN14: 10, breaksSkipped14: 7 }).score, 15, '70% пропусков');
-  assert.equal(ix.loadScore({ ...none, breaksN14: 10, breaksSkipped14: 6 }).score, 0, '60% — не пропуск');
-  assert.equal(ix.loadScore({ ...none, breaksN14: 4, breaksSkipped14: 4 }).score, 0, 'мало данных');
   assert.equal(ix.loadScore({ ...none, night14: 5 }).score, 10); assert.equal(ix.loadScore({ ...none, night14: 12 }).score, 15);
   assert.equal(ix.loadScore({ ...none, questionsNow: 12, questionsPrev: 5 }).score, 10);
   assert.equal(ix.loadScore({ ...none, questionsNow: 12, questionsPrev: 8 }).score, 0, 'рост меньше 1,8 раза');
   // комбинация: переработки + без выходных → высокая, причины перечислены
   const hi = ix.loadScore({ ...none, overtime14: 6, streak: 11 });
   assert.equal(hi.score, 65); assert.equal(hi.level, 'high'); assert.deepEqual(hi.reasons.map((r) => r.code), ['overtime', 'no_days_off']);
-  assert.equal(ix.loadScore({ overtime14: 9, streak: 14, vacationMonths: 20, breaksN14: 10, breaksSkipped14: 10, night14: 20, questionsNow: 30, questionsPrev: 1 }).score, 100, 'не больше 100');
+  assert.equal(ix.loadScore({ overtime14: 9, streak: 14, vacationMonths: 20, night14: 20, questionsNow: 30, questionsPrev: 1 }).score, 100, 'не больше 100');
 });
 
 test('Вовлечённость и «падает две недели подряд»', () => {
@@ -176,11 +173,10 @@ test('Отпуск, новички и отсутствие данных: инд�
   assert.equal(dil.indices.engagement.score, null); assert.equal(dil.indices.engagement.falling, false);
 });
 
-test('Факторы нагрузки из БД: отпуск давно, пропуск пауз, ночная активность, вопросы к помощнику', async () => {
+test('Факторы нагрузки из БД: отпуск давно, ночная активность, вопросы к помощнику', async () => {
   const o1 = await uid('op1');
   await pool.query(`UPDATE users SET hired_at = CURRENT_DATE - 900 WHERE id=$1`, [o1]);
   await pool.query(`INSERT INTO user_leaves(user_id,kind,from_date,to_date) VALUES($1,'vacation',CURRENT_DATE - 400,CURRENT_DATE - 390)`, [o1]);
-  for (let i = 0; i < 8; i++) await pool.query(`INSERT INTO wellness_log(user_id,action,created_at) VALUES($1,$2, now() - make_interval(days => $3))`, [o1, i < 6 ? 'skip' : 'done', 1 + i]);
   for (let i = 0; i < 6; i++) await pool.query(`INSERT INTO chat_messages(channel,user_id,body,created_at) VALUES('general',$1,'ночью', ((CURRENT_DATE - $2::int)::timestamp + time '23:30') AT TIME ZONE 'Asia/Tashkent')`, [o1, 1 + i]);
   for (let i = 0; i < 14; i++) await pool.query(`INSERT INTO assist_search_log(user_id,query,created_at) VALUES($1,'q', now() - make_interval(days => $2))`, [o1, 1 + (i % 6)]);
   for (let i = 0; i < 3; i++) await pool.query(`INSERT INTO assist_search_log(user_id,query,created_at) VALUES($1,'q', now() - make_interval(days => $2))`, [o1, 16 + i]);
@@ -188,10 +184,10 @@ test('Факторы нагрузки из БД: отпуск давно, про
   const stats = await workStats([o1]);
   const r = (await ix.computeIndices([o1], stats)).get(o1)!;
   const codes = r.load.reasons.map((x) => x.code);
-  for (const c of ['no_vacation', 'skipped_breaks', 'night', 'questions_up']) assert.ok(codes.includes(c as any), `причина ${c}: ${codes}`);
-  const vac = r.load.reasons.find((x) => x.code === 'no_vacation')!, br = r.load.reasons.find((x) => x.code === 'skipped_breaks')!;
-  assert.ok(vac.n >= 12 && vac.n <= 14, `месяцев с отпуска: ${vac.n}`); assert.equal(br.n, 75);
-  assert.equal(r.load.level, 'high', 'вместе набралась высокая нагрузка');
+  for (const c of ['no_vacation', 'night', 'questions_up']) assert.ok(codes.includes(c as any), `причина ${c}: ${codes}`);
+  const vac = r.load.reasons.find((x) => x.code === 'no_vacation')!;
+  assert.ok(vac.n >= 12 && vac.n <= 14, `месяцев с отпуска: ${vac.n}`);
+  assert.equal(r.load.score, 40, 'отпуск 20, ночь 10, вопросы 10');
 });
 
 /* ---------------- HR: сводка по подразделениям ---------------- */
