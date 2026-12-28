@@ -10,8 +10,8 @@ const load = createRequire(import.meta.url), LIB = fileURLToPath(new URL('../../
 async function bundle(): Promise<string> {
   const esbuild = load('esbuild'), { compileModule } = load('svelte/compiler');
   const stubs: Record<string, string> = {
-    './state.svelte': 'export const app = { lang: "ru", user: { id: 1 } }; export const go = (p) => { globalThis.went.push(p); };',
-    './push': 'export const pushState = async () => "off"; export const enablePush = pushState; export const disablePush = async () => {};',
+    './state.svelte': 'export const app = { lang: "ru", user: { id: 1 } }; export const go = (p) => { globalThis.went.push(p); }; export const restart = () => {};',
+    './push': 'export const pushSupported = () => false; export const pushState = async () => "off"; export const enablePush = pushState; export const disablePush = async () => {};',
   };
   const r = await esbuild.build({
     stdin: { contents: 'export * from "./alerts.svelte"; export { startLive } from "./live.svelte";', resolveDir: LIB }, bundle: true, write: false, format: 'iife', globalName: 'M', platform: 'browser', logLevel: 'silent',

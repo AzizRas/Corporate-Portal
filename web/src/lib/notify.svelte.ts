@@ -49,8 +49,8 @@ export async function refreshAriza() {
   try { notif.ariza = await api.get('/api/ariza/count'); } catch { /* временно нет связи */ }
 }
 export function startNotify() {
-  if (timer) return;
   startLive();
+  if (timer) return void tick();   // тот же человек вошёл снова после конца сеанса
   tick();
   void refreshAriza();
   void alerts().then((m) => m.startAlerts()).catch(() => {});

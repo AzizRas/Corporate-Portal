@@ -92,9 +92,21 @@ window.addEventListener('hashchange', () => {
 /** Переход внутри портала. Ссылки уведомлений бывают «#/…» и «/#/…» (как в push) — обе ведут на одну страницу. */
 export const go = (p: string) => { location.hash = p.replace(/^\/?#/, ''); };
 
+/* Смена аккаунта. Уведомления, чаты, обучение, найм и поток событий живут в памяти вкладки, поэтому другой человек
+   всегда начинает с чистой страницы: перезагрузка надёжнее, чем вручную чистить каждое хранилище. */
+let owner = 0;   // чьи данные загружены в эту вкладку
+export async function restart() {
+  app.user = null;
+  await tick();   // экраны закрылись — их «несохранённые изменения» не остановят перезагрузку
+  history.replaceState(null, '', '#/');
+  location.reload();
+}
+
 export async function loadMe() {
   try {
     const r = await api.get('/api/me');
+    if (owner && owner !== r.user.id) return restart();
+    owner = r.user.id;
     app.user = r.user; app.consents = r.consents;
     applyDensity(r.user.roles);                 // плотность: выбор человека, а без него — по роли
     // язык и тема из профиля действуют после входа
@@ -105,6 +117,9 @@ export async function loadMe() {
 }
 
 export async function logout() {
+  const m = await import('./alerts.svelte').catch(() => null);
+  await m?.detach();   // push этого устройства больше не для этого человека
   await api.post('/api/logout').catch(() => {});
-  app.user = null; go('/');
+  m?.tellTabs(null);
+  await restart();
 }

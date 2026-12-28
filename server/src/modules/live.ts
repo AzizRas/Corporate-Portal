@@ -2,7 +2,7 @@
 // Несёт события всех чатов человека (сообщения с содержимым, правки, реакции, прочтения, «печатает»), «Ответы»,
 // новые уведомления и изменения в найме. Доступ к чату проверяется по кэшу на соединение, а не запросом на каждое событие.
 import type { FastifyInstance } from 'fastify';
-import { hasRole, isLead, requireAuth } from '../auth.js';
+import { COOKIE, hasRole, isLead, loadUser, requireAuth } from '../auth.js';
 import { channelsFor, chatAccess } from '../chat-core.js';
 import { hireBus, liveBus } from '../live.js';
 import { isControl, isLocked } from '../breaks.js';
@@ -57,12 +57,16 @@ export async function liveRoutes(app: FastifyInstance) {
     const onBreaks = async (ids: number[]) => { if (ids.includes(u.id)) quiet = await isLocked(u, ua).catch(() => false); if (ids.includes(u.id) || await isControl(u).catch(() => false)) send({ scope: 'breaks' }); };
     liveBus.on('breaks', onBreaks); liveBus.on('notify', onNotify); liveBus.on('alert', onAlert); liveBus.on('ariza', onAriza); hireBus.on('change', onHire);
     // состав чатов меняется (исключили, вышел) — кэш доступа освежаем раз в минуту
-    const refresh = setInterval(() => { void channelsFor(u).then((l) => { allowed = new Set(l.map((c) => c.id)); denied.clear(); }).catch(() => {}); }, 60_000);
+    // сеанс закрыт (выход, смена пароля, увольнение) — поток от имени этого человека тоже закрываем
+    const check = () => { void loadUser(req.cookies[COOKIE]).then((x) => { if (x?.id !== u.id) res.end(); }).catch(() => {}); };
+    const onSessions = (id: number) => { if (id === u.id) check(); };
+    liveBus.on('sessions', onSessions);
+    const refresh = setInterval(() => { check(); void channelsFor(u).then((l) => { allowed = new Set(l.map((c) => c.id)); denied.clear(); }).catch(() => {}); }, 60_000);
     const beat = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 25_000);
     res.on('close', () => {
       clearInterval(refresh); clearInterval(beat); clearTimeout(ht);
       chatBus.off('chat:*', onChat); chatBus.off('change', onChange); chatBus.off('replies', onReplies);
-      liveBus.off('breaks', onBreaks); liveBus.off('notify', onNotify); liveBus.off('alert', onAlert); liveBus.off('ariza', onAriza); hireBus.off('change', onHire);
+      liveBus.off('sessions', onSessions); liveBus.off('breaks', onBreaks); liveBus.off('notify', onNotify); liveBus.off('alert', onAlert); liveBus.off('ariza', onAriza); hireBus.off('change', onHire);
     });
   });
 }

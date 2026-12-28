@@ -3,13 +3,14 @@
   // Таймер — на клиенте: период app.user.wellness_min (по умолчанию 60), только в рабочие часы смены по Ташкенту.
   // Состояние в localStorage ('wellness:v1': next — когда показать, recent — последние советы).
   // Отладка: localStorage['wellness:debug'] = '8' → период 8 секунд и без проверки рабочих часов.
+  import { userKey } from '../lib/user-key';
   import { dtf } from '../lib/dtf';
   import { onMount } from 'svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/state.svelte';
   import { wt } from './w18n';
 
-  const LS = 'wellness:v1';
+  const LS = userKey('wellness:v1');
   const SNOOZE_MS = 10 * 60_000;
   type Tip = { id: number; kind: string; emoji: string; text_ru: string; text_uz: string; exercise_sec: number | null };
 
