@@ -3,13 +3,13 @@
   import HireToday from '../hire/Today.svelte';
   import { api } from '../lib/api';
   import { app, go, can, loadMe } from '../lib/state.svelte';
-  import { t } from '../lib/i18n';
+  import { t } from '../lib/i18n-core';
   import { fmtDate, fmtDay, fmtTime, monthLong } from '../lib/format';
-  import { st } from '../lib/s18n';
+  import { st } from '../lib/s18n-core';
   import Icon from '../components/Icon.svelte';
   import MoodCard from '../components/MoodCard.svelte';
   import Checklist from '../components/Checklist.svelte';
-  import { wt } from '../lib/w18n';
+  import { wt } from '../lib/w18n-core';
   import { firstName } from '../lib/person-name';
   import { uploadCover } from '../lib/cover';
   import { loadAsks, type Ask } from '../lib/asks';

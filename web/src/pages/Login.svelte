@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api, ApiError } from '../lib/api';
   import { loadMe } from '../lib/state.svelte';
-  import { t } from '../lib/i18n';
+  import { t } from '../lib/i18n-core';
   import { app } from '../lib/state.svelte';
   import { setLang, toggleTheme } from '../lib/state.svelte';
   import Icon from '../components/Icon.svelte';

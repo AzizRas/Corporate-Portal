@@ -2,7 +2,7 @@
 // поиск Ctrl+K и справка. Разделы (HUBS, ADMIN_HUBS, UTIL), правила видимости и старые адреса — в nav-core.ts (чистые функции, их проверяет тест).
 // Каждый id встречается ровно один раз и входит ровно в один раздел; двух пунктов с одинаковым адресом нет.
 import { app, can, hasOwn } from './state.svelte';
-import { wt } from './w18n';
+import { wt } from './w18n-core';
 import { notif } from './notify.svelte';
 import {
   HUBS, ADMIN_HUBS, UTIL, MANAGE_ROLES, TAB_ITEMS, pickLanding, normPath, buildHubs, itemVisible, pickActive, pathOpen, personaOf, navCtxOf, visCtxOf, ROUTE_ALIASES, mobileTabs, moreSections, tabHref, hubOfItem, joinPath, fillPathTags,

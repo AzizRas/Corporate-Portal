@@ -311,5 +311,5 @@ test('меню: пункты заявок — по роли в заявках', 
   const alias = (path: string, r: string) => nav.ROUTE_ALIASES(path, { persona: 'agent', me: 1, roles: [], hasTeam: false, onboarding: false, ariza: r } as any);
   assert.deepEqual([alias('/ariza/eta/5', 'admin'), alias('/ariza/eta/5', 'manager'), alias('/ariza/list', 'senior'), alias('/ariza', 'operator'), alias('/ariza', 'manager')], ['z_map', null, 'z_day', 'z_eta', 'z_list']);
   assert.deepEqual(nav.mobileTabs('operator', () => true, true), ['home', 'chat', 'ariza', 'schedule', 'more']);
-  assert.ok(readFileSync(new URL('../../web/src/lib/w18n.ts', import.meta.url), 'utf8').includes('mt_ariza'));
+  assert.ok(readFileSync(new URL('../../web/src/lib/w18n-core.ts', import.meta.url), 'utf8').includes('mt_ariza'));
 });
