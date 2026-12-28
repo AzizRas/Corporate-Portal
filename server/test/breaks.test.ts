@@ -396,7 +396,9 @@ test('Без исключений: руководитель, администр�
     }
     ok(await send(w, '/api/breaks/stop', { pin: '2580' })); ok(await get(w, '/api/feed'));
     if (l !== 'brchief') { ok(await send(w, `/api/breaks/${r}/check`, { ok: true }), 403, 'own_break'); ok(await send(w, `/api/breaks/${r}`, { kind: 'tea', from: '00:00', to: '00:00' }, 'PATCH'), 403, 'own_break'); }
-    ok(await send(w, `/api/breaks/person/${id[l]}/clear`, { pot: 'rest', minutes: 1, reason: 'Проверка' }), 403);
+    // обнулить себе время может только администратор
+    await pool.query(`UPDATE breaks SET started_at=started_at - interval '2 minutes' WHERE id=$1`, [r]);
+    ok(await send(w, `/api/breaks/person/${id[l]}/clear`, { pot: 'rest', minutes: 1, reason: 'Проверка' }), l === 'bradmin' ? 200 : 403);
   }
   const d = ok(await get(admin, '/api/breaks/board')), n = (await pool.query(`SELECT count(*)::int AS n FROM users WHERE active AND NOT is_system AND employment<>'dismissed'`)).rows[0].n;
   assert.equal(d.seats.filter((x: any) => x.user_id).length + d.pool.length, n, 'на доске все сотрудники');

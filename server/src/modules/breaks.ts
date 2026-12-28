@@ -182,10 +182,10 @@ export async function breakRoutes(app: FastifyInstance) {
     await logBreak(req.user!.id, r.user_id, 'cancel', { kind: r.kind, at: r.started_at });
     return { ok: true, live: await changed(r.user_id) };
   }));
-  /** Обнулить может администратор и руководитель сотрудника (по ветке структуры). Себе — никто. Контролёр без этих прав — нет. */
+  /** Обнулить может администратор и руководитель сотрудника (по ветке структуры). Себе — только администратор. Контролёр без этих прав — нет. */
   const mayClear = async (u: NonNullable<FastifyRequest['user']>): Promise<(id: number) => boolean> => {
     if (u.external) return () => false;
-    if (u.roles.includes('admin')) return (id) => id !== u.id;
+    if (u.roles.includes('admin')) return () => true;
     if (!u.branch_nodes.length) return () => false;
     const team = new Set(await teamIds(u));
     return (id) => team.has(id);
