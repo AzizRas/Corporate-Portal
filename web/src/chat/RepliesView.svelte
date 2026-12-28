@@ -65,7 +65,7 @@
           <button type="button" class="rv-who" disabled={m.user_id == null} onclick={() => onuser?.(m.user_id, m.channel)}>{personName(m.author)}</button>
           <button type="button" class="rv-quote" onclick={() => onopen(m.channel, m.thread_id, m.reply_to)}>
             <b><span>{personName(m.reply_author)}</span><Icon name="megaphone" inline /><span>{label(m.chat)}</span></b>
-            <span>{plainText(m.reply_body ?? '') || wt('ch_pv_file')}</span>
+            <span>{plainText(m.reply_quote || m.reply_body || '') || wt('ch_pv_file')}</span>
           </button>
           {#if m.file?.voice}<div class="rv-body"><Icon name="mic" inline /> {wt('ch_pv_voice')}</div>
           {:else}{#each filesOf(m) as f (f.id)}

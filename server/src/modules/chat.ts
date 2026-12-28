@@ -32,7 +32,7 @@ let dispatchScheduledRef: (() => Promise<void>) | null = null;
 export const dispatchScheduledChat = () => dispatchScheduledRef?.();
 chatBus.setMaxListeners(1000);
 
-const MSG_SELECT = `SELECT m.id,m.channel,m.body,m.created_at,m.edited_at,m.user_id,m.reply_to,m.mentions,m.system,m.sticker,m.ariza_id::text AS ariza,m.fwd_from,m.thread_id,m.silent,
+const MSG_SELECT = `SELECT m.id,m.channel,m.body,m.created_at,m.edited_at,m.user_id,m.reply_to,m.reply_quote,m.mentions,m.system,m.sticker,m.ariza_id::text AS ariza,m.fwd_from,m.thread_id,m.silent,
        m.fwd_channel,m.fwd_msg_id,m.fwd_user_id,(SELECT avatar_v FROM users fu WHERE fu.id=m.fwd_user_id) AS fwd_avatar_v,
        (SELECT json_build_object('kind',fc.kind,'name',fc.name,'photo_v',fc.photo_v) FROM chats fc WHERE fc.channel=m.fwd_channel) AS fwd_chat,
        (SELECT count(*) FROM chat_messages t WHERE t.thread_id=m.id)::int AS comments,
@@ -87,6 +87,13 @@ const reactionsFor = (ch: string, list: any[] | null, viewerId: number) => (list
 /** Событие канала перед отправкой слушателю: имена и id отреагировавших заменяются на «моя / не моя» */
 export const eventFor = (ev: any, viewerId: number) => (ev?.message?.reactions?.length && String(ev.channel).startsWith('c:')
   ? { ...ev, message: { ...ev.message, reactions: reactionsFor(ev.channel, ev.message.reactions, viewerId) } } : ev);
+/** Цитата — только то, что в исходном сообщении есть на самом деле; скрытое под спойлер цитировать нельзя. Не сошлось — обычный ответ. */
+export function quoteOf(body: unknown, quote: unknown): string | null {
+  const q0 = typeof quote === 'string' ? quote.trim().slice(0, 300) : '';
+  const bare = (s: string) => s.replace(/```[a-z0-9_+-]*\n/gi, '').replace(/\*\*|__|~~|`/g, '').replace(/\s+/g, '');
+  const need = bare(q0);
+  return need && bare(String(body ?? '').replace(/\|\|[\s\S]+?\|\|/g, '\u0000')).includes(need) ? q0 : null;
+}
 const shape = (m: any, viewerId: number) => ({
   ...m,
   poll: pollFor(m.poll, viewerId),
@@ -276,7 +283,7 @@ export async function chatRoutes(app: FastifyInstance) {
   });
 
   type FileRec = { name: string; mime: string; size: number; path: string; data?: Buffer | null; voice?: boolean; duration_ms?: number | null; waveform?: string | null; as_doc?: boolean; spoiler?: boolean; w?: number | null; h?: number | null; mini?: string | null };
-  type PostFields = { body: string; reply_to?: number; mentions?: number[]; sticker?: any; fwd_from?: string; fwd?: { channel: string; msg: number; user: number | null }; client_id?: string; thread_id?: number; silent?: boolean;
+  type PostFields = { body: string; reply_to?: number; reply_quote?: string; mentions?: number[]; sticker?: any; fwd_from?: string; fwd?: { channel: string; msg: number; user: number | null }; client_id?: string; thread_id?: number; silent?: boolean;
     poll?: { question: string; options: string[]; multiple: boolean; anonymous: boolean; correct: number | null }; moderated?: boolean; /** номер заявки, которой делятся */ ariza?: string };
   async function post(req: any, reply: any, ch: string, fields: PostFields, fileArg?: FileRec | FileRec[]) {
     const files = !fileArg ? [] : Array.isArray(fileArg) ? fileArg : [fileArg];
@@ -327,10 +334,10 @@ export async function chatRoutes(app: FastifyInstance) {
       const blocked = await moderationError(reply, fields.poll ? [body, ...fields.poll.options].join('\n') : body);
       if (blocked) return;
     }
-    let replyTo: number | null = null, replyOwner: number | null = null;
+    let replyTo: number | null = null, replyOwner: number | null = null, replyQuote: string | null = null;
     if (fields.reply_to) {
-      const rp = (await q('SELECT id,user_id FROM chat_messages WHERE id=$1 AND channel=$2 AND thread_id IS NOT DISTINCT FROM $3', [Number(fields.reply_to), ch, threadId])).rows[0];
-      if (rp) { replyTo = rp.id; replyOwner = rp.user_id; }
+      const rp = (await q('SELECT id,user_id,body FROM chat_messages WHERE id=$1 AND channel=$2 AND thread_id IS NOT DISTINCT FROM $3', [Number(fields.reply_to), ch, threadId])).rows[0];
+      if (rp) { replyTo = rp.id; replyOwner = rp.user_id; replyQuote = quoteOf(rp.body, fields.reply_quote); }
     }
     const asked = Array.isArray(fields.mentions) ? [...new Set(fields.mentions.map(Number).filter(Boolean))].slice(0, 10) : [];
     let mentions = asked.length ? (await q('SELECT id FROM users WHERE active AND id = ANY($1::int[]) AND id<>$2', [asked, u.id])).rows.map((x) => x.id as number) : [];
@@ -346,7 +353,7 @@ export async function chatRoutes(app: FastifyInstance) {
     // карточка заявки без комментария подписана номером: он нужен поиску, списку чатов и ответам
     const finalBody = body || (fields.ariza ? finalAriza(fields.ariza) : !sticker ? '' : fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : '🎨 [Стикер]');
     const silent = !!fields.silent;
-    const id = Number((await q('INSERT INTO chat_messages(channel,user_id,body,reply_to,mentions,sticker,fwd_from,thread_id,silent,fwd_channel,fwd_msg_id,fwd_user_id,ariza_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id', [ch, u.id, finalBody, replyTo, mentions, sticker, fields.fwd_from?.slice(0, 80) ?? null, threadId, silent, fields.fwd?.channel ?? null, fields.fwd?.msg ?? null, fields.fwd?.user ?? null, fields.ariza ?? null])).rows[0].id);
+    const id = Number((await q('INSERT INTO chat_messages(channel,user_id,body,reply_to,mentions,sticker,fwd_from,thread_id,silent,fwd_channel,fwd_msg_id,fwd_user_id,ariza_id,reply_quote) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id', [ch, u.id, finalBody, replyTo, mentions, sticker, fields.fwd_from?.slice(0, 80) ?? null, threadId, silent, fields.fwd?.channel ?? null, fields.fwd?.msg ?? null, fields.fwd?.user ?? null, fields.ariza ?? null, replyQuote])).rows[0].id);
     if (fields.poll) await q('INSERT INTO chat_polls(message_id,question,options,multiple,anonymous,correct) VALUES($1,$2,$3,$4,$5,$6)',
       [id, fields.poll.question, JSON.stringify(fields.poll.options), fields.poll.multiple, fields.poll.anonymous, fields.poll.correct]);
     for (const f of files) await q('INSERT INTO chat_files(message_id,name,mime,size,path,data,voice,duration_ms,waveform,as_doc,spoiler,w,h,mini) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',
@@ -391,18 +398,18 @@ export async function chatRoutes(app: FastifyInstance) {
     return { ok: true, id };
   }
   app.post('/api/chat/:ch', auth, async (req, reply) => {
-    const b = (req.body ?? {}) as { body?: string; reply_to?: number; mentions?: number[]; sticker?: any; client_id?: string; thread_id?: number; silent?: boolean; send_at?: string; ariza?: string };
+    const b = (req.body ?? {}) as { body?: string; reply_to?: number; reply_quote?: string; mentions?: number[]; sticker?: any; client_id?: string; thread_id?: number; silent?: boolean; send_at?: string; ariza?: string };
     const ch = (req.params as any).ch;
     // делиться заявкой могут те, кто видит её в «Заявках»; дальше карточку можно переслать, но в ней только короткие сведения
     if (b.ariza != null) {
       if (!ARIZA_VIEW.includes(req.user!.arizalar_role ?? '')) return err(reply, 403, 'forbidden');
       if (!/^\d{1,15}$/.test(String(b.ariza)) || !(await shortCard(arizaPool(), String(b.ariza)))) return err(reply, 404, 'not_found');
     } else if (b.send_at) return schedule(req, reply, ch, b);
-    return post(req, reply, ch, { ariza: b.ariza != null ? String(b.ariza) : undefined, body: String(b.body ?? ''), reply_to: b.reply_to, mentions: b.mentions, sticker: b.sticker, client_id: b.client_id, thread_id: b.thread_id, silent: !!b.silent });
+    return post(req, reply, ch, { ariza: b.ariza != null ? String(b.ariza) : undefined, body: String(b.body ?? ''), reply_to: b.reply_to, reply_quote: b.reply_quote, mentions: b.mentions, sticker: b.sticker, client_id: b.client_id, thread_id: b.thread_id, silent: !!b.silent });
   });
 
   /* ----- отложенные сообщения: проверяются при постановке, уходят в назначенное время (проверка раз в 15 с) ----- */
-  async function schedule(req: any, reply: any, ch: string, b: { body?: string; reply_to?: number; mentions?: number[]; silent?: boolean; send_at?: string }) {
+  async function schedule(req: any, reply: any, ch: string, b: { body?: string; reply_to?: number; reply_quote?: string; mentions?: number[]; silent?: boolean; send_at?: string }) {
     const u = req.user as AuthUser, c = await chatAccess(u, ch);
     if (!c) return err(reply, 403, 'forbidden');
     if (c.archived) return err(reply, 409, 'archived');
@@ -414,8 +421,8 @@ export async function chatRoutes(app: FastifyInstance) {
     if (c.kind !== 'saved' && (await moderationError(reply, body))) return;
     if ((await q('SELECT count(*)::int n FROM chat_scheduled WHERE user_id=$1', [u.id])).rows[0].n >= 100) return err(reply, 409, 'too_many');
     const mentions = Array.isArray(b.mentions) ? b.mentions.map(Number).filter(Boolean).slice(0, 10) : [];
-    const r = await q('INSERT INTO chat_scheduled(user_id,channel,body,reply_to,mentions,silent,send_at) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,send_at',
-      [u.id, ch, body, Number(b.reply_to) || null, mentions, !!b.silent, at]);
+    const r = await q('INSERT INTO chat_scheduled(user_id,channel,body,reply_to,mentions,silent,send_at,reply_quote) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,send_at',
+      [u.id, ch, body, Number(b.reply_to) || null, mentions, !!b.silent, at, b.reply_quote ? String(b.reply_quote).slice(0, 300) : null]);
     return { ok: true, scheduled: true, id: Number(r.rows[0].id), send_at: r.rows[0].send_at };
   }
   app.get('/api/chat/:ch/scheduled', auth, async (req, reply) => {
@@ -436,7 +443,7 @@ export async function chatRoutes(app: FastifyInstance) {
   app.post('/api/chat/scheduled/:id/send', auth, async (req, reply) => {
     const r = (await q('DELETE FROM chat_scheduled WHERE id=$1 AND user_id=$2 RETURNING *', [Number((req.params as any).id), req.user!.id])).rows[0];
     if (!r) return err(reply, 404, 'not_found');
-    return post(req, reply, r.channel, { body: r.body, reply_to: r.reply_to ? Number(r.reply_to) : undefined, mentions: r.mentions, silent: r.silent, moderated: true });
+    return post(req, reply, r.channel, { body: r.body, reply_to: r.reply_to ? Number(r.reply_to) : undefined, reply_quote: r.reply_quote ?? undefined, mentions: r.mentions, silent: r.silent, moderated: true });
   });
   /** Отправить всё, чему пришло время. Человек мог потерять доступ (уволен, вышел из группы) — такое сообщение просто пропадает. */
   async function dispatchScheduled() {
@@ -446,7 +453,7 @@ export async function chatRoutes(app: FastifyInstance) {
       const user = await loadUserById(r.user_id);
       if (!user) continue;
       const fake = { user }, sink = { code: () => sink, send: () => sink };
-      await post(fake, sink, r.channel, { body: r.body, reply_to: r.reply_to ? Number(r.reply_to) : undefined, mentions: r.mentions, silent: r.silent, moderated: true }).catch((e) => console.error('[chat-scheduled]', e));
+      await post(fake, sink, r.channel, { body: r.body, reply_to: r.reply_to ? Number(r.reply_to) : undefined, reply_quote: r.reply_quote ?? undefined, mentions: r.mentions, silent: r.silent, moderated: true }).catch((e) => console.error('[chat-scheduled]', e));
     }
   }
   dispatchScheduledRef = dispatchScheduled;
@@ -836,7 +843,7 @@ export async function chatRoutes(app: FastifyInstance) {
           spoiler: hidden.has(i) && fields.as_doc !== '1' && /^(image|video)\//.test(MIME[g.ext] ?? '') });
       }
     } catch (e) { req.log.error(e); for (const r of recs) await deleteFile(r.path).catch(() => {}); return err(reply, 502, 'storage'); }
-    const res: any = await post(req, reply, ch, { body: voice ? '' : fields.body ?? '', reply_to: Number(fields.reply_to) || undefined, thread_id: Number(fields.thread_id) || undefined }, recs);
+    const res: any = await post(req, reply, ch, { body: voice ? '' : fields.body ?? '', reply_to: Number(fields.reply_to) || undefined, reply_quote: fields.reply_quote, thread_id: Number(fields.thread_id) || undefined }, recs);
     if (!res?.ok) for (const r of recs) await deleteFile(r.path).catch(() => {});
     return res;
   });

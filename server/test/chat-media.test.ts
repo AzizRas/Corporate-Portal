@@ -204,3 +204,14 @@ test('Спойлер: до нажатия отдаётся только разм
   assert.equal(bad.statusCode, 200);
   assert.equal((await get(op2, `/api/chat/file/${(await row()).last_thumbs[0].id}?s=b`)).statusCode, 404, 'пятно не вышло — оригинал вместо него не отдаём');
 });
+
+test('Ответ на часть текста: фрагмент сохраняется, выдуманное и скрытое под спойлер не цитируется; то же у отложенных', async () => {
+  const src = (await send(op1, 'POST', `/api/chat/${ch}`, { body: 'Склад **закрыт** до\n15:00, код ||4321|| у охраны' })).json().id;
+  const reply = async (reply_quote?: unknown) => { const r = await send(op2, 'POST', `/api/chat/${ch}`, { body: 'понял', reply_to: src, reply_quote }); assert.equal(r.statusCode, 200, r.body); return (await get(op1, `/api/chat/${ch}`)).json().messages.at(-1); };
+  let m = await reply('закрыт до 15:00');
+  assert.equal(m.reply_quote, 'закрыт до 15:00', 'разметка и переносы не мешают'); assert.equal(m.reply_to, src);
+  for (const bad of ['склад открыт', '4321', 'код 4321 у охраны', '   ', { a: 1 }, undefined]) { m = await reply(bad); assert.equal(m.reply_quote, null, String(bad)); assert.equal(m.reply_to, src, 'ответ остаётся обычным'); }
+  const at = new Date(Date.now() + 3600_000).toISOString();
+  assert.equal((await send(op2, 'POST', `/api/chat/${ch}`, { body: 'позже', reply_to: src, reply_quote: 'у охраны', send_at: at })).statusCode, 200);
+  assert.equal((await pool.query(`SELECT reply_quote FROM chat_scheduled WHERE body='позже'`)).rows[0].reply_quote, 'у охраны');
+});

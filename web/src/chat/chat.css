@@ -304,12 +304,9 @@
 }
 
 /* ---- фаза 3: голосовые, альбомы, вложения, перетаскивание, просмотр фото ---- */
-.ch-album { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; width: min(360px, 100%); border-radius: 12px; overflow: hidden; margin-bottom: 4px; }
-.ch-album.n2 { grid-template-columns: repeat(2, 1fr); }
-.ch-album.n3 { grid-template-columns: repeat(2, 1fr); }
-.ch-album.n3 button:first-child { grid-row: span 2; }
-.ch-album button { padding: 0; border: 0; background: #0003; cursor: zoom-in; aspect-ratio: 1; overflow: hidden; }
-.ch-album.n3 button:first-child { aspect-ratio: auto; }
+.ch-album { display: flex; flex-direction: column; gap: 2px; width: min(360px, 100%); border-radius: 12px; overflow: hidden; margin-bottom: 4px; }
+.ch-arow { display: flex; gap: 2px; width: 100%; }
+.ch-album button { min-width: 0; height: 100%; padding: 0; border: 0; background: #0003; cursor: zoom-in; overflow: hidden; }
 .ch-album img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .2s; }
 .ch-album button:hover img { transform: scale(1.04); }
 .ch-video { display: block; max-width: min(360px, 100%); max-height: 300px; border-radius: 12px; margin-bottom: 4px; background: #000; }
@@ -623,7 +620,6 @@ button.ch-fwd.link:hover { text-decoration: underline; }
 .ch-media .ch-img { max-width: 100%; max-height: 430px; margin: 0; border-radius: 0; }
 .ch-media .sized .ch-img { width: 100%; height: 100%; max-height: none; object-fit: cover; }
 .ch-media .ch-album { width: 430px; max-width: 100%; gap: 2px; margin: 0; border-radius: inherit; }
-.ch-media .ch-album.n4 { grid-template-columns: repeat(2, 1fr); }
 .ch-media .ch-album button { background-position: center; background-size: cover; }
 .ch-media > :is(.ch-video, .ch-vid-spoil) { margin: 0; border-radius: inherit; }
 .ch-media > .ch-video, .ch-media > .ch-vid-spoil { width: 430px; max-width: 100%; max-height: 430px; }
@@ -637,3 +633,8 @@ button.ch-fwd.link:hover { text-decoration: underline; }
 .ch-meta .tick svg { width: 1em; height: 1em; stroke-width: 2; }
 .ch-th.spoil { cursor: inherit; }
 .ch-th.spoil > img { filter: blur(2px) brightness(.72); }
+/* ответ на часть текста: в цитате до трёх строк и кавычка, после перехода место подсвечено */
+.ch-quote-t .part { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow-wrap: anywhere; }
+.ch-quote:has(.part) { position: relative; padding-right: 24px; }
+.ch-quote:has(.part)::after { content: '”'; position: absolute; right: 7px; top: 1px; font: 700 20px/1 Georgia, serif; color: var(--nc, var(--accent)); }
+::highlight(ch-quote) { background-color: color-mix(in srgb, var(--accent) 45%, transparent); }

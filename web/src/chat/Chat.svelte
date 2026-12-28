@@ -41,6 +41,8 @@
   import Quote from './Quote.svelte';
   import MediaThumb from './MediaThumb.svelte';
   import { brief, isVisual, miniBg, nameColor, photoBox } from './media-kind';
+  import { markQuote, pickedText } from './quote-mark';
+  import { albumRows } from './album';
   import ReplyBar from './ReplyBar.svelte';
   import EmojiPanel from './EmojiPanel.svelte';
   import FolderEditor from './FolderEditor.svelte';
@@ -972,7 +974,7 @@
   async function sendMedia(o: MediaOpts) {
     if (uploading || !pending.length) return;
     let ok = true;
-    for (const fd of mediaForms(pending, o, replyTo?.id)) { ok = await doUpload(fd, false); if (!ok) break; }
+    for (const fd of mediaForms(pending, o, replyTo?.id, replyTo?.quote)) { ok = await doUpload(fd, false); if (!ok) break; }
     if (ok) { clearPending(); text = ''; if (ta) ta.style.height = '44px'; ta?.focus(); }
   }
   // скрепка: щелчок — выбрать любые файлы; наведение — меню «Фото или видео», «Документ», «Опрос»
@@ -1007,7 +1009,7 @@
     if (!res) return;
     const fd = new FormData();
     fd.append('voice', '1'); fd.append('duration_ms', String(res.duration_ms)); fd.append('waveform', res.waveform);
-    if (replyTo) fd.append('reply_to', String(replyTo.id));
+    if (replyTo) { fd.append('reply_to', String(replyTo.id)); if (replyTo.quote) fd.append('reply_quote', replyTo.quote); }
     fd.append('file', res.blob, `voice.${res.ext}`);
     await doUpload(fd, false);
   }
@@ -1045,7 +1047,7 @@
 
   async function submitMessage(opts: SendOpts = {}) {
     if (pending.length && !editingMsg) {
-      const [fd] = mediaForms(pending, { caption: text.trim(), group: true, asDoc: false }, replyTo?.id);
+      const [fd] = mediaForms(pending, { caption: text.trim(), group: true, asDoc: false }, replyTo?.id, replyTo?.quote);
       if (await doUpload(fd, true)) clearPending();
       return;
     }
@@ -1061,12 +1063,12 @@
     const draft = text, ch = channel;
     const b = draft.trim(); if (!b) return;
     const ids = picked.filter((p) => b.includes('@' + p.name.replace(/\s+/g, ' '))).map((p) => p.id);
-    const rt = replyTo?.id;
+    const rt = replyTo?.id, reply_quote: string | undefined = replyTo?.quote || undefined;
     const channelUrl = `/api/chat/${encodeURIComponent(ch)}`;
     // отложенное: уходит на сервер и ждёт своего времени, в ленте не появляется
     if (opts.send_at) {
       try {
-        await api.post(channelUrl, { body: b, reply_to: rt, mentions: ids, silent: !!opts.silent, send_at: opts.send_at.toISOString() });
+        await api.post(channelUrl, { body: b, reply_to: rt, reply_quote, mentions: ids, silent: !!opts.silent, send_at: opts.send_at.toISOString() });
         text = ''; replyTo = null; picked = []; if (ta) ta.style.height = '44px';
         flash(wt('ch_sch_done')); await loadScheduled();
       } catch (error) { err = sendError(error); }
@@ -1074,9 +1076,9 @@
     }
     // сразу показываем сообщение «отправляется» (часики), сервер подтверждает — меняем на настоящее
     const client_id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-    const payload = { body: b, reply_to: rt, mentions: ids, client_id, silent: !!opts.silent };
+    const payload = { body: b, reply_to: rt, reply_quote, mentions: ids, client_id, silent: !!opts.silent };
     const temp = { id: -Date.now(), client_id, sending: true, fresh: true, channel: ch, user_id: app.user!.id, author: app.user!.name, avatar_v: (app.user as any)?.avatar_v ?? 0, body: b, mentions: ids,
-      reply_to: rt ?? null, reply_author: replyTo?.author ?? null, reply_body: replyTo ? String(replyTo.body ?? '').slice(0, 140) : null, reply_user_id: replyTo?.user_id ?? null,
+      reply_to: rt ?? null, reply_quote: reply_quote ?? null, reply_author: replyTo?.author ?? null, reply_body: replyTo ? String(replyTo.body ?? '').slice(0, 140) : null, reply_user_id: replyTo?.user_id ?? null,
       reply_media: replyTo ? { sticker: !!replyTo.sticker, poll: replyTo.poll?.question ?? null, n: filesOf(replyTo).length, file: filesOf(replyTo)[0] ?? null } : null, created_at: new Date().toISOString(), reactions: [] };
     text = ''; replyTo = null; picked = []; mentionQ = null; unreadFrom = 0; lastTypingSent = 0;
     if (ta) ta.style.height = '44px';
@@ -1395,7 +1397,7 @@
   }
   // от цитаты — к исходному сообщению, а кнопка «вниз» сначала вернёт туда, где читали, как в Telegram
   let jumpBack: number[] = [];
-  function quoteJump(m: any) { jumpBack = [...jumpBack.filter((id) => id !== m.id), m.id]; void jump(m.reply_to); }
+  function quoteJump(m: any) { jumpBack = [...jumpBack.filter((id) => id !== m.id), m.id]; void jump(m.reply_to).then(() => { if (m.reply_quote) markQuote(box?.querySelector(`.ch-m[data-id="${m.reply_to}"]`), m.reply_quote); }); }
   function backFromQuote(): number {
     while (jumpBack.length) {
       const id = jumpBack.pop()!, el = box?.querySelector<HTMLElement>(`[data-id="${id}"]`);
@@ -1447,18 +1449,20 @@
     void api.get(`/api/chat/message/${m.id}/readers`).then((r) => { if (readInfoId === m.id) popReaders = r.readers ?? []; }).catch(() => {}).finally(() => { if (readInfoId === m.id) popLoading = false; });
   }
   const closeReadersSoon = () => { if (popTimer) clearTimeout(popTimer); popTimer = setTimeout(() => { readInfoId = null; popTimer = null; }, 250); };
-  function replyToMessage(m: any) { if (archived || peerGone) return; replyTo = m; readInfoId = null; ta?.focus(); }
+  function replyToMessage(m: any, quote = '') { if (archived || peerGone) return; replyTo = quote ? { ...m, quote } : m; readInfoId = null; ta?.focus(); }
   function onMessageDoubleClick(e: MouseEvent, m: any) {
     if (!['dm', 'group', 'channel', 'company', 'dept', 'ext', 'region'].includes(cur?.kind) || !canPostHere || m.system) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('a,button,input,textarea,select,[contenteditable="true"]')) return;
     replyToMessage(m);
   }
+  let ctxQuote = $state('');   // выделенная часть сообщения, на котором открыли меню
   function openMessageMenu(e: MouseEvent, m: any) {
     if (m.system || sel.length) { if (sel.length) e.preventDefault(); return; }
     e.preventDefault();
     moreReacts = false; keepSeen(); seenPos = null;
     contextMessageId = m.id;
+    ctxQuote = m.id > 0 ? pickedText(box?.querySelector(`.ch-m[data-id="${m.id}"]`)) : '';
     contextX = Math.max(8, Math.min(e.clientX, window.innerWidth - 290));
     contextY = Math.max(8, Math.min(e.clientY, window.innerHeight - 330));
     messageReaders = []; readersLoading = (multiRead || cur?.kind === 'dm') && mine(m);
@@ -1693,8 +1697,8 @@
                 <div class="ch-media" class:ch-files={!visual(m)}>
                 {#if imgs.length === 1}<button type="button" class="ch-img-open" class:spoil={hid(imgs[0])} use:sand={hid(imgs[0])} class:sized={!!imgs[0].w} style={[photoBox(imgs[0], !bare(m)), miniBg(imgs[0])].filter(Boolean).join(';')} aria-label={hid(imgs[0]) ? wt('ch_spoil_open') : imgs[0].name} onclick={() => openImage(imgs[0].id, fs)}><img class="ch-img" src={picSrc(imgs[0], 'm')} alt={imgs[0].name} loading="lazy" /></button>
                 {:else if imgs.length > 1}
-                  <div class="ch-album" class:n2={imgs.length === 2} class:n3={imgs.length === 3} class:n4={imgs.length === 4}>
-                    {#each imgs as f (f.id)}<button type="button" class:spoil={hid(f)} use:sand={hid(f)} style={miniBg(f)} aria-label={hid(f) ? wt('ch_spoil_open') : f.name} onclick={() => openImage(f.id, fs)}><img src={picSrc(f, 'm')} alt={f.name} loading="lazy" /></button>{/each}
+                  <div class="ch-album">
+                    {#each albumRows(imgs) as row (row.from)}<div class="ch-arow" style={`aspect-ratio:${row.ratio}`}>{#each imgs.slice(row.from, row.from + row.ratios.length) as f, k (f.id)}<button type="button" class:spoil={hid(f)} use:sand={hid(f)} style={`flex:${row.ratios[k]} 1 0;${miniBg(f)}`} aria-label={hid(f) ? wt('ch_spoil_open') : f.name} onclick={() => openImage(f.id, fs)}><img src={picSrc(f, 'm')} alt={f.name} loading="lazy" /></button>{/each}</div>{/each}
                   </div>
                 {/if}
                 {#each fs.filter((f) => !isImg(f)) as f (f.id)}
@@ -1767,7 +1771,7 @@
         {#if moreReacts}
           <div class="ch-react-grid">{#each REACTIONS as em}<button type="button" title={em} onclick={() => { react(contextMessage, em); contextMessageId = null; moreReacts = false; }}>{em}</button>{/each}</div>
         {:else}
-        {#if !archived && !peerGone && canPostHere}<button type="button" role="menuitem" onclick={() => { replyToMessage(contextMessage); contextMessageId = null; }}><Icon name="reply" /><span>{st('c_reply')}</span></button>{/if}
+        {#if !archived && !peerGone && canPostHere}{#if ctxQuote}<button type="button" role="menuitem" onclick={() => { replyToMessage(contextMessage, ctxQuote); window.getSelection()?.removeAllRanges(); contextMessageId = null; }}><Icon name="reply" /><span>{wt('ch_reply_quote')}</span></button>{/if}<button type="button" role="menuitem" onclick={() => { replyToMessage(contextMessage); contextMessageId = null; }}><Icon name="reply" /><span>{st('c_reply')}</span></button>{/if}
         {#if mine(contextMessage) && !contextMessage.file && !contextMessage.sticker && !contextMessage.poll && !archived}<button type="button" role="menuitem" onclick={() => { startEdit(contextMessage); contextMessageId = null; }}><Icon name="pencil" /><span>{wt('ch_edit')}</span></button>{/if}
         {#if canPin(contextMessage)}<button type="button" role="menuitem" onclick={() => pin(contextMessage)}><Icon name="pin" /><span>{contextMessage.pinned ? wt('ch_unpin') : wt('ch_pin')}</span></button>{/if}
         <button type="button" role="menuitem" onclick={() => copyMessageText(contextMessage)}><Icon name="copy" /><span>{wt('ch_copy_text')}</span></button>

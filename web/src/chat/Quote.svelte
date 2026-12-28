@@ -5,10 +5,10 @@
   import MediaThumb from './MediaThumb.svelte';
   import { brief, nameColor } from './media-kind';
   let { m, onclick }: { m: any; onclick: () => void } = $props();
-  const b = $derived(brief({ body: m.reply_body, ...(m.reply_media ?? {}) }));
+  const b = $derived(brief({ body: m.reply_quote || m.reply_body, ...(m.reply_media ?? {}) }));
 </script>
 
 <button type="button" class="ch-quote {nameColor(m.reply_user_id)}" {onclick}>
   {#if b.thumb}<MediaThumb file={b.thumb} />{/if}
-  <span class="ch-quote-t"><b>{personName(m.reply_author)}</b><span class:kind={!b.text}>{#if b.text}{b.text}{:else}{#if b.icon && !b.thumb}<Icon name={b.icon} inline />{/if}{b.label}{/if}</span></span>
+  <span class="ch-quote-t"><b>{personName(m.reply_author)}</b><span class:kind={!b.text} class:part={!!m.reply_quote}>{#if b.text}{b.text}{:else}{#if b.icon && !b.thumb}<Icon name={b.icon} inline />{/if}{b.label}{/if}</span></span>
 </button>
