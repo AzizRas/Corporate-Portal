@@ -14,7 +14,6 @@ export type Kind = (typeof KINDS)[number];
 export const PICK_KINDS = KINDS.filter((k) => k !== 'work');
 export interface BreakSettings { lunch: number; rest: number; max_out: Record<string, number>; office_only: boolean; /** сколько минут в день руководитель может обнулить одному сотруднику; 0 — без предела, администратора не касается */ clear_max: number }
 export const DEFAULTS: BreakSettings = { lunch: 30, rest: 60, max_out: { 1: 3, 2: 2 }, office_only: false, clear_max: 0 };
-export const PIN_TRIES = 3;
 export const breakSettings = async (): Promise<BreakSettings> => ({ ...DEFAULTS, ...(await getSetting<Partial<BreakSettings>>('breaks', {})) });
 
 /** Доску видят и правят администратор (всегда) и люди с ролью «Контролёр перерывов» — её выдаёт администратор в «Управлении». */
@@ -24,12 +23,12 @@ export const isMember = (u: Pick<AuthUser, 'external' | 'is_system' | 'employmen
 /** Для меню (GET /api/me). */
 export const breakAccess = (u: AuthUser): 'control' | 'member' | null => (isControl(u) ? 'control' : isMember(u) ? 'member' : null);
 
-export interface BreakRow { id: number; user_id: number; kind: Kind; started_at: Date; ended_at: Date | null; by_control: boolean; auto_closed: boolean; check_state: 'pending' | 'ok' | null; pin_locked: boolean; objected: boolean }
+export interface BreakRow { id: number; user_id: number; kind: Kind; started_at: Date; ended_at: Date | null; by_control: boolean; auto_closed: boolean; check_state: 'pending' | 'ok' | null; objected: boolean }
 /** Перерывы дня по людям; время идёт в порядке начала. */
 export async function dayBreaks(ids: number[], day = tzDate()): Promise<Map<number, BreakRow[]>> {
   const r = await q<BreakRow>(
     `SELECT id::int AS id, user_id, kind, started_at, ended_at, auto_closed, (started_by IS NOT NULL OR ended_by IS NOT NULL) AS by_control, check_state,
-            (ended_at IS NULL AND pin_fails >= ${PIN_TRIES}) AS pin_locked, (ended_at IS NULL AND objected_at IS NOT NULL) AS objected
+            (ended_at IS NULL AND objected_at IS NOT NULL) AS objected
        FROM breaks WHERE user_id = ANY($1::int[]) AND (work_date=$2::date OR ended_at IS NULL) ORDER BY started_at`, [ids, day]);
   const out = new Map<number, BreakRow[]>();
   for (const b of r.rows) out.set(b.user_id, [...(out.get(b.user_id) ?? []), b]);
@@ -122,7 +121,7 @@ export const mine = (e: { v: number; people?: LivePerson[] }) => ({ v: e.v, peop
 
 /* ---------- экран перерыва ----------
  * Пока идёт перерыв, портал на рабочем компьютере закрыт: не только размыт в браузере, но и сервер не отдаёт данные (423 on_break).
- * На телефоне портал открыт (таймер, чаты), но отметить возвращение с него нельзя. Правило одно для всех, и для администратора: заблокировал свой PIN — сбросит его с телефона или попросит другого контролёра. */
+ * На телефоне портал открыт (таймер, чаты), но отметить возвращение с него нельзя. Правило одно для всех, и для администратора. Возвращаются кнопкой «Я на месте» без кода: действительно ли человек вернулся, проверяет контролёр. (PIN убран; таблица break_pins и breaks.pin_fails остались от него и не используются.) */
 export const isPhone = (ua: string | undefined) => /Mobi|Android|iPhone|iPad/i.test(ua ?? '');
 const outCache = new Map<number, { at: number; out: boolean }>();
 const OUT_TTL = process.env.NODE_TEST_CONTEXT ? 0 : 10_000;
@@ -136,7 +135,7 @@ export async function isLocked(u: Pick<AuthUser, 'id' | 'external' | 'is_system'
   }
   return c.out;
 }
-const OPEN_API = new Set(['/api/me', '/api/me/consent', '/api/login', '/api/logout', '/api/live', '/api/breaks/me', '/api/breaks/stop', '/api/breaks/pin', '/api/breaks/object']);
+const OPEN_API = new Set(['/api/me', '/api/me/consent', '/api/login', '/api/logout', '/api/live', '/api/breaks/me', '/api/breaks/stop', '/api/breaks/object']);
 /** Что доступно на экране перерыва. */
 export const openOnBreak = (url: string) => OPEN_API.has(url.split('?')[0]);
 

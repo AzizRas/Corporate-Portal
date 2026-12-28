@@ -84,8 +84,7 @@ test('Перерыв: сотрудник сам, контролёр задним
   ok(await send(a, '/api/breaks/start', { kind: 'нет' }), 400); ok(await send(a, '/api/breaks/start', { kind: 'work' }), 400, 'bad_kind');
   ok(await send(a, '/api/breaks/start', { kind: 'tea' })); ok(await send(a, '/api/breaks/start', { kind: 'wc' }), 423, 'on_break'); ok(await send({ ...a, headers: { 'user-agent': 'Android Mobile' } }, '/api/breaks/start', { kind: 'wc' }), 409, 'already_out');
   assert.equal((await seat(1, 1)).items.at(-1).ended_at, null);
-  ok(await send(a, '/api/breaks/pin', { pin: '2580', password: 'demo12345' }));
-  ok(await send(a, '/api/breaks/stop', { pin: '2580' })); ok(await send(a, '/api/breaks/stop', { pin: '2580' }), 409, 'not_out');
+  ok(await send(a, '/api/breaks/stop')); ok(await send(a, '/api/breaks/stop'), 409, 'not_out');
   ok(await send(ctl, '/api/breaks/control/start', { user_id: id.bra, kind: 'tea', minutes_ago: 10 }), 409, 'overlap');
   ok(await send(ctl, '/api/breaks/control/start', { user_id: id.brb, kind: 'tea', minutes_ago: 999 }), 400);
   // дальше время задаётся в БД, чтобы проверка не зависела от часа запуска
@@ -121,7 +120,7 @@ test('Исправление: новое время, запрет наложен
 
 const PHONE = { headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 14) Mobile' } };
 const mark = (user: string, m = 0) => send(ctl, '/api/breaks/control/start', { user_id: id[user], kind: 'tea', minutes_ago: m });
-const clean = async () => { await pool.query('DELETE FROM breaks'); await pool.query('DELETE FROM break_clears'); await pool.query('DELETE FROM break_pins'); };
+const clean = async () => { await pool.query('DELETE FROM breaks'); await pool.query('DELETE FROM break_clears'); };
 
 test('Экран перерыва: сервер не отдаёт данные, на телефоне портал открыт', async () => {
   await clean();
@@ -129,37 +128,31 @@ test('Экран перерыва: сервер не отдаёт данные, 
   ok(await get(a, '/api/feed'), 423, 'on_break'); ok(await get(a, '/api/me/telegram'), 423);
   assert.equal(ok(await get(a, '/api/me')).user.on_break, true); ok(await get(a, '/api/breaks/me'));
   ok(await get({ ...a, ...PHONE }, '/api/feed')); assert.equal(ok(await get({ ...a, ...PHONE }, '/api/me')).user.on_break, false);
-  ok(await send({ ...a, ...PHONE }, '/api/breaks/stop', { pin: '2580' }), 403, 'phone');
+  ok(await send({ ...a, ...PHONE }, '/api/breaks/stop'), 403, 'phone');
   ok(await send(ctl, '/api/breaks/control/stop', { user_id: id.bra })); ok(await get(a, '/api/feed'));
 });
 
-test('PIN: задаётся с паролем, три ошибки закрывают ввод, сброс — администратором', async () => {
+test('Возвращение без PIN: одно нажатие, двойное нажатие записывается один раз, доска узнаёт сразу', async () => {
   await clean(); ok(await mark('bra'));
-  ok(await send(a, '/api/breaks/stop', { pin: '2580' }), 409, 'no_pin');
-  ok(await send(a, '/api/breaks/pin', { pin: '1111', password: 'demo12345' }), 400, 'weak_pin'); ok(await send(a, '/api/breaks/pin', { pin: '25', password: 'demo12345' }), 400, 'bad_pin_format');
-  assert.equal(ok(await send(a, '/api/breaks/pin', { pin: '2580', password: 'чужой' }), 403, 'bad_password').left, 2);
-  ok(await send(a, '/api/breaks/pin', { pin: '2580', password: 'demo12345' }));
-  // одновременные попытки не дают лишних
-  const codes = (await Promise.all(['0001', '0002', '0003', '0004', '0005'].map((pin) => send(a, '/api/breaks/stop', { pin })))).map((r) => r.json().error).sort();
-  assert.deepEqual(codes, ['bad_pin', 'bad_pin', 'bad_pin', 'pin_locked', 'pin_locked']);
-  ok(await send(a, '/api/breaks/stop', { pin: '2580' }), 409, 'pin_locked'); ok(await send(a, '/api/breaks/pin', { pin: '2581', password: 'demo12345' }), 409, 'pin_locked');
-  assert.equal((await seat(1, 1)).items.at(-1).pin_locked, true);
-  ok(await send(ctl, `/api/breaks/pin/${id.bra}/reset`), 403); ok(await send(admin, `/api/breaks/pin/${id.bra}/reset`));
-  ok(await send(a, '/api/breaks/stop', { pin: '2580' }), 409, 'no_pin');
-  assert.ok(!JSON.stringify((await get(ctl, '/api/breaks/log')).json()).includes('2580'), 'PIN не попадает в журнал');
+  const r = await Promise.all([1, 2, 3].map(() => send(a, '/api/breaks/stop')));
+  assert.deepEqual(r.map((x) => x.statusCode).sort(), [200, 409, 409]);
+  const own = r.find((x) => x.statusCode === 200)!.json().live.people[0];
+  assert.equal(own.items.at(-1).check_state, 'pending'); assert.equal(own.clears, undefined);
+  assert.equal((await seat(1, 1)).items.at(-1).check_state, 'pending');
+  assert.equal((await get(ctl, '/api/breaks/log')).json().items.filter((l: any) => l.action === 'return' && l.meta.id === own.items.at(-1).id).length, 1);
+  ok(await get(a, '/api/feed'));
 });
 
 test('Проверка контролёра: «нет» продолжает перерыв с прежнего начала, «да» подтверждает', async () => {
-  await clean(); ok(await send(a, '/api/breaks/pin', { pin: '2580', password: 'demo12345' }));
-  await pool.query(`INSERT INTO breaks(user_id,kind,work_date,started_at,started_by) VALUES($1,'tea',$2, now() - interval '9 minutes', $3)`, [id.bra, (await import('../src/settings.js')).tzDate(), id.brctl]);
+  await clean();  await pool.query(`INSERT INTO breaks(user_id,kind,work_date,started_at,started_by) VALUES($1,'tea',$2, now() - interval '9 minutes', $3)`, [id.bra, (await import('../src/settings.js')).tzDate(), id.brctl]);
   const from = (await seat(1, 1)).items.at(-1).started_at;
-  ok(await send(a, '/api/breaks/stop', { pin: '2580' })); ok(await get(a, '/api/feed'));
+  ok(await send(a, '/api/breaks/stop')); ok(await get(a, '/api/feed'));
   let i = (await seat(1, 1)).items.at(-1); assert.equal(i.check_state, 'pending');
   ok(await send(a, `/api/breaks/${i.id}/check`, { ok: true }), 403);
   ok(await send(ctl, `/api/breaks/${i.id}/check`, { ok: false })); ok(await get(a, '/api/feed'), 423);
   i = (await seat(1, 1)).items.at(-1); assert.equal(i.ended_at, null); assert.equal(i.started_at, from);
   ok(await send(ctl, `/api/breaks/${i.id}/check`, { ok: false }), 409, 'changed');
-  ok(await send(a, '/api/breaks/stop', { pin: '2580' })); ok(await send(ctl, `/api/breaks/${i.id}/check`, { ok: true }));
+  ok(await send(a, '/api/breaks/stop')); ok(await send(ctl, `/api/breaks/${i.id}/check`, { ok: true }));
   assert.equal((await seat(1, 1)).items.at(-1).check_state, 'ok');
 });
 
@@ -172,14 +165,13 @@ test('«Я не выходил»: контролёр отменяет отмет
 });
 
 test('Только из сети офиса: включается, когда сеть задана', async () => {
-  await clean(); ok(await send(a, '/api/breaks/pin', { pin: '2580', password: 'demo12345' }));
-  const set = (office_only: boolean) => send(admin, '/api/breaks/settings', { lunch: 30, rest: 60, max_out: { 1: 3, 2: 2 }, office_only }, 'PUT');
+  await clean();  const set = (office_only: boolean) => send(admin, '/api/breaks/settings', { lunch: 30, rest: 60, max_out: { 1: 3, 2: 2 }, office_only }, 'PUT');
   ok(await set(true), 400, 'no_office');
   ok(await send(admin, '/api/breaks/settings/office')); ok(await set(true));
   ok(await send(a, '/api/attendance/mark', { kind: 'in' }));   // офис задан — перерыв только после прихода
   await pool.query(`UPDATE attendance_marks SET at=at - interval '3 hours'`); ok(await mark('bra'));
-  assert.equal((await app.inject({ method: 'POST', url: '/api/breaks/stop', payload: { pin: '2580' }, remoteAddress: '10.9.9.9', ...a })).json().error, 'not_office');
-  ok(await send(a, '/api/breaks/stop', { pin: '2580' })); ok(await set(false));
+  assert.equal((await app.inject({ method: 'POST', url: '/api/breaks/stop', remoteAddress: '10.9.9.9', ...a })).json().error, 'not_office');
+  ok(await send(a, '/api/breaks/stop')); ok(await set(false));
   ok(await send(admin, '/api/admin/attendance/wifi', { ips: [] }, 'PUT')); await pool.query('DELETE FROM attendance_marks');   // дальше — без привязки к приходу
 });
 
@@ -389,20 +381,19 @@ test('Страница: опоздавший ответ не затирает н
   assert.equal(s.apply(d, ev(21, 1, 9)), false, 'человека нет на странице'); assert.equal(sync((x: any) => x.list, true).apply(d, ev(21, 1, 9)), true, 'страница одного человека: чужое событие не повод перечитывать'); assert.equal(s.apply(d, { v: 22 }), false); assert.equal(s.apply(d, { type: 'resync' }), false);
 });
 
-test('Без исключений: руководитель, администратор и контролёр — с лимитом, экраном и PIN; свой перерыв на доске не закрыть', async () => {
+test('Без исключений: руководитель, администратор и контролёр — с лимитом, экраном; свой перерыв на доске не закрыть', async () => {
   await clean(); const seed = await import('../src/seed.js');
   for (const [l, role] of [['brchief', 'head'], ['bradmin', 'admin'], ['brctl2', 'break_control']]) { id[l] = await seed.createUser({ login: l, name: `Тест ${l}`, roles: ['employee', role], dept: 'call', password: 'demo12345' } as any); }
   await pool.query('UPDATE break_seats SET user_id=NULL WHERE is_head'); await pool.query('UPDATE break_seats SET user_id=$1 WHERE is_head', [id.brchief]);
   for (const l of ['brchief', 'bradmin', 'brctl2']) {
     const w = await login(l), phone = { ...w, ...PHONE }, m = ok(await get(w, '/api/breaks/me'));
     assert.equal(m.member, true, l); assert.deepEqual(m.limits, { lunch: 30, rest: 60 }, l);
-    ok(await send(w, '/api/breaks/pin', { pin: '2580', password: 'demo12345' })); const r = ok(await send(w, '/api/breaks/start', { kind: 'tea' })).id;
+ const r = ok(await send(w, '/api/breaks/start', { kind: 'tea' })).id;
     ok(await get(w, '/api/feed'), 423, 'on_break'); assert.equal(ok(await get(w, '/api/me')).user.on_break, true, l);
-    ok(await send(w, '/api/breaks/stop'), 403, 'bad_pin');
-    if (l !== 'brchief') {   // с телефона доска открыта, но обойти PIN через неё нельзя
+    if (l !== 'brchief') {   // с телефона доска открыта, но закрыть свой перерыв через неё нельзя
       ok(await send(phone, '/api/breaks/control/stop', { user_id: id[l] }), 403, 'own_break'); ok(await send(phone, `/api/breaks/${r}`, {}, 'DELETE'), 403, 'own_break');
     }
-    ok(await send(w, '/api/breaks/stop', { pin: '2580' })); ok(await get(w, '/api/feed'));
+    ok(await send(w, '/api/breaks/stop')); ok(await get(w, '/api/feed'));
     if (l !== 'brchief') { ok(await send(w, `/api/breaks/${r}/check`, { ok: true }), 403, 'own_break'); ok(await send(w, `/api/breaks/${r}`, { kind: 'tea', from: '00:00', to: '00:00' }, 'PATCH'), 403, 'own_break'); }
     // обнулить себе время могут администратор и руководитель, контролёр — нет
     await pool.query(`UPDATE breaks SET started_at=started_at - interval '2 minutes' WHERE id=$1`, [r]);
@@ -434,7 +425,7 @@ test('Приход и уход: отметка только из офиса, д�
   ok(await send(ctl, '/api/breaks/control/start', { user_id: id.bra, kind: 'tea', minutes_ago: 30 }), 409, 'before_in');
   const r = ok(await send(a, '/api/breaks/start', { kind: 'tea' })).id;
   ok(await mark({ ...a, ...PHONE }, 'out'), 409, 'on_break');   // сначала вернуться с перерыва
-  ok(await send(a, '/api/breaks/pin', { pin: '2580', password: 'demo12345' })); ok(await send(a, '/api/breaks/stop', { pin: '2580' }));
+ ok(await send(a, '/api/breaks/stop'));
   ok(await mark(a, 'out', '10.9.9.9'), 403, 'not_office'); ok(await mark(a, 'out'));
   assert.equal((await who('bra')).presence.state, 'out'); ok(await send(a, '/api/breaks/start', { kind: 'tea' }), 409, 'not_in');
   ok(await send(ctl, `/api/breaks/${r}/check`, { ok: false }), 409, 'not_in');

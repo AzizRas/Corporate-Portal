@@ -4,7 +4,7 @@ export const KINDS = ['lunch', 'tea', 'prayer', 'wc', 'personal', 'other', 'work
 export type Kind = (typeof KINDS)[number];
 /** Причины на кнопках. «По работе» осталась только в старых записях. */
 export const PICK_KINDS = KINDS.filter((k) => k !== 'work');
-export interface Item { id: number; kind: Kind; started_at: string; ended_at: string | null; by_control: boolean; auto_closed: boolean; check_state: 'pending' | 'ok' | null; pin_locked: boolean; objected: boolean }
+export interface Item { id: number; kind: Kind; started_at: string; ended_at: string | null; by_control: boolean; auto_closed: boolean; check_state: 'pending' | 'ok' | null; objected: boolean }
 /** Обнулённое время за день: из какого лимита, сколько секунд, почему и кем. */
 export interface Clear { id: number; pot: 'lunch' | 'rest'; sec: number; reason: string; actor: string | null }
 /** На работе ли человек по отметкам «Пришёл / Ушёл»; null — офис не задан, отметки не учитываются. */
@@ -18,7 +18,7 @@ export interface Person { user_id: number; name: string; position?: string; avat
 export interface Seat extends Partial<Person> { id: number; room: number; no: number; is_head: boolean; closed: boolean; /** предел зала не касается: администратор, контролёр, руководитель */ no_limit?: boolean }
 
 export const openOf = (items?: Item[]) => items?.find((i) => !i.ended_at) ?? null;
-/** Последний перерыв завершён по PIN и ждёт проверки контролёра. */
+/** Последний перерыв завершён самим сотрудником и ждёт проверки контролёра. */
 export const toCheck = (items?: Item[]) => { const i = items?.at(-1); return i?.ended_at && i.check_state === 'pending' ? i : null; };
 export const elapsed = (i: Item, now: number) => Math.max(0, Math.floor((now - Date.parse(i.started_at)) / 1000));
 export const pot = (k: Kind): 'lunch' | 'rest' => (k === 'lunch' ? 'lunch' : 'rest');

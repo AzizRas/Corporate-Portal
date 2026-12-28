@@ -83,7 +83,7 @@
   const full = $derived(!!curSeat?.user_id && !curSeat.no_limit && count(curSeat.room).out >= d.max_out[curSeat.room]);   // контролёра предел не держит, но предупреждаем
   const goOut = (kind: Kind) => act(() => api.post('/api/breaks/control/start', { user_id: cur!.user_id, kind, minutes_ago: ago }));
   const check = (i: Item, ok: boolean) => act(() => api.post(`/api/breaks/${i.id}/check`, { ok }));
-  const alarms = $derived([...seats, ...pool].filter((p) => p.can_mark !== false && !isMe(p) && (toCheck(p) || p.items?.some((i) => i.pin_locked || i.objected))) as (Person & Partial<Seat>)[]);
+  const alarms = $derived([...seats, ...pool].filter((p) => p.can_mark !== false && !isMe(p) && (toCheck(p) || p.items?.some((i) => i.objected))) as (Person & Partial<Seat>)[]);
   const locked = $derived(cur?.can_mark === false);
   const waiting = $derived(toCheck(cur));
   const goBack = () => act(() => api.post('/api/breaks/control/stop', { user_id: cur!.user_id, minutes_ago: ago }));
@@ -281,7 +281,7 @@
               <p>{bt('really')} <span class="muted">{fmtTime(waiting.ended_at!)}</span></p>
               <div class="stack"><button class="btn grad" disabled={busy} onclick={() => check(waiting!, true)}>{bt('yesHere')}</button><button class="btn" disabled={busy} onclick={() => check(waiting!, false)}>{bt('noHere')}</button></div>
             {:else if open}
-              {#if open.objected}<p class="warn"><b>{bt('saysNo')}</b></p>{/if}{#if open.pin_locked}<p class="bad"><b>{bt('pinBlocked')}</b></p>{/if}
+              {#if open.objected}<p class="warn"><b>{bt('saysNo')}</b></p>{/if}
               {@render agoRow(bt('whenBack'))}
               <button class="btn grad wide" disabled={busy} onclick={goBack}>{bt('back')}</button>
               <button class="btn wide gap" disabled={busy} onclick={() => act(() => api.del(`/api/breaks/${open!.id}`))}>{bt('cancelMark')}</button>
@@ -298,7 +298,6 @@
             {/if}
             {#if cur.clears}<Clears items={cur.clears} can={!!cur.can_clear} onchange={load} />{/if}
             {#if cur.can_clear && (cur.used.lunch || cur.used.rest)}<button class="btn wide gap" disabled={busy} onclick={() => (clearing = cur!.user_id)}>{bt('clear')}</button>{/if}
-            {#if d.admin}<button class="link gap" disabled={busy} onclick={() => act(() => api.post(`/api/breaks/pin/${cur!.user_id}/reset`))}>{bt('resetPin')}</button>{/if}
             {#if fix}
               <form class="fix" onsubmit={saveFix}>
                 <label>{bt('reason')}<select bind:value={fix.kind}>{#each PICK_KINDS as k}<option value={k}>{bt(k)}</option>{/each}</select></label>
@@ -314,7 +313,7 @@
         <section class="card box alarm">
           <h3>{bt('lgCheck')} · {alarms.length}</h3>
           {#each alarms as p (p.user_id)}{@const o = openOf(p.items)}
-            <button class="line" onclick={() => pick(p.room ? { seat: p.id } : { user: p.user_id })}><Face {p} tone={tone(p)} /><span>{tag(p)}<small>{o?.pin_locked ? bt('pinBlocked') : o?.objected ? bt('saysNo') : bt('l_return')}</small></span></button>{/each}
+            <button class="line" onclick={() => pick(p.room ? { seat: p.id } : { user: p.user_id })}><Face {p} tone={tone(p)} /><span>{tag(p)}<small>{o?.objected ? bt('saysNo') : bt('l_return')}</small></span></button>{/each}
         </section>
       {/if}
       {#if only}
