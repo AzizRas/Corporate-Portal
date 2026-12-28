@@ -22,10 +22,10 @@ export const pastedFiles = (e: ClipboardEvent) => [...(e.clipboardData?.items ??
 
 export type SendOpts = { caption: string; group: boolean; asDoc: boolean };
 /** Формы для загрузки: альбомом — одна, без группировки — по одной на файл (подпись у первой). Поля ставим раньше файлов. */
-export function mediaForms(list: Pending[], o: SendOpts, replyTo?: number): FormData[] {
+export function mediaForms(list: Pending[], o: SendOpts, replyTo?: number, quote?: string): FormData[] {
   const mk = (files: Pending[], cap: string) => {
     const fd = new FormData(); fd.append('body', cap);
-    if (replyTo) fd.append('reply_to', String(replyTo));
+    if (replyTo) { fd.append('reply_to', String(replyTo)); if (quote) fd.append('reply_quote', quote); }
     if (o.asDoc) fd.append('as_doc', '1');
     const hidden = files.flatMap((x, i) => (x.spoiler && isMedia(x) ? [i] : []));
     if (hidden.length && !o.asDoc) fd.append('spoiler', hidden.join(','));
