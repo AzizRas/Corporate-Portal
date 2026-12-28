@@ -62,8 +62,11 @@ export const logBreak = (actor: number | null, user: number | null, action: stri
   run.query('INSERT INTO break_log(actor_id,user_id,action,meta) VALUES($1,$2,$3,$4)', [actor, user, action, JSON.stringify(meta)]);
 
 /** Кого предел зала не касается: администратор, контролёр, руководитель (роль, узел структуры или место руководителя). s — break_seats. */
-export const NO_LIMIT = `(s.is_head OR EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id=s.user_id AND r.role IN ('admin','break_control','manager','head'))
-  OR EXISTS (SELECT 1 FROM org_nodes n WHERE n.head_user_id=s.user_id AND NOT n.archived))`;
+const trusted = (uid: string) => `(EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id=${uid} AND r.role IN ('admin','break_control','manager','head'))
+  OR EXISTS (SELECT 1 FROM org_nodes n WHERE n.head_user_id=${uid} AND NOT n.archived))`;
+export const NO_LIMIT = `(s.is_head OR ${trusted('s.user_id')})`;
+/** Чьё возвращение никто не подтверждает — те же люди: администратор, контролёр, руководитель. b — breaks. */
+export const NO_CHECK = `(EXISTS (SELECT 1 FROM break_seats s WHERE s.user_id=b.user_id AND s.is_head) OR ${trusted('b.user_id')})`;
 /** Кто сейчас вышел из зала и занимает место в лимите: идущий перерыв; забытый со вчера место в лимите не занимает. */
 const OUT_NOW = `FROM breaks b JOIN break_seats s ON s.user_id=b.user_id WHERE b.ended_at IS NULL AND (b.work_date=$1::date OR b.started_at > now() - interval '4 hours') AND NOT ${NO_LIMIT}`;
 /** Очередь на выход из зала: без неё двое, нажавшие одновременно, заняли бы одно последнее место. Возвращает, сколько уже вышло и предел; без места на доске и для тех, кого предел не касается, — null. Вызывать внутри транзакции. */
@@ -121,7 +124,7 @@ export const mine = (e: { v: number; people?: LivePerson[] }) => ({ v: e.v, peop
 
 /* ---------- экран перерыва ----------
  * Пока идёт перерыв, портал на рабочем компьютере закрыт: не только размыт в браузере, но и сервер не отдаёт данные (423 on_break).
- * На телефоне портал открыт (таймер, чаты), но отметить возвращение с него нельзя. Правило одно для всех, и для администратора. Возвращаются кнопкой «Я на месте» без кода: действительно ли человек вернулся, проверяет контролёр. (PIN убран; таблица break_pins и breaks.pin_fails остались от него и не используются.) */
+ * На телефоне портал открыт (таймер, чаты), но отметить возвращение с него нельзя. Правило одно для всех, и для администратора. Возвращаются кнопкой «Я на месте» без кода: действительно ли сотрудник вернулся, проверяет контролёр; администратора, руководителя и самого контролёра не проверяет никто (NO_CHECK). (PIN убран; таблица break_pins и breaks.pin_fails остались от него и не используются.) */
 export const isPhone = (ua: string | undefined) => /Mobi|Android|iPhone|iPad/i.test(ua ?? '');
 const outCache = new Map<number, { at: number; out: boolean }>();
 const OUT_TTL = process.env.NODE_TEST_CONTEXT ? 0 : 10_000;

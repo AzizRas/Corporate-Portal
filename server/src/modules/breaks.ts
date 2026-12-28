@@ -7,7 +7,7 @@ import { dayTable } from '../attendance-days.js';
 import { breakStats, isDate, rangeOf, secOf, statRows, statsXlsx, type Period } from '../break-stats.js';
 import { inOfficeNet, officeIps, presenceOf } from '../presence.js';
 import { settingsFor } from './attendance.js';
-import { PICK_KINDS, lunchDone, lunchSpent, breakSettings, isPhone, changed, changedAll, mine, nextV, offKind, dayBreaks, dayClears, isControl, isMember, logBreak, tidy, lockRoom, roomsNow, NO_LIMIT, usedSec, type BreakSettings, type Kind } from '../breaks.js';
+import { PICK_KINDS, lunchDone, lunchSpent, breakSettings, isPhone, changed, changedAll, mine, nextV, offKind, dayBreaks, dayClears, isControl, isMember, logBreak, tidy, lockRoom, roomsNow, NO_CHECK, NO_LIMIT, usedSec, type BreakSettings, type Kind } from '../breaks.js';
 
 class Bad extends Error { constructor(public status: number, public code: string, public extra: object = {}) { super(code); } }
 const int = (x: unknown): number => { const n = Number(x); if (!Number.isInteger(n) || n < 1 || n > 2147483647) throw new Bad(400, 'bad_id'); return n; };
@@ -90,7 +90,7 @@ export async function breakRoutes(app: FastifyInstance) {
   app.post('/api/breaks/stop', me, async (req, reply) => run(reply, async () => {
     const u = req.user!;
     await atDesk(req);
-    const r = (await q(`UPDATE breaks SET ended_at=GREATEST(now(), started_at), ended_by=NULL, check_state='pending' WHERE user_id=$1 AND ended_at IS NULL RETURNING id::int AS id`, [u.id])).rows[0];
+    const r = (await q(`UPDATE breaks b SET ended_at=GREATEST(now(), b.started_at), ended_by=NULL, check_state=CASE WHEN ${NO_CHECK} THEN NULL ELSE 'pending' END WHERE b.user_id=$1 AND b.ended_at IS NULL RETURNING b.id::int AS id`, [u.id])).rows[0];
     if (!r) throw new Bad(409, 'not_out');
     await logBreak(u.id, u.id, 'return', r);
     return { ok: true, live: mine(await changed(u.id)) };

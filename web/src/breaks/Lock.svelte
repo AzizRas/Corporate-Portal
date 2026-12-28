@@ -45,7 +45,7 @@
     busy = false;
     return ok;
   }
-  const back = async () => { if (await act(() => api.post('/api/breaks/stop'))) note = bt('returned'); };
+  const back = async () => { if (await act(() => api.post('/api/breaks/stop'))) note = bt(d?.items?.at(-1)?.check_state === 'pending' ? 'returned' : 'returnedOk'); };
 </script>
 
 <svelte:window onfocus={load} />
