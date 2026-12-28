@@ -2,8 +2,8 @@
   import { app, can, colleaguePreview, openColleague } from './lib/state.svelte';
   import { routeSection, landing, navCtx, routeOpen } from './lib/nav';
   import { REDIRECTS, isGated } from './lib/nav-core';
-  import { t } from './lib/i18n';
-  import { wt } from './lib/w18n';
+  import { t } from './lib/i18n-core';
+  import { wt } from './lib/w18n-core';
   import Home from './pages/Home.svelte';
   import Lazy from './components/Lazy.svelte';
 

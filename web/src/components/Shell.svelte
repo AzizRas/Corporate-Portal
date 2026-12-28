@@ -3,9 +3,9 @@
   import { onMount } from 'svelte';
   import { api } from '../lib/api';
   import { app, logout, go, can, toggleTheme } from '../lib/state.svelte';
-  import { st } from '../lib/s18n';
-  import { t } from '../lib/i18n';
-  import { wt } from '../lib/w18n';
+  import { st } from '../lib/s18n-core';
+  import { t } from '../lib/i18n-core';
+  import { wt } from '../lib/w18n-core';
   import { enhanceTables } from '../lib/table-cards';
   import { notif, startNotify } from '../lib/notify.svelte';
   import { ITEMS, activeItem, landing, navHubs, persona, adminHubs, adminHome, canManage, hubLabel, mobileTabDefs, ADMIN_SHARED } from '../lib/nav';

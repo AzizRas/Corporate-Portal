@@ -7,7 +7,7 @@
 <script lang="ts">
   // В стартовом пакете — только кнопка и Ctrl+K. Само окно (SearchPanel) подгружается при первом открытии,
   // а при наведении на кнопку — заранее, чтобы к щелчку оно уже было готово.
-  import { wt } from '../lib/w18n';
+  import { wt } from '../lib/w18n-core';
   import Icon from './Icon.svelte';
   let Panel: any = $state(null);
   const preload = () => import('./SearchPanel.svelte').then((m) => (Panel = m.default));

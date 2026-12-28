@@ -2,12 +2,13 @@
 // Запуск: cd server && npx tsx --test test/nav-v2-links.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { webSource } from './helpers.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const nav = await import('../../web/src/lib/nav-core.ts');
 const webUrl = (p: string) => new URL(`../../web/${p}`, import.meta.url);
-const web = (p: string) => fs.readFileSync(webUrl(`src/${p}`), 'utf8');
+const web = webSource;
 const dirOf = (u: URL) => decodeURIComponent(u.pathname).replace(/^\/([A-Za-z]:)/, '$1');
 const walk = (dir: string, out: string[] = []) => {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const p = path.join(dir, e.name); if (e.isDirectory()) walk(p, out); else out.push(p); }

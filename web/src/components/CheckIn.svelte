@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api } from '../lib/api';
   import { app, go } from '../lib/state.svelte';
-  import { st } from '../lib/s18n';
+  import { st } from '../lib/s18n-core';
 
   // «Не забудьте отметиться»: показывается при каждом входе, пока нет отметки о приходе. Без времени и без слова «опоздал(а)».
   let s: any = $state(null), busy = $state(false), done = $state(false), err = $state(''), hidden = $state(false);

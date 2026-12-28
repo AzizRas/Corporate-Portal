@@ -1,8 +1,8 @@
 <script lang="ts">
   import { bump } from '../lib/motion';
   import { notif, markRead, enableBrowserNotifications } from '../lib/notify.svelte';
-  import { st } from '../lib/s18n';
-  import { wt } from '../lib/w18n';
+  import { st } from '../lib/s18n-core';
+  import { wt } from '../lib/w18n-core';
   import { go } from '../lib/state.svelte';
   import { fmtDateTime, stripEmoji } from '../lib/format';
   import { portal } from '../lib/portal';

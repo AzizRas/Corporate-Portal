@@ -5,7 +5,7 @@
   import { fmtDate } from '../lib/format';
   import { can } from '../lib/state.svelte';
   import Icon from '../components/Icon.svelte';
-  import { tt, lf } from './tr18n';
+  import { tt, lf } from './tr18n-core';
   let d: any = $state(null);
   let ready = $state(false);
   api.get('/api/training/home').then((r) => (d = r)).catch(() => {}).finally(() => (ready = true));
