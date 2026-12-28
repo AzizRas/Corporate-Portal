@@ -163,7 +163,8 @@ export async function chatRoutes(app: FastifyInstance) {
     const list = await channelsFor(req.user!);
     const last = (await q(`SELECT DISTINCT ON (m.channel) m.channel,m.id AS mid,m.created_at AS at,m.user_id,m.body,m.sticker,m.system IS NOT NULL AS sys,m.system AS sysdata,EXISTS (SELECT 1 FROM chat_polls cp WHERE cp.message_id=m.id) AS poll,f.mime AS file_mime,f.name AS file_name,f.voice,
                                   (m.user_id=$2 AND EXISTS (SELECT 1 FROM chat_reads cr WHERE cr.channel=m.channel AND cr.user_id<>$2 AND cr.last_id>=m.id)) AS seen,
-                                  (SELECT count(*) FROM chat_files cf WHERE cf.message_id=m.id)::int AS file_n
+                                  (SELECT count(*) FROM chat_files cf WHERE cf.message_id=m.id)::int AS file_n,
+                                  (SELECT json_agg(x) FROM (SELECT cf.id,cf.spoiler FROM chat_files cf WHERE cf.message_id=m.id AND cf.mime LIKE 'image/%' AND NOT cf.as_doc ORDER BY cf.id LIMIT 3) x) AS thumbs
                              FROM chat_messages m LEFT JOIN LATERAL (SELECT * FROM chat_files cf WHERE cf.message_id=m.id ORDER BY cf.id LIMIT 1) f ON true
                             WHERE m.channel = ANY($1::text[]) AND m.thread_id IS NULL AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$2) ORDER BY m.channel,m.id DESC`, [list.map((c) => c.id), req.user!.id])).rows;
     const at = new Map(last.map((r) => [r.channel, r]));
@@ -185,7 +186,7 @@ export async function chatRoutes(app: FastifyInstance) {
       const r = at.get(c.id), a = archivedAt.get(c.id);
       // личный архив: новое сообщение после архивации возвращает незаглушённый чат в основной список
       const in_archive = a != null && (c.muted || !r || new Date(r.at).getTime() <= a || r.user_id === req.user!.id);
-      return { ...c, ...(c.peer ? { peer: { ...c.peer, online: online.has(c.peer.id!), ...(seen.get(c.peer.id!) ?? {}) } } : {}), ...(counts.has(c.id) ? { members_n: counts.get(c.id) } : {}), in_archive, last_at: r?.at ?? null, last_body: r?.sticker ? '🖼 Стикер' : r?.body ?? null, last_user_id: r?.user_id ?? null, last_id: r ? Number(r.mid) : null, last_seen: !!r?.seen, last_kind: kind(r), last_system: r?.sys ? r.sysdata : null, last_file: r?.file_name ?? null, last_files: r?.file_n ?? 0, pinned_pos: pinnedChats.get(c.id) ?? null };
+      return { ...c, ...(c.peer ? { peer: { ...c.peer, online: online.has(c.peer.id!), ...(seen.get(c.peer.id!) ?? {}) } } : {}), ...(counts.has(c.id) ? { members_n: counts.get(c.id) } : {}), in_archive, last_at: r?.at ?? null, last_body: r?.sticker ? '🖼 Стикер' : r?.body ?? null, last_user_id: r?.user_id ?? null, last_id: r ? Number(r.mid) : null, last_seen: !!r?.seen, last_kind: kind(r), last_system: r?.sys ? r.sysdata : null, last_file: r?.file_name ?? null, last_files: r?.file_n ?? 0, last_thumbs: r?.thumbs ?? null, pinned_pos: pinnedChats.get(c.id) ?? null };
     }) };
   });
 
@@ -843,15 +844,17 @@ export async function chatRoutes(app: FastifyInstance) {
     const f = (await q(`SELECT f.*,m.channel FROM chat_files f JOIN chat_messages m ON m.id=f.message_id WHERE f.id=$1`, [Number((req.params as any).id)])).rows[0];
     if (!f || !(await chatAccess(req.user!, f.channel))) return err(reply, 404, 'not_found');
     const original = async () => (f.data ? Buffer.from(f.data) : await getFile(f.path).catch(() => null));
+    // ?s=b — размытое пятно вместо фото под спойлером: сам снимок уходит в браузер только после нажатия
     // ?s=s|m — уменьшенная копия; анимация GIF в копии пропала бы, поэтому в переписке он идёт как есть
     const size = (req.query as any).s;
-    if ((size === 's' || size === 'm') && IMAGE.test(f.mime) && !(size === 'm' && f.mime === 'image/gif')) {
+    if ((size === 's' || size === 'm' || size === 'b') && IMAGE.test(f.mime) && !(size === 'm' && f.mime === 'image/gif')) {
       const small = await thumb(f.id, f.data ? null : f.path, size, original);
       // фото отправлено до появления размеров — запоминаем при первом показе (в копии «m» пропорции те же)
       if (f.w == null && size === 'm') void (async () => {
         const src = small ?? await original(), d = src && await photoMeta(src);
         if (d) await q('UPDATE chat_files SET w=$2,h=$3,mini=$4 WHERE id=$1 AND w IS NULL', [f.id, d.w, d.h, d.mini]);
       })().catch(() => {});
+      if (!small && size === 'b') return err(reply, 404, 'not_found');
       if (small) return reply.header('content-type', 'image/webp').header('x-content-type-options', 'nosniff').header('cache-control', 'private, max-age=604800, immutable').send(small);
     }
     const buf = await original();

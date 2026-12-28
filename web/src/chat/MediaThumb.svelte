@@ -1,9 +1,8 @@
 <script lang="ts">
-  // Квадратик с фото: в цитате, над полем ввода и в закреплённом. Скрытое под спойлер — только размытая копия, сам снимок не запрашиваем.
-  import { hid } from './spoil.svelte';
-  import { miniBg } from './media-kind';
+  // Квадратик с фото: в цитате, над полем ввода, в закреплённом и в списке чатов. Скрытое под спойлер остаётся под песком и после открытия в ленте, как в Telegram.
+  import { picSrc } from './spoil.svelte';
+  import { sand } from './spoiler-fx';
   let { file }: { file: any } = $props();
 </script>
 
-{#if hid(file)}<span class="ch-th hidden-pic" style={miniBg(file)}></span>
-{:else}<span class="ch-th"><img src="/api/chat/file/{file.id}?s=s" alt="" loading="lazy" /></span>{/if}
+<span class="ch-th" class:spoil={file.spoiler} use:sand={!!file.spoiler}><img src={picSrc(file, 's', !!file.spoiler)} alt="" loading="lazy" /></span>

@@ -184,3 +184,23 @@ test('Фото: размер и размытая копия сохраняютс
   for (let i = 0; i < 40 && !row?.w; i++) { await new Promise((ok) => setTimeout(ok, 50)); row = (await pool.query('SELECT w,h,mini FROM chat_files WHERE id=$1', [pic.file.id])).rows[0]; }
   assert.equal(row.w * 2, row.h, 'пропорции восстановлены'); assert.ok(row.mini);
 });
+
+test('Спойлер: до нажатия отдаётся только размытое пятно; список чатов получает миниатюры (до трёх, без документов)', async () => {
+  const { default: sharp } = await import('sharp');
+  const jpg = await sharp({ create: { width: 800, height: 400, channels: 3, background: '#a33' } }).jpeg().toBuffer();
+  assert.equal((await up(op1, ch, [['1.jpg', jpg], ['2.jpg', jpg], ['3.jpg', jpg], ['4.jpg', jpg]], { spoiler: '0' })).statusCode, 200);
+  const row = async () => (await get(op2, '/api/chat/channels')).json().channels.find((c: any) => c.id === ch);
+  const th = (await row()).last_thumbs;
+  assert.equal(th.length, 3); assert.deepEqual(th.map((x: any) => x.spoiler), [true, false, false]);
+  const b = await get(op2, `/api/chat/file/${th[0].id}?s=b`);
+  assert.equal(b.statusCode, 200); assert.equal(b.headers['content-type'], 'image/webp');
+  const meta = await sharp(b.rawPayload).metadata();
+  assert.ok(meta.width! <= 24 && meta.height! <= 24, 'по пятну снимок не разобрать');
+  assert.equal((await up(op1, ch, [['план.jpg', jpg]], { as_doc: '1' })).statusCode, 200);
+  assert.equal((await row()).last_thumbs, null, 'документ — без миниатюры');
+  await send(op1, 'POST', `/api/chat/${ch}`, { body: 'текст' });
+  assert.equal((await row()).last_thumbs, null);
+  const bad = await up(op1, ch, [['битый.png', PNG]], { spoiler: '0' });
+  assert.equal(bad.statusCode, 200);
+  assert.equal((await get(op2, `/api/chat/file/${(await row()).last_thumbs[0].id}?s=b`)).statusCode, 404, 'пятно не вышло — оригинал вместо него не отдаём');
+});

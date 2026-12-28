@@ -24,6 +24,9 @@
   import { bump } from '../lib/motion';
   import { replay, tabInk } from '../lib/motion-ui';
   import Skeleton from '../components/Skeleton.svelte';
+  import MediaThumb from './MediaThumb.svelte';
+  import { picSrc } from './spoil.svelte';
+  import { sand } from './spoiler-fx';
   import { t as az } from '../ariza/core.svelte';
   import { presenceText } from '../lib/presence';
   import { fmtDate, fmtWeekday, fmtDay } from '../lib/format';
@@ -387,7 +390,7 @@
       <span class="cl-r2">
         {#if typing[c.id]?.length}<span class="cl-pv cl-typing">{typingText(c)}<i class="cl-tdots"><i></i><i></i><i></i></i></span>
         {:else if draft}<span class="cl-pv"><span class="cl-draft">{wt('ch_draft')}:</span> {draft}</span>
-        {:else}<span class="cl-pv"><span class="cl-who">{who(c)}</span>{preview(c)}</span>{/if}
+        {:else}<span class="cl-pv"><span class="cl-who">{who(c)}</span>{#if !c.eta_last && c.last_thumbs?.length}<span class="cl-ths">{#each c.last_thumbs as f (f.id)}<MediaThumb file={f} />{/each}</span>{/if}{preview(c)}</span>{/if}
         {#if c.eta?.wait}<em class="cl-n cl-eta" title={az('Ждут ответа по заявкам', 'Arizalar bo‘yicha javob kutilmoqda')}>{c.eta.wait}</em>{/if}
         {#if mentions(c.id)}<em class="cl-at" title={wt('ch_mentions')}>@</em>{/if}
         {#if unread(c.id)}<em class="cl-n" class:quiet={c.muted} use:bump={{ k: `cl${c.id}`, v: unread(c.id) }}>{unread(c.id) > 999 ? '999+' : unread(c.id)}</em>{:else if marked(c.id)}<em class="cl-n cl-dot" aria-label={wt('ch_marked_unread')}></em>
@@ -478,8 +481,8 @@
       {#if sTab === 'photo' || sTab === 'video'}
         <div class="cl-mgrid">
           {#each mHits as m (m.id)}{#each mFiles(m).slice(0, 1) as f (f.id)}
-            <button type="button" class:spoil={f.spoiler} title={`${label(m.chat)} · ${fmtDate(m.created_at)}`} onclick={() => openHit(m)}>
-              {#if sTab === 'photo'}<img src="/api/chat/file/{f.id}?s=s" alt={f.name} loading="lazy" />{:else}<video src="/api/chat/file/{f.id}#t=0.1" preload="metadata" muted></video><i class="cl-play"><Icon name="video" inline /></i>{/if}
+            <button type="button" class:spoil={f.spoiler} use:sand={!!f.spoiler} title={`${label(m.chat)} · ${fmtDate(m.created_at)}`} onclick={() => openHit(m)}>
+              {#if sTab === 'photo'}<img src={picSrc(f, 's', !!f.spoiler)} alt={f.name} loading="lazy" />{:else}{#if !f.spoiler}<video src="/api/chat/file/{f.id}#t=0.1" preload="metadata" muted></video>{/if}<i class="cl-play"><Icon name="video" inline /></i>{/if}
             </button>
           {/each}{/each}
         </div>
@@ -691,6 +694,8 @@
   time { flex: none; font-size: 12px; color: var(--muted); }
   .cl-pv { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; color: var(--muted); }
   .cl-who { color: var(--text); }
+  .cl-ths { display: inline-flex; gap: 2px; margin-right: 5px; vertical-align: -4px; }
+  .cl-ths :global(.ch-th) { width: 18px; height: 18px; border-radius: 3px; }
   .cl-draft { color: var(--bad); }
   .cl-ava { position: relative; }
   .cl-online { position: absolute; right: 1px; bottom: 1px; width: 13px; height: 13px; border-radius: 50%; background: var(--good); border: 2.5px solid var(--card); box-sizing: border-box; }

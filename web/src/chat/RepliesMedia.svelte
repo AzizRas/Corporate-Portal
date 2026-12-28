@@ -1,5 +1,7 @@
 <script lang="ts">
   // «Общие медиа» в «Ответах», как в Telegram: щелчок по шапке — окно со счётчиками (ссылки, фото, файлы…) и списком выбранного.
+  import { picSrc } from './spoil.svelte';
+  import { sand } from './spoiler-fx';
   import { api } from '../lib/api';
   import { wt } from '../lib/w18n';
   import { fmtDate } from '../lib/format';
@@ -43,7 +45,7 @@
       {:else if got && !items.length}
         <div class="rm-empty"><span class="rm-eic"><Icon name={ROWS.find((r) => r[0] === type)?.[2] ?? 'image'} /></span><p>{wt(EMPTY[type])}</p></div>
       {:else if type === 'photo'}
-        <div class="rm-grid">{#each items as x (x.id)}<button type="button" class:spoil={x.spoiler} onclick={() => go(x)} title={personName(x.author)}><img src="/api/chat/file/{x.id}?s=s" alt={x.name} loading="lazy" /></button>{/each}</div>
+        <div class="rm-grid">{#each items as x (x.id)}<button type="button" class:spoil={x.spoiler} use:sand={!!x.spoiler} onclick={() => go(x)} title={personName(x.author)}><img src={picSrc(x, 's', !!x.spoiler)} alt={x.name} loading="lazy" /></button>{/each}</div>
       {:else if type === 'video'}
         <div class="rm-grid">{#each items as x (x.id)}<video src="/api/chat/file/{x.id}" preload="metadata" controls><track kind="captions" /></video>{/each}</div>
       {:else if type === 'link'}

@@ -30,7 +30,8 @@
   import FwdOptions from './FwdOptions.svelte';
   import SendMedia from './SendMedia.svelte';
   import { MAX_FILES, dropPending, mediaForms, pastedFiles, patchPending, toPending, type Pending, type SendOpts as MediaOpts } from './send-media';
-  import { hid, reveal } from './spoil.svelte';
+  import { hid, picSrc, reveal } from './spoil.svelte';
+  import { sand, sandText } from './spoiler-fx';
   import VoicePlayer from './VoicePlayer.svelte';
   import LinkPreview from './LinkPreview.svelte';
   import ChatMedia from './ChatMedia.svelte';
@@ -585,6 +586,7 @@
     const c = channels[i];
     channels[i] = { ...c, last_at: m.created_at, last_body: m.sticker ? '🖼 Стикер' : m.body ?? null, last_user_id: m.user_id, last_id: m.id ?? null, last_seen: false, last_kind: kind,
       last_system: m.system ?? null, last_file: f?.name ?? null, last_files: n,
+      last_thumbs: (m.files ?? (m.file ? [m.file] : [])).filter(isImg).slice(0, 3).map((x: any) => ({ id: x.id, spoiler: x.spoiler })),
       // личный архив: новое сообщение от другого возвращает незаглушённый чат в список (как на сервере)
       in_archive: c.in_archive && (c.muted || m.user_id === app.user?.id) };
     if (listTypers[ch]?.[m.user_id]) { const t = { ...listTypers, [ch]: { ...listTypers[ch] } }; delete t[ch][m.user_id]; listTypers = t; }
@@ -1689,14 +1691,14 @@
                 {@const fs = filesOf(m)}
                 {@const imgs = fs.filter(isImg)}
                 <div class="ch-media" class:ch-files={!visual(m)}>
-                {#if imgs.length === 1}<button type="button" class="ch-img-open" class:spoil={hid(imgs[0])} class:sized={!!imgs[0].w} style={[photoBox(imgs[0], !bare(m)), miniBg(imgs[0])].filter(Boolean).join(';')} aria-label={hid(imgs[0]) ? wt('ch_spoil_open') : imgs[0].name} onclick={() => openImage(imgs[0].id, fs)}><img class="ch-img" src="/api/chat/file/{imgs[0].id}?s=m" alt={imgs[0].name} loading="lazy" /></button>
+                {#if imgs.length === 1}<button type="button" class="ch-img-open" class:spoil={hid(imgs[0])} use:sand={hid(imgs[0])} class:sized={!!imgs[0].w} style={[photoBox(imgs[0], !bare(m)), miniBg(imgs[0])].filter(Boolean).join(';')} aria-label={hid(imgs[0]) ? wt('ch_spoil_open') : imgs[0].name} onclick={() => openImage(imgs[0].id, fs)}><img class="ch-img" src={picSrc(imgs[0], 'm')} alt={imgs[0].name} loading="lazy" /></button>
                 {:else if imgs.length > 1}
                   <div class="ch-album" class:n2={imgs.length === 2} class:n3={imgs.length === 3} class:n4={imgs.length === 4}>
-                    {#each imgs as f (f.id)}<button type="button" class:spoil={hid(f)} style={miniBg(f)} aria-label={hid(f) ? wt('ch_spoil_open') : f.name} onclick={() => openImage(f.id, fs)}><img src="/api/chat/file/{f.id}?s=m" alt={f.name} loading="lazy" /></button>{/each}
+                    {#each imgs as f (f.id)}<button type="button" class:spoil={hid(f)} use:sand={hid(f)} style={miniBg(f)} aria-label={hid(f) ? wt('ch_spoil_open') : f.name} onclick={() => openImage(f.id, fs)}><img src={picSrc(f, 'm')} alt={f.name} loading="lazy" /></button>{/each}
                   </div>
                 {/if}
                 {#each fs.filter((f) => !isImg(f)) as f (f.id)}
-                  {#if hid(f)}<button type="button" class="ch-vid-spoil spoil" aria-label={wt('ch_spoil_open')} onclick={() => reveal(fs)}><video src="/api/chat/file/{f.id}#t=0.1" preload="metadata" muted></video></button>
+                  {#if hid(f)}<button type="button" class="ch-vid-spoil spoil" use:sand={true} aria-label={wt('ch_spoil_open')} onclick={() => reveal(fs)}><Icon name="video" /></button>
                   {:else if /^video\//.test(f.mime) && !f.as_doc}<video class="ch-video" src="/api/chat/file/{f.id}" controls preload="metadata"><track kind="captions" /></video>
                   {:else if /^audio\//.test(f.mime)}<div class="ch-audio"><small>{f.name}</small><audio src="/api/chat/file/{f.id}" controls preload="none"></audio></div>
                   {:else}<a class="ch-file" href="/api/chat/file/{f.id}" download={f.name}>📎 <span><b>{f.name}</b><small>{sizeL(f.size)}</small></span></a>{/if}
@@ -1999,7 +2001,7 @@
     {#if !selecting}<button type="button" class="ch-share" title={wt('ch_forward')} aria-label={wt('ch_forward')} onclick={() => fwdCard(r)}><Icon name="forward" /></button>{/if}
   </div>
 {/snippet}
-{#snippet richText(nodes: RichNode[])}{#each nodes as n}{#if n.t === 'text'}{n.s}{:else if n.t === 'url'}<a class="ch-link" href={n.href} target={internalRoute(n.href ?? n.s) ? undefined : '_blank'} rel="noopener noreferrer" onclick={(e) => openLink(e, n.href ?? n.s)}>{n.s}</a>{:else if n.t === 'mn'}{@const uid = mnId(n.s)}{#if uid}<a class="mn" href="#/people/{uid}?tab=profile" onclick={(e) => { e.preventDefault(); e.stopPropagation(); infoUser = uid; showInfo = true; }}>{n.s}</a>{:else}<span class="mn">{n.s}</span>{/if}{:else if n.t === 'code'}<code class="ch-code">{n.s}</code>{:else if n.t === 'pre'}<pre class="ch-pre">{n.s}</pre>{:else if n.t === 'b'}<b>{@render richText(n.c)}</b>{:else if n.t === 'i'}<i>{@render richText(n.c)}</i>{:else if n.t === 's'}<s>{@render richText(n.c)}</s>{:else if n.t === 'spoiler'}<span class="ch-spoiler" role="button" tabindex="0" title={wt('ch_fmt_spoiler')} onclick={(e) => e.currentTarget.classList.add('open')} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.currentTarget.classList.add('open'); }}>{@render richText(n.c)}</span>{/if}{/each}{/snippet}
+{#snippet richText(nodes: RichNode[])}{#each nodes as n}{#if n.t === 'text'}{n.s}{:else if n.t === 'url'}<a class="ch-link" href={n.href} target={internalRoute(n.href ?? n.s) ? undefined : '_blank'} rel="noopener noreferrer" onclick={(e) => openLink(e, n.href ?? n.s)}>{n.s}</a>{:else if n.t === 'mn'}{@const uid = mnId(n.s)}{#if uid}<a class="mn" href="#/people/{uid}?tab=profile" onclick={(e) => { e.preventDefault(); e.stopPropagation(); infoUser = uid; showInfo = true; }}>{n.s}</a>{:else}<span class="mn">{n.s}</span>{/if}{:else if n.t === 'code'}<code class="ch-code">{n.s}</code>{:else if n.t === 'pre'}<pre class="ch-pre">{n.s}</pre>{:else if n.t === 'b'}<b>{@render richText(n.c)}</b>{:else if n.t === 'i'}<i>{@render richText(n.c)}</i>{:else if n.t === 's'}<s>{@render richText(n.c)}</s>{:else if n.t === 'spoiler'}<span class="ch-spoiler" role="button" tabindex="0" title={wt('ch_fmt_spoiler')} use:sandText>{@render richText(n.c)}</span>{/if}{/each}{/snippet}
 
 {#if pinAsk}
   <div class="ch-modal-back" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) pinAsk = null; }}>

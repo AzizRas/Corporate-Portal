@@ -10,7 +10,8 @@
   import { parseRich, plainText, type RichNode } from './rich';
   import SendMedia from './SendMedia.svelte';
   import { MAX_FILES, dropPending, mediaForms, pastedFiles, patchPending, toPending, type Pending, type SendOpts } from './send-media';
-  import { hid, reveal } from './spoil.svelte';
+  import { hid, picSrc, reveal } from './spoil.svelte';
+  import { sand, sandText } from './spoiler-fx';
   import Quote from './Quote.svelte';
   import ReplyBar from './ReplyBar.svelte';
   import EmojiPanel from './EmojiPanel.svelte';
@@ -141,14 +142,14 @@
 {#snippet media(m: any)}
   {#if m.file?.voice}<VoicePlayer file={m.file} item={voiceItem(m)} queue={voiceQueue} />
   {:else}{#each filesOf(m) as f (f.id)}
-    {#if isImg(f)}<button type="button" class="tp-img" class:spoil={hid(f)} aria-label={hid(f) ? wt('ch_spoil_open') : f.name} onclick={() => openImage(f.id, filesOf(m))}><img src="/api/chat/file/{f.id}?s=m" alt={f.name} loading="lazy" /></button>
-    {:else if hid(f)}<button type="button" class="ch-vid-spoil spoil" aria-label={wt('ch_spoil_open')} onclick={() => reveal(filesOf(m))}><video src="/api/chat/file/{f.id}#t=0.1" preload="metadata" muted></video></button>
+    {#if isImg(f)}<button type="button" class="tp-img" class:spoil={hid(f)} use:sand={hid(f)} aria-label={hid(f) ? wt('ch_spoil_open') : f.name} onclick={() => openImage(f.id, filesOf(m))}><img src={picSrc(f, 'm')} alt={f.name} loading="lazy" /></button>
+    {:else if hid(f)}<button type="button" class="ch-vid-spoil spoil" use:sand={true} aria-label={wt('ch_spoil_open')} onclick={() => reveal(filesOf(m))}><Icon name="video" /></button>
     {:else if /^video\//.test(f.mime ?? '') && !f.as_doc}<video class="tp-video" src="/api/chat/file/{f.id}" controls preload="metadata"><track kind="captions" /></video>
     {:else}<a class="tp-doc" href="/api/chat/file/{f.id}" download={f.name}><span class="tp-doc-ic"><Icon name="file" inline /></span><span>{f.name}</span></a>{/if}
   {/each}{/if}
 {/snippet}
 
-{#snippet txt(nodes: RichNode[])}{#each nodes as n}{#if n.t === 'url'}<a href={n.href} target="_blank" rel="noopener noreferrer">{n.s}</a>{:else if n.t === 'text' || n.t === 'mn' || n.t === 'code' || n.t === 'pre'}{n.s}{:else}{@render txt('c' in n ? n.c : [])}{/if}{/each}{/snippet}
+{#snippet txt(nodes: RichNode[])}{#each nodes as n}{#if n.t === 'url'}<a href={n.href} target="_blank" rel="noopener noreferrer">{n.s}</a>{:else if n.t === 'text' || n.t === 'mn' || n.t === 'code' || n.t === 'pre'}{n.s}{:else if n.t === 'spoiler'}<span class="ch-spoiler" role="button" tabindex="0" title={wt('ch_fmt_spoiler')} use:sandText>{@render txt(n.c)}</span>{:else}{@render txt('c' in n ? n.c : [])}{/if}{/each}{/snippet}
 
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape' && menu) { menu = null; e.stopPropagation(); } }} />
 <div class="tp" role="dialog" aria-label={wt('ch_comments')}>

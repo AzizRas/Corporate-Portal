@@ -4,7 +4,8 @@
   import { api } from '../lib/api';
   import { wt } from '../lib/w18n';
   import { fmtDate } from '../lib/format';
-  import { hid, reveal } from './spoil.svelte';
+  import { hid, picSrc, reveal } from './spoil.svelte';
+  import { sand } from './spoiler-fx';
   import Icon from '../components/Icon.svelte';
   import { personName } from '../lib/deleted';
   import VoicePlayer from './VoicePlayer.svelte';
@@ -55,9 +56,9 @@
       {:else if counts && !tabs.length}<p class="md-empty">{wt('ch_media_none')}</p>
       {:else if !items.length && !busy}<p class="md-empty">{wt('ch_media_none')}</p>
       {:else if tab === 'photo'}
-        <div class="md-grid">{#each items as x (x.file.id)}<button type="button" class:spoil={hid(x.file)} aria-label={hid(x.file) ? wt('ch_spoil_open') : x.file.name} onclick={() => { if (hid(x.file)) reveal([x.file]); else onphotos(photos, photos.findIndex((p) => p.url === `/api/chat/file/${x.file.id}`)); }}><img src="/api/chat/file/{x.file.id}?s=s" alt={x.file.name} loading="lazy" /></button>{/each}</div>
+        <div class="md-grid">{#each items as x (x.file.id)}<button type="button" class:spoil={hid(x.file)} use:sand={hid(x.file)} aria-label={hid(x.file) ? wt('ch_spoil_open') : x.file.name} onclick={() => { if (hid(x.file)) reveal([x.file]); else onphotos(photos, photos.findIndex((p) => p.url === `/api/chat/file/${x.file.id}`)); }}><img src={picSrc(x.file, 's')} alt={x.file.name} loading="lazy" /></button>{/each}</div>
       {:else if tab === 'video'}
-        <div class="md-grid">{#each items as x (x.file.id)}{#if hid(x.file)}<button type="button" class="spoil" aria-label={wt('ch_spoil_open')} onclick={() => reveal([x.file])}><video src="/api/chat/file/{x.file.id}#t=0.1" preload="metadata" muted></video></button>{:else}<video src="/api/chat/file/{x.file.id}" preload="metadata" controls><track kind="captions" /></video>{/if}{/each}</div>
+        <div class="md-grid">{#each items as x (x.file.id)}{#if hid(x.file)}<button type="button" class="spoil" use:sand={true} aria-label={wt('ch_spoil_open')} onclick={() => reveal([x.file])}><Icon name="video" /></button>{:else}<video src="/api/chat/file/{x.file.id}" preload="metadata" controls><track kind="captions" /></video>{/if}{/each}</div>
       {:else if tab === 'voice'}
         {#each items.filter((x) => x.file) as x (x.file.id)}<div class="md-row"><VoicePlayer file={x.file} item={vItem(x)} queue={() => items.map(vItem)} /><span class="md-sub">{personName(x.author)} · {fmtDate(x.created_at)}</span></div>{/each}
       {:else if tab === 'audio'}
