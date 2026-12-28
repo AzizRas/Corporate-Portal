@@ -3,7 +3,7 @@
   import { api } from '../lib/api';
   import { useLive } from '../lib/live.svelte';
   import { bt } from './b18n';
-  import { clock, elapsed, leftOf, openOf } from './core';
+  import { canBreak, clock, elapsed, leftOf, openOf } from './core';
   import { sync } from './sync';
   let { home = false }: { home?: boolean } = $props();
   const live = sync<any>((x) => [x], true);
@@ -16,7 +16,7 @@
   const left = $derived(cur ? leftOf(d, d.limits, now) : null);
 </script>
 
-{#if d?.member && (cur || home)}
+{#if d?.member && (cur || (home && canBreak(d)))}
   <div class="card bb" class:over={left !== null && left < 0}>
     {#if cur}
       <span class="t"><b>{bt('onBreak')}</b> · {bt(cur.kind)}</span>

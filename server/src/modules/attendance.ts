@@ -2,10 +2,12 @@ import { deleteFile, getFile, putFile } from '../storage.js';
 import type { FastifyInstance } from 'fastify';
 import crypto from 'node:crypto';
 import ExcelJS from 'exceljs';
-import { q } from '../db.js';
+import { q, tx } from '../db.js';
+import { changed, changedAll } from '../breaks.js';
+import { inOfficeNet, officeIps, officeReady, presenceOf } from '../presence.js';
 import { config } from '../config.js';
 import { audit, hasRole, requireAuth, requireRole, teamIds, requireLead } from '../auth.js';
-import { getSetting, tzDate, tzMinutes } from '../settings.js';
+import { tzDate, tzMinutes } from '../settings.js';
 import { dayTable, summarize } from '../attendance-days.js';
 
 const QR_PERIOD_S = 60;
@@ -55,15 +57,19 @@ export async function attendanceRoutes(app: FastifyInstance) {
     const u = req.user!;
     const s = await settingsFor(u.dept_id);
     const today = (await q(
-      `SELECT id,kind,at,late_min,status,methods FROM attendance_marks WHERE user_id=$1 AND work_date=$2 ORDER BY at`,
+      `SELECT id,kind,at,late_min,status,methods FROM attendance_marks WHERE user_id=$1 AND work_date=$2 AND status<>'rejected' ORDER BY at, id`,
       [u.id, tzDate()])).rows;
     const points = (await q(`SELECT id,name,lat,lng,radius_m FROM attendance_points WHERE active AND (dept_id IS NULL OR dept_id=$1)`, [u.dept_id])).rows;
     const consents = (await q('SELECT kind FROM consents WHERE user_id=$1', [u.id])).rows.map((x) => x.kind);
-    const last = today[today.length - 1];
+    // приход мог внести контролёр: показываем и его
+    const e = (await q(`SELECT at FROM attendance_days WHERE user_id=$1 AND day=$2 AND status='in'`, [u.id, tzDate()])).rows[0];
+    if (e) today.unshift({ kind: 'in', at: e.at, status: 'ok', methods: [], by_control: true });
+    const here = (await presenceOf([u.id])).get(u.id);
     return {
-      methods: { geo: s.geo, selfie: s.selfie, qr: s.qr, wifi: s.wifi },
+      methods: { geo: s.geo, selfie: s.selfie, qr: s.qr, wifi: (await officeIps()).length > 0 },
+      ready: await officeReady(), in_net: await inOfficeNet(req.ip),   // в сети офиса место и QR не спрашиваем
       photo_days: s.photo_days, points, consents, today,
-      next: !last || last.kind === 'out' ? 'in' : 'out',
+      next: here?.state === 'in' ? 'out' : 'in',
       server_time: new Date().toISOString(),
     };
   });
@@ -74,29 +80,29 @@ export async function attendanceRoutes(app: FastifyInstance) {
     const s = await settingsFor(u.dept_id);
     const now = new Date();
     const today = tzDate(now);
-    const last = (await q(`SELECT kind FROM attendance_marks WHERE user_id=$1 AND work_date=$2 ORDER BY at DESC LIMIT 1`, [u.id, today])).rows[0];
-    const kind: 'in' | 'out' = !last || last.kind === 'out' ? 'in' : 'out';
+    if (!(await officeReady())) return reply.code(409).send({ error: 'office_not_set' });
 
     const methods: string[] = [];
     let pointId: number | null = null;
     const problems: string[] = [];
 
-    if (s.geo) {
+    // офис подтверждает любая из проверок: сеть, место, QR. Вне офиса отметки нет — и причина не помогает
+    const inNet = await inOfficeNet(req.ip);
+    if (inNet) methods.push('wifi');
+    if (s.geo && !inNet) {
       const pts = (await q(`SELECT * FROM attendance_points WHERE active AND lat IS NOT NULL AND (dept_id IS NULL OR dept_id=$1)`, [u.dept_id])).rows;
       if (typeof b.lat === 'number' && typeof b.lng === 'number') {
         const hit = pts.find((p) => distanceM(p.lat, p.lng, b.lat, b.lng) <= p.radius_m);
         if (hit) { methods.push('geo'); pointId = hit.id; } else problems.push('geo_out_of_range');
       } else problems.push('geo_missing');
     }
-    if (s.qr) {
+    if (s.qr && !inNet) {
       const pts = (await q(`SELECT * FROM attendance_points WHERE active AND (dept_id IS NULL OR dept_id=$1)`, [u.dept_id])).rows;
       const hit = b.qr ? pts.find((p) => qrValid(p.qr_secret, String(b.qr))) : null;
       if (hit) { methods.push('qr'); pointId ??= hit.id; } else problems.push('qr_invalid');
     }
-    if (s.wifi) {
-      const ips: string[] = await getSetting('attendance_wifi_ips', []);
-      if (ips.includes(req.ip || req.raw.socket.remoteAddress || '')) methods.push('wifi'); else problems.push('wifi_foreign');
-    }
+    if (!methods.length) return reply.code(403).send({ error: 'not_office', problems });
+
     let photoPath: string | null = null;
     if (s.selfie) {
       const m = /^data:image\/jpeg;base64,(.+)$/.exec(String(b.photo ?? ''));
@@ -107,23 +113,32 @@ export async function attendanceRoutes(app: FastifyInstance) {
       } else problems.push('selfie_missing');
     }
 
-    // отметка засчитывается, если пройдена хотя бы одна из включённых проверок и нет обязательного селфи
-    const enabled = [s.geo, s.qr, s.wifi].filter(Boolean).length;
-    const passed = methods.filter((m) => m !== 'selfie').length;
-    const ok = enabled === 0 ? true : passed > 0;
-    const needManual = !ok || (s.selfie && !photoPath);
+    // в офисе, но камера не сработала: отметку подтвердит руководитель
+    const needManual = s.selfie && !photoPath;
 
     if (needManual && !String(b.reason ?? '').trim()) {
       return reply.code(422).send({ error: 'verification_failed', problems, need_reason: true });
     }
 
     const late = 0;   // опоздание не фиксируется: отметка — просто факт прихода
-    const r = await q(
+    let replaced: unknown;
+    const r = await tx(async (c) => {
+      await c.query('SELECT 1 FROM users WHERE id=$1 FOR UPDATE', [u.id]);   // двойное нажатие не превращает «Пришёл» в «Ушёл»
+      const kind: 'in' | 'out' = (await presenceOf([u.id], c)).get(u.id)?.state === 'in' ? 'out' : 'in';
+      if (b.kind && b.kind !== kind) return 'changed';
+      if (kind === 'out' && (await c.query('SELECT 1 FROM breaks WHERE user_id=$1 AND ended_at IS NULL AND work_date=$2::date', [u.id, today])).rows.length) return 'on_break';
+      // контролёр внёс «не пришёл» или «выходной», а человек отметился в офисе: верим отметке
+      if (kind === 'in') replaced = (await c.query(`DELETE FROM attendance_days WHERE user_id=$1 AND day=$2 AND status<>'in' RETURNING status, note, entered_by`, [u.id, today])).rows[0];
+      return c.query(
       `INSERT INTO attendance_marks(user_id,kind,at,work_date,methods,lat,lng,point_id,late_min,photo_path,reason,status)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id,kind,at,late_min,status`,
       [u.id, kind, now, today, methods, b.lat ?? null, b.lng ?? null, pointId, late, photoPath,
        needManual ? String(b.reason).slice(0, 500) : null, needManual ? 'pending' : 'ok'],
-    );
+      );
+    });
+    if (typeof r === 'string') { if (photoPath) await deleteFile(photoPath); return reply.code(409).send({ error: r }); }
+    if (replaced) await audit(req, 'davomat_replaced', String(u.id), { day: today, was: replaced });
+    await changed(u.id);   // доска перерывов сразу видит, кто пришёл и ушёл
     return { mark: r.rows[0], problems };
   });
 
@@ -180,6 +195,7 @@ export async function attendanceRoutes(app: FastifyInstance) {
     if (!m) return reply.code(404).send({ error: 'not_found' });
     if (!hasRole(req.user, 'admin') && !(await teamIds(req.user!)).includes(m.user_id)) return reply.code(403).send({ error: 'forbidden' });
     await q(`UPDATE attendance_marks SET status=$2, decided_by=$3 WHERE id=$1`, [id, approve ? 'approved' : 'rejected', req.user!.id]);
+    await changed(m.user_id);
     await audit(req, 'attendance_decide', String(id), { approve });
     return { ok: true };
   });
@@ -199,11 +215,9 @@ export async function attendanceRoutes(app: FastifyInstance) {
     const { from = tzDate(), to = tzDate() } = req.query as any;
     const r = await q(
       `SELECT u.tab_number,u.name,m.work_date,
-              min(m.at) FILTER (WHERE kind='in') AS t_in, max(m.at) FILTER (WHERE kind='out') AS t_out,
-              0 AS late
-         FROM attendance_marks m JOIN users u ON u.id=m.user_id
-        WHERE m.work_date BETWEEN $1 AND $2 AND m.status IN ('ok','approved','pending')
-        GROUP BY u.tab_number,u.name,m.work_date ORDER BY m.work_date,u.name`, [from, to]);
+              m.at AS t_in, (SELECT max(o.at) FROM attendance_marks o WHERE o.user_id=m.user_id AND o.work_date=m.work_date AND o.kind='out' AND o.status<>'rejected' AND o.at>m.at) AS t_out
+         FROM attendance_came m JOIN users u ON u.id=m.user_id
+        WHERE m.work_date BETWEEN $1 AND $2 ORDER BY m.work_date,u.name`, [from, to]);
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Табель');
     ws.addRow(['Табельный', 'ФИО', 'Дата', 'Пришёл', 'Ушёл']);
@@ -216,10 +230,10 @@ export async function attendanceRoutes(app: FastifyInstance) {
   });
 
   // ---- настройки (админ)
-  app.get('/api/admin/attendance', adm, async () => ({
+  app.get('/api/admin/attendance', adm, async (req) => ({
     settings: (await q('SELECT * FROM attendance_settings ORDER BY dept_id NULLS FIRST')).rows,
     points: (await q('SELECT id,name,dept_id,lat,lng,radius_m,active FROM attendance_points ORDER BY id')).rows,
-    wifi_ips: await getSetting('attendance_wifi_ips', []),
+    wifi_ips: await officeIps(), my_ip: req.ip,
   }));
   app.put('/api/admin/attendance/settings', adm, async (req) => {
     const b = (req.body ?? {}) as any;
@@ -228,6 +242,7 @@ export async function attendanceRoutes(app: FastifyInstance) {
     const ex = (await q('SELECT id FROM attendance_settings WHERE dept_id IS NOT DISTINCT FROM $1', [deptId])).rows[0];
     if (ex) await q('UPDATE attendance_settings SET geo=$2,selfie=$3,qr=$4,wifi=$5,grace_min=$6,photo_days=$7 WHERE id=$1', [ex.id, ...vals.slice(1)]);
     else await q('INSERT INTO attendance_settings(dept_id,geo,selfie,qr,wifi,grace_min,photo_days) VALUES($1,$2,$3,$4,$5,$6,$7)', vals);
+    changedAll();
     await audit(req, 'attendance_settings', String(deptId ?? 'all'), b);
     return { ok: true };
   });
@@ -239,6 +254,7 @@ export async function attendanceRoutes(app: FastifyInstance) {
     const b = (req.body ?? {}) as any;
     const r = await q(`INSERT INTO attendance_points(name,dept_id,lat,lng,radius_m,qr_secret) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
       [b.name, b.dept_id || null, b.lat ?? null, b.lng ?? null, b.radius_m ?? 150, crypto.randomBytes(16).toString('hex')]);
+    changedAll();
     return { id: r.rows[0].id };
   });
   app.patch('/api/admin/attendance/points/:id', adm, async (req) => {
@@ -246,11 +262,13 @@ export async function attendanceRoutes(app: FastifyInstance) {
     await q(`UPDATE attendance_points SET name=COALESCE($2,name),lat=COALESCE($3,lat),lng=COALESCE($4,lng),
              radius_m=COALESCE($5,radius_m),active=COALESCE($6,active) WHERE id=$1`,
       [Number((req.params as any).id), b.name ?? null, b.lat ?? null, b.lng ?? null, b.radius_m ?? null, b.active ?? null]);
+    changedAll();
     return { ok: true };
   });
   app.put('/api/admin/attendance/wifi', adm, async (req) => {
     const ips = ((req.body as any)?.ips ?? []) as string[];
     await q(`INSERT INTO settings(key,value) VALUES('attendance_wifi_ips',$1) ON CONFLICT (key) DO UPDATE SET value=$1`, [JSON.stringify(ips)]);
+    changedAll();
     return { ok: true };
   });
 }

@@ -9,7 +9,7 @@
   import { esc } from '../lib/esc';
   import { app, go, openColleague } from '../lib/state.svelte';
   import { bt, btErr, seatNo } from './b18n';
-  import { PICK_KINDS, clock, elapsed, initials, leftOf, limitOf, openOf, shortName, toCheck, type Item, type Kind, type Person, type Seat } from './core';
+  import { PICK_KINDS, canBreak, clock, elapsed, initials, leftOf, limitOf, openOf, shortName, toCheck as unchecked, type Item, type Kind, type Person, type Seat } from './core';
   import { sync, type LiveBreaks } from './sync';
   import { SIZE, SPOTS, drawRoom } from './plan';
   import Icon from '../components/Icon.svelte';
@@ -40,19 +40,21 @@
   const labels = $derived({ wardrobe: bt('wardrobe'), cooler: bt('cooler'), toRoom2: bt('toRoom2'), screen: bt('screen'), passage: bt('passage'), door: bt('door') });
   const art = $derived({ 1: drawRoom(1, labels), 2: drawRoom(2, labels) } as Record<number, string>);
   const roomName = (r?: number) => bt(r === 1 ? 'room1' : 'room2');
-  const look = (s: Seat) => { if (s.closed) return 'closed'; if (!s.user_id) return 'vac'; if (openOf(s.items)) { const l = left(s); return l !== null && l < 0 ? 'over' : 'out'; } return toCheck(s.items) ? 'chk' : s.off ? 'off' : 'in'; };
+  /** Ждёт проверки контролёра; ушедшего домой проверять уже незачем. */
+  const toCheck = (p?: Partial<Person>) => (p?.presence?.state === 'out' ? null : unchecked(p?.items));
+  const look = (s: Seat) => { if (s.closed) return 'closed'; if (!s.user_id) return 'vac'; if (openOf(s.items)) { const l = left(s); return l !== null && l < 0 ? 'over' : 'out'; } if (toCheck(s)) return 'chk'; const h = s.presence?.state; return h === 'in' ? 'in' : h === 'out' ? 'left' : s.off ? 'off' : h === 'no' ? 'no' : 'in'; };
   const sub = (s: Seat) => { const o = openOf(s.items); return edit ? `№ ${s.no}` : o ? clock(elapsed(o, now)) : ''; };
-  const word = { closed: 'closedSeat', vac: 'freeSeat', over: 'lgOver', out: 'lgOut', off: 'lgOff', in: 'lgIn', chk: 'lgCheck' } as const;
+  const word = { closed: 'closedSeat', vac: 'freeSeat', over: 'lgOver', out: 'lgOut', off: 'lgOff', in: 'lgIn', chk: 'lgCheck', no: 'wNo', left: 'wLeft' } as const;
   /** Доля оставшегося времени (0…100) для дуги вокруг кружка; null — дуги нет. */
   const share = (s: Seat) => { const l = left(s), o = openOf(s.items), m = lim(s); return l === null || l < 0 || !o || !m ? null : (l / limitOf(s as Person, o.kind, m, now)) * 100; };
   const tone = (p: any) => { if (!openOf(p.items)) return ''; const l = left(p); return l !== null && l < 0 ? 'over' : 'out'; };
-  type Group = 'in' | 'out' | 'over' | 'chk' | 'off' | 'vac';
+  type Group = 'in' | 'out' | 'over' | 'chk' | 'no' | 'left' | 'off' | 'vac';
   const groups = $derived.by(() => {
-    const at = (...st: string[]) => seats.filter((s) => st.includes(look(s))), chk = [...seats, ...pool].filter((p) => toCheck(p.items));
-    return { in: at('in', 'chk'), out, over: out.filter((p) => tone(p) === 'over'), chk, off: at('off'), vac: at('vac') } as Record<Group, (Partial<Person> & Partial<Seat>)[]>;
+    const at = (...st: string[]) => seats.filter((s) => st.includes(look(s))), chk = [...seats, ...pool].filter((p) => toCheck(p));
+    return { in: at('in', 'chk'), out, over: out.filter((p) => tone(p) === 'over'), chk, no: at('no'), left: at('left'), off: at('off'), vac: at('vac') } as Record<Group, (Partial<Person> & Partial<Seat>)[]>;
   });
   const kpi = $derived.by(() => {
-    return ([['in', 'lgIn'], ['out', 'lgOut'], ['over', 'ofOver'], ['chk', 'lgCheck'], ['off', 'lgOff'], ['vac', 'lgFree']] as const).map(([c, k]) => [c, groups[c].length, k] as const).filter((x) => x[0] !== 'chk' || x[1] || only === 'chk');
+    return ([['in', 'lgIn'], ['out', 'lgOut'], ['over', 'ofOver'], ['chk', 'lgCheck'], ['no', 'lgNo'], ['left', 'lgLeft'], ['off', 'lgOff'], ['vac', 'lgFree']] as const).map(([c, k]) => [c, groups[c].length, k] as const).filter((x) => (x[0] === 'no' || x[0] === 'left' ? d.linked : x[0] !== 'chk' || x[1] || only === 'chk'));
   });
   /** Плитка счётчика — фильтр: на плане остаются яркими только её места, рядом — список. Число и список берутся из одной группы. */
   let only: Group | null = $state(null), listBox: HTMLElement | undefined = $state();
@@ -67,7 +69,7 @@
     try { go(`/chat/${encodeURIComponent((await api.post('/api/chat/dm', { user_id: id })).channel)}`); } catch (e) { msg = btErr(e); }
     busy = false;
   }
-  const count = (room: number) => { const a = seats.filter((s) => s.room === room); return { in: a.filter((s) => ['in', 'chk'].includes(look(s))).length, out: a.filter((s) => openOf(s.items)).length, free: a.filter((s) => look(s) === 'vac').length }; };
+  const count = (room: number) => { const a = seats.filter((s) => s.room === room); return { in: a.filter((s) => ['in', 'chk'].includes(look(s))).length, out: a.filter((s) => openOf(s.items) && !s.no_limit).length, free: a.filter((s) => look(s) === 'vac').length }; };
 
   async function act(fn: () => Promise<unknown>) {
     if (busy) return false;
@@ -78,11 +80,12 @@
     busy = false;
     return ok;
   }
+  const full = $derived(!!curSeat?.user_id && !curSeat.no_limit && count(curSeat.room).out >= d.max_out[curSeat.room]);   // контролёра предел не держит, но предупреждаем
   const goOut = (kind: Kind) => act(() => api.post('/api/breaks/control/start', { user_id: cur!.user_id, kind, minutes_ago: ago }));
   const check = (i: Item, ok: boolean) => act(() => api.post(`/api/breaks/${i.id}/check`, { ok }));
-  const alarms = $derived([...seats, ...pool].filter((p) => p.can_mark !== false && !isMe(p) && (toCheck(p.items) || p.items?.some((i) => i.pin_locked || i.objected))) as (Person & Partial<Seat>)[]);
+  const alarms = $derived([...seats, ...pool].filter((p) => p.can_mark !== false && !isMe(p) && (toCheck(p) || p.items?.some((i) => i.pin_locked || i.objected))) as (Person & Partial<Seat>)[]);
   const locked = $derived(cur?.can_mark === false);
-  const waiting = $derived(toCheck(cur?.items));
+  const waiting = $derived(toCheck(cur));
   const goBack = () => act(() => api.post('/api/breaks/control/stop', { user_id: cur!.user_id, minutes_ago: ago }));
   const saveFix = (e: Event) => { e.preventDefault(); const f = fix!; void act(() => api.patch(`/api/breaks/${f.id}`, f)); };
   const pick = (s: { seat?: number; user?: number }) => { sel = s; ago = 0; msg = ''; fix = null; moving = false; picker = null; };
@@ -218,7 +221,7 @@
         {@const c = count(r)}
         <section class="room">
           <div class="rh"><h3>{roomName(r)}</h3><span class="muted">{c.in} {bt('atPlace')} · {c.free} {bt('free')}</span>
-            <span class="cap" class:full={c.out > d.max_out[r]}>{c.out} {bt('outNow')}, {bt('limitN')} {d.max_out[r]}{#each { length: Math.min(12, Math.max(c.out, d.max_out[r])) } as _, i}<i class:on={i < c.out}></i>{/each}</span></div>
+            <span class="cap" class:full={c.out >= d.max_out[r]}>{c.out} {bt('outNow')}, {bt('limitN')} {d.max_out[r]}{#each { length: Math.min(12, Math.max(c.out, d.max_out[r])) } as _, i}<i class:on={i < c.out}></i>{/each}</span></div>
           <div class="scroll">
             <svg viewBox="0 0 {SIZE[r][0]} {SIZE[r][1]}" role="group" aria-label={roomName(r)}>
               <defs><clipPath id="face{r}"><circle r="25" /></clipPath></defs>
@@ -234,7 +237,7 @@
                   <circle class="hit" r="40" />
                   {#if st === 'over'}<circle class="halo" r="34" />{/if}
                   <circle class="ring" r="35" />
-                  {#if s.user_id && st !== 'off'}<circle class="sh" cy="4" r="26" />{/if}
+                  {#if s.user_id && !['off', 'no', 'left'].includes(st)}<circle class="sh" cy="4" r="26" />{/if}
                   {#if arc !== null}<circle class="trk" r="30" /><circle class="arc" r="30" pathLength="100" stroke-dasharray="{arc} 200" transform="rotate(-90)" />{/if}
                   <circle class="disc" r="25" />
                   <text class="ini" y="5">{s.name ? initials(s.name) : st === 'closed' ? '×' : '+'}</text>
@@ -270,6 +273,7 @@
             {:else if curSeat && d.admin}<button class="btn" disabled={busy} onclick={() => act(() => api.post(`/api/breaks/seats/${curSeat!.id}/closed`, { closed: !curSeat!.closed }))}>{bt(curSeat.closed ? 'open' : 'close')}</button>{/if}
           {:else if cur}
             {#if open}<div class="state {tone(cur)}"><Icon d={KI[open.kind]} /><div>{bt(open.kind)}, {bt('since')} {fmtTime(open.started_at)}{#if open.by_control}<small>{bt('byControl')}</small>{/if}</div></div>{/if}
+            {#if cur.presence}<p class="muted">{bt(cur.presence.state === 'in' ? 'here' : cur.presence.state === 'out' ? 'goneAt' : 'notCame')}{#if cur.presence.at}&nbsp;<b>{fmtTime(cur.presence.at)}</b>{/if}</p>{/if}
             <Pots p={cur} limits={lim(cur)} {now} />
             {#if locked}<p class="muted">{bt('headOnly')}</p>
             {:else if isMe(cur) && (waiting || open)}<p class="muted">{bt('ownBreak')}</p>
@@ -281,8 +285,10 @@
               {@render agoRow(bt('whenBack'))}
               <button class="btn grad wide" disabled={busy} onclick={goBack}>{bt('back')}</button>
               <button class="btn wide gap" disabled={busy} onclick={() => act(() => api.del(`/api/breaks/${open!.id}`))}>{bt('cancelMark')}</button>
+            {:else if !canBreak(cur)}<p class="muted">{bt('needInCtl')}</p>
             {:else}
               {@render agoRow(bt('whenOut'))}
+              {#if full}<p class="bad" role="status">{bt('roomOver')}</p>{/if}
               <div class="kinds">{#each PICK_KINDS as k}<button class="btn" disabled={busy} onclick={() => goOut(k)}><Icon d={KI[k]} />{bt(k)}</button>{/each}</div>
             {/if}
             {#if cur.items.some((i) => i.ended_at)}
@@ -394,14 +400,14 @@
   .dot { fill: var(--good); stroke: var(--card); stroke-width: 2.5; } .trk, .arc { fill: none; stroke-width: 4; stroke: var(--border); } .arc { stroke: var(--warn); stroke-linecap: round; }
   .out .disc { fill: var(--warn); stroke: none; } .over .disc { fill: var(--bad); stroke: none; } .out .pill { fill: var(--warn); } .over .pill { fill: var(--bad); } .seat.out .ini, .seat.over .ini { fill: var(--card); }
   .chk .disc { stroke: var(--accent); stroke-width: 4; stroke-dasharray: 7 5; }
-  .off .disc, .vac .disc, .closed .disc { fill: var(--floor); stroke: var(--muted); stroke-dasharray: 4 4; } .seat.off :is(.ini, .nm), .seat.vac :is(.ini, .nm), .seat.closed :is(.ini, .nm) { fill: var(--muted); }
+  .off .disc, .no .disc, .left .disc, .vac .disc, .closed .disc { fill: var(--floor); stroke: var(--muted); stroke-dasharray: 4 4; } .seat:is(.off, .no, .left) :is(.ini, .nm), .seat.vac :is(.ini, .nm), .seat.closed :is(.ini, .nm) { fill: var(--muted); }
   .sel .ring, .seat:focus-visible .ring { stroke: var(--accent); stroke-width: 3; }
-  .frame { fill: none; stroke: var(--card); stroke-width: 2; } .out .frame { stroke: var(--warn); stroke-width: 4; } .over .frame { stroke: var(--bad); stroke-width: 4; } .chk .frame { stroke: var(--accent); stroke-width: 4; stroke-dasharray: 7 5; } .seat:hover .frame { stroke: var(--accent); } .seat.off image { opacity: .45; filter: grayscale(1); }
+  .frame { fill: none; stroke: var(--card); stroke-width: 2; } .out .frame { stroke: var(--warn); stroke-width: 4; } .over .frame { stroke: var(--bad); stroke-width: 4; } .chk .frame { stroke: var(--accent); stroke-width: 4; stroke-dasharray: 7 5; } .seat:hover .frame { stroke: var(--accent); } .seat:is(.off, .no, .left) image { opacity: .45; filter: grayscale(1); }
   .seat.me .nm { fill: var(--accent-ink); font-size: 14.5px; font-weight: 800; } .seat.me:not(.sel) .ring { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 3 4; }
   .seat { transition: opacity .15s; } .seat.dim { opacity: .16; }
   .halo { fill: var(--bad); opacity: .2; animation: halo 2s ease-out infinite; }
   @keyframes halo { from { opacity: .4; transform: scale(.8); } to { opacity: 0; transform: scale(1.35); } }
-  .edit .seat.in, .edit .seat.chk, .edit .seat.out, .edit .seat.over, .edit .seat.off, .edit .grab { cursor: grab; touch-action: none; }
+  .edit .seat.in, .edit .seat.chk, .edit .seat.out, .edit .seat.over, .edit .seat:is(.off, .no, .left), .edit .grab { cursor: grab; touch-action: none; }
   .edit .seat .pill { fill: var(--accent); }
   .dragging, .dragging .seat { cursor: grabbing !important; }
   .seat.src { opacity: .35; }

@@ -115,17 +115,22 @@ test('ЗП: ведомость в формате заказчика (шапка 
   assert.ok(!(await get(dil, '/api/payroll/me')).json().periods.some((x: any) => x.month === '2027-01'));
 });
 
-test('Пришёл: геолокация, вне зоны — нужна причина, подтверждение руководителем', async () => {
+test('Пришёл: геолокация, вне офиса отметки нет, спорную подтверждает руководитель', async () => {
   await send(await login('admin', 'admin-test-1'), 'PUT', '/api/admin/attendance/settings', { dept_id: null, geo: true, selfie: false, qr: false, wifi: false, grace_min: 10, photo_days: 30 });
   const op = await login('op1');
   const st = (await get(op, '/api/attendance/state')).json();
   assert.equal(st.next, 'in');
   assert.equal(st.methods.geo, true);
   const bad = await send(op, 'POST', '/api/attendance/mark', { lat: 40.0, lng: 60.0 });
-  assert.equal(bad.statusCode, 422);
-  assert.equal(bad.json().need_reason, true);
-  const manual = await send(op, 'POST', '/api/attendance/mark', { lat: 40.0, lng: 60.0, reason: 'Нет GPS' });
+  assert.equal(bad.statusCode, 403); assert.equal(bad.json().error, 'not_office');
+  assert.equal((await send(op, 'POST', '/api/attendance/mark', { lat: 40.0, lng: 60.0, reason: 'Нет GPS' })).statusCode, 403, 'причина вне офиса не помогает');
+  assert.equal((await send(op, 'POST', '/api/attendance/mark', { reason: 'Нет GPS' })).statusCode, 403, 'место не передано');
+  // в офисе, но камера не сработала — отметка ждёт руководителя
+  const admS = await login('admin', 'admin-test-1'), base = { dept_id: null, geo: true, qr: false, wifi: false, grace_min: 10, photo_days: 30 };
+  await send(admS, 'PUT', '/api/admin/attendance/settings', { ...base, selfie: true });
+  const manual = await send(op, 'POST', '/api/attendance/mark', { lat: 41.2996, lng: 69.2402, reason: 'Не работает камера' });
   assert.equal(manual.json().mark.status, 'pending');
+  await send(admS, 'PUT', '/api/admin/attendance/settings', { ...base, selfie: false });
   const sv = await login('rustam');
   const team = (await get(sv, `/api/attendance/team`)).json().items;
   const pending = team.find((x: any) => x.status === 'pending');
@@ -634,9 +639,13 @@ test('График: заявка на выходной подтверждает 
 });
 
 test('Отметка: напоминание при входе, один тап без проверок, опоздание не фиксируется', async () => {
-  // администратор оставил проверки выключенными — отметка в один тап
-  await send(await login('admin', 'admin-test-1'), 'PUT', '/api/admin/attendance/settings', { dept_id: null, geo: false, selfie: false, qr: false, wifi: false, grace_min: 10, photo_days: 30 });
+  // проверки выключены, офис задан его сетью — отметка в один тап
+  const adm = await login('admin', 'admin-test-1');
+  await send(adm, 'PUT', '/api/admin/attendance/settings', { dept_id: null, geo: false, selfie: false, qr: false, wifi: false, grace_min: 10, photo_days: 30 });
   const op3 = await login('editor');
+  assert.equal((await send(op3, 'POST', '/api/attendance/mark', {})).json().error, 'office_not_set', 'офис не задан — отметиться нельзя нигде');
+  assert.equal((await get(op3, '/api/checkin/status')).json().needs, false, 'и напоминать не о чем');
+  await send(adm, 'PUT', '/api/admin/attendance/wifi', { ips: ['127.0.0.1'] });
   const s = (await get(op3, '/api/checkin/status')).json();
   assert.equal(s.simple, true, 'без включённых проверок отметка в один тап');
   const r = await send(op3, 'POST', '/api/attendance/mark', {});
@@ -645,6 +654,7 @@ test('Отметка: напоминание при входе, один тап 
   assert.equal(r.json().mark.status, 'ok');
   const after = (await get(op3, '/api/checkin/status')).json();
   assert.equal(after.needs, false); assert.equal(after.marked, true);
+  await send(adm, 'PUT', '/api/admin/attendance/wifi', { ips: [] });
 });
 
 /* ================== Личная цель и видимость зон роста ================== */

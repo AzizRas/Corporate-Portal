@@ -2,16 +2,19 @@
   import { api } from '../lib/api';
   import { app, go } from '../lib/state.svelte';
   import { st } from '../lib/s18n-core';
+  import { useLive } from '../lib/live.svelte';
 
   // «Не забудьте отметиться»: показывается при каждом входе, пока нет отметки о приходе. Без времени и без слова «опоздал(а)».
   let s: any = $state(null), busy = $state(false), done = $state(false), err = $state(''), hidden = $state(false);
   const load = () => api.get('/api/checkin/status').then((r) => (s = r)).catch(() => {});
   $effect(() => { if (app.user) load(); });
+  // приход внёс контролёр или человек отметился на другой странице — напоминание уходит само
+  useLive('breaks', (ev: any) => { if (s?.needs && !busy && !done && (!ev?.people || ev.people.some((p: any) => p.user_id === app.user?.id))) load(); });
   async function mark() {
     if (!s.simple) { go('/att'); return; }
     busy = true; err = '';
-    try { await api.post('/api/attendance/mark', {}); done = true; setTimeout(() => (s = null), 3500); }
-    catch { err = st('ci_err'); } finally { busy = false; }
+    try { await api.post('/api/attendance/mark', { kind: 'in' }); done = true; setTimeout(() => (s = null), 3500); }
+    catch { err = st('ci_err'); await load(); } finally { busy = false; }
   }
 </script>
 

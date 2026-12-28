@@ -30,7 +30,7 @@ export const HUBS: HubDef[] = [
   { id: 'chat', icon: 'chat', items: ['chat'] },
   { id: 'ariza', icon: 'tool', items: ['z_day', 'z_list', 'z_drafts', 'z_eta', 'z_map', 'z_akt', 'z_report', 'z_stats', 'z_rating', 'z_import', 'z_managers', 'z_settings', 'z_audit'] },
   { id: 'team', icon: 'team', items: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire'] },
-  { id: 'work', icon: 'briefcase', items: ['schedule', 'breaks', 'requests', 'pay'] },
+  { id: 'work', icon: 'briefcase', items: ['schedule', 'breaks', 'davomat', 'requests', 'pay'] },
   { id: 'learn', icon: 'training', items: ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school', 'dept_courses'] },
   { id: 'grow', icon: 'growth', items: ['path', 'talks', 'reviews', 'self', 'advisor'] },
   { id: 'company', icon: 'building', items: ['news', 'people', 'kb', 'assist', 'surveys'] },
@@ -146,6 +146,7 @@ export interface VisCtx {
   ariza?: string | null;   // роль в заявках клиентов
   region?: boolean; inReview?: boolean;   // региональный менеджер (роль в заявках) и его участие в цикле 360°
   breaks?: boolean;   // участвует в учёте перерывов или контролирует его
+  control?: boolean;   // контролёр перерывов или администратор: ведёт «Давомат»
   deptHead?: boolean;   // руководитель отдела (по структуре или роли head)
 }
 export interface CtxUser extends PersonaUser { employment?: string; is_system?: boolean; dept_head?: boolean; arizalar_role?: string | null; in_review?: boolean; breaks?: string | null }
@@ -154,7 +155,7 @@ export function visCtxOf(u: CtxUser, can: (section: string) => boolean): VisCtx 
   return {
     can, own, any: (...r) => u.roles.includes('admin') || own(...r),
     hasTeam: (u.team_nodes ?? 0) > 0, onboarding: !!u.onboarding?.active, external: u.external, deptHead: !!u.dept_head,
-    ariza: u.arizalar_role, region: u.arizalar_role === 'manager', inReview: !!u.in_review, breaks: !!u.breaks,
+    ariza: u.arizalar_role, region: u.arizalar_role === 'manager', inReview: !!u.in_review, breaks: !!u.breaks, control: u.breaks === 'control',
     intern: u.employment === 'intern',
     // «Моя работа», «Обучение», «Рост» видит каждый, кто не служебная учётная запись (users.is_system). Роль employee для этого не нужна: владелец заходит администратором,
     // и стажёр с одной ролью newbie тоже в штате. Право на заявки и справки на сервере считается тем же признаком (server/src/auth.ts → isStaffUser).
@@ -220,6 +221,7 @@ const RULES: Record<string, (c: VisCtx) => boolean> = {
   team_hire: (c) => inner(c) && c.own('hr', 'head', 'admin'),
   schedule: (c) => c.can('schedule') && c.staff && ext(c, 'schedule'),
   breaks: (c) => inner(c) && !!c.breaks,
+  davomat: (c) => inner(c) && (!!c.control || c.hasTeam),   // контролёр вносит, руководитель смотрит свою ветку
   requests: (c) => inner(c) && c.staff,
   pay: (c) => c.can('pay') && !c.intern && inner(c) && c.staff,
   start: (c) => c.onboarding && c.staff && c.can('plan') && ext(c, 'training'),
@@ -260,7 +262,7 @@ export function pickActive(path: string, items: { id: string; href: string }[], 
   return best?.id ?? null;
 }
 /** Адреса, где доступ определяют роли: роутер сверяет их с видимостью пункта и при отказе показывает «Нет доступа». */
-export const GATED = ['/team', '/admin', '/hire', '/training/lead', '/inbox', '/requests', '/ariza', '/breaks'];
+export const GATED = ['/team', '/admin', '/hire', '/training/lead', '/inbox', '/requests', '/ariza', '/breaks', '/davomat'];
 export const isGated = (path: string): boolean => GATED.some((g) => path === g || path.startsWith(g + '/'));
 /** Открыт ли адрес этому человеку: пункт меню за адресом должен быть ему виден. items — все пункты реестра (id и адрес), а не только видимые. */
 export function pathOpen(path: string, items: { id: string; href: string }[], nav: NavCtx, vis: VisCtx): boolean {

@@ -14,6 +14,7 @@ const ru: Record<string, string> = {
   fixMine: 'Мои запросы', fixCancel: 'Отменить', fixNone: 'Запросов пока нет', fixSent: 'Запрос отправлен', cancel: 'Закрыть',
   stPending: 'На рассмотрении', stApproved: 'Подтверждено', stRejected: 'Отклонено', stCancelled: 'Отменён',
   e_already_pending: 'Такой запрос уже отправлен и ждёт решения', e_too_old: 'Исправить можно только последние 7 дней', e_future: 'Время ещё не наступило', e_reason_required: 'Напишите причину', e_invalid: 'Проверьте дату и время', e_generic: 'Не удалось отправить запрос',
+  lateFor: 'опоздал на', minutes: 'мин', lateSum: 'Опоздания за месяц', timesN: 'раз', byControl: 'Внёс контролёр', noMark: 'Нет отметки',
   fixQueue: 'Исправления отметок', approve: 'Подтвердить', reject: 'Отклонить', fixAt: 'в',
 };
 const uz: Record<string, string> = {
@@ -29,6 +30,7 @@ const uz: Record<string, string> = {
   fixMine: 'Mening so‘rovlarim', fixCancel: 'Bekor qilish', fixNone: 'Hozircha so‘rov yo‘q', fixSent: 'So‘rov yuborildi', cancel: 'Yopish',
   stPending: 'Ko‘rib chiqilmoqda', stApproved: 'Tasdiqlandi', stRejected: 'Rad etildi', stCancelled: 'Bekor qilindi',
   e_already_pending: 'Bunday so‘rov allaqachon yuborilgan va qaror kutmoqda', e_too_old: 'Faqat oxirgi 7 kunni tuzatish mumkin', e_future: 'Bu vaqt hali kelmagan', e_reason_required: 'Sababni yozing', e_invalid: 'Sana va vaqtni tekshiring', e_generic: 'So‘rovni yuborib bo‘lmadi',
+  lateFor: 'kechikdi:', minutes: 'daqiqa', lateSum: 'Oy davomida kechikish', timesN: 'marta', byControl: 'Nazoratchi kiritgan', noMark: 'Belgilanmagan',
   fixQueue: 'Belgi tuzatishlari', approve: 'Tasdiqlash', reject: 'Rad etish', fixAt: 'soat',
 };
 export const at = (k: string) => (app.lang === 'uz' && uz[k]) || ru[k] || k;

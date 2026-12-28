@@ -22,7 +22,7 @@ async function todayStatus(ids: number[]) {
     q(`SELECT id, days_off, to_char(shift_start,'HH24:MI') AS s, to_char(shift_end,'HH24:MI') AS e FROM users WHERE id = ANY($1::int[])`, [ids]),
     q(`SELECT user_id, kind, status, to_char(shift_start,'HH24:MI') AS s, to_char(shift_end,'HH24:MI') AS e FROM schedule_days WHERE day=$2 AND user_id = ANY($1::int[])`, [ids, day]),
     q(`SELECT user_id, kind FROM user_leaves WHERE user_id = ANY($1::int[]) AND $2::date BETWEEN from_date AND to_date`, [ids, day]),
-    q(`SELECT user_id, min(at) AS at FROM attendance_marks WHERE work_date=$2 AND kind='in' AND user_id = ANY($1::int[]) GROUP BY user_id`, [ids, day]),
+    q(`SELECT user_id, at FROM attendance_came WHERE work_date=$2 AND user_id = ANY($1::int[])`, [ids, day]),
   ]);
   const ovBy = new Map(ov.rows.map((r) => [r.user_id, r])), lvBy = new Map(lv.rows.map((r) => [r.user_id, r.kind])), mkBy = new Map(mk.rows.map((r) => [r.user_id, r.at]));
   const out = new Map<number, { kind: 'work' | 'off' | 'leave'; leave?: string; shift?: string | null; pending?: boolean; marked_at: string | null }>();
@@ -79,7 +79,7 @@ export async function teamRoutes(app: FastifyInstance) {
       q(`SELECT id,title,to_char(due,'YYYY-MM-DD') AS due,done_at FROM tasks WHERE user_id=$1 ORDER BY done_at NULLS FIRST, due NULLS LAST, id DESC LIMIT 20`, [id]),
       q(`SELECT a.id, t.slug, t.title_ru, t.title_uz, a.created_at, a.done_at FROM test_assignments a JOIN tests t ON t.id=a.test_id WHERE a.user_id=$1 ORDER BY a.created_at DESC LIMIT 20`, [id]),
       q(`SELECT event, data, at FROM employment_log WHERE user_id=$1 ORDER BY at DESC LIMIT 20`, [id]),
-      q(`SELECT to_char(work_date,'YYYY-MM-DD') AS day, min(at) FILTER (WHERE kind='in') AS came, max(at) FILTER (WHERE kind='out') AS left FROM attendance_marks WHERE user_id=$1 AND work_date >= $2::date - 13 GROUP BY work_date ORDER BY work_date DESC`, [id, day]),
+      q(`SELECT to_char(c.work_date,'YYYY-MM-DD') AS day, c.at AS came, (SELECT max(o.at) FROM attendance_marks o WHERE o.user_id=c.user_id AND o.work_date=c.work_date AND o.kind='out' AND o.status<>'rejected' AND o.at>c.at) AS left FROM attendance_came c WHERE c.user_id=$1 AND c.work_date >= $2::date - 13 ORDER BY c.work_date DESC`, [id, day]),
     ]);
     await audit(req, 'team_member_view', String(id));
     return {

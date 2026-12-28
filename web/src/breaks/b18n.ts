@@ -4,7 +4,7 @@ const ru = {
   room1: 'Зал 1', room2: 'Зал 2', atPlace: 'на месте', outNow: 'вышли', limitN: 'порог', free: 'свободно', freeSeat: 'Свободно', closedSeat: 'Закрыто',
   lgIn: 'На месте', lgOut: 'На перерыве', lgOver: 'Время вышло', ofOver: 'Из них время вышло', lgOff: 'Сегодня не работает', lgFree: 'Свободное место',
   lunch: 'Обед', tea: 'Чай / кофе', prayer: 'Намаз', wc: 'Туалет', personal: 'Личное дело', other: 'Другое', work: 'По работе',
-  rest: 'Другие перерывы', min: 'мин', nowOut: 'Сейчас вышли', allIn: 'Все на месте.', left: 'осталось', over: 'сверх', notCounted: 'не считается', noLimit: 'без лимита',
+  rest: 'Другие перерывы', min: 'мин', nowOut: 'Сейчас вышли', allIn: 'На перерыве никого нет.', left: 'осталось', over: 'сверх', notCounted: 'не считается', noLimit: 'без лимита',
   whenOut: 'Когда вышел?', whenBack: 'Когда вернулся?', now: 'Сейчас', ago: 'мин назад', back: 'Вернулся', since: 'с', byControl: 'отметил контролёр', auto: 'не отметил возвращение',
   pick: 'Нажмите на сотрудника, чтобы отметить перерыв, или на свободное место, чтобы посадить.', pickEdit: 'Перетащите сотрудника мышью на другое место. На занятом месте двое поменяются.',
   sits: 'сидит здесь', move: 'Переместить', moveHint: 'Нажмите на новое место на схеме.', cancel: 'Отмена', unseat: 'Освободить место', close: 'Закрыть место', open: 'Открыть место',
@@ -27,13 +27,16 @@ const ru = {
   stWho: 'Брали перерывы', stBreaks: 'Всего перерывов', stAvg: 'На человека в день', stLimit: 'лимит', stBefore: 'в прошлый период', stOverPeople: 'Превысили лимит', stTotalOver: 'всего сверх', stForgot: 'Не отметили возвращение', stByCtl: 'отметил контролёр',
   stByDay: 'Время на перерывах по дням, минут', stByHour: 'Во сколько выходят, число выходов по часам', stKinds: 'Причины', times: 'раз', stPeople: 'По сотрудникам', stName: 'Сотрудник', stCount: 'Выходов', stRest: 'Другие', stOver: 'Сверх лимита', stOverDays: 'Дней сверх', stLongest: 'Самый долгий',
   stNote: 'Превышение считается за каждый день по нынешним лимитам. Остаток обеда добавляется к другим перерывам. Обнулённое руководителем время уменьшает превышение, но не само время перерывов. Старые отметки «По работе» в расчёт не входят. Если возвращение не отмечено, длительность неизвестна и время не прибавляется.', hour: 'ч', e_bad_period: 'Проверьте дату.', sCtlHint: 'Доску видят администратор и люди с ролью «Контролёр перерывов». Роль выдаётся в карточке сотрудника: «Управление» → «Сотрудники».', sCtlOpen: 'Открыть сотрудников', sCtlNone: 'Роль пока никому не выдана.',
+  here: 'На работе с', goneAt: 'Ушёл с работы в', notCame: 'Приход сегодня не отмечен', lgNo: 'Не пришли', lgLeft: 'Ушли', wNo: 'Не пришёл', wLeft: 'Ушёл', came: 'Я пришёл', leave: 'Я ухожу', askLeave: 'Отметить уход с работы? После этого доска покажет, что вас нет на месте.', needIn: 'Перерывы доступны, когда отмечен приход.', needInCtl: 'Перерыв можно отметить только тому, кто на работе.', onlyOffice: 'Отметиться можно только в офисе.',
+  roomOver: 'Предел зала уже достигнут. Отметить можно, но сам сотрудник сейчас выйти не может.', roomOut: 'Сейчас вышли из зала', e_room_full: 'Из зала уже вышло столько человек, сколько разрешено. Выйти можно, когда кто-то вернётся.',
+  e_not_in: 'Сотрудник сейчас не на работе: приход не отмечен или уже отмечен уход.', e_before_in: 'Перерыв не может начаться раньше прихода на работу.', e_on_break: 'Сначала вернитесь с перерыва, потом отмечайте уход.', e_not_at_office: 'Вы не в офисе. Отметить приход и уход можно только в офисе.', e_office_not_set: 'Офис ещё не задан в настройках. Обратитесь к администратору.',
 };
 const uz: typeof ru = {
   board: 'Doska', mine: 'Mening tanaffuslarim', edit: 'Joylarni tahrirlash', editDone: 'Tayyor', settings: 'Sozlamalar', log: 'Jurnal',
   room1: '1-xona', room2: '2-xona', atPlace: 'joyida', outNow: 'tashqarida', limitN: 'chegara', free: 'bo‘sh', freeSeat: 'Bo‘sh', closedSeat: 'Yopiq',
   lgIn: 'Joyida', lgOut: 'Tanaffusda', lgOver: 'Vaqti o‘tgan', ofOver: 'Shundan vaqti o‘tgan', lgOff: 'Bugun ishda emas', lgFree: 'Bo‘sh joy',
   lunch: 'Tushlik', tea: 'Choy / kofe', prayer: 'Namoz', wc: 'Hojatxona', personal: 'Shaxsiy ish', other: 'Boshqa', work: 'Ish yuzasidan',
-  rest: 'Boshqa tanaffuslar', min: 'daq', nowOut: 'Hozir tashqarida', allIn: 'Hamma joyida.', left: 'qoldi', over: 'o‘tdi', notCounted: 'hisoblanmaydi', noLimit: 'limitsiz',
+  rest: 'Boshqa tanaffuslar', min: 'daq', nowOut: 'Hozir tashqarida', allIn: 'Tanaffusda hech kim yo‘q.', left: 'qoldi', over: 'o‘tdi', notCounted: 'hisoblanmaydi', noLimit: 'limitsiz',
   whenOut: 'Qachon chiqdi?', whenBack: 'Qachon qaytdi?', now: 'Hozir', ago: 'daq oldin', back: 'Qaytdi', since: 'boshlandi:', byControl: 'nazoratchi belgilagan', auto: 'qaytganini belgilamagan',
   pick: 'Tanaffusni belgilash uchun xodimni, o‘tqazish uchun bo‘sh joyni bosing.', pickEdit: 'Xodimni sichqoncha bilan boshqa joyga suring. Joy band bo‘lsa, ikkalasi almashadi.',
   sits: 'shu yerda o‘tiradi', move: 'Ko‘chirish', moveHint: 'Sxemada yangi joyni bosing.', cancel: 'Bekor qilish', unseat: 'Joyni bo‘shatish', close: 'Joyni yopish', open: 'Joyni ochish',
@@ -56,10 +59,15 @@ const uz: typeof ru = {
   stWho: 'Tanaffusga chiqqanlar', stBreaks: 'Jami tanaffuslar', stAvg: 'Bir kishiga kuniga', stLimit: 'limit', stBefore: 'oldingi davrda', stOverPeople: 'Limitdan oshganlar', stTotalOver: 'jami ortiqcha', stForgot: 'Qaytganini belgilamagan', stByCtl: 'nazoratchi belgilagan',
   stByDay: 'Kunlar bo‘yicha tanaffus vaqti, daqiqa', stByHour: 'Soat nechada chiqishadi, chiqishlar soni', stKinds: 'Sabablar', times: 'marta', stPeople: 'Xodimlar bo‘yicha', stName: 'Xodim', stCount: 'Chiqishlar', stRest: 'Boshqa', stOver: 'Limitdan ortiq', stOverDays: 'Oshgan kunlar', stLongest: 'Eng uzuni',
   stNote: 'Limitdan oshish har bir kun uchun hozirgi limit bo‘yicha hisoblanadi. Tushlikdan ortgan vaqt boshqa tanaffuslarga qo‘shiladi. Rahbar tozalagan vaqt faqat limitdan oshishni kamaytiradi, tanaffus vaqtining o‘zi o‘zgarmaydi. Eski «Ish yuzasidan» belgilari hisobga kirmaydi. Qaytgani belgilanmagan bo‘lsa, davomiyligi noma’lum va vaqt qo‘shilmaydi.', hour: 'soat', e_bad_period: 'Sanani tekshiring.', sCtlHint: 'Doskani administrator va «Tanaffus nazoratchisi» roli bor xodimlar ko‘radi. Rol xodim kartasida beriladi: «Boshqaruv» → «Xodimlar».', sCtlOpen: 'Xodimlarni ochish', sCtlNone: 'Bu rol hali hech kimga berilmagan.',
+  here: 'Ishda, kelgan vaqti', goneAt: 'Ishdan ketgan vaqti', notCame: 'Bugun kelgani belgilanmagan', lgNo: 'Kelmaganlar', lgLeft: 'Ketganlar', wNo: 'Kelmagan', wLeft: 'Ketgan', came: 'Keldim', leave: 'Ketdim', askLeave: 'Ishdan ketganingiz belgilansinmi? Shundan keyin doskada joyingizda emasligingiz ko‘rinadi.', needIn: 'Tanaffusga chiqish uchun avval kelganingizni belgilang.', needInCtl: 'Tanaffusni faqat ishda turgan xodimga belgilash mumkin.', onlyOffice: 'Kelish va ketishni faqat ofisda belgilash mumkin.',
+  roomOver: 'Xona chegarasi to‘lgan. Siz belgilay olasiz, lekin xodimning o‘zi hozir chiqa olmaydi.', roomOut: 'Hozir xonadan chiqqanlar', e_room_full: 'Xonadan ruxsat etilgan sondagi xodim chiqib bo‘lgan. Kimdir qaytgach chiqish mumkin.',
+  e_not_in: 'Xodim hozir ishda emas: kelgani belgilanmagan yoki ketgani belgilangan.', e_before_in: 'Tanaffus ishga kelishdan oldin boshlanmaydi.', e_on_break: 'Avval tanaffusdan qayting, keyin ketganingizni belgilang.', e_not_at_office: 'Siz ofisda emassiz. Kelish va ketishni faqat ofisda belgilash mumkin.', e_office_not_set: 'Ofis hali sozlamada kiritilmagan. Administratorga murojaat qiling.',
 };
 export type Key = keyof typeof ru;
 export const bt = (k: Key): string => (app.lang === 'uz' ? uz : ru)[k];
 export const btErr = (e: any): string => { const k = `e_${e?.code}` as Key; return bt(k in ru ? k : 'e_x'); };
+/** Ошибки отметки прихода: у сервера not_office общий код и для возвращения с перерыва, текст разный. */
+export const markErr = (e: any): string => btErr(e?.code === 'not_office' ? { code: 'not_at_office' } : e);
 export const seatNo = (n: number): string => (app.lang === 'uz' ? `${n}-joy` : `место ${n}`);
 /** Длительность словами: «45 мин», «1 ч 20 мин». */
 export const dur = (sec: number): string => { const m = Math.round(sec / 60), h = Math.floor(m / 60); return h ? `${h} ${bt('hour')}${m % 60 ? ` ${m % 60} ${bt('min')}` : ''}` : `${m} ${bt('min')}`; };

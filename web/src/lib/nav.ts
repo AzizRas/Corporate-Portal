@@ -45,6 +45,7 @@ export const ITEMS: NavItemDef[] = [
   // Моя работа
   { id: 'schedule', hub: 'work', href: '/schedule', icon: 'schedule', label: () => wt('i2_schedule'), visible: vis('schedule') },
   { id: 'breaks', hub: 'work', href: '/breaks', icon: 'att', label: () => wt('i2_breaks'), visible: vis('breaks') },
+  { id: 'davomat', hub: 'work', href: '/davomat', icon: 'tasks', label: () => wt('i2_davomat'), visible: vis('davomat') },
   { id: 'requests', hub: 'work', href: '/requests', icon: 'request', label: () => wt('i2_requests'), visible: vis('requests') },
   { id: 'pay', hub: 'work', href: '/pay', icon: 'pay', label: () => wt('i2_pay'), visible: vis('pay') },
   // Обучение

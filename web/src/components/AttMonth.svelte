@@ -21,7 +21,7 @@
   const title = $derived(dtf(st('d1') === 'Du' ? 'uz' : 'ru', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`)));
   const lead = $derived(data ? ((new Date(`${data.days[0].day}T00:00:00Z`).getUTCDay() || 7) - 1) : 0);
   const today = iso(new Date());
-  const label = (d: any) => d.kind === 'present' && d.first && d.last ? `${fmtTime(d.first)}–${fmtTime(d.last)}` : d.kind === 'working' ? `${fmtTime(d.first)} →` : d.kind === 'none' ? '' : at(d.kind === 'pending' ? 'pendingCell' : d.kind);
+  const label = (d: any) => d.kind === 'present' && d.first && d.last ? `${fmtTime(d.first)}–${fmtTime(d.last)}` : d.kind === 'present' && d.first ? fmtTime(d.first) : d.kind === 'working' ? `${fmtTime(d.first)} →` : d.kind === 'none' ? '' : at(d.kind === 'pending' ? 'pendingCell' : d.kind);
 </script>
 
 <section class="card am">

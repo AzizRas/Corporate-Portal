@@ -4,6 +4,8 @@
   import { t } from '../lib/i18n';
   import { fmtTime } from '../lib/format';
   import Modal from '../components/Modal.svelte';
+  import { confirmBox } from '../lib/dialog.svelte';
+  import { bt, markErr } from '../breaks/b18n';
 
   let st: any = $state(null), busy = $state(false), msg = $state(''), msgKind = $state<'ok' | 'bad'>('ok');
   let needReason = $state(false), reason = $state(''), qr = $state('');
@@ -20,6 +22,7 @@
 
   async function ensureConsent(): Promise<boolean> {
     for (const k of ['geo', 'selfie'] as const) {
+      if (k === 'geo' && st.in_net) continue;   // сеть офиса уже подтверждает место
       if (st.methods[k] && !st.consents.includes(k)) { consentFor = k; return false; }
     }
     return true;
@@ -31,10 +34,11 @@
 
   async function mark(extra: Record<string, unknown> = {}) {
     if (!(await ensureConsent())) return;
+    if (st.next === 'out' && !(await confirmBox(bt('askLeave'), { ok: t('att_out') }))) return;
     busy = true; msg = '';
     try {
-      const body: Record<string, unknown> = { ...extra };
-      if (st.methods.geo && !('lat' in body)) { try { Object.assign(body, await getPos()); } catch { /* причина запросится ниже */ } }
+      const body: Record<string, unknown> = { kind: st.next, ...extra };
+      if (st.methods.geo && !st.in_net && !('lat' in body)) { try { Object.assign(body, await getPos()); } catch { /* без места сервер ответит «не в офисе» */ } }
       if (st.methods.qr && qr) body.qr = qr;
       if (st.methods.selfie && !body.photo) {
         pending = body; await openCamera(); busy = false; return;
@@ -50,7 +54,7 @@
       needReason = false; reason = ''; await load();
     } catch (e) {
       if (e instanceof ApiError && e.body?.need_reason) { needReason = true; pending = body; msg = t('att_reason_need'); msgKind = 'bad'; }
-      else { msg = t('error'); msgKind = 'bad'; }
+      else { msg = markErr(e); msgKind = 'bad'; if (e instanceof ApiError && e.code === 'changed') { msg = ''; await load(); } }
     } finally { busy = false; }
   }
   async function manual(e: Event) { e.preventDefault(); await send({ ...(pending ?? {}), reason }); }
@@ -79,10 +83,11 @@
   <div class="grid u-0e12b30">
     <section class="card hl">
       <div class="stack">
-        <button class="btn grad block u-34e16dc" disabled={busy} onclick={() => mark()}>
+        <button class="btn grad block u-34e16dc" disabled={busy || !st.ready} onclick={() => mark()}>
           {busy ? '…' : st.next === 'in' ? t('att_in') : t('att_out')}
         </button>
-        {#if st.methods.qr}<input placeholder={t('att_qr_ph')} bind:value={qr} autocomplete="off" />{/if}
+        <p class="muted small">{bt(st.ready ? 'onlyOffice' : 'e_office_not_set')}</p>
+        {#if st.methods.qr && !st.in_net}<input placeholder={t('att_qr_ph')} bind:value={qr} autocomplete="off" />{/if}
         <div class="row wrap">{#each Object.entries(st.methods).filter(([, v]) => v) as [k]}<span class="chip">{methodLabel(k)}</span>{/each}</div>
         {#if msg}<div class="alert" class:ok={msgKind === 'ok'}>{msg}</div>{/if}
         {#if needReason}
@@ -99,7 +104,7 @@
       <div class="list">
         {#each st.today as m}
           <div><span>{m.kind === 'in' ? t('att_in') : t('att_out')}
-            {#if m.status === 'pending'}<span class="pill-warn small"> · {t('att_pending')}</span>{/if}</span><b>{fmtTime(m.at)}</b></div>
+            {#if m.by_control}<span class="muted small"> · {bt('byControl')}</span>{/if}{#if m.status === 'pending'}<span class="pill-warn small"> · {t('att_pending')}</span>{/if}</span><b>{fmtTime(m.at)}</b></div>
         {:else}<p class="muted">{t('att_no_marks')}</p>{/each}
       </div>
     </section>

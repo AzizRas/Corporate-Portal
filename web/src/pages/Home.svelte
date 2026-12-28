@@ -51,7 +51,7 @@
   async function mark() {
     if (!ci.simple) { go('/att'); return; }                 // нужны фото, место или QR — открываем страницу отметки
     busy = true; err = '';
-    try { await api.post('/api/attendance/mark', {}); ci = { ...ci, marked: true, needs: false }; await loadMark(); } catch { err = st('ci_err'); } finally { busy = false; }
+    try { await api.post('/api/attendance/mark', { kind: 'in' }); ci = { ...ci, marked: true, needs: false }; await loadMark(); } catch { err = st('ci_err'); } finally { busy = false; }
   }
 
   /* ---- свой фон шапки ---- */

@@ -26,6 +26,7 @@ import { usersExportRoutes } from './modules/users-export.js';
 import { payrollRoutes } from './modules/payroll.js';
 import { attendanceRoutes } from './modules/attendance.js';
 import { breakRoutes } from './modules/breaks.js';
+import { davomatRoutes } from './modules/davomat.js';
 import { attendanceCorrectionRoutes } from './attendance-corrections.js';
 import { kbRoutes } from './modules/kb.js';
 import { assistRoutes } from './modules/assist.js';
@@ -116,6 +117,7 @@ export async function buildApp() {
   await app.register(usersExportRoutes);
   await app.register(payrollRoutes);
   await app.register(attendanceRoutes);
+  await app.register(davomatRoutes);
   await app.register(breakRoutes);
   await app.register(attendanceCorrectionRoutes);
   await app.register(kbRoutes);

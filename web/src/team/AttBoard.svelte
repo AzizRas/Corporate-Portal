@@ -30,7 +30,7 @@
 
   const c = (k: string) => data?.counts?.[k] ?? 0;
   const label = (d: any) => {
-    if (d.kind === 'present') return d.first && d.last ? `${fmtTime(d.first)}–${fmtTime(d.last)}` : at('present');
+    if (d.kind === 'present') return d.first && d.last ? `${fmtTime(d.first)}–${fmtTime(d.last)}` : d.first ? fmtTime(d.first) : at('present');
     if (d.kind === 'working') return `${fmtTime(d.first)} →`;
     if (d.kind === 'pending') return at('pendingCell');
     return d.kind === 'none' ? '·' : at(d.kind);
