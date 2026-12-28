@@ -30,7 +30,7 @@
   import FwdOptions from './FwdOptions.svelte';
   import SendMedia from './SendMedia.svelte';
   import { MAX_FILES, dropPending, mediaForms, pastedFiles, patchPending, toPending, type Pending, type SendOpts as MediaOpts } from './send-media';
-  import { hid, picSrc, reveal } from './spoil.svelte';
+  import { hid, hideAll, picSrc, reveal } from './spoil.svelte';
   import { sand, sandText } from './spoiler-fx';
   import VoicePlayer from './VoicePlayer.svelte';
   import LinkPreview from './LinkPreview.svelte';
@@ -612,6 +612,8 @@
     if (pinIdx >= pins.length) pinIdx = 0;
   }
 
+  // сменили чат, вернулись к списку или ушли в другой раздел — спойлеры снова закрыты
+  $effect(() => { routeCh; return hideAll; });
   $effect(() => {
     channel;
     untrack(() => {
