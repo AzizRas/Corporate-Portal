@@ -8,7 +8,10 @@
   let items: any[] | null = $state(null), err: unknown = $state(null);
   const load = () => api.get('/api/breaks/log').then((r) => { items = r.items; err = null; }).catch((e) => (err = e));
   load();
-  useLive('breaks', load);
+  // несколько отметок подряд — одно чтение
+  let wait: ReturnType<typeof setTimeout> | undefined;
+  useLive('breaks', () => { wait ??= setTimeout(() => { wait = undefined; void load(); }, 300); });
+  $effect(() => () => clearTimeout(wait));
   const day = (s: string) => new Date(s).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
   const place = (p: any) => (p ? `${bt(p.room === 1 ? 'room1' : 'room2')}, ${seatNo(p.no)}` : bt('pool'));
   const span = (x: any) => `${bt(x.kind)} ${fmtTime(x.from)}–${fmtTime(x.to)}`;

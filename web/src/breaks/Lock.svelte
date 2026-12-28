@@ -7,25 +7,32 @@
   import { fmtTime } from '../lib/format';
   import { live, resyncAll, startLive, useLive } from '../lib/live.svelte';
   import { bt, btErr } from './b18n';
+  import { sync, type LiveBreaks } from './sync';
   import { clock, elapsed, initials, leftOf, openOf, type Kind } from './core';
 
   let d: any = $state(null), now = $state(Date.now()), shift = 0, busy = $state(false), msg = $state(''), note = $state('');
   let step: 'main' | 'pin' | 'set' = $state('main'), pin = $state(''), pass = $state(''), box: HTMLDialogElement | undefined = $state();
   let was = false;
-  const cur = $derived(d?.member && !d.phone && !d.control ? openOf(d.items) as any : null);
+  const cur = $derived(d?.member && !d.phone ? openOf(d.items) as any : null);
   const left = $derived(cur ? leftOf(d, d.limits, now) : null);
+  const flow = sync<any>((x) => [x], true);
   async function load() {
-    try { d = await api.get('/api/breaks/me'); } catch { return; }
-    shift = Date.parse(d.server_time) - Date.now(); now = Date.now() + shift;
-    const on = !!openOf(d.items) && d.member && !d.phone && !d.control;
+    try { d = flow.fresh(await api.get('/api/breaks/me'), d); } catch { return; }
+    if (d.server_time) shift = Date.parse(d.server_time) - Date.now();
+    settle();
+  }
+  function settle() {
+    now = Date.now() + shift;
+    const on = !!openOf(d.items) && d.member && !d.phone;
     if (was && !on) { step = 'main'; msg = pin = pass = ''; resyncAll(); }   // пока экран был закрыт, события и запросы не приходили — страницы перечитывают своё
     was = on;
     if (!on && app.user) app.user.on_break = false;
   }
+  const take = (ev?: LiveBreaks) => { const ok = flow.apply(d, ev); if (ok) settle(); return ok; };
   was = !!app.user?.on_break;
   startLive();
   load();
-  useLive('breaks', load);
+  useLive('breaks', (ev) => { if (!take(ev)) void load(); });
   $effect(() => { const t = setInterval(() => { if (!live.connected || cur) void load(); }, 30_000), k = setInterval(() => { if (cur) now = Date.now() + shift; }, 1000); return () => { clearInterval(t); clearInterval(k); }; });
   $effect(() => { if (box && !box.open) box.showModal(); });
   $effect(() => { if (!note) return; const t = setTimeout(() => (note = ''), 6000); return () => clearTimeout(t); });
@@ -34,18 +41,20 @@
   async function act(fn: () => Promise<unknown>) {
     if (busy) return false;
     busy = true; msg = ''; let ok = true;
-    try { await fn(); } catch (e: any) {
+    let r: { live?: LiveBreaks } | undefined;
+    try { r = (await fn()) as typeof r; } catch (e: any) {
       ok = false; msg = btErr(e) + (e?.body?.left ? ` ${bt('triesLeft')} ${e.body.left}.` : '');
       if (e?.code === 'no_pin') step = 'set';
     }
     pin = pass = '';
-    await load(); busy = false;
+    if (!take(r?.live)) await load();
+    busy = false;
     return ok;
   }
   async function back(e: Event) { e.preventDefault(); const p = pin; if (await act(() => api.post('/api/breaks/stop', { pin: p }))) note = bt('returned'); }
   async function setPin(e: Event) {
     e.preventDefault(); const p = pin, w = pass;
-    if (await act(async () => { await api.post('/api/breaks/pin', { pin: p, password: w }); await api.post('/api/breaks/stop', { pin: p }); })) note = bt('returned');
+    if (await act(async () => { await api.post('/api/breaks/pin', { pin: p, password: w }); return api.post('/api/breaks/stop', { pin: p }); })) note = bt('returned');
   }
   const open = () => { msg = ''; pin = ''; step = d.has_pin ? 'pin' : 'set'; };
 </script>

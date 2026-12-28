@@ -1,6 +1,5 @@
 <script lang="ts">
   import { api } from '../lib/api';
-  import { app } from '../lib/state.svelte';
   import ErrorState from '../components/ErrorState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import { bt, btErr } from './b18n';
@@ -26,7 +25,7 @@
       <label>{bt('sOut1')}<input type="number" min="1" max="50" required bind:value={s.max_out[1]} /></label>
       <label>{bt('sOut2')}<input type="number" min="1" max="50" required bind:value={s.max_out[2]} /></label>
       <label>{bt('sClear')}<input type="number" min="0" max="240" required bind:value={s.clear_max} /></label>
-      <label class="opt"><input type="checkbox" bind:checked={s.head_limited} />{bt('sHead')}</label>
+      <p class="muted small">{bt('sAll')}</p>
       <label class="opt"><input type="checkbox" bind:checked={s.office_only} />{bt('sOffice')}</label>
       <div class="who"><span>{bt('sOfficeIps')}: <b>{d.office_ips.join(', ') || bt('sOfficeNone')}</b></span>{#if !d.office_ips.includes(d.my_ip)}<button type="button" class="btn sm" onclick={addOffice}>{bt('sOfficeAdd')} ({d.my_ip})</button>{/if}</div>
       <fieldset>
@@ -34,11 +33,6 @@
         {#each d.controllers as x (x.id)}<div class="who"><span><b>{x.name}</b> <span class="muted small">{x.position}</span></span></div>{:else}<p class="muted">{bt('sCtlNone')}</p>{/each}
         <p class="muted small">{bt('sCtlHint')}</p>
         <a class="btn sm" href="#/admin/users">{bt('sCtlOpen')}</a>
-      </fieldset>
-      <fieldset>
-        <legend>{bt('sDepts')}</legend>
-        {#each d.depts as x (x.id)}<label class="opt"><input type="checkbox" value={x.id} bind:group={s.depts} />{app.lang === 'uz' ? x.name_uz : x.name_ru}</label>{/each}
-        <p class="muted small">{bt('sDeptsHint')}</p>
       </fieldset>
       <div class="end"><button class="btn grad" disabled={busy}>{bt('save')}</button><span role="status">{msg}</span></div>
     </form>

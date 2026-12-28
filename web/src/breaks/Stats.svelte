@@ -35,7 +35,10 @@
     try { const r = await api.get(`/api/breaks/stats/${id}?${q}`); if (who === id && q === qs()) items = r.items; } catch (e) { if (who === id) itemsErr = btErr(e); }
   }
   load();
-  useLive('breaks', load);
+  // несколько отметок подряд — одно чтение
+  let wait: ReturnType<typeof setTimeout> | undefined;
+  useLive('breaks', () => { wait ??= setTimeout(() => { wait = undefined; void load(); }, 1500); });
+  $effect(() => () => clearTimeout(wait));
   const show = (p: Period, day: string) => { period = p; date = day || todayIso; who = null; items = null; void load(); };
   const toggle = (id: number) => { items = null; who = who === id ? null : id; if (who !== null) void detail(id); };
   function step(n: number) {

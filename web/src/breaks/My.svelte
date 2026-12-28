@@ -8,20 +8,24 @@
   import { PICK_KINDS, clock, elapsed, leftOf, limitOf, lunchSpent, openOf, type Kind } from './core';
   import Icon from '../components/Icon.svelte';
   import { KI } from './icons';
+  import { sync, type LiveBreaks } from './sync';
   import Pots from './Pots.svelte';
 
   let d: any = $state(null), err: unknown = $state(null), msg = $state(''), busy = $state(false), now = $state(Date.now()), shift = 0;
-  const load = () => api.get('/api/breaks/me').then((r) => { d = r; err = null; shift = r.server_time ? Date.parse(r.server_time) - Date.now() : 0; now = Date.now() + shift; }).catch((e) => (err = e));
+  const live = sync<any>((x) => [x], true);
+  const load = () => api.get('/api/breaks/me').then((r) => { d = live.fresh(r, d); err = null; shift = r.server_time ? Date.parse(r.server_time) - Date.now() : 0; now = Date.now() + shift; }).catch((e) => (err = e));
   load();
-  useLive('breaks', load);
+  useLive('breaks', (ev) => { if (!live.apply(d, ev)) void load(); });
   $effect(() => { const t = setInterval(() => (now = Date.now() + shift), 1000); return () => clearInterval(t); });
   const cur = $derived(openOf(d?.items));
   const left = $derived(d?.member && cur ? leftOf(d, d.limits, now) : null);
   const share = $derived(left === null || !cur ? 100 : left < 0 ? 100 : (left / limitOf(d, cur.kind, d.limits, now)) * 100);
   async function act(path: string, body = {}) {
     busy = true; msg = '';
-    try { await api.post(path, body); } catch (e) { msg = btErr(e); }
-    await load(); busy = false;
+    let r: { live?: LiveBreaks } | undefined;
+    try { r = await api.post(path, body); } catch (e) { msg = btErr(e); }
+    if (!live.apply(d, r?.live)) await load();
+    busy = false;
   }
   let pin = $state(''), pass = $state(''), saved = $state(false);
   async function savePin(e: Event) { e.preventDefault(); saved = false; await act('/api/breaks/pin', { pin, password: pass }); saved = !msg; pin = pass = ''; }
@@ -39,14 +43,14 @@
         <div><span class="muted">{bt(cur.kind)}</span><span class="big">{clock(left ?? elapsed(cur, now))}</span><span class="muted">{cur.kind === 'work' ? '' : left === null ? bt('noLimit') : left < 0 ? bt('wasOver') : bt('wasLeft')}</span></div>
       </div>
       <p class="muted mid">{bt('since')} {fmtTime(cur.started_at)}{#if cur.kind === 'work'}. {bt('workNote')}{/if}</p>
-      {#if d.control}<button class="btn grad wide" disabled={busy} onclick={() => act('/api/breaks/stop')}>{bt('imBack')}</button>{:else}<p><b>{bt('byDesk')}</b></p>{/if}
+      <p><b>{bt('byDesk')}</b></p>
     {:else}
       <h3>{bt('askOut')}</h3>
       <Pots p={d} limits={d.limits} {now} />
       <div class="kinds">{#each PICK_KINDS as k}<button class="btn" disabled={busy || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onclick={() => start(k)}><Icon d={KI[k]} />{bt(k)}</button>{/each}</div>
     {/if}
     {#if msg}<p class="bad" role="alert">{msg}</p>{/if}
-    {#if !cur && !d.control}
+    {#if !cur}
       <details open={!d.has_pin}>
         <summary>{bt('pinTitle')}</summary>
         <p class="muted small">{bt(d.has_pin ? 'pinHave' : 'pinNone')} {bt('setPinHint')}</p>

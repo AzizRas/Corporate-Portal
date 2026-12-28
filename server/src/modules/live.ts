@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { COOKIE, hasRole, isLead, loadUser, requireAuth } from '../auth.js';
 import { channelsFor, chatAccess } from '../chat-core.js';
 import { hireBus, liveBus } from '../live.js';
-import { isControl, isLocked } from '../breaks.js';
+import { isControl, isLocked, mine, type LiveBreaks } from '../breaks.js';
 import { chatBus, eventFor } from './chat.js';
 import type { ArizaEvent } from '../arizalar/notices.js';
 
@@ -53,12 +53,21 @@ export async function liveRoutes(app: FastifyInstance) {
       if (ar && (wide[ev.kind].includes(ar) || ev.manager === u.id || ev.to.includes(u.id))) send({ scope: ev.kind === 'calls' ? 'ariza_calls' : 'ariza', type: ev.kind });
       else if (ev.kind === 'eta' || ev.kind === 'data') send({ scope: 'ariza_card' });
     };
-    // перерывы: сигнал «перечитать» — самому сотруднику и тем, кто видит доску
-    const onBreaks = async (ids: number[]) => { if (ids.includes(u.id)) quiet = await isLocked(u, ua).catch(() => false); if (ids.includes(u.id) || isControl(u)) send({ scope: 'breaks' }); };
+    // перерывы: контролёру — все, руководителю — люди его ветки, сотруднику — он сам. Внутри готовое состояние; без people — «перечитайте»
+    let cur = u;   // права свежие: роль контролёра могли снять при открытой вкладке
+    const onBreaks = async (ev: LiveBreaks) => {
+      const self = ev.ids.includes(u.id);
+      if (self) quiet = await isLocked(cur, ua).catch(() => false);
+      if (isControl(cur)) return send({ scope: 'breaks', v: ev.v, people: ev.people });
+      if (!ev.people) { if (self) send({ scope: 'breaks', v: ev.v }); return; }
+      const team = ev.people.filter((p) => { const n = ev.nodes?.[p.user_id]; return p.user_id !== u.id && n != null && !cur.external && cur.branch_nodes.includes(n); });
+      const own = mine({ v: ev.v, people: ev.people.filter((p) => p.user_id === u.id) }).people!;
+      if (own.length || team.length) send({ scope: 'breaks', v: ev.v, people: [...own, ...team] });
+    };
     liveBus.on('breaks', onBreaks); liveBus.on('notify', onNotify); liveBus.on('alert', onAlert); liveBus.on('ariza', onAriza); hireBus.on('change', onHire);
     // состав чатов меняется (исключили, вышел) — кэш доступа освежаем раз в минуту
     // сеанс закрыт (выход, смена пароля, увольнение) — поток от имени этого человека тоже закрываем
-    const check = () => { void loadUser(req.cookies[COOKIE]).then((x) => { if (x?.id !== u.id) res.end(); }).catch(() => {}); };
+    const check = () => { void loadUser(req.cookies[COOKIE]).then((x) => { if (x?.id !== u.id) res.end(); else cur = x; }).catch(() => {}); };
     const onSessions = (id: number) => { if (id === u.id) check(); };
     liveBus.on('sessions', onSessions);
     const refresh = setInterval(() => { check(); void channelsFor(u).then((l) => { allowed = new Set(l.map((c) => c.id)); denied.clear(); }).catch(() => {}); }, 60_000);

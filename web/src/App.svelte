@@ -29,5 +29,5 @@
   </div>
 {:else}
   {#if !app.user.on_break}<Shell><Router /></Shell>{/if}
-  {#if app.user.breaks === 'member'}{#await import('./breaks/Lock.svelte') then m}<m.default />{/await}{/if}
+  {#if app.user.breaks}{#await import('./breaks/Lock.svelte') then m}<m.default />{/await}{/if}
 {/if}

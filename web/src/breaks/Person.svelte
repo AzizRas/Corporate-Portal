@@ -7,15 +7,17 @@
   import ClearBox from './ClearBox.svelte';
   import Clears from './Clears.svelte';
   import { openOf } from './core';
+  import { sync } from './sync';
   import Pots from './Pots.svelte';
   let { id, name }: { id: number; name: string } = $props();
   let d: any = $state(null), clearing = $state(false), now = $state(Date.now()), shift = 0;
+  const live = sync<any>((x) => [x], true);
   async function load() {
     const who = id;
-    try { const r = await api.get(`/api/breaks/person/${who}`); if (who !== id) return; d = r; shift = Date.parse(r.server_time) - Date.now(); now = Date.now() + shift; } catch { if (who === id) d = null; }
+    try { const r = await api.get(`/api/breaks/person/${who}`); if (who !== id) return; d = live.fresh(r, d); shift = Date.parse(r.server_time) - Date.now(); now = Date.now() + shift; } catch { if (who === id) d = null; }
   }
   $effect(() => { id; d = null; clearing = false; void load(); });
-  useLive('breaks', load);
+  useLive('breaks', (ev) => { if (!live.apply(d, ev)) void load(); });
   const cur = $derived(openOf(d?.items)), done = $derived((d?.items ?? []).filter((i: any) => i.ended_at));
   $effect(() => { const t = setInterval(() => { if (cur) now = Date.now() + shift; }, 1000), r = setInterval(load, 60_000); return () => { clearInterval(t); clearInterval(r); }; });
 </script>
