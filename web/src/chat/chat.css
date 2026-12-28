@@ -638,3 +638,20 @@ button.ch-fwd.link:hover { text-decoration: underline; }
 .ch-quote:has(.part) { position: relative; padding-right: 24px; }
 .ch-quote:has(.part)::after { content: '”'; position: absolute; right: 7px; top: 1px; font: 700 20px/1 Georgia, serif; color: var(--nc, var(--accent)); }
 ::highlight(ch-quote) { background-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+
+/* ============ Телефон: долгое нажатие открывает меню снизу, под большим пальцем ============ */
+.ch-ctx-dim { display: none; }
+@media (pointer: coarse) {
+  .ch-list .ch-m, .ch-list .ch-etarow { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .ch-m.pressing .ch-bub, .ch-etarow.pressing > :first-child { scale: .975; transition: scale 380ms var(--ease-out); }
+}
+@media (pointer: coarse) and (max-width: 880px) {
+  .ch-ctx-dim { display: block; position: fixed; inset: 0; z-index: 99; background: rgba(0, 0, 0, .45); animation: ch-dim-in 160ms ease-out; }
+  .ch-context-menu { left: 8px !important; right: 8px; top: auto !important; bottom: calc(8px + env(safe-area-inset-bottom)); width: auto; max-height: 76vh; border-radius: 18px; padding: 8px; translate: none !important; animation: ch-sheet-in 200ms var(--ease-out); }
+  .ch-context-menu > button, .ch-context-menu > .ch-seen-row { min-height: 46px; font-size: 15.5px; }
+  .ch-context-reactions button { font-size: 26px; min-width: 42px; min-height: 42px; }
+  .ch-react-grid button { font-size: 26px; min-height: 42px; }
+}
+@keyframes ch-dim-in { from { opacity: 0; } }
+@keyframes ch-sheet-in { from { transform: translateY(40px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ch-ctx-dim, .ch-context-menu { animation: none; } .pressing .ch-bub { scale: none; } }
