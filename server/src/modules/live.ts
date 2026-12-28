@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { COOKIE, hasRole, isLead, loadUser, requireAuth } from '../auth.js';
 import { channelsFor, chatAccess } from '../chat-core.js';
 import { hireBus, liveBus } from '../live.js';
-import { isControl, isLocked, mine, type LiveBreaks } from '../breaks.js';
+import { isControl, isLocked, mine, type LiveBreaks, type Rooms } from '../breaks.js';
 import { chatBus, eventFor } from './chat.js';
 import type { ArizaEvent } from '../arizalar/notices.js';
 
@@ -64,7 +64,8 @@ export async function liveRoutes(app: FastifyInstance) {
       const own = mine({ v: ev.v, people: ev.people.filter((p) => p.user_id === u.id) }).people!;
       if (own.length || team.length) send({ scope: 'breaks', v: ev.v, people: [...own, ...team] });
     };
-    liveBus.on('breaks', onBreaks); liveBus.on('notify', onNotify); liveBus.on('alert', onAlert); liveBus.on('ariza', onAriza); hireBus.on('change', onHire);
+    const onRooms = (ev: { v: number; rooms: Rooms }) => { if (!cur.external) send({ scope: 'breaks_rooms', ...ev }); };
+    liveBus.on('breaks_rooms', onRooms); liveBus.on('breaks', onBreaks); liveBus.on('notify', onNotify); liveBus.on('alert', onAlert); liveBus.on('ariza', onAriza); hireBus.on('change', onHire);
     // состав чатов меняется (исключили, вышел) — кэш доступа освежаем раз в минуту
     // сеанс закрыт (выход, смена пароля, увольнение) — поток от имени этого человека тоже закрываем
     const check = () => { void loadUser(req.cookies[COOKIE]).then((x) => { if (x?.id !== u.id) res.end(); else cur = x; }).catch(() => {}); };
@@ -75,7 +76,7 @@ export async function liveRoutes(app: FastifyInstance) {
     res.on('close', () => {
       clearInterval(refresh); clearInterval(beat); clearTimeout(ht);
       chatBus.off('chat:*', onChat); chatBus.off('change', onChange); chatBus.off('replies', onReplies);
-      liveBus.off('sessions', onSessions); liveBus.off('breaks', onBreaks); liveBus.off('notify', onNotify); liveBus.off('alert', onAlert); liveBus.off('ariza', onAriza); hireBus.off('change', onHire);
+      liveBus.off('sessions', onSessions); liveBus.off('breaks_rooms', onRooms); liveBus.off('breaks', onBreaks); liveBus.off('notify', onNotify); liveBus.off('alert', onAlert); liveBus.off('ariza', onAriza); hireBus.off('change', onHire);
     });
   });
 }

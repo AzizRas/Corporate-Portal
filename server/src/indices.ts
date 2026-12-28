@@ -114,7 +114,7 @@ export async function computeIndices(ids: number[], stats: Map<number, WorkStats
   // дни с отметкой «пришёл» (для серии дней без выходных)
   const worked = new Map<number, Set<string>>();
   for (const r of (await q(
-    `SELECT DISTINCT user_id, to_char(work_date,'YYYY-MM-DD') AS d FROM attendance_marks WHERE kind='in' AND status<>'rejected' AND user_id = ANY($1::int[]) AND work_date > $2::date - 70 AND work_date <= $2::date`, [ids, today])).rows) {
+    `SELECT DISTINCT user_id, to_char(work_date,'YYYY-MM-DD') AS d FROM attendance_came WHERE user_id = ANY($1::int[]) AND work_date > $2::date - 70 AND work_date <= $2::date`, [ids, today])).rows) {
     let s = worked.get(r.user_id); if (!s) { s = new Set(); worked.set(r.user_id, s); } s.add(r.d);
   }
 

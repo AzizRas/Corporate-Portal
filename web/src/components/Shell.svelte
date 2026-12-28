@@ -191,7 +191,7 @@
       </div>
     </div>
     <!-- на главной «Пришёл» — большая кнопка в шапке страницы, вторая полоска там не нужна -->
-    {#if head !== 'chat' && key !== 'home'}<CheckIn />{/if}
+    {#if head !== 'chat' && head !== 'breaks' && key !== 'home'}<CheckIn />{/if}
     {#if app.user?.breaks && head !== 'chat' && head !== 'breaks'}{#await import('../breaks/BreakBar.svelte') then m}<m.default home={key === 'home'} />{:catch}{/await}{/if}
     <!-- «Главная» и «Входящие» рисуют свою шапку сами; у остальных — заголовок раздела, строка «для кого» и единственный ряд вкладок; у группы режима «Управление» подзаголовка нет; мессенджер занимает всю область и свой заголовок рисует сам -->
     {#if curHub && curHub.id !== 'home' && key !== 'chat' && app.route.split('?')[0] !== '/team/hire'}<HubTabs items={curHub.items} active={active ?? undefined} bare={active === 'assist' || curHub.id === 'ariza'} art={!curHub.id.startsWith('m_')} title={curHub.id.startsWith('m_') && curItem ? curItem.label() : hubLabel(curHub.id)} sub={curHub.id.startsWith('m_') ? '' : wt('hs_' + curHub.id)} />{/if}

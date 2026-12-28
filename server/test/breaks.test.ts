@@ -175,9 +175,12 @@ test('Только из сети офиса: включается, когда с
   await clean(); ok(await send(a, '/api/breaks/pin', { pin: '2580', password: 'demo12345' }));
   const set = (office_only: boolean) => send(admin, '/api/breaks/settings', { lunch: 30, rest: 60, max_out: { 1: 3, 2: 2 }, office_only }, 'PUT');
   ok(await set(true), 400, 'no_office');
-  ok(await send(admin, '/api/breaks/settings/office')); ok(await set(true)); ok(await mark('bra'));
+  ok(await send(admin, '/api/breaks/settings/office')); ok(await set(true));
+  ok(await send(a, '/api/attendance/mark', { kind: 'in' }));   // офис задан — перерыв только после прихода
+  await pool.query(`UPDATE attendance_marks SET at=at - interval '3 hours'`); ok(await mark('bra'));
   assert.equal((await app.inject({ method: 'POST', url: '/api/breaks/stop', payload: { pin: '2580' }, remoteAddress: '10.9.9.9', ...a })).json().error, 'not_office');
   ok(await send(a, '/api/breaks/stop', { pin: '2580' })); ok(await set(false));
+  ok(await send(admin, '/api/admin/attendance/wifi', { ips: [] }, 'PUT')); await pool.query('DELETE FROM attendance_marks');   // дальше — без привязки к приходу
 });
 
 test('Забытый со вчера перерыв закрывается с пометкой, место уволенного освобождается', async () => {
@@ -408,4 +411,65 @@ test('Без исключений: руководитель, администр�
   }
   const d = ok(await get(admin, '/api/breaks/board')), n = (await pool.query(`SELECT count(*)::int AS n FROM users WHERE active AND NOT is_system AND employment<>'dismissed'`)).rows[0].n;
   assert.equal(d.seats.filter((x: any) => x.user_id).length + d.pool.length, n, 'на доске все сотрудники');
+});
+
+test('Приход и уход: отметка только из офиса, доска и перерывы идут за ней', async () => {
+  await clean(); await pool.query('DELETE FROM attendance_marks');
+  const seen: any[] = [], { liveBus } = await import('../src/live.js'), on = (e: any) => seen.push(e); liveBus.on('breaks', on);
+  const mark = (w: any, kind: string, ip = '10.7.7.7', extra = {}) => app.inject({ method: 'POST', url: '/api/attendance/mark', payload: { kind, ...extra }, remoteAddress: ip, ...w });
+  const who = async (u: string) => { const d = await board(); return [...d.seats, ...d.pool].find((p: any) => p.user_id === id[u]); };
+  // офис не задан: отметиться нельзя, перерывы работают как раньше
+  ok(await send(admin, '/api/admin/attendance/wifi', { ips: [] }, 'PUT')); await pool.query('UPDATE attendance_settings SET geo=false, selfie=false, qr=false, wifi=false');
+  ok(await mark(a, 'in'), 409, 'office_not_set'); assert.equal((await board()).linked, false); assert.equal((await who('bra')).presence, null);
+  ok(await send(a, '/api/breaks/start', { kind: 'tea' })); await clean();
+
+  ok(await send(admin, '/api/admin/attendance/wifi', { ips: ['10.7.7.7'] }, 'PUT'));
+  assert.equal((await board()).linked, true); assert.equal((await who('bra')).presence.state, 'no');
+  ok(await send(a, '/api/breaks/start', { kind: 'tea' }), 409, 'not_in'); ok(await send(ctl, '/api/breaks/control/start', { user_id: id.bra, kind: 'tea' }), 409, 'not_in');
+  ok(await mark(a, 'in', '10.9.9.9'), 403, 'not_office'); ok(await mark(a, 'in', '10.9.9.9', { reason: 'Очень нужно' }), 403, 'not_office');
+  seen.length = 0; ok(await mark(a, 'in'));
+  assert.equal(seen.at(-1).people[0].presence.state, 'in', 'доска узнаёт сразу'); assert.equal((await who('bra')).presence.state, 'in');
+  ok(await mark(a, 'in'), 409, 'changed');   // двойное нажатие
+  assert.equal(ok(await get(a, '/api/breaks/me')).presence.state, 'in');
+  ok(await send(ctl, '/api/breaks/control/start', { user_id: id.bra, kind: 'tea', minutes_ago: 30 }), 409, 'before_in');
+  const r = ok(await send(a, '/api/breaks/start', { kind: 'tea' })).id;
+  ok(await mark({ ...a, ...PHONE }, 'out'), 409, 'on_break');   // сначала вернуться с перерыва
+  ok(await send(a, '/api/breaks/pin', { pin: '2580', password: 'demo12345' })); ok(await send(a, '/api/breaks/stop', { pin: '2580' }));
+  ok(await mark(a, 'out', '10.9.9.9'), 403, 'not_office'); ok(await mark(a, 'out'));
+  assert.equal((await who('bra')).presence.state, 'out'); ok(await send(a, '/api/breaks/start', { kind: 'tea' }), 409, 'not_in');
+  ok(await send(ctl, `/api/breaks/${r}/check`, { ok: false }), 409, 'not_in');
+  // вернулся; отклонённая отметка не считается
+  const m = ok(await mark(a, 'in')).mark.id; assert.equal((await who('bra')).presence.state, 'in');
+  ok(await send(admin, `/api/attendance/${m}/decide`, { approve: false })); assert.equal((await who('bra')).presence.state, 'out');
+  const c = await login('brout'), pair = await Promise.all([mark(c, 'in'), mark(c, 'in')]); assert.deepEqual(pair.map((x) => x.statusCode).sort(), [200, 409], 'одновременно — одна отметка');
+  liveBus.off('breaks', on); await pool.query('DELETE FROM attendance_marks'); ok(await send(admin, '/api/admin/attendance/wifi', { ips: [] }, 'PUT'));
+});
+
+test('Предел зала: лишний не выйдет сам; администратора, руководителя, контролёра и их отметки предел не держит', async () => {
+  await clean(); const seed = await import('../src/seed.js'), { liveBus } = await import('../src/live.js'), w: any[] = [], ids: number[] = [];
+  await pool.query('UPDATE break_seats SET user_id=NULL');
+  for (let i = 1; i <= 5; i++) { ids.push(await seed.createUser({ login: `brf${i}`, name: `Тест brf${i}`, roles: ['employee'], dept: 'call', password: 'demo12345' })); w.push(await login(`brf${i}`)); await pool.query('UPDATE break_seats SET user_id=$1 WHERE room=1 AND no=$2', [ids[i - 1], i]); }
+  const go = (i: number, kind = 'tea') => send(w[i], '/api/breaks/start', { kind }), seen: any[] = [], on = (e: any) => seen.push(e); liveBus.on('breaks_rooms', on);
+  ok(await go(0)); assert.deepEqual(ok(await get({ ...w[4], ...PHONE }, '/api/breaks/me')).room, { out: 1, max: 3 });
+  // четверо нажали одновременно на два оставшихся места
+  const r = await Promise.all([1, 2, 3, 4].map((i) => go(i))); assert.deepEqual(r.map((x) => x.statusCode).sort(), [200, 200, 409, 409]);
+  const late = r.findIndex((x) => x.statusCode === 409) + 1, out = r.findIndex((x) => x.statusCode === 200) + 1; assert.deepEqual([r[late - 1].json().error, r[late - 1].json().max], ['room_full', 3]);
+  // контролёр и администратор отмечают вышедшего и сверх предела; сам сотрудник при этом выйти не может
+  for (const c of [ctl, admin]) { const x = ok(await send(c, '/api/breaks/control/start', { user_id: ids[late], kind: 'wc' })).id; assert.equal(ok(await get({ ...w[late], ...PHONE }, '/api/breaks/me')).room.out, 4); ok(await send(c, `/api/breaks/${x}`, {}, 'DELETE')); }
+  ok(await go(late), 409, 'room_full');
+  // администратор, контролёр, руководитель выходят при полном зале и чужих мест не занимают
+  await pool.query('UPDATE org_nodes SET head_user_id=$1 WHERE id=(SELECT id FROM org_nodes WHERE NOT archived AND head_user_id IS NULL ORDER BY id DESC LIMIT 1)', [id.brout]);
+  for (const [i, l] of ['bradmin', 'brctl2', 'brchief', 'brout'].entries()) {
+    await pool.query('UPDATE break_seats SET user_id=$1 WHERE room=1 AND no=$2', [id[l], i + 6]); const x = await login(l); ok(await send(x, '/api/breaks/start', { kind: 'tea' }));
+    const m = ok(await get(x, '/api/breaks/me')); assert.deepEqual([m.room, m.seat.no_limit], [null, true], l);
+  }
+  assert.equal(ok(await get({ ...w[late], ...PHONE }, '/api/breaks/me')).room.out, 3); assert.equal((await seat(1, 6)).no_limit, true); assert.equal((await seat(1, 1)).no_limit, false);
+  // другой зал и сотрудник без места от этого зала не зависят
+  await pool.query('UPDATE break_seats SET user_id=$1 WHERE room=2 AND no=2', [id.bra]); ok(await send(a, '/api/breaks/start', { kind: 'tea' }));
+  ok(await send(ctl, '/api/breaks/control/stop', { user_id: ids[out] })); ok(await go(late));
+  for (let i = 0; i < 100 && seen.at(-1)?.rooms[2]?.out !== 1; i++) await new Promise((x) => setTimeout(x, 10));
+  assert.deepEqual(seen.at(-1).rooms, { 1: { out: 3, max: 3 }, 2: { out: 1, max: 2 } }, 'счётчики залов разосланы, без имён');
+  // забытый со вчера перерыв место не занимает
+  await pool.query(`UPDATE breaks SET work_date=work_date-1, started_at=started_at - interval '1 day' WHERE user_id=$1`, [ids[late]]); ok(await go(out));
+  liveBus.off('breaks_rooms', on); await clean();
 });

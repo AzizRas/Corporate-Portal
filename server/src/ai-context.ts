@@ -69,7 +69,7 @@ export async function workStats(ids: number[]): Promise<Map<number, WorkStats>> 
   // опоздания считаются по первой отметке «пришёл» за день относительно начала смены (без штрафов — только как показатель)
   const late = new Map<number, number>((await q(
     `SELECT m.user_id, count(*)::int AS n
-       FROM (SELECT DISTINCT ON (user_id, work_date) user_id, work_date, at FROM attendance_marks WHERE kind='in' AND user_id = ANY($1::int[]) AND work_date > $2::date - 14 ORDER BY user_id, work_date, at) m
+       FROM (SELECT user_id, work_date, at FROM attendance_came WHERE user_id = ANY($1::int[]) AND work_date > $2::date - 14) m
        JOIN users u ON u.id=m.user_id
       WHERE (m.at AT TIME ZONE 'Asia/Tashkent')::time > u.shift_start + make_interval(mins => $3)
         AND NOT EXISTS (SELECT 1 FROM user_leaves lv WHERE lv.user_id=m.user_id AND m.work_date BETWEEN lv.from_date AND lv.to_date)

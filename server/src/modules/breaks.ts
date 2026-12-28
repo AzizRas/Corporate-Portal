@@ -4,10 +4,11 @@ import { audit, requireAuth, requireRole, teamIds, isLead } from '../auth.js';
 import { q, tx } from '../db.js';
 import { setSetting, tzDate } from '../settings.js';
 import { dayTable } from '../attendance-days.js';
-import { getSetting } from '../settings.js';
 import { breakStats, isDate, rangeOf, secOf, statRows, statsXlsx, type Period } from '../break-stats.js';
+import { inOfficeNet, officeIps, presenceOf } from '../presence.js';
+import { settingsFor } from './attendance.js';
 import { hashPasswordAsync, verifyPasswordAsync } from '../security.js';
-import { PICK_KINDS, PIN_TRIES, lunchDone, lunchSpent, breakSettings, isPhone, changed, changedAll, mine, nextV, dayBreaks, dayClears, isControl, isMember, logBreak, tidy, usedSec, type BreakSettings, type Kind } from '../breaks.js';
+import { PICK_KINDS, PIN_TRIES, lunchDone, lunchSpent, breakSettings, isPhone, changed, changedAll, mine, nextV, offKind, dayBreaks, dayClears, isControl, isMember, logBreak, tidy, lockRoom, roomsNow, NO_LIMIT, usedSec, type BreakSettings, type Kind } from '../breaks.js';
 
 class Bad extends Error { constructor(public status: number, public code: string, public extra: object = {}) { super(code); } }
 const int = (x: unknown): number => { const n = Number(x); if (!Number.isInteger(n) || n < 1 || n > 2147483647) throw new Bad(400, 'bad_id'); return n; };
@@ -33,6 +34,10 @@ export async function breakRoutes(app: FastifyInstance) {
 
   async function start(userId: number, kind: Kind, at: Date, by: number | null) {
     if (by != null && !(await q(`SELECT 1 FROM users WHERE id=$1 AND active AND employment<>'dismissed'`, [userId])).rows.length) throw new Bad(404, 'not_found');
+    // перерыв бывает только у того, кто на работе: отметил приход и ещё не отметил уход
+    const here = (await presenceOf([userId])).get(userId);
+    if (here && here.state !== 'in') throw new Bad(409, 'not_in');
+    if (here?.at && at < here.at) throw new Bad(409, 'before_in');
     const day = tzDate(at);
     const last = (await q('SELECT ended_at FROM breaks WHERE user_id=$1 ORDER BY started_at DESC LIMIT 1', [userId])).rows[0];
     if (last && !last.ended_at) throw new Bad(409, 'already_out');
@@ -41,7 +46,12 @@ export async function breakRoutes(app: FastifyInstance) {
       const rows = (await dayBreaks([userId], day)).get(userId) ?? [];
       if (lunchSpent(usedSec(rows, (await dayClears([userId], day)).get(userId)), lunchDone(rows), await breakSettings())) throw new Bad(409, 'lunch_used');
     }
-    const r = await q('INSERT INTO breaks(user_id,kind,work_date,started_at,started_by) VALUES($1,$2,$3,$4,$5) RETURNING id::int AS id', [userId, kind, day, at, by]);
+    // предел зала — для сотрудника, который выходит сам; контролёр отмечает уже вышедшего, поэтому его отметку предел не держит
+    const r = await tx(async (c) => {
+      const room = by == null ? await lockRoom(c, userId) : null;
+      if (room && room.out >= room.max) throw new Bad(409, 'room_full', { room: room.no, max: room.max });
+      return c.query('INSERT INTO breaks(user_id,kind,work_date,started_at,started_by) VALUES($1,$2,$3,$4,$5) RETURNING id::int AS id', [userId, kind, day, at, by]);
+    });
     if (by != null) await logBreak(by, userId, 'out', { id: r.rows[0].id, kind, at });
     const ev = await changed(userId);
     return { ok: true, id: r.rows[0].id, live: by == null ? mine(ev) : ev };
@@ -62,9 +72,9 @@ export async function breakRoutes(app: FastifyInstance) {
     await tidy(); const v = nextV();
     if (!isMember(u)) return { v, user_id: u.id, member: false };
     const s = await breakSettings();
-    const seat = (await q('SELECT room, no, is_head FROM break_seats WHERE user_id=$1', [u.id])).rows[0] ?? null;
+    const seat = (await q(`SELECT s.room, s.no, s.is_head, ${NO_LIMIT} AS no_limit FROM break_seats s WHERE s.user_id=$1`, [u.id])).rows[0] ?? null;
     const rows = (await dayBreaks([u.id])).get(u.id) ?? [], clears = (await dayClears([u.id])).get(u.id) ?? [];
-    return { v, user_id: u.id, member: true, seat, limits: { lunch: s.lunch, rest: s.rest }, used: usedSec(rows, clears), items: rows, ...(clearsSelf(u) ? { clears, can_clear: true, clear_max: clearMax(u, s) } : {}), phone: isPhone(req.headers['user-agent']), control: isControl(u),
+    return { v, user_id: u.id, member: true, seat, room: seat && !seat.no_limit ? (await roomsNow())[seat.room] ?? null : null, presence: (await presenceOf([u.id])).get(u.id) ?? null, one_tap: !(await settingsFor(u.dept_id)).selfie && (await inOfficeNet(req.ip)), limits: { lunch: s.lunch, rest: s.rest }, used: usedSec(rows, clears), items: rows, ...(clearsSelf(u) ? { clears, can_clear: true, clear_max: clearMax(u, s) } : {}), phone: isPhone(req.headers['user-agent']), control: isControl(u),
       has_pin: (await q('SELECT 1 FROM break_pins WHERE user_id=$1', [u.id])).rows.length > 0, server_time: new Date().toISOString() };
   });
   app.post('/api/breaks/start', me, async (req, reply) => run(reply, async () => {
@@ -85,7 +95,7 @@ export async function breakRoutes(app: FastifyInstance) {
   async function atDesk(req: FastifyRequest) {
     if (isPhone(req.headers['user-agent'])) throw new Bad(403, 'phone');
     if ((await breakSettings()).office_only) {
-      const ips = await getSetting<string[]>('attendance_wifi_ips', []);
+      const ips = await officeIps();
       if (ips.length && !ips.includes(req.ip)) throw new Bad(403, 'not_office');
     }
   }
@@ -143,20 +153,20 @@ export async function breakRoutes(app: FastifyInstance) {
     await tidy();
     const v = nextV(), s = await breakSettings(), day = tzDate();
     const seats = (await q(
-      `SELECT s.id, s.room, s.no, s.is_head, s.closed, u.id AS user_id, u.name, u.position, u.avatar_v
+      `SELECT s.id, s.room, s.no, s.is_head, s.closed, ${NO_LIMIT} AS no_limit, u.id AS user_id, u.name, u.position, u.avatar_v
          FROM break_seats s LEFT JOIN users u ON u.id=s.user_id ORDER BY s.room, s.no`)).rows;
     const pool = (await q(
       `SELECT u.id AS user_id, u.name, u.position, u.avatar_v FROM users u
         WHERE u.active AND NOT u.is_system AND u.employment<>'dismissed' AND NOT EXISTS (SELECT 1 FROM break_seats s WHERE s.user_id=u.id)
         ORDER BY u.name`)).rows;
     const ids = [...seats, ...pool].map((x) => x.user_id).filter(Boolean) as number[];
-    const [br, cl, days, may] = await Promise.all([dayBreaks(ids, day), dayClears(ids, day), dayTable(ids, day, day), mayClear(req.user!)]);
+    const [br, cl, days, may, pr] = await Promise.all([dayBreaks(ids, day), dayClears(ids, day), dayTable(ids, day, day), mayClear(req.user!), presenceOf(ids)]);
     const fill = (x: any) => {
       if (!x.user_id) return x;
-      const rows = br.get(x.user_id) ?? [], kind = days.get(x.user_id)?.[0]?.kind;
-      return { ...x, items: rows, clears: cl.get(x.user_id) ?? [], used: usedSec(rows, cl.get(x.user_id)), off: kind === 'off' || kind === 'vacation' || kind === 'sick' ? kind : null, can_clear: may(x.user_id), can_mark: mayMark(req.user!, x) };
+      const rows = br.get(x.user_id) ?? [];
+      return { ...x, presence: pr.get(x.user_id) ?? null, items: rows, clears: cl.get(x.user_id) ?? [], used: usedSec(rows, cl.get(x.user_id)), off: offKind(days.get(x.user_id)?.[0]), can_clear: may(x.user_id), can_mark: mayMark(req.user!, x) };
     };
-    return { v, seats: seats.map(fill), pool: pool.map(fill), limits: { lunch: s.lunch, rest: s.rest }, max_out: s.max_out, clear_max: clearMax(req.user!, s), admin: req.user!.roles.includes('admin'), server_time: new Date().toISOString() };
+    return { v, linked: pr.size > 0, seats: seats.map(fill), pool: pool.map(fill), limits: { lunch: s.lunch, rest: s.rest }, max_out: s.max_out, clear_max: clearMax(req.user!, s), admin: req.user!.roles.includes('admin'), server_time: new Date().toISOString() };
   });
   app.post('/api/breaks/control/start', ctl, async (req, reply) => run(reply, async () => {
     const b = (req.body ?? {}) as any; return start(await markable(req, int(b.user_id), true), kindOf(b.kind), ago(b.minutes_ago), req.user!.id);
@@ -167,6 +177,10 @@ export async function breakRoutes(app: FastifyInstance) {
   /** «Действительно на месте?»: да — подтверждён; нет — перерыв продолжается с прежнего начала, будто его не завершали. */
   app.post('/api/breaks/:id/check', ctl, async (req, reply) => run(reply, async () => {
     const id = await markableRow(req), ok = (req.body as any)?.ok === true;
+    if (!ok) {   // уже ушёл домой — продолжать перерыв незачем
+      const who = (await q('SELECT user_id FROM breaks WHERE id=$1', [id])).rows[0]?.user_id;
+      if (who && (await presenceOf([who])).get(who)?.state === 'out') throw new Bad(409, 'not_in');
+    }
     const r = (await q(ok
       ? `UPDATE breaks SET check_state='ok' WHERE id=$1 AND check_state='pending' RETURNING user_id, ended_at`
       : `UPDATE breaks b SET check_state=NULL, ended_at=NULL, pin_fails=0 FROM breaks o WHERE b.id=$1 AND o.id=b.id AND b.check_state='pending' AND b.work_date=$2::date
@@ -324,14 +338,15 @@ export async function breakRoutes(app: FastifyInstance) {
 
   /* ---------- настройки ---------- */
   app.get('/api/breaks/settings', adm, async (req) => ({
-    office_ips: await getSetting<string[]>('attendance_wifi_ips', []), my_ip: req.ip,
+    office_ips: await officeIps(), my_ip: req.ip,
     settings: await breakSettings(),
     controllers: (await q(`SELECT u.id, u.name, u.position, u.avatar_v FROM users u JOIN user_roles r ON r.user_id=u.id AND r.role='break_control' WHERE u.active ORDER BY u.name`)).rows,
   }));
   /** Сеть офиса — общая с «Учётом прихода»: добавить адрес, с которого сейчас открыт портал. */
   app.post('/api/breaks/settings/office', adm, async (req) => {
-    const ips = [...new Set([...(await getSetting<string[]>('attendance_wifi_ips', [])), req.ip])];
+    const ips = [...new Set([...(await officeIps()), req.ip])];
     await setSetting('attendance_wifi_ips', ips);
+    changedAll();
     await audit(req, 'office_ip_added', req.ip);
     return { ips };
   });
@@ -339,7 +354,7 @@ export async function breakRoutes(app: FastifyInstance) {
     const b = (req.body ?? {}) as any;
     const num = (x: unknown, min: number, max: number) => { const n = Number(x); if (!Number.isInteger(n) || n < min || n > max) throw new Bad(400, 'bad_number'); return n; };
     const s = { lunch: num(b.lunch, 5, 240), rest: num(b.rest, 5, 240), max_out: { 1: num(b.max_out?.[1], 1, 50), 2: num(b.max_out?.[2], 1, 50) }, office_only: !!b.office_only, clear_max: num(b.clear_max ?? 0, 0, 240) };
-    if (s.office_only && !(await getSetting<string[]>('attendance_wifi_ips', [])).length) throw new Bad(400, 'no_office');
+    if (s.office_only && !(await officeIps()).length) throw new Bad(400, 'no_office');
     await setSetting('breaks', s);
     await audit(req, 'breaks_settings', undefined, s);
     changedAll();

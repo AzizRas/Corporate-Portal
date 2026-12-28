@@ -12,6 +12,7 @@
   import { sc } from './sch18n';
   import { monthLong, fmtTime } from '../lib/format';
   import { at, hm } from '../team/att18n';
+  import { useLive } from '../lib/live.svelte';
   import AttFix from '../components/AttFix.svelte';
   import Modal from '../components/Modal.svelte';
   import Avatar from '../components/Avatar.svelte';
@@ -42,7 +43,10 @@
   const loadMy = () => { loadErr = null; return api.get(`/api/schedule/me?month=${ym}`).then((r) => (my = r)).catch((e) => (loadErr = e)); };
   // фактическая посещаемость поверх графика: во что вылился каждый день по отметкам
   let attDays: Record<string, any> = $state({}), attTot: any = $state(null);
-  $effect(() => { ym; if (tab === 'my') api.get(`/api/attendance/month?month=${ym}`).then((r) => { attDays = Object.fromEntries(r.days.map((x: any) => [x.day, x])); attTot = r.totals; }).catch(() => {}); });
+  const loadAtt = () => { if (tab === 'my') api.get(`/api/attendance/month?month=${ym}`).then((r) => { attDays = Object.fromEntries(r.days.map((x: any) => [x.day, x])); attTot = r.totals; }).catch(() => {}); };
+  $effect(() => { ym; loadAtt(); });
+  // контролёр внёс приход, выходной или больничный — сотрудник видит это сразу
+  useLive('breaks', (ev: any) => { if (!ev?.people || ev.people.some((p: any) => p.user_id === app.user?.id)) loadAtt(); });
   // табель команды: итог каждого дня по людям (руководитель видит свою ветку; без доступа — просто без точек)
   let attTeam: Record<number, Record<string, string>> = $state({});
   $effect(() => {
@@ -54,7 +58,10 @@
   });
   const attDot = (r: any, i: number) => { const k = attTeam[r.id]?.[days[i]]; return k && attShown.includes(k) ? k : ''; };
   const attShown = ['present', 'working', 'incomplete', 'pending', 'absent', 'not_yet'];
-  const attLabel = (a: any) => a.kind === 'present' && a.first && a.last ? `${fmtTime(a.first)}–${fmtTime(a.last)}` : a.kind === 'working' ? `${fmtTime(a.first)} →` : at(a.kind === 'pending' ? 'pendingCell' : a.kind);
+  const attSeen = (a: any) => (a && (a.entry || attShown.includes(a.kind)) ? a : null);
+  // без записи контролёра пустой рабочий день — «нет отметки», а не прогул
+  const noMark = (a: any) => a.kind === 'absent' && !a.entry;
+  const attLabel = (a: any) => noMark(a) ? at('noMark') : a.kind === 'present' && a.first && !a.last ? fmtTime(a.first) : a.kind === 'present' && a.first && a.last ? `${fmtTime(a.first)}–${fmtTime(a.last)}` : a.kind === 'working' ? `${fmtTime(a.first)} →` : at(a.kind === 'pending' ? 'pendingCell' : a.kind);
   // раньше при сбое здесь молча показывался пустой график команды; теперь — понятная ошибка и «Повторить»
   const loadTeam = () => { loadErr = null; return api.get(`/api/schedule/team?month=${ym}`).then((r) => (team = r)).catch((e) => (loadErr = e)); };
   $effect(() => { ym; tab; if (tab === 'my') loadMy(); else loadTeam(); });
@@ -241,12 +248,12 @@
           {#if wi === 0}{#each Array(lead) as _}<div class="empty"></div>{/each}{/if}
           {#each w.days as d}
             {@const past = d.day < my.today}
-            {@const a = attShown.includes(attDays[d.day]?.kind) ? attDays[d.day] : null}
+            {@const a = attSeen(attDays[d.day])}
             <button class="cell {d.kind}" class:today={d.day === my.today} class:pending={d.source === 'pending'} class:rejected={d.source === 'rejected'} class:leave={d.source === 'leave'} class:past class:hasatt={!!a}
               disabled={past || d.kind === 'off'} onclick={() => { reqDay = d; err = ''; note = ''; }}>
               <b>{num(d.day)}</b>
               {#if d.kind === 'work'}<small>{d.shift_start}–{d.shift_end}</small>{:else}<small>{d.source === 'leave' ? '' : st('s_off')}</small>{/if}
-              {#if a}<small class="att att-{a.kind}">{attLabel(a)}</small>{/if}
+              {#if a}<small class="att att-{noMark(a) ? 'not_yet' : a.kind}" title={a.entry ? `${at('byControl')}${a.entry.note ? `: ${a.entry.note}` : ''}` : undefined}>{attLabel(a)}</small>{#if a.late}<small class="att att-incomplete">{at('lateFor')} {a.late} {at('minutes')}</small>{/if}{/if}
               {#if d.source === 'pending'}<i title={st('s_pending')}><Icon inline name="hourglass" /></i>{:else if d.source === 'rejected'}<i title={st('s_rejected')}>✖</i>{/if}
             </button>
           {/each}
@@ -255,7 +262,8 @@
       </div>
       <p class="muted small u-d6f2af6">{floatingMe ? sc('pickDay') : st('s_req_hint')}</p>
       <div class="row wrap small u-9b334c5"><span><i class="dot w"></i>{sc('legendWork')}</span><span><i class="dot o"></i>{sc('legendOff')}</span><span><i class="dot p"></i>{sc('legendPending')}</span></div>
-      {#if attTot && (attTot.minutes || attTot.present)}<p class="small">{at('worked')}: <b>{hm(attTot.minutes)}</b> <span class="muted">· {at('norm')} {hm(attTot.planned)}</span></p>{/if}
+      {#if attTot?.minutes}<p class="small">{at('worked')}: <b>{hm(attTot.minutes)}</b> <span class="muted">· {at('norm')} {hm(attTot.planned)}</span></p>{/if}
+      {#if attTot?.late_days}<p class="small">{at('lateSum')}: <b>{attTot.late_days} {at('timesN')}, {attTot.late_min} {at('minutes')}</b></p>{/if}
       <AttFix />
     </section>
     <aside class="stack">

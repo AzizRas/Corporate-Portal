@@ -1,5 +1,5 @@
 // Табель по дням: итог каждого дня считается из отметок (attendance_marks), графика (users + schedule_days) и отпусков (user_leaves).
-// Ничего не хранится: если график или отпуск поменяют задним числом, итог пересчитается сам. Обеда нет — только «пришёл / ушёл».
+// Запись контролёра в «Давомате» (attendance_days) главнее отметок и графика. Итог не хранится: если график или отпуск поменяют задним числом, итог пересчитается сам. Обеда нет — только «пришёл / ушёл».
 import { q } from './db.js';
 import { getSetting, setSetting, tzDate, tzMinutes } from './settings.js';
 import { notify } from './notify.js';
@@ -14,7 +14,11 @@ export type DayKind =
   | 'off' | 'vacation' | 'sick'
   | 'none';        // раньше приёма на работу или в будущем
 
-export interface Day { day: string; kind: DayKind; first: string | null; last: string | null; minutes: number; planned: number }
+export interface Day { day: string; kind: DayKind; first: string | null; last: string | null; minutes: number; planned: number;
+  /** Смена по графику. */ start: string; end: string;
+  /** На сколько минут пришёл позже начала смены. */ late: number;
+  /** Когда отметился сам. */ self: string | null;
+  entry: { status: string; note: string; by: string | null; at: string } | null }
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const isoDow = (day: string) => { const d = new Date(`${day}T00:00:00Z`).getUTCDay(); return d === 0 ? 7 : d; };
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -30,7 +34,7 @@ export async function dayTable(ids: number[], from: string, to: string): Promise
   const out = new Map<number, Day[]>();
   if (!ids.length) return out;
   const dates = datesBetween(from, to), today = tzDate();
-  const [us, sd, lv, mk] = await Promise.all([
+  const [us, sd, lv, mk, en] = await Promise.all([
     q(`SELECT id, days_off, to_char(shift_start,'HH24:MI') AS s, to_char(shift_end,'HH24:MI') AS e,
               to_char(COALESCE(hired_at, created_at::date),'YYYY-MM-DD') AS since
          FROM users WHERE id = ANY($1::int[])`, [ids]),
@@ -40,7 +44,10 @@ export async function dayTable(ids: number[], from: string, to: string): Promise
          FROM user_leaves WHERE from_date <= $3::date AND to_date >= $2::date AND user_id = ANY($1::int[])`, [ids, from, to]),
     q(`SELECT user_id, to_char(work_date,'YYYY-MM-DD') AS day, kind, at, status FROM attendance_marks
         WHERE work_date BETWEEN $2::date AND $3::date AND status <> 'rejected' AND user_id = ANY($1::int[]) ORDER BY at`, [ids, from, to]),
+    q(`SELECT d.user_id, to_char(d.day,'YYYY-MM-DD') AS day, d.status, d.at, d.note, d.entered_at, a.name AS by FROM attendance_days d LEFT JOIN users a ON a.id=d.entered_by
+        WHERE d.day BETWEEN $2::date AND $3::date AND d.user_id = ANY($1::int[])`, [ids, from, to]),
   ]);
+  const enBy = new Map(en.rows.map((r) => [`${r.user_id}|${r.day}`, r]));
   const sdBy = new Map(sd.rows.map((r) => [`${r.user_id}|${r.day}`, r]));
   const lvBy = new Map<number, any[]>();
   for (const r of lv.rows) lvBy.set(r.user_id, [...(lvBy.get(r.user_id) ?? []), r]);
@@ -57,11 +64,15 @@ export async function dayTable(ids: number[], from: string, to: string): Promise
       if (o) { plan = o.kind; if (o.kind === 'work') { s = o.s ?? s; e = o.e ?? e; } }
       const leave = (lvBy.get(u.id) ?? []).find((l) => day >= l.f && day <= l.t);
       if (leave) plan = leave.kind;
+      const ent = enBy.get(`${u.id}|${day}`);
+      if (ent && ent.status !== 'absent') plan = ent.status === 'in' ? plan : ent.status;
       const planned = plan === 'work' ? Math.max(0, toMin(e) - toMin(s)) : 0;
 
-      const marks = mkBy.get(`${u.id}|${day}`) ?? [];
+      const own = mkBy.get(`${u.id}|${day}`) ?? [], self = own.find((m) => m.kind === 'in');
+      const marks = !ent ? own : ent.status !== 'in' ? [] : [{ kind: 'in', at: ent.at, status: 'ok' }, ...own.filter((m) => m.at > ent.at).map((m) => ({ ...m, status: 'ok' }))];
       let kind: DayKind = 'none', first: string | null = null, last: string | null = null, minutes = 0;
-      if (marks.length) {
+      if (ent && ent.status !== 'in') kind = ent.status;
+      else if (marks.length) {
         // пары «пришёл → ушёл»; незакрытый приход минут не даёт
         let openAt: Date | null = null;
         for (const m of marks) {
@@ -69,13 +80,15 @@ export async function dayTable(ids: number[], from: string, to: string): Promise
           else if (openAt) { minutes += Math.max(0, Math.round((new Date(m.at).getTime() - openAt.getTime()) / 60000)); openAt = null; last = new Date(m.at).toISOString(); }
         }
         if (marks.some((m) => m.status === 'pending')) kind = 'pending';
-        else if (openAt) kind = day === today ? 'working' : 'incomplete';
+        else if (openAt) kind = day === today ? 'working' : ent ? 'present' : 'incomplete';   // уход контролёр не вносит, его отсутствие — не ошибка
         else kind = 'present';
       } else if (day >= u.since && day <= today) {
         if (plan === 'off' || plan === 'vacation' || plan === 'sick') kind = plan;
         else kind = day < today ? 'absent' : 'not_yet';
       }
-      days.push({ day, kind, first, last, minutes, planned: day < today ? planned : 0 });
+      days.push({ day, kind, first, last, minutes, planned: day < today ? planned : 0, start: s, end: e,
+        late: first && plan === 'work' ? Math.max(0, tzMinutes(new Date(first)) - toMin(s)) : 0, self: self ? new Date(self.at).toISOString() : null,
+        entry: ent ? { status: ent.status, note: ent.note, by: ent.by, at: new Date(ent.entered_at).toISOString() } : null });
     }
     out.set(u.id, days);
   }
@@ -83,11 +96,11 @@ export async function dayTable(ids: number[], from: string, to: string): Promise
 }
 
 export function summarize(days: Day[]) {
-  const c = { present: 0, absent: 0, incomplete: 0, pending: 0, vacation: 0, sick: 0, minutes: 0, planned: 0 };
+  const c = { present: 0, absent: 0, incomplete: 0, pending: 0, vacation: 0, sick: 0, minutes: 0, planned: 0, late_days: 0, late_min: 0 };
   for (const d of days) {
     if (d.kind === 'present' || d.kind === 'working') c.present++;
     else if (d.kind in c) (c as any)[d.kind]++;
-    c.minutes += d.minutes; c.planned += d.planned;
+    c.minutes += d.minutes; c.planned += d.planned; if (d.late) { c.late_days++; c.late_min += d.late; }
   }
   return c;
 }

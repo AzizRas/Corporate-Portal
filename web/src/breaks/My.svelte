@@ -6,11 +6,12 @@
   import ErrorState from '../components/ErrorState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import { bt, btErr } from './b18n';
-  import { PICK_KINDS, clock, elapsed, leftOf, limitOf, lunchSpent, openOf, type Kind } from './core';
+  import { PICK_KINDS, canBreak, clock, elapsed, leftOf, limitOf, lunchSpent, openOf, roomFull, type Kind } from './core';
   import Icon from '../components/Icon.svelte';
   import { KI } from './icons';
-  import { sync, type LiveBreaks } from './sync';
+  import { applyRoom, sync, type LiveBreaks } from './sync';
   import Pots from './Pots.svelte';
+  import Presence from './Presence.svelte';
   import ClearBox from './ClearBox.svelte';
   import Clears from './Clears.svelte';
 
@@ -18,6 +19,7 @@
   const live = sync<any>((x) => [x], true);
   const load = () => api.get('/api/breaks/me').then((r) => { d = live.fresh(r, d); err = null; shift = r.server_time ? Date.parse(r.server_time) - Date.now() : 0; now = Date.now() + shift; }).catch((e) => (err = e));
   load();
+  useLive('breaks_rooms', (ev) => applyRoom(d, ev));
   useLive('breaks', (ev) => { if (!live.apply(d, ev)) void load(); });
   $effect(() => { const t = setInterval(() => (now = Date.now() + shift), 1000); return () => clearInterval(t); });
   const cur = $derived(openOf(d?.items));
@@ -40,6 +42,7 @@
   {:else if !d}<Skeleton rows={4} />
   {:else if !d.member}<p class="muted">{bt('notMember')}</p>
   {:else}
+    <Presence {d} onchange={load} />
     {#if cur}
       <div class="dial" class:over={left !== null && left < 0}>
         <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="54" /><circle class="arc" cx="60" cy="60" r="54" pathLength="100" stroke-dasharray="{share} 200" /></svg>
@@ -48,9 +51,9 @@
       <p class="muted mid">{bt('since')} {fmtTime(cur.started_at)}{#if cur.kind === 'work'}. {bt('workNote')}{/if}</p>
       <p><b>{bt('byDesk')}</b></p>
     {:else}
-      <h3>{bt('askOut')}</h3>
+      {#if canBreak(d)}<h3>{bt('askOut')}</h3>{/if}
       <Pots p={d} limits={d.limits} {now} />
-      <div class="kinds">{#each PICK_KINDS as k}<button class="btn" disabled={busy || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onclick={() => start(k)}><Icon d={KI[k]} />{bt(k)}</button>{/each}</div>
+      {#if canBreak(d)}{#if d.room}<p class={roomFull(d.room) ? 'bad' : 'muted'} role="status">{bt(roomFull(d.room) ? 'e_room_full' : 'roomOut')}{roomFull(d.room) ? '' : `: ${d.room.out} / ${d.room.max}`}</p>{/if}<div class="kinds">{#each PICK_KINDS as k}<button class="btn" disabled={busy || roomFull(d.room) || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onclick={() => start(k)}><Icon d={KI[k]} />{bt(k)}</button>{/each}</div>{/if}
     {/if}
     {#if msg}<p class="bad" role="alert">{msg}</p>{/if}
     {#if !cur}

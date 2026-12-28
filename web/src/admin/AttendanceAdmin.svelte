@@ -36,11 +36,11 @@
 {#if data}
   <div class="card u-01b9273">
     <div class="card-head"><h3>Способы проверки по отделам</h3>{#if msg}<span class="pill-ok">{msg}</span>{/if}</div>
-    <p class="muted small u-da12f28">Если способ выключен, в интерфейсе нет соответствующего запроса (например, камеры). Строка отдела переопределяет настройки портала.</p>
-    <WideScroll><table class="table"><thead><tr><th>Отдел</th><th>Геолокация</th><th>Селфи</th><th>QR</th><th>Wi-Fi</th><th>Допуск, мин</th><th>Хранение фото, дн.</th><th></th></tr></thead>
+    <p class="muted small u-da12f28">Отметиться можно только в офисе: из его сети (адреса ниже), в радиусе точки или по QR. Достаточно одной проверки. Вне офиса отметка не принимается. Строка отдела переопределяет настройки портала.</p>
+    <WideScroll><table class="table"><thead><tr><th>Отдел</th><th>Геолокация</th><th>Селфи</th><th>QR</th><th>Допуск, мин</th><th>Хранение фото, дн.</th><th></th></tr></thead>
       <tbody>{#each rows as r}
         <tr><td><b>{r.label}</b>{#if r.dept_id && !r._own}<div class="muted xs">наследует общие</div>{/if}</td>
-          {#each ['geo', 'selfie', 'qr', 'wifi'] as k}<td><input class="u-8a67e58" type="checkbox" bind:checked={r[k]} /></td>{/each}
+          {#each ['geo', 'selfie', 'qr'] as k}<td><input class="u-8a67e58" type="checkbox" bind:checked={r[k]} /></td>{/each}
           <td><input class="u-8573bae" type="number" bind:value={r.grace_min} /></td><td><input class="u-581be41" type="number" bind:value={r.photo_days} /></td>
           <td class="row"><button class="btn sm grad" onclick={() => save(r)}>Сохранить</button>{#if r.dept_id && r._own}<button class="btn sm" onclick={() => resetDept(r)}>Сбросить</button>{/if}</td></tr>
       {/each}</tbody></table></WideScroll>
@@ -59,8 +59,8 @@
       <div class="stack"><input placeholder="Название" bind:value={np.name} /><div class="row"><input placeholder="Широта" bind:value={np.lat} /><input placeholder="Долгота" bind:value={np.lng} /><input class="u-db4cf10" type="number" bind:value={np.radius_m} /></div><button class="btn grad" onclick={addPoint} disabled={!np.name}>Добавить</button></div>
     </section>
     <section class="card stack">
-      <div class="card-head"><h3>IP-адреса офисного Wi-Fi</h3></div>
-      <p class="muted small">Способ «Wi-Fi» засчитывает отметку, только если запрос идёт с одного из этих внешних IP (по одному в строке).</p>
+      <div class="card-head"><h3>IP-адреса сети офиса</h3></div>
+      <p class="muted small">Из этой сети сотрудник отмечается одним нажатием, без геолокации и QR (внешние IP, по одному в строке). Пока нет ни адресов, ни точек с включённой проверкой, отметиться нельзя. Сейчас вы открыли портал с адреса {data.my_ip}.</p>
       <textarea bind:value={ips}></textarea><button class="btn grad" onclick={saveIps}>Сохранить</button>
     </section>
   </div>

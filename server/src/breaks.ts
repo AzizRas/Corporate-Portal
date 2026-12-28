@@ -4,6 +4,8 @@
 import type { AuthUser } from './auth.js';
 import { q } from './db.js';
 import { liveBus } from './live.js';
+import { dayTable, type Day } from './attendance-days.js';
+import { presenceOf, type Presence } from './presence.js';
 import { getSetting, tzDate } from './settings.js';
 
 export const KINDS = ['lunch', 'tea', 'prayer', 'wc', 'personal', 'other', 'work'] as const;
@@ -60,9 +62,37 @@ export const lunchSpent = (u: { lunch: number; rest: number }, done: boolean, s:
 export const logBreak = (actor: number | null, user: number | null, action: string, meta: unknown = {}, run: { query: (t: string, p?: any[]) => Promise<unknown> } = { query: q as any }) =>
   run.query('INSERT INTO break_log(actor_id,user_id,action,meta) VALUES($1,$2,$3,$4)', [actor, user, action, JSON.stringify(meta)]);
 
+/** Кого предел зала не касается: администратор, контролёр, руководитель (роль, узел структуры или место руководителя). s — break_seats. */
+export const NO_LIMIT = `(s.is_head OR EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id=s.user_id AND r.role IN ('admin','break_control','manager','head'))
+  OR EXISTS (SELECT 1 FROM org_nodes n WHERE n.head_user_id=s.user_id AND NOT n.archived))`;
+/** Кто сейчас вышел из зала и занимает место в лимите: идущий перерыв; забытый со вчера место в лимите не занимает. */
+const OUT_NOW = `FROM breaks b JOIN break_seats s ON s.user_id=b.user_id WHERE b.ended_at IS NULL AND (b.work_date=$1::date OR b.started_at > now() - interval '4 hours') AND NOT ${NO_LIMIT}`;
+/** Очередь на выход из зала: без неё двое, нажавшие одновременно, заняли бы одно последнее место. Возвращает, сколько уже вышло и предел; без места на доске и для тех, кого предел не касается, — null. Вызывать внутри транзакции. */
+export async function lockRoom(c: { query: (t: string, p?: any[]) => Promise<any> }, userId: number): Promise<{ no: number; out: number; max: number } | null> {
+  const no = (await c.query(`SELECT s.room FROM break_seats s WHERE s.user_id=$1 AND NOT ${NO_LIMIT}`, [userId])).rows[0]?.room;
+  if (!no) return null;
+  await c.query('SELECT pg_advisory_xact_lock(7107, $1::int)', [no]);
+  return { no, out: (await c.query(`SELECT count(*)::int AS n ${OUT_NOW} AND s.room=$2`, [tzDate(), no])).rows[0].n, max: (await breakSettings()).max_out[no] ?? 50 };
+}
+export type Rooms = Record<string, { out: number; max: number }>;
+export async function roomsNow(): Promise<Rooms> {
+  const [s, r] = await Promise.all([breakSettings(), q(`SELECT s.room, count(*)::int AS n ${OUT_NOW} GROUP BY s.room`, [tzDate()])]);
+  return Object.fromEntries(Object.entries(s.max_out).map(([no, max]) => [no, { max, out: r.rows.find((x) => String(x.room) === no)?.n ?? 0 }]));
+}
+let roomsSent = { v: 0, body: '' };
+/** Сколько человек вышло из каждого зала — всем сотрудникам, без имён: у кого кнопки закрыты лимитом, у того они откроются сами. */
+async function sendRooms() {
+  const v = nextV(), rooms = await roomsNow(), body = JSON.stringify(rooms);
+  if (v < roomsSent.v || body === roomsSent.body) return;
+  roomsSent = { v, body };
+  liveBus.emit('breaks_rooms', { v, rooms });
+}
+
 /* ---------- живые обновления ----------
  * Событие несёт готовое состояние людей: читаем его один раз и рассылаем всем, доски не перечитывают себя целиком. Кому что отправить, решает modules/live.ts. */
-export interface LivePerson { user_id: number; items: BreakRow[]; used: { lunch: number; rest: number }; clears?: Clear[] }
+export interface LivePerson { user_id: number; items: BreakRow[]; used: { lunch: number; rest: number }; clears?: Clear[]; presence: Presence | null; off: string | null }
+/** Не работает сегодня: выходной, отпуск или больничный. */
+export const offKind = (d?: Day): string | null => (d && ['off', 'vacation', 'sick'].includes(d.kind) ? d.kind : null);
 /** people нет — изменились места или настройки: перечитать. ids — чьи данные затронуты, nodes — их отделы (руководителю шлём только его людей). */
 export interface LiveBreaks { v: number; ids: number[]; people?: LivePerson[]; nodes?: Record<number, number | null> }
 let lastV = 0;
@@ -71,10 +101,11 @@ export const nextV = () => (lastV = Math.max(Date.now(), lastV + 1));
 /** Перерывы этих людей изменились. Возвращает то, что разослано: ответ на действие отдаёт это же, и страница обновляется без второго запроса. */
 export async function changed(...ids: number[]): Promise<{ v: number; people?: LivePerson[] }> {
   for (const u of ids) outCache.delete(u);
+  void sendRooms().catch(() => {});
   const v = nextV();
   try {
-    const [br, cl, nd] = await Promise.all([dayBreaks(ids), dayClears(ids), q('SELECT id, node_id FROM users WHERE id=ANY($1::int[])', [ids])]);
-    const people = ids.map((id) => ({ user_id: id, items: br.get(id) ?? [], clears: cl.get(id) ?? [], used: usedSec(br.get(id) ?? [], cl.get(id)) }));
+    const today = tzDate(), [br, cl, nd, pr, dt] = await Promise.all([dayBreaks(ids), dayClears(ids), q('SELECT id, node_id FROM users WHERE id=ANY($1::int[])', [ids]), presenceOf(ids), dayTable(ids, today, today)]);
+    const people = ids.map((id) => ({ user_id: id, items: br.get(id) ?? [], clears: cl.get(id) ?? [], used: usedSec(br.get(id) ?? [], cl.get(id)), presence: pr.get(id) ?? null, off: offKind(dt.get(id)?.[0]) }));
     liveBus.emit('breaks', { v, ids, people, nodes: Object.fromEntries(nd.rows.map((r: any) => [r.id, r.node_id])) } satisfies LiveBreaks);
     return { v, people };
   } catch { changedAll(...ids); return { v }; }
@@ -83,6 +114,7 @@ export async function changed(...ids: number[]): Promise<{ v: number; people?: L
 export function changedAll(...users: (number | null | undefined)[]) {
   const ids = users.filter((x): x is number => x != null);
   for (const u of ids) outCache.delete(u);
+  void sendRooms().catch(() => {});
   liveBus.emit('breaks', { v: nextV(), ids } satisfies LiveBreaks);
 }
 /** Самому сотруднику — без причин обнуления: они для руководителя. */

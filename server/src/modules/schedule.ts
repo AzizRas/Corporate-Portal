@@ -1,6 +1,7 @@
 // График работы и выходные. Постоянный график — рабочие часы и недельные выходные сотрудника; точечные дни — в schedule_days.
 // Сотрудник просит выходной → подтверждает старший оператор (для операторов своего отдела), супервайзер, руководитель отдела, HR, админ.
 import type { FastifyInstance } from 'fastify';
+import { inOfficeNet, officeReady } from '../presence.js';
 import { q } from '../db.js';
 import { SYSTEM_USER_SQL, branchNodes, isOnLeave } from '../org-core.js';
 import { audit, hasRole, isLead, requireAuth, type AuthUser } from '../auth.js';
@@ -441,12 +442,12 @@ export async function scheduleRoutes(app: FastifyInstance) {
     const p = (await getP(u.id))!;
     const ov = (await q(`SELECT ${OV_COLS} FROM schedule_days WHERE user_id=$1 AND day=$2`, [u.id, today])).rows[0];
     const di = dayInfo(p, today, ov);
-    const marked = (await q(`SELECT 1 FROM attendance_marks WHERE user_id=$1 AND work_date=$2 AND kind='in' LIMIT 1`, [u.id, today])).rows.length > 0;
+    const marked = (await q(`SELECT 1 FROM attendance_came WHERE user_id=$1 AND work_date=$2 LIMIT 1`, [u.id, today])).rows.length > 0;
     const s = await settingsFor(u.dept_id);
     const mins = tzMinutes();
     const toMin = (t: string | null) => (t ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)) : 0);
     const inWindow = di.kind === 'work' && mins >= toMin(di.shift_start) - 120 && mins <= toMin(di.shift_end);
     const leave = await isOnLeave(u.id, today);     // отпуск и больничный — не пропуск, напоминание не нужно
-    return { needs: inWindow && !marked && !leave, on_leave: leave, marked, work_day: di.kind === 'work', simple: !(s.geo || s.selfie || s.qr || s.wifi) };
+    return { needs: inWindow && !marked && !leave && (await officeReady()), on_leave: leave, marked, work_day: di.kind === 'work', simple: !s.selfie && (await inOfficeNet(req.ip)) };
   });
 }

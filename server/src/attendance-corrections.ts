@@ -4,6 +4,7 @@ import { q } from './db.js';
 import { audit, requireAuth, requireLead, teamIds } from './auth.js';
 import { adminIds, approversOf, mayDecideFor } from './org-core.js';
 import { notify } from './notify.js';
+import { changed } from './breaks.js';
 import { tzDate } from './settings.js';
 
 export const CORRECTION_DAYS = 7;
@@ -69,6 +70,9 @@ export async function attendanceCorrectionRoutes(app: FastifyInstance) {
       markId = (await q(
         `INSERT INTO attendance_marks(user_id,kind,at,work_date,methods,reason,status,decided_by) VALUES($1,$2,$3,$4,'{manual}',$5,'approved',$6) RETURNING id`,
         [c.user_id, c.kind, c.at, c.wd, c.reason, u.id])).rows[0].id;
+      // руководитель подтвердил другое время прихода — запись контролёра за этот день уступает
+      if (c.kind === 'in') { const was = (await q('DELETE FROM attendance_days WHERE user_id=$1 AND day=$2 RETURNING status, at, note, entered_by', [c.user_id, c.wd])).rows[0]; if (was) await audit(req, 'davomat_replaced', String(c.user_id), { day: c.wd, was }); }
+      await changed(c.user_id);
     }
     await q(`UPDATE attendance_corrections SET status=$2, decided_by=$3, decided_at=now(), decision_note=$4, mark_id=$5 WHERE id=$1`, [id, approve ? 'approved' : 'rejected', u.id, note, markId]);
     await notify([c.user_id], 'attendance', approve ? 'Исправление подтверждено' : 'Исправление отклонено',

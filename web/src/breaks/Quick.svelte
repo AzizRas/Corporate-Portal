@@ -7,10 +7,11 @@
   import { app, go } from '../lib/state.svelte';
   import Icon from '../components/Icon.svelte';
   import { bt, btErr } from './b18n';
-  import { PICK_KINDS, clock, elapsed, leftOf, lunchSpent, openOf, type Kind } from './core';
+  import { PICK_KINDS, canBreak, clock, elapsed, leftOf, lunchSpent, openOf, roomFull, type Kind } from './core';
   import { KI } from './icons';
-  import { sync, type LiveBreaks } from './sync';
+  import { applyRoom, sync, type LiveBreaks } from './sync';
   import Pots from './Pots.svelte';
+  import Presence from './Presence.svelte';
 
   let d: any = $state(null), open = $state(false), busy = $state(false), msg = $state(''), pos = $state(''), now = $state(Date.now()), shift = 0, btn: HTMLButtonElement | undefined = $state();
   const live = sync<any>((x) => [x], true);
@@ -19,6 +20,7 @@
     try { d = live.fresh(await api.get('/api/breaks/me'), d); shift = d.server_time ? Date.parse(d.server_time) - Date.now() : 0; now = Date.now() + shift; } catch (e) { if (open) msg = btErr(e); }
   }
   $effect(() => { if (btn) void load(); });
+  useLive('breaks_rooms', (ev) => applyRoom(d, ev));
   useLive('breaks', (ev) => { if (!live.apply(d, ev)) void load(); });
   const cur = $derived(openOf(d?.items)), left = $derived(cur ? leftOf(d, d.limits, now) : null);
   $effect(() => { if (!cur && !open) return; const t = setInterval(() => (now = Date.now() + shift), 1000); return () => clearInterval(t); });
@@ -53,12 +55,14 @@
       <div class="qk">
         {#if msg}<p class="bad" role="alert">{msg}</p>{/if}
         {#if d?.member}
+          <Presence {d} onchange={load} />
           <Pots p={d} limits={d.limits} {now} />
           {#if cur}
             <p><b>{bt(cur.kind)}</b> · {clock(left ?? elapsed(cur, now))} {left === null ? '' : bt(left < 0 ? 'wasOver' : 'wasLeft')}</p>
             <p class="muted">{bt('byDesk')}</p>
-          {:else}
-            <div class="ks">{#each PICK_KINDS as k}<button class="btn" disabled={busy || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onclick={() => start(k)}><Icon d={KI[k]} />{bt(k)}</button>{/each}</div>
+          {:else if canBreak(d)}
+            {#if d.room}<p class={roomFull(d.room) ? 'bad' : 'muted'} role="status">{bt(roomFull(d.room) ? 'e_room_full' : 'roomOut')}{roomFull(d.room) ? '' : `: ${d.room.out} / ${d.room.max}`}</p>{/if}
+            <div class="ks">{#each PICK_KINDS as k}<button class="btn" disabled={busy || roomFull(d.room) || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onclick={() => start(k)}><Icon d={KI[k]} />{bt(k)}</button>{/each}</div>
           {/if}
         {:else if d}<p class="muted">{bt('notMember')}</p>{/if}
         <a class="btn sm" href="#/breaks" onclick={() => (open = false)}>{bt(app.user?.breaks === 'control' ? 'toBoard' : 'toMine')}</a>
