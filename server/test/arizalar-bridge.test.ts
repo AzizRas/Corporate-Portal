@@ -189,6 +189,30 @@ test('данные портала пропали: в дашборде они н�
   await settle(); await same();
 });
 
+test('мнения клиентов: пока в дашборде нет таблицы, остальной обмен идёт; потом строки ходят в обе стороны', async () => {
+  const O = await import('../src/arizalar/opinions.js'), migration = `CREATE TABLE opinions (id serial PRIMARY KEY, request_id bigint NOT NULL, happy boolean NOT NULL, note text NOT NULL DEFAULT '', login text NOT NULL, at timestamptz NOT NULL DEFAULT now(), reply text, replied_by text, replied_at timestamptz);
+    ALTER SEQUENCE opinions_id_seq INCREMENT BY 2 RESTART WITH 1`;
+  await p.query(`UPDATE history SET status='Готов' WHERE request_id=13`);
+  const mine = await O.saveOpinion(p, me('p_op', 'operator'), '13', false, 'шумит');
+  assert.equal(mine.id % 2, 0);
+  await settle();   // таблицы в дашборде ещё нет
+  await d.query(migration); await d.query('DELETE FROM sync_inbox'); events = [];
+  await settle();
+  assert.deepEqual(await one(d, 'SELECT happy,note,login FROM opinions WHERE id=$1', [mine.id]), { happy: false, note: 'шумит', login: 'op1' }, 'записанное раньше не потерялось');
+  assert.deepEqual((await d.query('SELECT kind,refs FROM sync_inbox')).rows, [{ kind: 'unhappy', refs: [mine.id] }]);
+  assert.equal(events.length, 0, 'своё действие портал второй раз не объявляет');
+  // ответил менеджер в дашборде, а ещё один звонок записали там же
+  await d.query(`UPDATE opinions SET reply='едет мастер',replied_by='aliev',replied_at=now() WHERE id=$1`, [mine.id]);
+  const theirs = (await one(d, `INSERT INTO opinions(request_id,happy,note,login) VALUES (13,false,'опять шумит','op1') RETURNING id`)).id;
+  assert.equal(theirs % 2, 1);
+  await settle();
+  assert.deepEqual(events.map((e) => [e.kind, e.refs[0]]).sort(), [['unhappy', theirs], ['unhappy_reply', mine.id]].sort());
+  const seen = await O.opinionsOf(p, ['13']);
+  assert.deepEqual(seen.map((o) => [o.id, o.userId, o.replierId, o.waiting]), [[theirs, U.p_op, null, true], [mine.id, U.p_op, U.p_aliev, false]], 'люди узнаны с обеих сторон');
+  assert.equal(await bridge.run(), false);
+  events = []; await d.query('DELETE FROM sync_inbox');
+});
+
 test('перезапуск продолжает с того же места; выключенный мост закрывает запись; копия при мосте запрещена', async () => {
   await bridge.close(); bridge = make(); events = [];
   await p.query(`UPDATE request_parts SET note='после перезапуска' WHERE id=7`);

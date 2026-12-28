@@ -17,20 +17,20 @@ export const CATEGORIES = ['urgent', 'repeat', 'overdue', 'info', 'other'];
 const number = (day) => Date.parse(`${day}T00:00:00Z`) / 86400000;
 export const isOverdue = (received, now = today()) => number(now) - number(received) > OVERDUE_DAYS;
 
-const clean = (s) => s.trim().replace(/\s+/g, ' ');
-const checkText = (text, what) => {
+export const clean = (s) => s.trim().replace(/\s+/g, ' ');
+export const checkText = (text, what) => {
   if (phones(text).length) throw new UserError(`${what}ga telefon raqam yozmang`, `Не пишите номер телефона в комментарии`);
 };
 
 /** Arizaning oxirgi holati va hududi. */
-async function where(c, id) {
+export async function where(c, id) {
   const { rows } = await c.query(
     `SELECT n.status, n.received, n.filial, r.id AS region_id FROM history n JOIN filials f ON f.name = n.filial LEFT JOIN regions r ON r.id = f.region_id AND r.active
      WHERE n.request_id = $1 ORDER BY n.day DESC LIMIT 1`,
     [id],
   );
   if (!rows[0]) throw new UserError('Ariza topilmadi', 'Заявка не найдена');
-  return { open: !NOT_OPEN.includes(rows[0].status), received: rows[0].received, filial: rows[0].filial, regionId: rows[0].region_id };
+  return { open: !NOT_OPEN.includes(rows[0].status), status: rows[0].status, received: rows[0].received, filial: rows[0].filial, regionId: rows[0].region_id };
 }
 
 /**

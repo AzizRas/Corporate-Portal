@@ -9,6 +9,8 @@
   import Ask from './Ask.svelte';
   import Copy from './Copy.svelte';
   import EtaCard from './EtaCard.svelte';
+  import Opinion from './Opinion.svelte';
+  import OpinionCard from './OpinionCard.svelte';
   import { useLive } from '../lib/live.svelte';
   import { enter } from './motion';
   import { asksText, dmy, errText, etaFromRow, place, st, t, viewOnly, weekday } from './core.svelte';
@@ -86,6 +88,8 @@
       {:else if r.open && r.overdue}
         <div class="stack az-state bad"><h3>{t('⚠ Просрочена', '⚠ Muddati o‘tgan')}</h3><p>{t('Сами назвать дату мы не можем: сначала спросим регионального менеджера.', 'Sanani o‘zimiz ayta olmaymiz: avval region menejerdan so‘raymiz.')}</p>{@render askBox(r)}</div>
       {:else if !r.open}<p class="az-big"><b>{r.status === 'Списание' ? t('Списана', 'Hisobdan chiqarilgan') : t('Закрыта', 'Yopilgan')}</b>{r.closed ? ` · ${dmy(r.closed)}` : ''}</p>
+        {#if r.opinions?.length}<OpinionCard bare o={r.opinions[0]} changed={again} />{/if}
+        {#if r.canRate}<Opinion id={r.id} again={r.opinions.length > 0} done={again} />{/if}
       {:else if !r.estimate}<p class="az-big"><b>{t('Дату назвать нельзя', 'Sanani aytib bo‘lmaydi')}</b></p><p>{t(`Открыта ${age(r)} дн.: таких долгих заявок мало. Уточните у регионального менеджера.`, `${age(r)} kundan beri ochiq: bunchalik uzoq davom etgan arizalar kam. Region menejerdan aniqlang.`)}</p>
       {:else}<p class="az-big">{t('Скажите клиенту:', 'Mijozga ayting:')} <b>{t('примерно', 'taxminan')} {dmy(r.estimate.date)}, {weekday(r.estimate.date)}</b></p>
         <p>{t('Медиана: половина таких заявок была закрыта до этой даты.', 'Mediana: shunday arizalarning yarmi shu sanagacha yopilgan.')}</p>

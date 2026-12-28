@@ -12,6 +12,8 @@
   import Brand from './Brand.svelte';
   import Copy from './Copy.svelte';
   import EtaCard from './EtaCard.svelte';
+  import Opinion from './Opinion.svelte';
+  import OpinionCard from './OpinionCard.svelte';
   import Who from './Who.svelte';
   import ShareDialog from './ShareDialog.svelte';
   import { aktStatus, asksText, catName, dmy, etaFromRow, isBroken, loadState, partStatus, partTitle, photoUrl, place, roleShort, stale, t, weekday, when } from './core.svelte';
@@ -43,6 +45,9 @@
       <p>{t('Региональный менеджер', 'Region menejer')}: {#if r.manager}<b><Who id={r.managerId} name={r.manager} {onuser} {known} /></b>{#if r.phone}&nbsp;<a href="tel:{r.phone.replace(/[^\d+]/g, '')}">{r.phone}</a>{/if}{:else}{t('не назначен', 'biriktirilmagan')}{/if}</p>
       {#if eta}{#key eta.id}<EtaCard bare r={eta} changed={done} {onuser} {known} />{/key}{/if}
       {#if canRepeat}<Ask {id} repeat={!!eta} {done} />{/if}
+      {#if r.canRate || r.opinions.length}<section class="stack"><h3>{t('Мнение клиента', 'Mijoz fikri')}</h3>
+        {#each r.opinions as o (o.id)}<OpinionCard bare {o} changed={done} {onuser} {known} />{/each}
+        {#if r.canRate}<Opinion {id} again={r.opinions.length > 0} {done} />{/if}</section>{/if}
 
       {#if story.length}<section class="stack"><h3>{t('История сроков', 'Muddat tarixi')}</h3>
         <ol class="st">{#each story as x (x.k)}<li class:bad={x.broken}><time>{when(x.at)}</time><span>{#if x.ask}<b><Who id={x.userId} name={x.by} {onuser} {known} /></b> {t('спрашивает', 'so‘radi')}: {catName(x.category)}{:else}<b><Who id={x.userId} name={x.by} {onuser} {known} /></b> {t('назвал срок', 'muddat berdi')}: <b>{dmy(x.date)}</b>, {weekday(x.date)}{#if x.broken}{' · '}<em>{t('нарушено', 'buzilgan')}</em>{/if}{/if}{#if x.note}<br />{x.note}{/if}</span></li>{/each}</ol></section>{/if}

@@ -14,8 +14,9 @@ import { fromSheet, listDrafts, saveDrafts } from '../arizalar/drafts.js';
 import { tx } from '../arizalar/db.js';
 import { AKT_STATUS, PART_STATUS, addPhoto, aktNews, aktSeen, brandsOf, listParts, ownRegions, partNames, partsSummary, removePhoto, report, saveParts, setAktStatus, setPartStatus } from '../arizalar/parts.js';
 import { answerEta, commentEta, etaLists, REMIND_HOURS, etaSpeed, getEta, isBroken, isOverdue, latest, pendingCount, remindEta, requestEta, requestHistory, seeEta, skipEta } from '../arizalar/eta.js';
+import { answerOpinion, canRate, myOpinions, opinionsOf, saveOpinion, waitingOpinions } from '../arizalar/opinions.js';
 import { MAX_BYTES, MAX_PHOTOS, photos } from '../arizalar/photos.js';
-import { againNotice, aktNotice, answeredManyNotice, answeredNotice, askedNotice, changed, chiefs, commentNotice, dataMode, fixedNotice, readOnly, remindManyNotice, remindNotice, tell } from '../arizalar/notices.js';
+import { againNotice, aktNotice, answeredManyNotice, answeredNotice, askedNotice, changed, chiefs, commentNotice, dataMode, fixedNotice, readOnly, remindManyNotice, remindNotice, tell, unhappyAnswered, unhappyNotice } from '../arizalar/notices.js';
 import { phoneSearch } from '../arizalar/phone.js';
 import { checkLeader, importLeader, leaderData, leaderToken, renewLeaderLink } from '../arizalar/leader.js';
 import { saveLogo } from '../arizalar/brands.js';
@@ -73,7 +74,8 @@ export async function arizalarRoutes(app: FastifyInstance) {
   })));
   app.get('/api/ariza/count', allow(...ETA), h(async (req) => {
     const u = who(req), eta = await pendingCount(pool, await scope(req));
-    return { eta: Math.max(eta.reply, eta.fresh), akt: u.role === 'manager' ? (await aktNews(pool, u)).count : 0 };
+    const unhappy = u.role === 'manager' ? (await waitingOpinions(pool, await ownRegions(pool, u))).length : 0;
+    return { eta: Math.max(eta.reply, eta.fresh) + unhappy, akt: u.role === 'manager' ? (await aktNews(pool, u)).count : 0 };
   }));
 
   /* ---------- карта: цифры по регионам; фильтр по бренду и рейтинг считает браузер, как в дашборде ---------- */
@@ -410,8 +412,8 @@ export async function arizalarRoutes(app: FastifyInstance) {
     return (eta: any, open: boolean) => (eta ? { ...eta, canComment: open && (u.role !== 'operator' || (eta.askers ?? []).includes(u.id)) && (!own || own.includes(eta.regionId)) } : null);
   };
   const withEta = async (u: Who, rows: any[]) => {
-    const etas = await latest(pool, rows.filter((r) => r.open).map((r) => r.id)), mark = await marker(u);
-    return rows.map((r) => ({ ...r, overdue: r.open && isOverdue(r.received), canAsk: ASK.includes(u.role), eta: mark(etas.get(r.id), r.open) }));
+    const etas = await latest(pool, rows.filter((r) => r.open).map((r) => r.id)), mark = await marker(u), opinions = await opinionsOf(pool, rows.filter((r) => !r.open).map((r) => r.id));
+    return rows.map((r) => ({ ...r, canRate: ASK.includes(u.role) && canRate(r), opinions: opinions.filter((o) => o.request === r.id), overdue: r.open && isOverdue(r.received), canAsk: ASK.includes(u.role), eta: mark(etas.get(r.id), r.open) }));
   };
   app.get('/api/ariza/requests/:id', allow(...ETA), h(async (req) => (await withEta(who(req), [await estimate(pool, reqId(req))]))[0]));
   /** Окно «Подробнее»: заявка, менеджер, история сроков, все комментарии. Запчасти — тем, кому они видны и в разделе (руководству и менеджеру своего региона). */
@@ -441,7 +443,12 @@ export async function arizalarRoutes(app: FastifyInstance) {
       return { pending: list.filter((r) => r.status === 'pending').length, reply: list.filter((r) => r.turn === 'reply').length, wait: list.filter((r) => r.status === 'pending' || r.turn === 'reply' || isBroken(r)).length, fresh: list.filter((r) => r.unread).length,
         last: last && { request: last.request, status: last.status, date: last.promisedDate, at: new Date(at(last)).toISOString() } };
     };
-    const regions = u.role === 'operator' ? [] : [...new Set(rows.map((r) => r.regionId).filter(Boolean))].map((id) => ({ id, ...sum(rows.filter((r) => r.regionId === id)) }));
+    // недовольные клиенты ждут ответа в том же чате региона
+    const unhappy = u.role === 'operator' ? [] : await waitingOpinions(pool, u.role === 'manager' ? await ownRegions(pool, u) : null);
+    const regions = u.role === 'operator' ? [] : [...new Set([...rows, ...unhappy].map((r) => r.regionId).filter(Boolean))].map((id) => {
+      const s = sum(rows.filter((r) => r.regionId === id)), bad = unhappy.filter((o) => o.regionId === id), o = bad.at(-1), at = o && new Date(o.at).toISOString();
+      return { id, ...s, wait: s.wait + bad.length, last: o && (!s.last || at! > s.last.at) ? { request: o.request, status: 'unhappy', date: null, at } : s.last };
+    });
     return { regions, mine: ASK.includes(u.role) ? sum(rows.filter((r) => r.askers.includes(u.id))) : null };
   }));
   app.get('/api/ariza/eta/:id', allow(...ETA), h(async (req) => { const r = await getEta(pool, intId(req), await scope(req)); return (await marker(who(req)))(r, r.open); }));
@@ -453,6 +460,25 @@ export async function arizalarRoutes(app: FastifyInstance) {
     else if (made.notified) await againNotice({ ...made, request: id, category, by: u.name });
     else await changed('eta', made.regionId);
     return { id: made.id, again: !!made.again, notified: !made.again || made.notified, asks: made.asks ?? 1 };
+  }));
+  /* ---------- мнение клиента о закрытой заявке ---------- */
+  app.post('/api/ariza/requests/:id/opinion', write(...ASK), h(async (req, reply) => {
+    const u = who(req), id = reqId(req), b = (req.body ?? {}) as any;
+    if (typeof b.happy !== 'boolean') return reply.code(400).send({ error: 'invalid' });
+    const done = await saveOpinion(pool, u, id, b.happy, str(b.note, 200));
+    if (done.alert) await unhappyNotice(done); else await changed('eta', done.regionId);
+    return { id: done.id };
+  }));
+  /** mine — записанные мной; иначе недовольные без ответа: менеджеру — своих регионов, остальным — всех. region — один регион (его чат). */
+  app.get('/api/ariza/opinions', allow(...ETA), h(async (req) => {
+    const u = who(req), region = num((req.query as any).region);
+    if ((req.query as any).mine || u.role === 'operator') return { rows: await myOpinions(pool, u) };
+    const own = u.role === 'manager' ? await ownRegions(pool, u) : null;
+    return { rows: await waitingOpinions(pool, region ? (own ?? [region]).filter((r: number) => r === region) : own) };
+  }));
+  app.put('/api/ariza/opinions/:id', write('manager'), h(async (req) => {
+    await unhappyAnswered(await answerOpinion(pool, who(req), intId(req), str((req.body as any)?.text, 200)));
+    return { ok: true };
   }));
   /** Спросить некого: у филиала нет региона или у региона нет менеджера. Сообщаем администраторам заявок, не чаще раза в REMIND_HOURS. */
   app.post('/api/ariza/requests/:id/no-manager', write(...ASK), h(async (req) => {

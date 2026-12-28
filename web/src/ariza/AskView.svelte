@@ -11,6 +11,7 @@
   import Copy from './Copy.svelte';
   import Details from './Details.svelte';
   import Find from './Find.svelte';
+  import Opinions from './Opinions.svelte';
   import { asksText, dmy, isBroken, loadState, regionName, st, t, waited } from './core.svelte';
   let { onback, onchanged, onuser, known }: { onuser?: (id: number) => void; known?: (id: number) => boolean; onback: () => void; onchanged: () => void } = $props();
   let data: Record<string, any[]> | null = $state(null), error: unknown = $state(null), open = $state(''), shown = $state(20);
@@ -44,6 +45,7 @@
           </div>
         {:else}<p class="muted">{t('Вы пока ничего не запрашивали. Найдите заявку по телефону клиента или номеру.', 'Hali so‘rov yubormagansiz. Arizani mijoz telefoni yoki raqami bo‘yicha toping.')}</p>{/each}
         {#if mine.length > shown}<button type="button" class="btn sm" onclick={() => (shown += 20)}>{t('Показать ещё', 'Yana ko‘rsatish')} ({mine.length - shown})</button>{/if}
+        <Opinions mine onopen={(id) => (open = id)} {onuser} {known} />
       </section>
     {/if}
   </div>

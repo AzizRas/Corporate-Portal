@@ -241,7 +241,7 @@
     return opts({ day: '2-digit', month: '2-digit', year: '2-digit' });
   }
   /** Последнее по запросам срока: «Заявка 123: ждём ответа» или «…: срок 28.12». */
-  const etaText = (x: any) => `${az('Заявка', 'Ariza')} ${x.request}: ${x.status === 'pending' ? az('запрошен срок', 'muddat so‘raldi') : `${az('срок', 'muddat')} ${x.date.slice(8, 10)}.${x.date.slice(5, 7)}`}`;
+  const etaText = (x: any) => `${az('Заявка', 'Ariza')} ${x.request}: ${x.status === 'unhappy' ? az('клиент недоволен', 'mijoz norozi') : x.status === 'pending' ? az('запрошен срок', 'muddat so‘raldi') : `${az('срок', 'muddat')} ${x.date.slice(8, 10)}.${x.date.slice(5, 7)}`}`;
   function who(c: any) {
     if (c.eta_last) return '';
     if (!c.last_kind || c.last_kind === 'system') return '';
@@ -387,7 +387,7 @@
         {#if typing[c.id]?.length}<span class="cl-pv cl-typing">{typingText(c)}<i class="cl-tdots"><i></i><i></i><i></i></i></span>
         {:else if draft}<span class="cl-pv"><span class="cl-draft">{wt('ch_draft')}:</span> {draft}</span>
         {:else}<span class="cl-pv"><span class="cl-who">{who(c)}</span>{preview(c)}</span>{/if}
-        {#if c.eta?.wait}<em class="cl-n cl-eta" title={az('Ждут ответа о сроке', 'Muddat javobi kutilmoqda')}>{c.eta.wait}</em>{/if}
+        {#if c.eta?.wait}<em class="cl-n cl-eta" title={az('Ждут ответа по заявкам', 'Arizalar bo‘yicha javob kutilmoqda')}>{c.eta.wait}</em>{/if}
         {#if mentions(c.id)}<em class="cl-at" title={wt('ch_mentions')}>@</em>{/if}
         {#if unread(c.id)}<em class="cl-n" class:quiet={c.muted} use:bump={{ k: `cl${c.id}`, v: unread(c.id) }}>{unread(c.id) > 999 ? '999+' : unread(c.id)}</em>{:else if marked(c.id)}<em class="cl-n cl-dot" aria-label={wt('ch_marked_unread')}></em>
         {:else if c.pinned_pos != null}<span class="cl-pin" title={wt('ch_pinned_chat')}><Icon name="pin" inline /></span>{/if}

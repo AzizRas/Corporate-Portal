@@ -47,6 +47,7 @@
   import Lazy from '../components/Lazy.svelte';
   import EtaBubble from '../ariza/EtaBubble.svelte';
   import BulkAnswer from '../ariza/BulkAnswer.svelte';
+  import OpinionCard from '../ariza/OpinionCard.svelte';
   import ArizaMsg from '../ariza/ArizaMsg.svelte';
   import { chatEtas, etaByNo, filterEtas, findEtas, placeEtas, promisedEtas, waitingEtas, type EtaFilter, type EtaLists, type Placed } from '../ariza/eta-line';
   import { canAsk as arizaCanAsk, catName, errText as arizaErr, reminded as etaReminded, toast as arizaToast, viewOnly as arizaViewOnly, isBroken as etaBroken, isManager as arizaManager, loadState as loadArizaState, st as arizaSt, stale as arizaStale, t as at } from '../ariza/core.svelte';
@@ -164,7 +165,7 @@
   const bareAriza = (m: any) => m.ariza && m.body === `Заявка ${m.ariza}`;
   const askLoader = () => import('../ariza/AskView.svelte');
   const inAriza = () => !!app.user?.arizalar_role && app.user.arizalar_role !== 'brand';
-  let etaSum: { regions: any[]; mine: any } = $state({ regions: [], mine: null }), etaData: EtaLists | null = $state(null), etaKeep = $state(new Set<number>()), etaCur = $state(0), etaIdx = $state(0), etaHit = $state(0), etaUnfold = $state(false), etaList = $state(false);
+  let etaSum: { regions: any[]; mine: any } = $state({ regions: [], mine: null }), etaData: EtaLists | null = $state(null), unhappy: any[] = $state([]), etaKeep = $state(new Set<number>()), etaCur = $state(0), etaIdx = $state(0), etaHit = $state(0), etaUnfold = $state(false), etaList = $state(false);
   const etaDay = $derived(arizaSt.cur?.today ?? ''), allEtas = $derived(etaData ? chatEtas(etaData, etaDay, etaKeep) : []), promised = $derived(etaData ? promisedEtas(etaData, etaDay) : []);
   const loadEtaSum = async () => { if (inAriza()) try { const r = await api.get('/api/ariza/eta/chats'); if (!same(etaSum, r)) etaSum = { ...r, regions: keepRows(etaSum.regions, r.regions, (x: any) => x.id) }; } catch { /* временно нет связи */ } };
   async function loadEtas() {
@@ -172,8 +173,9 @@
     if (!ch?.startsWith('reg:') || !inAriza()) return;
     try {
       if (arizaStale()) await loadArizaState();
-      const r = await api.get(`/api/ariza/eta?region=${ch.slice(4)}`);
+      const [r, op] = await Promise.all([api.get(`/api/ariza/eta?region=${ch.slice(4)}`), app.user?.arizalar_role === 'operator' ? { rows: [] } : api.get(`/api/ariza/opinions?region=${ch.slice(4)}`)]);
       if (ch !== channel) return;
+      if (!same(unhappy, op.rows)) unhappy = op.rows;
       // ответили — карточка ещё 6 секунд показывает срок и уходит из ленты
       const was = new Set(waitingAll.map((x) => x.id)), done = promisedEtas(r as EtaLists, etaDay).filter((x) => was.has(x.id)).map((x) => x.id);
       if (done.length) { etaKeep = new Set([...etaKeep, ...done]); setTimeout(() => { etaKeep = new Set([...etaKeep].filter((id) => !done.includes(id))); }, 6000); }
@@ -182,7 +184,7 @@
   }
   let etaTimer: ReturnType<typeof setTimeout> | null = null;
   const etaChanged = () => { if (etaTimer) clearTimeout(etaTimer); etaTimer = setTimeout(() => { etaTimer = null; void loadEtaSum(); void loadEtas(); }, 200); };
-  $effect(() => { channel; untrack(() => { etaData = null; etaKeep = new Set(); etaCur = etaIdx = etaHit = 0; etaList = false; etaWant = 'all'; void loadEtas(); }); });
+  $effect(() => { channel; untrack(() => { etaData = null; unhappy = []; etaKeep = new Set(); etaCur = etaIdx = etaHit = 0; etaList = false; etaWant = 'all'; void loadEtas(); }); });
   $effect(() => () => { if (etaTimer) clearTimeout(etaTimer); });
   useLive('ariza', (ev) => { if (ev.type !== 'akt' && ev.type !== 'calls') etaChanged(); });
   const waitingAll = $derived(waitingEtas(allEtas, etaDay));
@@ -322,7 +324,9 @@
   const fkey = (m: any) => (m.fwd_chat?.kind === 'channel' ? `c:${m.fwd_channel}` : m.fwd_user_id ? `u:${m.fwd_user_id}` : m.fwd_from ? `n:${m.fwd_from}` : '');
   const shownMsgs = $derived(savedSrc == null || cur?.kind !== 'saved' ? msgs : msgs.filter((m) => !m.system && fkey(m) === savedSrc!.key));
   // карточки запросов срока между сообщениями; null — обычная лента
-  const line = $derived(etas.length && msgsReady ? placeEtas(shownMsgs, etas, (iso) => dayKey(iso)) : null);
+  // недовольные клиенты стоят в той же ленте; номера отрицательные — не совпадут с номерами запросов срока
+  const feed = $derived(unhappy.length && etaWant === 'all' ? [...etas, ...unhappy.map((o) => ({ ...o, id: -o.id, requestedAt: o.at, opinion: o }))].sort((a, b) => Date.parse(a.at ?? a.requestedAt) - Date.parse(b.at ?? b.requestedAt)) : etas);
+  const line = $derived(feed.length && msgsReady ? placeEtas(shownMsgs, feed, (iso) => dayKey(iso)) : null);
   // оригинал пересланного доступен — открыть его (кнопка «→» в «Избранном», щелчок по «Переслано от»)
   const origin = (m: any) => (m.fwd_msg_id && m.fwd_channel && channels.some((c) => c.id === m.fwd_channel) ? `/chat/${encodeURIComponent(m.fwd_channel)}?message=${m.fwd_msg_id}` : null);
   const isAdminHere = $derived(cur?.role === 'owner' || cur?.role === 'admin');
@@ -1692,7 +1696,7 @@
 
           </div>
         {/if}
-      {:else}{#if !msgsReady && channel && !err}<Skeleton bubbles={7} />{:else if loaded && !hasMore && !allEtas.length}<p class="muted" style="text-align: center; margin: 40px 0;">{st('c_empty')}</p>{/if}{/each}
+      {:else}{#if !msgsReady && channel && !err}<Skeleton bubbles={7} />{:else if loaded && !hasMore && !allEtas.length && !unhappy.length}<p class="muted" style="text-align: center; margin: 40px 0;">{st('c_empty')}</p>{/if}{/each}
       {#if line}{@render etaCards(line.tail)}{/if}
     </div>
 
@@ -1934,7 +1938,7 @@
 {/snippet}
 
 {#snippet dayPill(iso: string)}{@const d = dayKey(iso)}<button type="button" class="ch-day" data-day={d} title={wt('ch_jump_date')} onclick={() => (calAt = d)}>{dayName(d)}</button>{/snippet}
-{#snippet etaCards(list: Placed[])}{#each list as x (x.r.id)}{#if x.day}{@render dayPill(x.r.at!)}{/if}{@render etaRow(x.r, true)}{/each}{/snippet}
+{#snippet etaCards(list: Placed[])}{#each list as x (x.r.id)}{#if x.day}{@render dayPill(x.r.at!)}{/if}{#if x.r.opinion}<div class="ch-etarow"><OpinionCard o={x.r.opinion} changed={etaChanged} onopen={(id) => (arizaOpen = id)} onuser={openReader} known={(id) => byId.has(id)} /></div>{:else}{@render etaRow(x.r, true)}{/if}{/each}{/snippet}
 <!-- pick — строку можно отметить вместе с сообщениями; в списке «Обещано» выбора нет, только «Переслать» -->
 {#snippet etaRow(r: any, pick: boolean)}
   <div class="ch-etarow" class:hit={pick && etaHit === r.id} class:ctx-selected={pick && sel.includes(etaKey(r.id))} data-id={pick ? etaKey(r.id) : undefined}>
