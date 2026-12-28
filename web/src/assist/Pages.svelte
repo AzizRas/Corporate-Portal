@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { userKey } from '../lib/user-key';
   import WideScroll from '../components/WideScroll.svelte';
   // Справочники и обучение: CRM, поля, причины закрытия, модель, гарантия, СЦ, магазины, фразы, обучение
   import { A, brandOf, copy } from './store.svelte';
@@ -25,7 +26,7 @@
   const wres = $derived(pdate ? warrantyByDate(D, brand, pdate, '') : null);
 
   // первый день: отметки хранятся в этом браузере
-  const DKEY = 'assist:day1';
+  const DKEY = userKey('assist:day1');
   let done: number[] = $state((() => { try { return JSON.parse(localStorage.getItem(DKEY) || '[]'); } catch { return []; } })());
   function toggleDay(i: number) {
     done = done.includes(i) ? done.filter((x) => x !== i) : [...done, i];

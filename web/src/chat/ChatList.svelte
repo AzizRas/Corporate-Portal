@@ -1,6 +1,7 @@
 <script lang="ts">
   // Список чатов в духе Telegram: один ряд на чат (аватар, имя, время, превью последнего сообщения или черновик,
   // счётчики непрочитанного и упоминаний), сортировка по последней активности, поиск по чатам и людям.
+  import { userKey } from '../lib/user-key';
   import { dtf } from '../lib/dtf';
   import { api } from '../lib/api';
   import { app, go } from '../lib/state.svelte';
@@ -285,7 +286,7 @@
   const STABS: STab[] = ['chats', 'channels', 'photo', 'video', 'link', 'file', 'voice'];
   const stabName = (t: STab) => (t === 'chats' ? wt('ch_st_chats') : t === 'channels' ? wt('ch_st_channels') : wt(`ch_mt_${t}`));
   let sOpen = $state(false), sTab = $state<STab>('chats'), partners: string[] = $state([]), partnersMore = $state(false), sInput: HTMLInputElement | undefined = $state();
-  const RECENT_KEY = 'chat-search-recent';
+  const RECENT_KEY = userKey('chat-search-recent');
   let recent: string[] = $state((() => { try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]'); } catch { return []; } })());
   const saveRecent = (v: string[]) => { recent = v; try { localStorage.setItem(RECENT_KEY, JSON.stringify(v)); } catch { /* приватный режим */ } };
   const remember = (id: string) => saveRecent([id, ...recent.filter((x) => x !== id)].slice(0, 20));
@@ -299,7 +300,7 @@
   }
   // правая кнопка по собеседнику или недавнему, как в Telegram: открыть, в папку, профиль, убрать из списка
   let sMenu: { c: any; x: number; y: number; from: 'partner' | 'recent' } | null = $state(null);
-  const PARTNERS_KEY = 'chat-partners-hidden', PARTNERS_OFF = 'chat-partners-off';
+  const PARTNERS_KEY = userKey('chat-partners-hidden'), PARTNERS_OFF = userKey('chat-partners-off');
   let partnersHidden: string[] = $state((() => { try { return JSON.parse(localStorage.getItem(PARTNERS_KEY) ?? '[]'); } catch { return []; } })());
   let partnersOff = $state((() => { try { return localStorage.getItem(PARTNERS_OFF) === '1'; } catch { return false; } })());
   const partnerChats = $derived(partnersOff ? [] : partners.filter((id) => !partnersHidden.includes(id)).map((id) => byChan.get(id)).filter(Boolean) as any[]);

@@ -44,7 +44,7 @@ async function stream(who: any, base: string) {
   const res = await fetch(`${base}/api/live`, { headers: { cookie }, signal: ctl.signal });
   assert.equal(res.status, 200);
   const rd = res.body!.getReader(), dec = new TextDecoder();
-  let buf = '';
+  let buf = '', over = false;
   void (async () => {
     try {
       for (;;) {
@@ -53,8 +53,9 @@ async function stream(who: any, base: string) {
         let i; while ((i = buf.indexOf('\n\n')) >= 0) { const chunk = buf.slice(0, i); buf = buf.slice(i + 2); const d = chunk.split('\n').find((l) => l.startsWith('data: ')); if (d) events.push(JSON.parse(d.slice(6))); }
       }
     } catch { /* закрыли */ }
+    over = true;
   })();
-  return { events, close: () => ctl.abort() };
+  return { events, ended: () => over, close: () => ctl.abort() };
 }
 const until = async (fn: () => boolean, ms = 3000) => { const t = Date.now(); while (!fn()) { if (Date.now() - t > ms) return false; await new Promise((r) => setTimeout(r, 30)); } return true; };
 
@@ -105,4 +106,18 @@ test('/api/live: карточка нового сообщения (alert) — т
     assert.equal(alerts(s1).length, 0, 'автору карточка не нужна');
     assert.equal(alerts(s3).length, 0, 'чужая личка и чужое упоминание не видны');
   } finally { s1.close(); s2.close(); s3.close(); }
+});
+
+test('/api/live: выход закрывает поток этого сеанса, поток другого человека и другого сеанса живёт', async () => {
+  const addr = `http://127.0.0.1:${(app.server.address() as any).port}`;
+  const a = await login('op1'), other = await login('op1'), b = await login('op2');
+  const sa = await stream(a, addr), so = await stream(other, addr), sb = await stream(b, addr);
+  try {
+    assert.ok(await until(() => [sa, so, sb].every((s) => s.events.some((e) => e.type === 'hello'))));
+    assert.equal((await send(a, 'POST', '/api/logout')).statusCode, 200);
+    assert.ok(await until(() => sa.ended()), 'поток закрытого сеанса завершён');
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(so.ended(), false, 'другой сеанс того же человека не тронут');
+    assert.equal(sb.ended(), false, 'другой человек не тронут');
+  } finally { sa.close(); so.close(); sb.close(); }
 });

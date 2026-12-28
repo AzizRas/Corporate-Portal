@@ -3,9 +3,10 @@
 //   человек в другой вкладке или программе — уведомление браузера (service worker, public/sw.js), а если push на устройстве не подключён — отсюда;
 //   карточка при этом ждёт его возвращения: иначе в списке чатов виден только счётчик, и непонятно, откуда сообщение.
 // Кому и что показать, решает сервер (push.ts, alertTo): состав чата, заглушённые чаты, тихие часы.
-import { app, go } from './state.svelte';
+import { app, go, restart } from './state.svelte';
 import { onLive } from './live.svelte';
 import { personName } from './deleted';
+import { attachPush, detachPush } from './push-owner';
 import { disablePush, enablePush, pushState } from './push';
 
 export type Toast = {
@@ -111,11 +112,19 @@ function deliver(id: string, x: Toast) {
 export function notice(i: { id: number; title: string; body: string; link: string | null }) {
   deliver(`n${i.id}`, { key: `n${i.id}`, icon: 'bell', title: i.title, body: i.body?.startsWith('#') ? '' : i.body, link: i.link });
 }
+// cookie общая на все вкладки: вышли или вошли под другим аккаунтом в одной — остальные не должны показывать прежний
+const tabs = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('qadam-session');
+export const tellTabs = (id: number | null) => tabs?.postMessage(id);
+if (tabs) tabs.onmessage = (e) => { if (app.user && e.data !== app.user.id) void restart(); };
+/** Перед выходом: снять push с этого человека; медленная сеть выход не задерживает. */
+export const detach = () => Promise.race([detachPush().catch(() => {}), new Promise<void>((r) => setTimeout(r, 2000))]);
+
 let started = false;
 export function startAlerts() {
   if (started) return;
   started = true;
-  void pushState().then((s) => (push = s)).catch(() => {});
+  if (app.user) tellTabs(app.user.id);
+  void pushState().then((s) => { push = s; if (s === 'on') return attachPush(); }).catch(() => {});
   onLive('alert', (a) => {
     if (a.type === 'resync') return;   // связь восстановилась: это не сообщение, иначе выйдет пустое уведомление без ссылки
     const room = uz() ? a.name_uz || a.name_ru : a.name_ru, who = a.author ? personName(a.author.name) : '';

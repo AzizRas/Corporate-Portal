@@ -2,6 +2,7 @@ import { breakAccess, isLocked } from '../breaks.js';
 import type { FastifyInstance } from 'fastify';
 import { q } from '../db.js';
 import { config } from '../config.js';
+import { liveBus } from '../live.js';
 import { COOKIE, audit, createSession, requireAuth, hasRole, dropUserCache, isLead, type AuthUser } from '../auth.js';
 import { hashPasswordAsync, verifyPasswordAsync, sha256 } from '../security.js';
 import { IP_MAX, cooldownSec, ipFail, ipWait, streak } from '../login-guard.js';
@@ -70,6 +71,7 @@ export async function authRoutes(app: FastifyInstance) {
     const t = req.cookies[COOKIE];
     if (t) await q('DELETE FROM sessions WHERE token_hash=$1', [sha256(t)]);
     dropUserCache();                                       // кэш по токену не должен пережить выход
+    if (req.user) liveBus.emit('sessions', req.user.id);
     reply.clearCookie(COOKIE, { path: '/' });
     return { ok: true };
   });
@@ -98,6 +100,7 @@ export async function authRoutes(app: FastifyInstance) {
       // S4: смена пароля завершает все остальные сессии (украденный или забытый вход на другом устройстве перестаёт работать); текущая остаётся
       const cut = await q('DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2', [u.id, sha256(req.cookies[COOKIE] ?? '')]);
       dropUserCache(u.id);
+      liveBus.emit('sessions', u.id);
       await audit(req, 'password_changed', undefined, { sessions_closed: cut.rowCount ?? 0 });
     }
     return { ok: true };
@@ -107,6 +110,7 @@ export async function authRoutes(app: FastifyInstance) {
   app.post('/api/me/logout-others', { preHandler: requireAuth }, async (req) => {
     const r = await q('DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2', [req.user!.id, sha256(req.cookies[COOKIE] ?? '')]);
     dropUserCache(req.user!.id);
+    liveBus.emit('sessions', req.user!.id);
     await audit(req, 'logout_others', undefined, { sessions_closed: r.rowCount ?? 0 });
     return { closed: r.rowCount ?? 0 };
   });
@@ -168,6 +172,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (!r.rowCount) return reply.code(404).send({ error: 'not_found' });
     await q('DELETE FROM sessions WHERE user_id=$1', [id]);
     dropUserCache(id);
+    liveBus.emit('sessions', id);
     await audit(req, '2fa_reset', String(id));
     return { ok: true };
   });

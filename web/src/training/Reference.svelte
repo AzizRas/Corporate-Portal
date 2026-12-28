@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { userKey } from '../lib/user-key';
   import Icon from '../components/Icon.svelte';
   import { api } from '../lib/api';
   import { tt } from './tr18n';
@@ -49,7 +50,7 @@
 
   // закреплённое — в localStorage
   type Pin = { key: string; title: string; href: string; ext: boolean };
-  const PK = 'tr_ref_pins';
+  const PK = userKey('tr_ref_pins');
   let pins = $state<Pin[]>((() => { try { return JSON.parse(localStorage.getItem(PK) ?? '[]'); } catch { return []; } })());
   const keyOf = (i: Item) => `${i.type}:${i.id}`;
   const pinned = (i: Item) => pins.some((p) => p.key === keyOf(i));
