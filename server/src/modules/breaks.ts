@@ -1,6 +1,6 @@
 // Перерывы: кнопки сотрудника, доска контролёра с местами в залах, настройки администратора.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { audit, requireAuth, requireRole, teamIds } from '../auth.js';
+import { audit, requireAuth, requireRole, teamIds, isLead } from '../auth.js';
 import { q, tx } from '../db.js';
 import { setSetting, tzDate } from '../settings.js';
 import { dayTable } from '../attendance-days.js';
@@ -63,8 +63,8 @@ export async function breakRoutes(app: FastifyInstance) {
     if (!isMember(u)) return { v, user_id: u.id, member: false };
     const s = await breakSettings();
     const seat = (await q('SELECT room, no, is_head FROM break_seats WHERE user_id=$1', [u.id])).rows[0] ?? null;
-    const rows = (await dayBreaks([u.id])).get(u.id) ?? [];
-    return { v, user_id: u.id, member: true, seat, limits: { lunch: s.lunch, rest: s.rest }, used: usedSec(rows, (await dayClears([u.id])).get(u.id)), items: rows, phone: isPhone(req.headers['user-agent']), control: isControl(u),
+    const rows = (await dayBreaks([u.id])).get(u.id) ?? [], clears = (await dayClears([u.id])).get(u.id) ?? [];
+    return { v, user_id: u.id, member: true, seat, limits: { lunch: s.lunch, rest: s.rest }, used: usedSec(rows, clears), items: rows, ...(clearsSelf(u) ? { clears, can_clear: true, clear_max: clearMax(u, s) } : {}), phone: isPhone(req.headers['user-agent']), control: isControl(u),
       has_pin: (await q('SELECT 1 FROM break_pins WHERE user_id=$1', [u.id])).rows.length > 0, server_time: new Date().toISOString() };
   });
   app.post('/api/breaks/start', me, async (req, reply) => run(reply, async () => {
@@ -182,12 +182,13 @@ export async function breakRoutes(app: FastifyInstance) {
     await logBreak(req.user!.id, r.user_id, 'cancel', { kind: r.kind, at: r.started_at });
     return { ok: true, live: await changed(r.user_id) };
   }));
-  /** Обнулить может администратор и руководитель сотрудника (по ветке структуры). Себе — только администратор. Контролёр без этих прав — нет. */
+  /** Обнулить может администратор и руководитель сотрудника (по ветке структуры); оба — и себе. Контролёр и сотрудник без этих прав — нет, даже себе. */
+  const clearsSelf = (u: NonNullable<FastifyRequest['user']>) => !u.external && (u.roles.includes('admin') || isLead(u));
   const mayClear = async (u: NonNullable<FastifyRequest['user']>): Promise<(id: number) => boolean> => {
     if (u.external) return () => false;
     if (u.roles.includes('admin')) return () => true;
-    if (!u.branch_nodes.length) return () => false;
-    const team = new Set(await teamIds(u));
+    const team = new Set(u.branch_nodes.length ? await teamIds(u) : []);
+    if (clearsSelf(u)) team.add(u.id);
     return (id) => team.has(id);
   };
   const clearMax = (u: { roles: string[] }, s: BreakSettings) => (u.roles.includes('admin') || !s.clear_max ? null : s.clear_max);

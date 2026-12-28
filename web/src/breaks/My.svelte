@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api } from '../lib/api';
   import { fmtTime } from '../lib/format';
+  import { app } from '../lib/state.svelte';
   import { useLive } from '../lib/live.svelte';
   import ErrorState from '../components/ErrorState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
@@ -10,8 +11,10 @@
   import { KI } from './icons';
   import { sync, type LiveBreaks } from './sync';
   import Pots from './Pots.svelte';
+  import ClearBox from './ClearBox.svelte';
+  import Clears from './Clears.svelte';
 
-  let d: any = $state(null), err: unknown = $state(null), msg = $state(''), busy = $state(false), now = $state(Date.now()), shift = 0;
+  let d: any = $state(null), err: unknown = $state(null), msg = $state(''), busy = $state(false), clearing = $state(false), now = $state(Date.now()), shift = 0;
   const live = sync<any>((x) => [x], true);
   const load = () => api.get('/api/breaks/me').then((r) => { d = live.fresh(r, d); err = null; shift = r.server_time ? Date.parse(r.server_time) - Date.now() : 0; now = Date.now() + shift; }).catch((e) => (err = e));
   load();
@@ -61,12 +64,17 @@
         </form>
       </details>
     {/if}
+    {#if d.can_clear}
+      <Clears items={d.clears ?? []} can onchange={load} />
+      {#if d.used.lunch || d.used.rest}<button class="btn wide clr" onclick={() => (clearing = true)}>{bt('clear')}</button>{/if}
+    {/if}
     {#if d.items.some((i: any) => i.ended_at)}
       <h4>{bt('today')}</h4>
       <ul>{#each d.items.filter((i: any) => i.ended_at) as i (i.id)}<li><span>{bt(i.kind)}{#if i.auto_closed} · {bt('auto')}{:else if i.by_control} · {bt('byControl')}{/if}</span><b>{fmtTime(i.started_at)}–{fmtTime(i.ended_at)}</b></li>{/each}</ul>
     {/if}
   {/if}
 </section>
+{#if clearing && d?.can_clear}<ClearBox id={d.user_id} name={app.user?.name ?? ''} used={d.used} clears={d.clears ?? []} max={d.clear_max} onclose={() => (clearing = false)} ondone={load} />{/if}
 
 <style>
   .my { max-width: 480px; margin-inline: auto; }
@@ -85,4 +93,5 @@
   ul { list-style: none; margin: 0; padding: 0; }
   li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
   li b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .clr { margin-top: 14px; }
 </style>

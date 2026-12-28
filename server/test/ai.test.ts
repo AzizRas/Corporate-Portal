@@ -512,12 +512,12 @@ test('Окно помощника оператора: база → общий с
 test('Помощник и данные платформы: кто что видит, чтение, перегрузка, без ИИ', async () => {
   const op = await login('op1'), op3 = await login('op3'), sv = await login('rustam'), boss = await login('whboss'), adm = await login('admin', 'admin-test-1');
   const [o1, o2, o3] = [await uid('op1'), await uid('op2'), await uid('op3')];
-  // чтение: у op1 пять книг, у op2 и op3 ничего; у op3 пропущены перерывы (признак перегрузки)
+  // чтение: у op1 пять книг, у op2 и op3 ничего; у op3 резко выросла активность (признак перегрузки)
   for (let i = 0; i < 5; i++) {
     const id = (await pool.query(`INSERT INTO library_items(kind,title) VALUES('book',$1) RETURNING id`, [`Книга ${i} для теста`])).rows[0].id;
     await pool.query(`INSERT INTO library_progress(user_id,item_id,status) VALUES($1,$2,'done')`, [o1, id]);
   }
-  await pool.query(`INSERT INTO wellness_log(user_id,action) SELECT $1,'skip' FROM generate_series(1,8)`, [o3]);
+  await pool.query(`INSERT INTO audit_log(user_id,action,at) SELECT $1,'login', now() - n * interval '1 day' FROM unnest(ARRAY[1,2,3,4,5,6,7,8,9,10,11,12,16,17,18,19]) n`, [o3]);
   const kb = (who: any, text: string) => send(who, 'POST', '/api/search/chat/kb', { messages: [{ role: 'user', content: text }] }).then((r) => r.json());
   aiOn(); calls.length = 0;
   respond = () => JSON.stringify({ source: 'data', answer: 'По данным: советую беседу', reply: '', sources: [] });
@@ -543,7 +543,7 @@ test('Помощник и данные платформы: кто что вид�
   assert.equal(team.platform.intent, 'team');
   const f1 = team.platform.facts.find((f: any) => f.id === o1), f3 = team.platform.facts.find((f: any) => f.id === o3);
   assert.deepEqual([f1.books90, f1.tags.includes('reads_a_lot')], [5, true]);
-  assert.ok(f3.tags.includes('reads_little') && f3.tags.includes('overload'), 'op3: не читает и пропускает перерывы');
+  assert.ok(f3.tags.includes('reads_little') && f3.tags.includes('overload'), 'op3: не читает и перегружен');
   calls.length = 0;
   const ai = await send(sv, 'POST', '/api/search/chat', { messages: [{ role: 'user', content: 'Кто в команде читает много, а кто мало? Кто выгорает?' }] }).then((r) => r.json());
   assert.deepEqual([ai.mode, ai.queued], ['data', false]);

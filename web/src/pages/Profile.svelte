@@ -7,7 +7,6 @@
   import Avatar from '../components/Avatar.svelte';
   import { wt, roleLabel } from '../lib/w18n';
   import { setDensity, pickDensity, type Density } from '../lib/density';
-  import WellnessSettings from '../wellness/WellnessSettings.svelte';
   import Payroll from './Payroll.svelte';
   import NotifyPrefs from '../components/NotifyPrefs.svelte';
   import Segmented from '../components/Segmented.svelte';
@@ -104,7 +103,6 @@
   <NotifyPrefs />
   <TwoFactor />
   <TelegramLink />
-  <section class="card stack"><h3 class="card-title">{st('pf_wellness')}</h3><WellnessSettings /></section>
   <form class="card stack" onsubmit={change}>
     <h3 class="card-title">{t('profile_pw')}</h3>
     <label class="f u-1169661">{t('pw_old')}<input type="password" bind:value={oldPw} autocomplete="current-password" required /></label>

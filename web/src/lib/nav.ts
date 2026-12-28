@@ -110,7 +110,6 @@ export const ITEMS: NavItemDef[] = [
   { id: 'a_security', hub: 'm_system', href: '/admin/security', icon: 'admin', label: () => wt('ai_a_security'), visible: vis('a_security') },
   { id: 'a_ai', hub: 'm_system', href: '/admin/ai', icon: 'bot', label: () => wt('ai_a_ai'), visible: vis('a_ai') },
   { id: 'a_decide', hub: 'm_system', href: '/admin/decide', icon: 'compass', label: () => wt('ai_a_decide'), visible: vis('a_decide') },
-  { id: 'a_wellness', hub: 'm_system', href: '/admin/wellness', icon: 'coffee', label: () => wt('ai_a_wellness'), visible: vis('a_wellness') },
   { id: 'a_usage', hub: 'm_system', href: '/admin/usage', icon: 'info', label: () => wt('ai_a_usage'), visible: vis('a_usage') },
   { id: 'a_audit', hub: 'm_system', href: '/admin/audit', icon: 'file', label: () => wt('ai_a_audit'), visible: vis('a_audit') },
 ];

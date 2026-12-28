@@ -6,7 +6,6 @@ import { ensureTraining } from './modules/training.js';
 import { backfillInternships } from './internship.js';
 import { ensureTests } from './modules/tests.js';
 import { ensureLibrary } from './modules/library.js';
-import { ensureWellness } from './modules/wellness.js';
 import { ensureReviewItems } from './modules/reviews.js';
 import { ensureOrg, invalidateOrg, placeUser, syncManager } from './org-core.js';
 
@@ -101,7 +100,6 @@ export async function ensureBase() {
   await ensureTests();
   await ensureReviewItems();
   await ensureLibrary();
-  await ensureWellness();
   await ensureOrg();
   // стажёры без записи на курс (оформлены до единой стажировки, импорт и т. п.) — записываются, наставник — их супервайзер
   const n = await backfillInternships();

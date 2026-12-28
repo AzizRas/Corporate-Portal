@@ -134,8 +134,8 @@ test('все тексты тестов есть на русском и узбе�
 });
 
 /* ---------- API тестов ---------- */
-test('без входа тесты, библиотека и советы закрыты', async () => {
-  for (const u of ['/api/tests', '/api/library', '/api/wellness/tips', '/api/wellness/stats']) assert.equal((await app.inject({ url: u })).statusCode, 401, u);
+test('без входа тесты и библиотека закрыты', async () => {
+  for (const u of ['/api/tests', '/api/library']) assert.equal((await app.inject({ url: u })).statusCode, 401, u);
 });
 
 test('каталог: 17 встроенных тестов; проходящему не отдаются ключи ответов', async () => {
@@ -326,71 +326,15 @@ test('библиотека: статусы, счётчик «изучено», �
   assert.equal((await get(dil, '/api/library')).json().done, 0);
 });
 
-/* ---------- напоминания ---------- */
-test('советы: не меньше 24, ru/uz, типы; журнал и статистика', async () => {
-  const op1 = await login('op1');
-  const tips = (await get(op1, '/api/wellness/tips')).json().tips;
-  assert.ok(tips.length >= 24);
-  const kinds = new Set(tips.map((x: any) => x.kind));
-  for (const k of ['drink', 'move', 'eyes', 'stand', 'breathe', 'tea', 'rest']) assert.ok(kinds.has(k), k);
-  assert.ok(tips.every((x: any) => x.text_ru && x.text_uz && x.emoji));
-  assert.ok(tips.some((x: any) => x.exercise_sec) && tips.some((x: any) => !x.exercise_sec));
-  assert.ok(tips.every((x: any) => !x.exercise_sec || (x.exercise_sec >= 30 && x.exercise_sec <= 60)));
-  assert.equal((await send(op1, 'POST', '/api/wellness/done', { tip_id: tips[0].id, action: 'later' })).statusCode, 400);
-  const empty = (await get(op1, '/api/wellness/stats')).json();
-  assert.deepEqual(empty.today, { done: 0, skip: 0, snooze: 0 });
-  for (const action of ['done', 'done', 'skip', 'snooze']) assert.equal((await send(op1, 'POST', '/api/wellness/done', { tip_id: tips[1].id, action })).statusCode, 200);
-  await send(op1, 'POST', '/api/wellness/done', { tip_id: 999999, action: 'done' });   // неизвестный совет не ломает журнал
-  const st = (await get(op1, '/api/wellness/stats')).json();
-  assert.deepEqual(st.today, { done: 3, skip: 1, snooze: 1 });
-  assert.equal(st.week.done, 3);
-  // старая запись: попадает в неделю, но не в «сегодня»; 8 дней назад — ни туда, ни сюда
-  const me = await uid('op1');
-  await pool.query(`INSERT INTO wellness_log(user_id,tip_id,action,created_at) VALUES($1,$2,'done',now()-interval '3 days'),($1,$2,'done',now()-interval '8 days')`, [me, tips[1].id]);
-  const st2 = (await get(op1, '/api/wellness/stats')).json();
-  assert.equal(st2.today.done, 3); assert.equal(st2.week.done, 4);
-  assert.equal((await get(await login('op2'), '/api/wellness/stats')).json().week.done, 0, 'статистика личная');
-});
-
-test('админка советов: только admin (HR — нет); добавить, изменить, отключить, удалить', async () => {
-  const op1 = await login('op1'), hr = await login('admin', 'admin-test-1');
-  assert.equal((await get(await login('hr'), '/api/admin/wellness/tips')).statusCode, 403);
-  assert.equal((await get(op1, '/api/admin/wellness/tips')).statusCode, 403);
-  const tip = { kind: 'drink', emoji: '🥛', text_ru: 'Выпей воды', text_uz: 'Suv iching', exercise_sec: null, active: true };
-  assert.equal((await send(op1, 'PUT', '/api/admin/wellness/tips', tip)).statusCode, 403);
-  assert.equal((await send(hr, 'PUT', '/api/admin/wellness/tips', { ...tip, kind: 'dance' })).statusCode, 400);
-  assert.equal((await send(hr, 'PUT', '/api/admin/wellness/tips', { ...tip, exercise_sec: 5 })).statusCode, 400);
-  assert.equal((await send(hr, 'PUT', '/api/admin/wellness/tips', { ...tip, text_uz: '' })).statusCode, 400);
-  const added = (await send(hr, 'PUT', '/api/admin/wellness/tips', tip)).json().tip;
-  const before = (await get(op1, '/api/wellness/tips')).json().tips.length;
-  assert.ok((await get(op1, '/api/wellness/tips')).json().tips.some((x: any) => x.id === added.id));
-  const ed = (await send(hr, 'PUT', '/api/admin/wellness/tips', { ...added, kind: 'move', exercise_sec: 45, text_ru: 'Размять шею' })).json().tip;
-  assert.equal(ed.exercise_sec, 45); assert.equal(ed.kind, 'move');
-  await send(hr, 'PUT', '/api/admin/wellness/tips', { ...ed, active: false });
-  assert.equal((await get(op1, '/api/wellness/tips')).json().tips.length, before - 1, 'отключённый совет не показывается');
-  assert.ok((await get(hr, '/api/admin/wellness/tips')).json().tips.some((x: any) => x.id === added.id && !x.active));
-  assert.equal((await send(op1, 'DELETE', `/api/admin/wellness/tips/${added.id}`)).statusCode, 403);
-  assert.equal((await send(hr, 'DELETE', `/api/admin/wellness/tips/${added.id}`)).statusCode, 200);
-  assert.equal((await send(hr, 'DELETE', `/api/admin/wellness/tips/${added.id}`)).statusCode, 404);
-});
-
-test('настройки напоминаний сохраняются через /api/me/profile', async () => {
-  const op2 = await login('op2');
-  assert.equal((await send(op2, 'PATCH', '/api/me/profile', { wellness: false, wellness_min: 45 })).statusCode, 200);
-  const me = (await get(op2, '/api/me')).json().user;
-  assert.equal(me.wellness, false); assert.equal(me.wellness_min, 45);
-});
-
-test('ensureTests/ensureLibrary/ensureWellness идемпотентны и не затирают правки админа', async () => {
+test('ensureTests/ensureLibrary идемпотентны и не затирают правки админа', async () => {
   const { ensureTests } = await import('../src/modules/tests.js');
   const { ensureLibrary } = await import('../src/modules/library.js');
-  const { ensureWellness } = await import('../src/modules/wellness.js');
   const count = async (t: string) => (await pool.query(`SELECT count(*)::int n FROM ${t}`)).rows[0].n;
-  const before = [await count('tests'), await count('library_items'), await count('wellness_tips')];
+  const before = [await count('tests'), await count('library_items')];
   await pool.query(`UPDATE tests SET minutes=99 WHERE slug='paei'`);
-  await ensureTests(); await ensureLibrary(); await ensureWellness();
-  await ensureTests(); await ensureLibrary(); await ensureWellness();
-  assert.deepEqual([await count('tests'), await count('library_items'), await count('wellness_tips')], before);
+  await ensureTests(); await ensureLibrary();
+  await ensureTests(); await ensureLibrary();
+  assert.deepEqual([await count('tests'), await count('library_items')], before);
   assert.equal((await pool.query(`SELECT minutes FROM tests WHERE slug='paei'`)).rows[0].minutes, 99);
   // новая версия содержимого обновляет тест
   await pool.query(`UPDATE tests SET ver=0 WHERE slug='paei'`);

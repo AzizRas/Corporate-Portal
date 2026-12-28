@@ -14,7 +14,6 @@ export interface Fact {
   id: number; name: string; position: string; node: string; manager: string | null; self: boolean;
   books90: number; other90: number; reading: number; lessons: [number, number]; tests: number; last_test: number | null;
   activity: [number, number]; late14: number; overdue: number; on_leave: boolean;
-  breaks: [number, number] | null;          // [сделано, пропущено] — только если можно показывать признаки усталости
   tags: string[];
 }
 export interface Platform {
@@ -46,8 +45,7 @@ function tagsOf(s: WorkStats, avg: number, signals: boolean): string[] {
   if (tot === 0 && s.reading.in_progress === 0 && avg >= 0.5) t.push('reads_little');
   t.push(...flagsOf(s).filter((f) => f === 'inactive' || f === 'overdue' || f === 'late' || f === 'test_waiting'));
   if (signals && !s.leave.now) {
-    const brk = s.breaks.skipped14 >= 4 && s.breaks.skipped14 >= 2 * s.breaks.done14;
-    if ((s.activity.prev14 >= 4 && s.activity.now14 >= 6 && s.activity.now14 >= s.activity.prev14 * 1.4) || brk) t.push('overload');
+    if (s.activity.prev14 >= 4 && s.activity.now14 >= 6 && s.activity.now14 >= s.activity.prev14 * 1.4) t.push('overload');
     if (s.mood.now != null && (s.mood.now <= 2 || (s.mood.prev != null && s.mood.prev - s.mood.now >= 1.5))) t.push('mood_down');
     if (signalOf(s).level === 'talk') t.push('talk');
   }
@@ -126,7 +124,7 @@ export async function buildPlatform(u: AuthUser, history: string[]): Promise<Pla
         id, name: p.name, position: p.position, node: pathName(nodes, p.node_id), manager: dir(p).manager, self,
         books90: s.reading.books90, other90: s.reading.other90, reading: s.reading.in_progress, lessons: [s.training.lessons_done, s.training.lessons_total],
         tests: s.tests.taken, last_test: s.tests.last?.pct ?? null, activity: [s.activity.now14, s.activity.prev14], late14: s.late14, overdue: s.tasks.overdue, on_leave: s.leave.now,
-        breaks: signals ? [s.breaks.done14, s.breaks.skipped14] : null, tags: tagsOf(s, groupAvg, signals),
+        tags: tagsOf(s, groupAvg, signals),
       });
     }
     if (intent === 'team') {
@@ -147,7 +145,7 @@ export async function buildPlatform(u: AuthUser, history: string[]): Promise<Pla
     const lines = out.facts.map((f) =>
       `id=${f.id} | ${f.name}${f.self ? ' (это сам пользователь)' : ''} | ${f.position} | ${f.node} | книг за 90 дней: ${f.books90}, других материалов: ${f.other90}, сейчас читает: ${f.reading} | уроков ${f.lessons[0]}/${f.lessons[1]} | тестов ${f.tests}${f.last_test != null ? `, последний ${f.last_test}%` : ''}` +
       ` | активность 14д: ${f.activity[0]} (раньше ${f.activity[1]}) | опозданий 14д: ${f.late14} | просрочено задач: ${f.overdue}${f.on_leave ? ' | сейчас в отпуске/на больничном' : ''}` +
-      `${f.breaks ? ` | перерывы за 14д: сделано ${f.breaks[0]}, пропущено ${f.breaks[1]}` : ''}${f.tags.length ? ` | метки: ${f.tags.join(', ')}` : ''}`);
+      `${f.tags.length ? ` | метки: ${f.tags.join(', ')}` : ''}`);
     out.text = [
       out.summary ? `Сводка по зоне: сотрудников ${out.summary.people}, читали за 90 дней ${out.summary.readers}, не читали ${out.summary.none}, в среднем ${out.summary.avg} на человека.` : `Среднее по группе за 90 дней: ${Math.round(groupAvg * 10) / 10}.`,
       `Показатели (метки: reads_a_lot — читает заметно больше других, reads_little — не читает, overload — признаки перегрузки (рост активности, пропуск перерывов), mood_down — настроение снижается, talk — стоит поговорить, inactive — давно не заходил, overdue — просрочены задачи, late — опоздания):`,

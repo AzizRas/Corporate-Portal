@@ -66,7 +66,7 @@
                   {#if pf.summary}<p class="small muted">{wt('ac_summary', { n: pf.summary.people, r: pf.summary.readers, z: pf.summary.none, a: pf.summary.avg })}</p>{/if}
                   {#each pf.facts as f}
                     <div class="fact"><b>{f.self ? wt('ac_you') : f.name}</b><span class="muted small"> {f.position}</span>
-                      <div class="small">{wt('ac_books')} {f.books90} · {wt('ac_other')} {f.other90}{f.reading ? ` · ${wt('ac_now')} ${f.reading}` : ''} · {wt('ac_act')} {f.activity[0]} ({f.activity[1]}){f.breaks ? ` · ${wt('ac_breaks')} ${f.breaks[0]}/${f.breaks[1]}` : ''}</div>
+                      <div class="small">{wt('ac_books')} {f.books90} · {wt('ac_other')} {f.other90}{f.reading ? ` · ${wt('ac_now')} ${f.reading}` : ''} · {wt('ac_act')} {f.activity[0]} ({f.activity[1]})</div>
                       {#if f.tags.length}<div class="src">{#each f.tags as g}<span class="chip tg" class:risk={['overload', 'mood_down', 'talk'].includes(g)}>{wt('tg_' + g)}</span>{/each}</div>{/if}
                     </div>
                   {/each}

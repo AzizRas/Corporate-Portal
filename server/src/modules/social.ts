@@ -26,8 +26,6 @@ export async function socialRoutes(app: FastifyInstance) {
     if (b.birthday && !isBirthday(b.birthday)) return reply.code(400).send({ error: 'invalid' });
     if (b.status !== undefined) await q('UPDATE users SET status=$2 WHERE id=$1', [u.id, String(b.status).trim().slice(0, 80)]);
     if (b.birthday !== undefined) await q('UPDATE users SET birthday=$2 WHERE id=$1', [u.id, b.birthday || null]);
-    if (typeof b.wellness === 'boolean') await q('UPDATE users SET wellness=$2 WHERE id=$1', [u.id, b.wellness]);
-    if ([30, 45, 60, 90, 120].includes(Number(b.wellness_min))) await q('UPDATE users SET wellness_min=$2 WHERE id=$1', [u.id, Number(b.wellness_min)]);
     return { ok: true };
   });
 

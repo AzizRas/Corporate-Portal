@@ -8,7 +8,6 @@
   import AssistAdmin from './AssistAdmin.svelte';
   import GrowthAdmin from './GrowthAdmin.svelte';
   import TrainingAdmin from './TrainingAdmin.svelte';
-  import WellnessAdmin from './WellnessAdmin.svelte';
   import '../growth/growth.css';
   import Requests from './Requests.svelte';
   import Audit from './Audit.svelte';
@@ -42,7 +41,6 @@
 {:else if cur === 'growth'}<GrowthAdmin />
 {:else if cur === 'training'}<TrainingAdmin />
 {:else if cur === 'tests'}<TestsAdmin />
-{:else if cur === 'wellness'}<WellnessAdmin />
 {:else if cur === 'assist'}<AssistAdmin collection={parts[1] ?? null} />
 {:else if cur === 'requests'}<Requests />
 {:else if cur === 'ariza'}<ArizaPeople />

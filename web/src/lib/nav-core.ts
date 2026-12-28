@@ -43,7 +43,7 @@ export const ADMIN_HUBS: HubDef[] = [
   { id: 'm_learn', icon: 'training', items: ['a_training', 'a_tests'] },
   { id: 'm_content', icon: 'kb', items: ['a_kb', 'a_wiki', 'a_assist', 'a_questions', 'a_editor', 'a_stickers'] },
   { id: 'm_pay', icon: 'pay', items: ['a_payroll', 'a_requests'] },
-  { id: 'm_system', icon: 'gear', items: ['a_access', 'a_security', 'a_ai', 'a_decide', 'a_wellness', 'a_usage', 'a_audit'] },
+  { id: 'm_system', icon: 'gear', items: ['a_access', 'a_security', 'a_ai', 'a_decide', 'a_usage', 'a_audit'] },
 ];
 /** Утилиты внизу колонки (карточка «Профиль и настройки», «Помощь»), это не разделы. */
 export const UTIL: string[] = ['profile', 'settings', 'help'];
@@ -170,7 +170,7 @@ export const ADMIN_ROLES: Record<string, string[]> = {
   a_training: ['editor'], a_tests: ['editor'],
   a_kb: ['editor'], a_wiki: ['editor'], a_assist: ['editor'], a_questions: ['editor'], a_editor: ['editor'], a_stickers: [],
   a_payroll: ['accountant'], a_requests: ['accountant'],
-  a_access: [], a_security: [], a_ai: [], a_decide: [], a_wellness: [], a_usage: [], a_audit: [],
+  a_access: [], a_security: [], a_ai: [], a_decide: [], a_usage: [], a_audit: [],
 };
 /** Роли, с которых начинается режим «Управление»: кнопка входа видна только им (по собственным ролям, не через has()). */
 // HR and department heads run recruitment from the regular employee portal.

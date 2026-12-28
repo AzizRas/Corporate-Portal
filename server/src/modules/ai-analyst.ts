@@ -15,7 +15,7 @@ import { dropPanelCache, panelCacheGet, panelCacheSet, type PanelCache } from '.
 
 const REASON_RU: Record<SignalReason, string> = { activity_drop: 'активность в портале заметно упала', late: 'частые опоздания', quality_drop: 'результаты в обучении снизились', tasks_overdue: 'просрочены задачи', mood_low: 'настроение ниже обычного', load_high: 'высокая нагрузка (переработки, работа без выходных, давно не было отпуска)', engagement_falling: 'вовлечённость снижается две недели подряд' };
 
-const LOAD_RU: Record<string, string> = { overtime: 'переработки', no_days_off: 'много дней подряд без выходных', no_vacation: 'давно не было отпуска', skipped_breaks: 'пропускает паузы', night: 'работа в портале ночью', questions_up: 'много вопросов к помощнику' };
+const LOAD_RU: Record<string, string> = { overtime: 'переработки', no_days_off: 'много дней подряд без выходных', no_vacation: 'давно не было отпуска', night: 'работа в портале ночью', questions_up: 'много вопросов к помощнику' };
 
 /** Сигнал «стоит поговорить»: прежние правила (два и больше мягких признака) ИЛИ новое — нагрузка высокая, а вовлечённость падает две недели подряд. */
 export function signalWith(s: WorkStats, idx: Indices | undefined): { level: 'none' | 'talk'; reasons: SignalReason[] } {
@@ -220,7 +220,7 @@ export async function aiAnalystRoutes(app: FastifyInstance) {
     const s = (await workStats([u.id])).get(u.id)!;
     const idx = (await computeIndices([u.id], new Map([[u.id, s]]))).get(u.id)!;
     if (idx.skipped) return { skipped: idx.skipped };
-    const TIPS: Record<string, string> = { overtime: 'finish_on_time', no_days_off: 'take_day_off', no_vacation: 'plan_vacation', skipped_breaks: 'take_breaks', night: 'stop_night', questions_up: 'ask_mentor' };
+    const TIPS: Record<string, string> = { overtime: 'finish_on_time', no_days_off: 'take_day_off', no_vacation: 'plan_vacation', night: 'stop_night', questions_up: 'ask_mentor' };
     return { load: idx.load, engagement: idx.engagement, tips: [...new Set(idx.load.reasons.map((r) => TIPS[r.code]))], weeks: idx.weeks };
   });
 
