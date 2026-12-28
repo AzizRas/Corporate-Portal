@@ -187,8 +187,7 @@
   <Modal onclose={() => (fbFor = null)}>
     <form class="stack" onsubmit={saveFb}>
       <h2>{ht('hFeedback')}</h2>
-      {#each fbList as f}<div class="pl">
-            {#if p.guided}<a class="btn sm" href="#/team/hire?tab=candidates">{app.lang==='uz'?'Keyingi qadamni bajarish':'Перейти к следующему шагу'}</a>{/if}<b>{f.author}</b> · {f.rating}/5 · {hg('hRecom', f.recommendation)}<div class="small">{f.comment}</div></div>{/each}
+      {#each fbList as f}<div class="pl"><b>{f.author}</b> · {f.rating}/5 · {hg('hRecom', f.recommendation)}<div class="small">{f.comment}</div></div>{/each}
       <label class="f">{ht('hRating')} *<input type="number" min="1" max="5" bind:value={fb.rating} required /></label>
       <label class="f">{ht('hStatus')}<select bind:value={fb.recommendation}>{#each ['yes', 'maybe', 'no'] as k}<option value={k}>{hg('hRecom', k)}</option>{/each}</select></label>
       <label class="f">{ht('hComment')}<textarea bind:value={fb.comment} maxlength="2000"></textarea></label>
