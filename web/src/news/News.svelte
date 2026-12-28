@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { esc } from '../lib/esc';
   import Icon from '../components/Icon.svelte';
   import { deferDelete } from '../lib/dialog.svelte';
@@ -15,7 +16,20 @@
   let people: any[] = $state([]), kudosList: any[] = $state([]);
   let showKudosModal = $state(false), kudosRecipient: number = $state(0), kudosBadge: string = $state('star'), kudosText: string = $state(''), kudosBusy = $state(false);
 
-  const load = async () => { const r = await api.get('/api/feed'); posts = r.posts; canAnnounce = r.can_announce; };
+  const wanted = $derived(Number(new URLSearchParams(app.route.split('?')[1] ?? '').get('post')) || 0);   // запись, открытая из поиска
+  const load = async () => {
+    const r = await api.get('/api/feed'); canAnnounce = r.can_announce;
+    const far = wanted && !r.posts.some((p: any) => p.id === wanted) ? (await api.get(`/api/feed?post=${wanted}`)).posts : [];
+    posts = [...far, ...r.posts];
+  };
+  let shownFor = 0;
+  $effect(() => {
+    const id = wanted;
+    if (!id || shownFor === id || !posts.length) return;
+    if (!posts.some((p) => p.id === id)) { shownFor = id; void load().then(() => scrollTo(id)); return; }
+    shownFor = id; void scrollTo(id);
+  });
+  const scrollTo = async (id: number) => { filter = 'all'; await tick(); document.getElementById(`post-${id}`)?.scrollIntoView({ block: 'center' }); };
   const loadKudos = async () => { try { kudosList = (await api.get('/api/kudos')).kudos; } catch {} };
   load();
   loadKudos();
@@ -87,7 +101,7 @@
     </div>
 
     {#each shown as p (p.id)}
-      <article class="card g-post" class:pinned={p.pinned} class:ann={p.kind === 'announce'}>
+      <article id="post-{p.id}" class="card g-post" class:pinned={p.pinned} class:ann={p.kind === 'announce'}>
         <div class="head">
           <a href="#/people/{p.user_id}?tab=profile" aria-label={p.author}><Avatar u={{ id: p.user_id, name: p.author, avatar_v: p.avatar_v, bday: p.bday }} size={44} /></a>
           <div class="u-7f784dd"><a href="#/people/{p.user_id}?tab=profile"><b>{p.author}</b></a>{#if p.bday}<span class="small"> <Icon inline name="cake" /></span>{/if}<div class="muted xs">{p.status || p.author_position} · {fmtDateTime(p.created_at)}</div></div>

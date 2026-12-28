@@ -10,8 +10,8 @@ import { getSetting, tzDate } from './settings.js';
 
 export const KINDS = ['lunch', 'tea', 'prayer', 'wc', 'personal', 'other', 'work'] as const;
 export type Kind = (typeof KINDS)[number];
-/** Причины, которые можно отметить. */
-export const PICK_KINDS = KINDS.filter((k) => k !== 'work');
+/** Причины, которые можно отметить. «Личное дело» (personal) тоже убрано: вместо него «Другое» с обязательным пояснением. */
+export const PICK_KINDS = KINDS.filter((k) => k !== 'work' && k !== 'personal');
 export interface BreakSettings { lunch: number; rest: number; max_out: Record<string, number>; office_only: boolean; /** сколько минут в день руководитель может обнулить одному сотруднику; 0 — без предела, администратора не касается */ clear_max: number }
 export const DEFAULTS: BreakSettings = { lunch: 30, rest: 60, max_out: { 1: 3, 2: 2 }, office_only: false, clear_max: 0 };
 export const breakSettings = async (): Promise<BreakSettings> => ({ ...DEFAULTS, ...(await getSetting<Partial<BreakSettings>>('breaks', {})) });
@@ -23,11 +23,11 @@ export const isMember = (u: Pick<AuthUser, 'external' | 'is_system' | 'employmen
 /** Для меню (GET /api/me). */
 export const breakAccess = (u: AuthUser): 'control' | 'member' | null => (isControl(u) ? 'control' : isMember(u) ? 'member' : null);
 
-export interface BreakRow { id: number; user_id: number; kind: Kind; started_at: Date; ended_at: Date | null; by_control: boolean; auto_closed: boolean; check_state: 'pending' | 'ok' | null; objected: boolean }
+export interface BreakRow { id: number; user_id: number; kind: Kind; /** пояснение к «Другое» */ note: string; started_at: Date; ended_at: Date | null; by_control: boolean; auto_closed: boolean; check_state: 'pending' | 'ok' | null; objected: boolean }
 /** Перерывы дня по людям; время идёт в порядке начала. */
 export async function dayBreaks(ids: number[], day = tzDate()): Promise<Map<number, BreakRow[]>> {
   const r = await q<BreakRow>(
-    `SELECT id::int AS id, user_id, kind, started_at, ended_at, auto_closed, (started_by IS NOT NULL OR ended_by IS NOT NULL) AS by_control, check_state,
+    `SELECT id::int AS id, user_id, kind, note, started_at, ended_at, auto_closed, (started_by IS NOT NULL OR ended_by IS NOT NULL) AS by_control, check_state,
             (ended_at IS NULL AND objected_at IS NOT NULL) AS objected
        FROM breaks WHERE user_id = ANY($1::int[]) AND (work_date=$2::date OR ended_at IS NULL) ORDER BY started_at`, [ids, day]);
   const out = new Map<number, BreakRow[]>();

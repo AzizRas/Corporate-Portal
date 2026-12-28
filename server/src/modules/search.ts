@@ -13,6 +13,7 @@ import { urlAllowed } from '../access.js';
 import { SYSTEM_USER_SQL } from '../org-core.js';
 import { enqueue } from '../jobs.js';
 import { askKb } from '../kb-rag.js';
+import { allWords, searchMore, wordsOf } from '../portal-search.js';
 
 const like = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 const normText = (s: string) => [...new Set(s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter((w) => w.length > 2))].sort().join(' ');
@@ -45,16 +46,17 @@ const cache = new Map<string, { at: number; v: any }>();
 export async function searchRoutes(app: FastifyInstance) {
   const auth = { preHandler: requireAuth };
 
-  app.get('/api/search', auth, async (req) => {
-    const u = req.user!;
-    const query = String((req.query as any).q ?? '').trim().slice(0, 100);
-    if (query.length < 2) return { kb: [], tests: [], library: [], people: [], candidates: [], chats: { channels: [], messages: [] } };
+  /** Окно поиска шлёт запрос в теле (POST): номер телефона клиента и имена не должны попадать в адрес и журналы. GET оставлен для старых открытых вкладок. */
+  const search = async (u: AuthUser, raw: unknown) => {
+    const query = String(raw ?? '').trim().slice(0, 100);
+    if (query.length < 2) return { kb: [], tests: [], library: [], people: [], candidates: [], chats: { channels: [], messages: [] }, ariza: [], drafts: [], tasks: [], posts: [], nodes: [], courses: [], lessons: [], vacancies: [], questions: [] };
+    const more = await searchMore(u, query), w = wordsOf(query);
     const pat = like(query);
     // статьи базы знаний — только тем, у кого раздел «ЧАВО» открыт (HR и редактор ведут её по роли); иначе поиск обходил бы закрытый раздел
     const kb = !urlAllowed('/api/kb', u.sections, u.roles) ? [] : (await searchArticles(query, u.dept_id)).slice(0, 5).map((a) => ({ id: a.id, title_ru: a.title_ru, title_uz: a.title_uz, snippet_ru: a.snippet_ru, snippet_uz: a.snippet_uz }));
     const tests = (await q(`SELECT slug,title_ru,title_uz FROM tests WHERE active AND (title_ru ILIKE $1 OR title_uz ILIKE $1 OR descr_ru ILIKE $1) ORDER BY sort LIMIT 5`, [pat])).rows;
     const library = (await q(`SELECT id,kind,title,author FROM library_items WHERE active AND (title ILIKE $1 OR author ILIKE $1 OR tags ILIKE $1) ORDER BY id DESC LIMIT 5`, [pat])).rows;
-    const people = (await q(`SELECT id,name,position,avatar_v FROM users u WHERE active AND NOT ${SYSTEM_USER_SQL} AND (name ILIKE $1 OR position ILIKE $1) ORDER BY name LIMIT 6`, [pat])).rows;
+    const people = (await q(`SELECT id,name,position,avatar_v FROM users u WHERE active AND NOT ${SYSTEM_USER_SQL} AND ${allWords("u.name||' '||COALESCE(u.position,'')", w, 1)} ORDER BY name LIMIT 6`, w)).rows;
     // чаты: только каналы, доступные этому сотруднику
     const chans = await channelsFor(u);
     const ids = chans.map((c) => c.id);
@@ -65,11 +67,13 @@ export async function searchRoutes(app: FastifyInstance) {
     // кандидаты — рекрутёрам, HR и админу (заказчик видит только своих кандидатов в «Найме»)
     const candidates = !hasRole(u, 'hr', 'recruiter')
       ? []
-      : (await q(`SELECT id,first_name,last_name,position FROM hire_applicants WHERE NOT anonymized AND (first_name ILIKE $1 OR last_name ILIKE $1 OR position ILIKE $1 OR email ILIKE $1 OR phone ILIKE $1) ORDER BY id DESC LIMIT 5`, [pat])).rows;
+      : (await q(`SELECT id,first_name,last_name,position FROM hire_applicants WHERE NOT anonymized AND ${allWords("concat_ws(' ',last_name,first_name,position,email,phone)", w, 1)} ORDER BY id DESC LIMIT 5`, w)).rows;
     const lc = query.toLowerCase();
     const chatNames = chans.filter((c) => c.name_ru.toLowerCase().includes(lc) || c.name_uz.toLowerCase().includes(lc));
-    return { kb, tests, library, people, candidates, chats: { channels: chatNames, messages: msgs } };
-  });
+    return { kb, tests, library, people, candidates, chats: { channels: chatNames, messages: msgs }, ...more };
+  };
+  app.get('/api/search', auth, async (req) => search(req.user!, (req.query as any).q));
+  app.post('/api/search', auth, async (req) => search(req.user!, (req.body as any)?.q));
 
   // ответ ИИ по базе знаний; если ответа нет (или ИИ выключен) — вопрос уходит в очередь
   app.post('/api/search/ask', auth, async (req) => {

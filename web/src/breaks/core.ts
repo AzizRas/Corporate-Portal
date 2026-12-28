@@ -2,9 +2,9 @@
 import { firstName } from '../lib/person-name';
 export const KINDS = ['lunch', 'tea', 'prayer', 'wc', 'personal', 'other', 'work'] as const;
 export type Kind = (typeof KINDS)[number];
-/** Причины на кнопках. «По работе» осталась только в старых записях. */
-export const PICK_KINDS = KINDS.filter((k) => k !== 'work');
-export interface Item { id: number; kind: Kind; started_at: string; ended_at: string | null; by_control: boolean; auto_closed: boolean; check_state: 'pending' | 'ok' | null; objected: boolean }
+/** Причины на кнопках. «По работе» и «Личное дело» остались только в старых записях. */
+export const PICK_KINDS = KINDS.filter((k) => k !== 'work' && k !== 'personal');
+export interface Item { id: number; kind: Kind; /** пояснение к «Другое» */ note?: string; started_at: string; ended_at: string | null; by_control: boolean; auto_closed: boolean; check_state: 'pending' | 'ok' | null; objected: boolean }
 /** Обнулённое время за день: из какого лимита, сколько секунд, почему и кем. */
 export interface Clear { id: number; pot: 'lunch' | 'rest'; sec: number; reason: string; actor: string | null }
 /** На работе ли человек по отметкам «Пришёл / Ушёл»; null — офис не задан, отметки не учитываются. */

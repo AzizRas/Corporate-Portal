@@ -118,7 +118,7 @@ const HR_ONLY = { preHandler: async (req: import('fastify').FastifyRequest, repl
   if (!req.user.roles.includes('hr')) { await audit(req, 'access_denied', req.url); return reply.code(403).send({ error: 'forbidden' }); }
 } };
 
-const hmVacIds = async (u: AuthUser): Promise<number[]> => {
+export const hmVacIds = async (u: AuthUser): Promise<number[]> => {
   const a = (await q('SELECT vacancy_id FROM hire_vacancy_members WHERE user_id=$1', [u.id])).rows.map((r) => r.vacancy_id as number);
   const b = (await q('SELECT vacancy_id FROM hire_requests WHERE requester_id=$1 AND vacancy_id IS NOT NULL', [u.id])).rows.map((r) => r.vacancy_id as number);
   return [...new Set([...a, ...b])];

@@ -20,6 +20,8 @@
   let kind = $state<'all' | 'ask' | 'task' | 'done'>('all'), board = $state(false), busy = $state(false), err = $state(''), photoBad = $state(false);
   const fromUrl = () => new URLSearchParams(location.hash.split('?')[1] ?? '').get('id') ?? '';
   let sel = $state(fromUrl()), opened = $state(!!fromUrl());   // opened — на телефоне открыта карточка, а не список
+  // «Входящие» уже открыты, а из поиска выбрали другое поручение
+  $effect(() => { void app.route; const id = fromUrl(); if (id) { sel = id; opened = true; } });
 
   async function load() {
     fail = null;

@@ -483,3 +483,27 @@ test('Предел зала: лишний не выйдет сам; админи
   await pool.query(`UPDATE breaks SET work_date=work_date-1, started_at=started_at - interval '1 day' WHERE user_id=$1`, [ids[late]]); ok(await go(out));
   liveBus.off('breaks_rooms', on); await clean();
 });
+
+test('«Личное дело» убрано; «Другое» — только с пояснением, его видят доска, журнал и отчёт', async () => {
+  await pool.query('DELETE FROM breaks WHERE user_id=ANY($1::int[])', [[id.bra, id.brb]]);
+  await pool.query('DELETE FROM attendance_marks WHERE user_id=ANY($1::int[])', [[id.bra, id.brb]]); await pool.query(`DELETE FROM settings WHERE key='attendance_wifi_ips'`);
+  await pool.query('UPDATE break_seats SET user_id=NULL WHERE user_id=ANY($1::int[])', [[id.bra, id.brb]]);
+  ok(await send(a, '/api/breaks/start', { kind: 'personal' }), 400, 'bad_kind');
+  for (const note of [undefined, '', '  a ', 5, 'я'.repeat(201)]) ok(await send(a, '/api/breaks/start', { kind: 'other', note }), 400, 'no_note');
+  ok(await send(ctl, '/api/breaks/control/start', { user_id: id.brb, kind: 'other' }), 400, 'no_note');
+  const r = ok(await send(a, '/api/breaks/start', { kind: 'other', note: '  в  банк ' }));
+  assert.equal(r.live.people[0].items.at(-1).note, 'в банк');
+  const d = await board(); assert.equal([...d.seats, ...d.pool].find((x: any) => x.user_id === id.bra).items.at(-1).note, 'в банк');
+  await pool.query(`UPDATE breaks SET ended_at=now(), check_state=NULL WHERE id=$1`, [r.id]);
+  assert.equal(ok(await get(ctl, `/api/breaks/stats/${id.bra}`)).items.at(-1).note, 'в банк');
+  // пояснение у обычной причины не хранится
+  const t = ok(await send(a, '/api/breaks/start', { kind: 'tea', note: 'лишнее' })); assert.equal(t.live.people[0].items.at(-1).note, '');
+  await pool.query('DELETE FROM breaks WHERE id=$1', [t.id]);
+  // старую запись «Личное дело» можно исправить, не меняя причину; новой такой не сделать
+  await pool.query(`UPDATE breaks SET kind='personal', note='', work_date=current_date-1, started_at=(current_date-1)+time '05:00', ended_at=(current_date-1)+time '05:10' WHERE id=$1`, [r.id]);
+  const patch = (x: object) => send(ctl, `/api/breaks/${r.id}`, { from: '10:00', to: '10:20', ...x }, 'PATCH');
+  ok(await patch({ kind: 'other' }), 400, 'no_note'); ok(await patch({ kind: 'personal' }));
+  ok(await patch({ kind: 'other', note: 'к врачу' })); ok(await patch({ kind: 'personal' }), 400, 'bad_kind');
+  assert.equal(ok(await get(ctl, '/api/breaks/log')).items.find((l: any) => l.action === 'edit').meta.now.note, 'к врачу');
+  await pool.query('DELETE FROM breaks WHERE user_id=ANY($1::int[])', [[id.bra, id.brb]]);
+});

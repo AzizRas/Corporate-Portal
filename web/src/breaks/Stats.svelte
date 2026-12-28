@@ -108,7 +108,7 @@
             {#if who === p.user_id}
               <tr class="more"><td colspan={COLS.length}>
                 {#if itemsErr}<p class="bad" role="alert">{itemsErr}</p>{:else if !items}<Skeleton rows={2} />
-                {:else}<ul>{#each items as x (x.id)}<li><time>{d.period === 'day' ? '' : `${dm(x.day)}  `}{fmtTime(x.started_at)}–{x.auto_closed ? '?' : x.ended_at ? fmtTime(x.ended_at) : '…'}</time><span>{bt(x.kind)}{#if x.auto_closed || x.by_control}<small>{bt(x.auto_closed ? 'auto' : 'byControl')}</small>{/if}</span><b>{x.auto_closed ? '—' : dur(x.sec)}</b></li>{/each}</ul>{/if}
+                {:else}<ul>{#each items as x (x.id)}<li><time>{d.period === 'day' ? '' : `${dm(x.day)}  `}{fmtTime(x.started_at)}–{x.auto_closed ? '?' : x.ended_at ? fmtTime(x.ended_at) : '…'}</time><span>{bt(x.kind)}{#if x.note}: {x.note}{/if}{#if x.auto_closed || x.by_control}<small>{bt(x.auto_closed ? 'auto' : 'byControl')}</small>{/if}</span><b>{x.auto_closed ? '—' : dur(x.sec)}</b></li>{/each}</ul>{/if}
               </td></tr>
             {/if}
           {:else}<tr><td colspan={COLS.length} class="muted">{bt('nobody')}</td></tr>{/each}
