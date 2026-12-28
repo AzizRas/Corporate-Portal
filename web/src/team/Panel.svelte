@@ -253,7 +253,7 @@
   .tile.warn b { color: var(--warn); }
   .tile.link { color: inherit; text-decoration: none; }
   .tile.link:hover { border-color: var(--accent); }
-  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 18px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 18px; }
   .pc { padding: 20px; border-radius: 24px; display: flex; flex-direction: column; gap: 12px; }
   .who { display: flex; gap: 12px; align-items: center; }
   .nm { display: flex; flex-direction: column; min-width: 0; flex: 1; }

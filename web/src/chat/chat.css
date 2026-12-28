@@ -655,3 +655,14 @@ button.ch-fwd.link:hover { text-decoration: underline; }
 @keyframes ch-dim-in { from { opacity: 0; } }
 @keyframes ch-sheet-in { from { transform: translateY(40px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .ch-ctx-dim, .ch-context-menu { animation: none; } .pressing .ch-bub { scale: none; } }
+
+/* телефон, открытая переписка — на весь экран: без верхней панели портала и нижних вкладок (назад — стрелка в шапке чата). Высота следует за клавиатурой: dvh на Android, --vvh на iPhone (Chat.svelte) */
+@media (max-width: 880px) {
+  .main:has(> .ch.has-chat) { padding: 0; }
+  .main:has(> .ch.has-chat) > .topbar, .shell:has(.ch.has-chat) .tabbar { display: none; }
+  .ch.has-chat { height: var(--vvh, 100dvh); min-height: 0; }
+  .ch.has-chat .ch-head { padding-top: calc(8px + env(safe-area-inset-top)); }
+  .ch.has-chat .ch-form { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+  .ch-head .ch-ib, .ch-form .ch-ib { width: 44px; height: 44px; }
+  .ch-form textarea { font-size: 16px; }   /* меньше 16px — iPhone увеличивает страницу при вводе */
+}

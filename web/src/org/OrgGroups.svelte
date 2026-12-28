@@ -57,7 +57,7 @@
 </div>
 
 <style>
-  .gr { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+  .gr { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 16px; align-items: start; }
   .dv { background: var(--card); border: 1px solid var(--border); border-top: 4px solid var(--dc); border-radius: 16px; overflow: hidden; }
   header { background: color-mix(in srgb, var(--dc) 12%, var(--card)); padding: 12px 14px 12px; display: flex; flex-direction: column; gap: 10px; }
   .dh { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 0; background: none; padding: 0; text-align: left; cursor: pointer; font: inherit; color: var(--text); }

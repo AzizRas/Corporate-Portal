@@ -17,6 +17,8 @@ export type DayKind =
 export interface Day { day: string; kind: DayKind; first: string | null; last: string | null; minutes: number; planned: number;
   /** Смена по графику. */ start: string; end: string;
   /** На сколько минут пришёл позже начала смены. */ late: number;   // в пределах льготных минут — 0
+  /** Рабочий день по плану. */ work: boolean;
+  /** На сколько минут ушёл до конца смены и что решил руководитель. */ early: number; early_ok: 'pending' | 'approved' | 'rejected' | null;
   /** Когда отметился сам. */ self: string | null;
   entry: { status: string; note: string; by: string | null; at: string } | null }
 /** grace — опоздание не больше стольких минут не считается; remind — через сколько минут после начала смены напомнить контролёру о неотмеченных (0 — не напоминать). */
@@ -38,7 +40,7 @@ export async function dayTable(ids: number[], from: string, to: string): Promise
   const out = new Map<number, Day[]>();
   if (!ids.length) return out;
   const dates = datesBetween(from, to), today = tzDate();
-  const [us, sd, lv, mk, en, fr, { grace }] = await Promise.all([
+  const [us, sd, lv, mk, en, fr, { grace }, el] = await Promise.all([
     q(`SELECT id, days_off, to_char(shift_start,'HH24:MI') AS s, to_char(shift_end,'HH24:MI') AS e,
               to_char(COALESCE(hired_at, created_at::date),'YYYY-MM-DD') AS since
          FROM users WHERE id = ANY($1::int[])`, [ids]),
@@ -53,7 +55,9 @@ export async function dayTable(ids: number[], from: string, to: string): Promise
     // закрытые месяцы: итог сохранён; текущий месяц закрыть нельзя
     from.slice(0, 7) < today.slice(0, 7) ? q(`SELECT user_id, to_char(day,'YYYY-MM-DD') AS day, data FROM attendance_frozen WHERE day BETWEEN $2::date AND $3::date AND user_id = ANY($1::int[])`, [ids, from, to]) : { rows: [] as any[] },
     davomatSettings(),
+    q(`SELECT user_id, to_char(work_date,'YYYY-MM-DD') AS day, status FROM attendance_early WHERE left_at IS NOT NULL AND work_date BETWEEN $2::date AND $3::date AND user_id = ANY($1::int[])`, [ids, from, to]),
   ]);
+  const elBy = new Map(el.rows.map((r) => [`${r.user_id}|${r.day}`, r.status]));
   const frBy = new Map(fr.rows.map((r) => [`${r.user_id}|${r.day}`, r.data as Day]));
   const enBy = new Map(en.rows.map((r) => [`${r.user_id}|${r.day}`, r]));
   const sdBy = new Map(sd.rows.map((r) => [`${r.user_id}|${r.day}`, r]));
@@ -80,6 +84,7 @@ export async function dayTable(ids: number[], from: string, to: string): Promise
 
       const own = mkBy.get(`${u.id}|${day}`) ?? [], self = own.find((m) => m.kind === 'in');
       const marks = !ent ? own : ent.status !== 'in' ? [] : [{ kind: 'in', at: ent.at, status: 'ok' }, ...own.filter((m) => m.at > ent.at).map((m) => ({ ...m, status: 'ok' }))];
+      let gone = false;
       let kind: DayKind = 'none', first: string | null = null, last: string | null = null, minutes = 0;
       if (ent && ent.status !== 'in') kind = ent.status;
       else if (marks.length) {
@@ -89,6 +94,7 @@ export async function dayTable(ids: number[], from: string, to: string): Promise
           if (m.kind === 'in') { openAt ??= new Date(m.at); first ??= new Date(m.at).toISOString(); }
           else if (openAt) { minutes += Math.max(0, Math.round((new Date(m.at).getTime() - openAt.getTime()) / 60000)); openAt = null; last = new Date(m.at).toISOString(); }
         }
+        gone = !openAt;
         if (marks.some((m) => m.status === 'pending')) kind = 'pending';
         else if (openAt) kind = day === today ? 'working' : ent ? 'present' : 'incomplete';   // уход контролёр не вносит, его отсутствие — не ошибка
         else kind = 'present';
@@ -97,7 +103,8 @@ export async function dayTable(ids: number[], from: string, to: string): Promise
         else kind = day < today ? 'absent' : 'not_yet';
       }
       const lag = first && plan === 'work' ? tzMinutes(new Date(first)) - toMin(s) : 0;
-      days.push({ day, kind, first, last, minutes, planned: day < today ? planned : 0, start: s, end: e,
+      const cut = gone && last && plan === 'work' && toMin(e) > toMin(s) ? Math.max(0, toMin(e) - tzMinutes(new Date(last))) : 0;
+      days.push({ day, work: plan === 'work', early: cut, early_ok: cut ? elBy.get(`${u.id}|${day}`) ?? null : null, kind, first, last, minutes, planned: day < today ? planned : 0, start: s, end: e,
         late: lag > grace ? lag : 0, self: self ? new Date(self.at).toISOString() : null,
         entry: ent ? { status: ent.status, note: ent.note, by: ent.by, at: new Date(ent.entered_at).toISOString() } : null });
     }
@@ -107,11 +114,12 @@ export async function dayTable(ids: number[], from: string, to: string): Promise
 }
 
 export function summarize(days: Day[]) {
-  const c = { present: 0, absent: 0, incomplete: 0, pending: 0, vacation: 0, sick: 0, minutes: 0, planned: 0, late_days: 0, late_min: 0 };
+  const c = { present: 0, absent: 0, incomplete: 0, pending: 0, vacation: 0, sick: 0, minutes: 0, planned: 0, late_days: 0, late_min: 0, early_days: 0, early_min: 0 };
   for (const d of days) {
     if (d.kind === 'present' || d.kind === 'working') c.present++;
     else if (d.kind in c) (c as any)[d.kind]++;
     c.minutes += d.minutes; c.planned += d.planned; if (d.late) { c.late_days++; c.late_min += d.late; }
+    if (d.early && d.early_ok !== 'approved') { c.early_days++; c.early_min += d.early; }   // с разрешения руководителя — не нарушение
   }
   return c;
 }

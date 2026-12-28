@@ -130,9 +130,9 @@ export async function davomatRoutes(app: FastifyInstance) {
   }));
 
   /* ---------- Excel ---------- */
-  const RU = { sum: 'Итоги', log: 'По дням', name: 'ФИО', pos: 'Должность', came: 'Пришёл, дней', late: 'Опозданий', lateMin: 'Опоздание, мин', off: 'Выходных', sick: 'Больничный, дней', vac: 'Отпуск, дней', abs: 'Не пришёл, дней', no: 'Не внесено, дней', date: 'Дата', shift: 'Смена', st: 'Состояние', in: 'Пришёл', out: 'Ушёл', note: 'Примечание', by: 'Кто внёс', self: 'Сам сотрудник', plan: 'График',
+  const RU = { sum: 'Итоги', log: 'По дням', name: 'ФИО', pos: 'Должность', came: 'Пришёл, дней', late: 'Опозданий', lateMin: 'Опоздание, мин', early: 'Ушёл раньше, мин', off: 'Выходных', sick: 'Больничный, дней', vac: 'Отпуск, дней', abs: 'Не пришёл, дней', no: 'Не внесено, дней', date: 'Дата', shift: 'Смена', st: 'Состояние', in: 'Пришёл', out: 'Ушёл', note: 'Примечание', by: 'Кто внёс', self: 'Сам сотрудник', plan: 'График',
     k: { in: 'Пришёл', off: 'Выходной', sick: 'Больничный', vacation: 'Отпуск', absent: 'Не пришёл', no: 'Не внесено' } as Record<string, string> };
-  const UZ: typeof RU = { sum: 'Yakun', log: 'Kunlar bo‘yicha', name: 'F.I.Sh.', pos: 'Lavozimi', came: 'Kelgan kunlar', late: 'Kechikishlar', lateMin: 'Kechikish, daqiqa', off: 'Dam olish kunlari', sick: 'Bolnichniy, kun', vac: 'Ta’til, kun', abs: 'Kelmagan kunlar', no: 'Kiritilmagan kunlar', date: 'Sana', shift: 'Smena', st: 'Holati', in: 'Keldi', out: 'Ketdi', note: 'Izoh', by: 'Kim kiritdi', self: 'Xodimning o‘zi', plan: 'Grafik',
+  const UZ: typeof RU = { sum: 'Yakun', log: 'Kunlar bo‘yicha', name: 'F.I.Sh.', pos: 'Lavozimi', came: 'Kelgan kunlar', late: 'Kechikishlar', lateMin: 'Kechikish, daqiqa', early: 'Erta ketish, daqiqa', off: 'Dam olish kunlari', sick: 'Bolnichniy, kun', vac: 'Ta’til, kun', abs: 'Kelmagan kunlar', no: 'Kiritilmagan kunlar', date: 'Sana', shift: 'Smena', st: 'Holati', in: 'Keldi', out: 'Ketdi', note: 'Izoh', by: 'Kim kiritdi', self: 'Xodimning o‘zi', plan: 'Grafik',
     k: { in: 'Keldi', off: 'Dam', sick: 'Bolnichniy', vacation: 'Ta’til', absent: 'Kelmadi', no: 'Kiritilmagan' } };
   const stateOf = (d: Day) => (d.entry ? d.entry.status : d.first ? 'in' : ['off', 'vacation', 'sick'].includes(d.kind) ? d.kind : d.kind === 'none' ? '' : 'no');
   app.get('/api/davomat.xlsx', see, async (req, reply) => run(reply, async () => {
@@ -140,12 +140,12 @@ export async function davomatRoutes(app: FastifyInstance) {
     const { default: ExcelJS } = await import('exceljs'), wb = new ExcelJS.Workbook();
     const sheet = (title: string, cols: [string, number][]) => { const ws = wb.addWorksheet(title, { views: [{ state: 'frozen', ySplit: 1 }] }); ws.columns = cols.map(([header, width]) => ({ header, width })); ws.getRow(1).font = { bold: true }; ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length } }; return ws; };
     const hm = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' }), t = (x: string | null) => (x ? hm.format(new Date(x)) : '');
-    const a = sheet(w.sum, [[w.name, 36], [w.pos, 26], [w.came, 15], [w.late, 13], [w.lateMin, 17], [w.off, 18], [w.sick, 18], [w.vac, 14], [w.abs, 18], [w.no, 20]]);
-    const b = sheet(w.log, [[w.date, 12], [w.name, 36], [w.shift, 14], [w.st, 14], [w.in, 10], [w.out, 10], [w.lateMin, 17], [w.note, 32], [w.by, 32]]);
+    const a = sheet(w.sum, [[w.name, 36], [w.pos, 26], [w.came, 15], [w.late, 13], [w.lateMin, 17], [w.early, 19], [w.off, 18], [w.sick, 18], [w.vac, 14], [w.abs, 18], [w.no, 20]]);
+    const b = sheet(w.log, [[w.date, 12], [w.name, 36], [w.shift, 14], [w.st, 14], [w.in, 10], [w.out, 10], [w.lateMin, 17], [w.early, 19], [w.note, 32], [w.by, 32]]);
     for (const p of d.people) {
       const days = p.days.filter((x) => x.day <= today), n = (k: string) => days.filter((x) => stateOf(x) === k).length;
-      a.addRow([p.name, p.position ?? '', n('in'), days.filter((x) => x.late).length, days.reduce((s, x) => s + x.late, 0), n('off'), n('sick'), n('vacation'), n('absent'), n('no')]);
-      for (const x of days) { const k = stateOf(x); if (k) b.addRow([x.day.split('-').reverse().join('.'), p.name, `${x.start}–${x.end}`, w.k[k], t(x.first), t(x.last), x.late || '', x.entry?.note ?? '', x.entry ? x.entry.by ?? '' : x.self ? w.self : k === 'no' ? '' : w.plan]); }
+      a.addRow([p.name, p.position ?? '', n('in'), days.filter((x) => x.late).length, days.reduce((s, x) => s + x.late, 0), days.reduce((s, x) => s + (x.early_ok === 'approved' ? 0 : x.early ?? 0), 0), n('off'), n('sick'), n('vacation'), n('absent'), n('no')]);
+      for (const x of days) { const k = stateOf(x); if (k) b.addRow([x.day.split('-').reverse().join('.'), p.name, `${x.start}–${x.end}`, w.k[k], t(x.first), t(x.last), x.late || '', x.early || '', x.entry?.note ?? '', x.entry ? x.entry.by ?? '' : x.self ? w.self : k === 'no' ? '' : w.plan]); }
     }
     await audit(req, 'davomat_export', `${d.from}..${d.to}`);
     return reply.header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').header('content-disposition', `attachment; filename="${u.lang === 'uz' ? 'davomat' : 'poseshchaemost'}-${d.from}${d.to === d.from ? '' : `_${d.to}`}.xlsx"`).send(Buffer.from(await wb.xlsx.writeBuffer()));

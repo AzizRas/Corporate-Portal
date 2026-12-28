@@ -105,13 +105,14 @@
     </section>
   {/if}
   <!-- на компьютере «таблетка» со значком и подписью, на телефоне круг 52 px (подпись — в aria-label) -->
-  <button class="ac-fab" class:on={open} onclick={toggle} aria-label={wt('ac_title')} aria-expanded={open} data-tour="assist-fab"><Icon name="spark" /><span class="ac-fab-t">{wt('ac_title')}</span></button>
+  <button class="ac-fab" class:mini={app.route.startsWith('/breaks')} title={wt('ac_title')} class:on={open} onclick={toggle} aria-label={wt('ac_title')} aria-expanded={open} data-tour="assist-fab"><Icon name="spark" /><span class="ac-fab-t">{wt('ac_title')}</span></button>
 {/if}
 
 <style>
   .ac-fab { position: fixed; right: 20px; bottom: 20px; z-index: 40; height: 48px; padding: 0 var(--sp-4); border-radius: 999px; border: 0; background: var(--grad); color: var(--grad-ink); display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2); font: inherit; font-size: var(--fs-2); font-weight: 600; box-shadow: 0 6px 20px rgba(0, 0, 0, .35); cursor: pointer; }
   .ac-fab :global(svg) { width: 20px; height: 20px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .ac-fab.on { opacity: .75; }
+  .ac-fab.mini { width: 48px; padding: 0; } .ac-fab.mini .ac-fab-t { display: none; }   /* доска перерывов: подпись закрывала список людей */
   .ac { position: fixed; right: 20px; bottom: 84px; z-index: 40; width: 360px; max-height: min(520px, calc(100vh - 110px)); display: flex; flex-direction: column; padding: 0; overflow: hidden; box-shadow: 0 10px 40px rgba(0, 0, 0, .45); }
   header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); }
   .x { background: none; border: 0; color: var(--muted); font-size: 22px; line-height: 1; cursor: pointer; }

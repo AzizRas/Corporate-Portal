@@ -79,9 +79,9 @@ export async function breakRoutes(app: FastifyInstance) {
     if (!isMember(req.user!)) throw new Bad(403, 'forbidden');
     return start(req.user!.id, kindOf((req.body as any)?.kind), new Date(), null);
   }));
-  /** Возвращение отмечают за рабочим компьютером: с телефона и (если включено) не из сети офиса — нельзя. */
+  /** Возвращение отмечают за рабочим компьютером: с телефона и (если включено) не из сети офиса — нельзя. У кого нет места в зале, тот работает на ходу, компьютера у него нет: ему можно с телефона. */
   async function atDesk(req: FastifyRequest) {
-    if (isPhone(req.headers['user-agent'])) throw new Bad(403, 'phone');
+    if (isPhone(req.headers['user-agent']) && (await q('SELECT 1 FROM break_seats WHERE user_id=$1', [req.user!.id])).rows.length) throw new Bad(403, 'phone');
     if ((await breakSettings()).office_only) {
       const ips = await officeIps();
       if (ips.length && !ips.includes(req.ip)) throw new Bad(403, 'not_office');

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { mt } from '../components/mark18n';
   // «Посещаемость»: день — ввод строкой за строкой, неделя и месяц — сводная таблица. Правят контролёр и администратор, руководитель смотрит свою ветку.
   import { api, download } from '../lib/api';
   import { confirmBox } from '../lib/dialog.svelte';
@@ -120,7 +121,7 @@
             <td><div class="st">{#each STATES as k}<button class={k} aria-pressed={s === k} disabled={!may || busy} onclick={() => pick(p, x, k)}>{dt(k)}</button>{/each}</div></td>
             <td>{#if s === 'in'}<input class="inp" type="time" aria-label="{p.name}: {dt('came')}" value={hm(x.first)} disabled={!may || busy} onchange={(e) => setTime(p, x, e)} />{/if}</td>
             <td class="num {tone(x)}">{#if s === 'in'}<b>{x.late ? `${x.late} ${dt('min')}` : dt('onTime')}</b>{:else}—{/if}</td>
-            <td class="num">{x.last ? fmtTime(x.last) : '—'}</td>
+            <td class="num">{x.last ? fmtTime(x.last) : '—'}{#if x.early}<br /><small class={x.early_ok === 'approved' ? 'in' : 'late'}>−{x.early} {dt('min')}{x.early_ok === 'approved' ? `, ${mt('earlyOk')}` : x.early_ok === 'pending' ? `, ${mt('earlyWait')}` : ''}</small>{/if}</td>
             <td><input class="inp" type="text" maxlength="200" aria-label="{p.name}: {dt('note')}" placeholder={may && s !== 'no' ? dt('note') : ''} value={x.entry?.note ?? ''} disabled={!may || busy || !s || s === 'no'} onchange={(e) => setNote(p, x, e)} /></td>
             <td class="by">{#if x.entry}<span>{x.entry.by ?? ''}, {fmtTime(x.entry.at)}{#if x.self && x.entry.status === 'in' && hm(x.self) !== hm(x.first)}<br />{dt('selfAt')} {hm(x.self)}{/if}</span>{#if may}<button class="x" aria-label="{dt('clear')}: {p.name}" title={dt('clear')} disabled={busy} onclick={() => act(() => api.del(`/api/davomat/${p.id}/${x.day}`))}><Icon name="close" /></button>{/if}{:else if s === 'in'}{dt('self')}{:else if s && s !== 'no'}{dt('plan')}{/if}</td>
           </tr>
@@ -145,7 +146,7 @@
 <style>
   .top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; } .top h2 { margin: 0; font-size: 20px; font-weight: 800; } .top h2::first-letter { text-transform: uppercase; } .sp { flex: 1; }
   .btn.ic { width: 42px; padding: 0; justify-content: center; font-size: 19px; } .date { width: 150px; } .find { width: 220px; }
-  .seg { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); } .seg button { min-height: 36px; padding: 0 14px; border: 0; border-radius: 10px; background: none; color: var(--muted); font: inherit; font-weight: 700; white-space: nowrap; cursor: pointer; } .seg button:hover { color: var(--text); } .seg button[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 14%, var(--card)); color: var(--accent-ink); }
+  .seg { display: inline-flex; max-width: 100%; overflow-x: auto; scrollbar-width: none; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); } .seg button { min-height: 36px; padding: 0 14px; border: 0; border-radius: 10px; background: none; color: var(--muted); font: inherit; font-weight: 700; white-space: nowrap; cursor: pointer; } .seg button:hover { color: var(--text); } .seg button[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 14%, var(--card)); color: var(--accent-ink); }
   .kpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 14px; }
   .kpi button { display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); color: var(--muted); font: inherit; font-weight: 600; line-height: 1.2; text-align: left; cursor: pointer; } .kpi button:hover { border-color: var(--accent); } .kpi button[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--accent); color: var(--text); }
   .kpi b { font-size: 25px; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; } .kpi i { flex: none; width: 11px; height: 11px; border-radius: 50%; background: currentColor; } .kpi i.no { background: none; border: 2px dashed currentColor; }

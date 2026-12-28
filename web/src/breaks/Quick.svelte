@@ -7,7 +7,7 @@
   import { app, go } from '../lib/state.svelte';
   import Icon from '../components/Icon.svelte';
   import { bt, btErr } from './b18n';
-  import { PICK_KINDS, canBreak, clock, elapsed, leftOf, lunchSpent, openOf, roomFull, type Kind } from './core';
+  import { PICK_KINDS, canBreak, clock, elapsed, leftOf, lunchSpent, openOf, returnsHere, roomFull, type Kind } from './core';
   import { KI } from './icons';
   import { applyRoom, sync, type LiveBreaks } from './sync';
   import Pots from './Pots.svelte';
@@ -25,6 +25,7 @@
   const cur = $derived(openOf(d?.items)), left = $derived(cur ? leftOf(d, d.limits, now) : null);
   $effect(() => { if (!cur && !open) return; const t = setInterval(() => (now = Date.now() + shift), 1000); return () => clearInterval(t); });
   function place() {
+    if (matchMedia('(max-width: 880px)').matches) { pos = ''; return; }   // телефон: окно выезжает снизу, под большой палец
     const r = btn!.getBoundingClientRect(), w = Math.min(340, innerWidth - 24);
     pos = `left:${Math.max(12, Math.min(r.right - w, innerWidth - w - 12))}px;width:${w}px;top:${r.bottom + 10}px;max-height:${innerHeight - r.bottom - 24}px`;
   }
@@ -50,7 +51,7 @@
 {#if open}
   <div use:portal class="np-layer">
     <div class="np-back" role="presentation" onclick={close}></div>
-    <div class="np-pop card" style={pos} role="dialog" aria-label={bt('quick')}>
+    <div class="np-pop card qsheet" style={pos} role="dialog" aria-label={bt('quick')}>
       <div class="row np-head"><b>{bt(cur ? 'onBreak' : 'quick')}</b><span class="sp"></span><button class="np-x" aria-label={bt('cancel')} onclick={close}><Icon name="close" /></button></div>
       <div class="qk">
         {#if msg}<p class="bad" role="alert">{msg}</p>{/if}
@@ -59,7 +60,7 @@
           <Pots p={d} limits={d.limits} {now} />
           {#if cur}
             <p><b>{bt(cur.kind)}</b> · {clock(left ?? elapsed(cur, now))} {left === null ? '' : bt(left < 0 ? 'wasOver' : 'wasLeft')}</p>
-            <p class="muted">{bt('byDesk')}</p>
+            {#if returnsHere(d)}<button class="btn grad ret" disabled={busy} onclick={() => act('/api/breaks/stop')}>{bt('goReturn')}</button>{:else}<p class="muted">{bt('byDesk')}</p>{/if}
           {:else if canBreak(d)}
             {#if d.room}<p class={roomFull(d.room) ? 'bad' : 'muted'} role="status">{bt(roomFull(d.room) ? 'e_room_full' : 'roomOut')}{roomFull(d.room) ? '' : `: ${d.room.out} / ${d.room.max}`}</p>{/if}
             <div class="ks">{#each PICK_KINDS as k}<button class="btn" disabled={busy || roomFull(d.room) || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onclick={() => start(k)}><Icon d={KI[k]} />{bt(k)}</button>{/each}</div>
@@ -77,5 +78,11 @@
   .qb b { font-size: 14px; font-variant-numeric: tabular-nums; } .run { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); } .late { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
   .qk { display: grid; gap: 10px; padding: 4px 2px 2px; min-height: 0; overflow-y: auto; } .qk p { margin: 0; } .bad { color: var(--bad); } .qk > .btn { justify-content: center; }
   .ks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .ks .btn { justify-content: flex-start; min-height: 46px; padding: 0 12px; line-height: 1.2; text-align: left; } .ks :global(svg) { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  @media (max-width: 880px) { .qb { min-width: 38px; height: 38px; } .qb b { display: none; } }
+  @media (max-width: 880px) {
+    .qb { min-width: 38px; height: 38px; } .qb b { font-size: 13px; }
+    .qsheet { left: 0; right: 0; bottom: 0; max-height: 88dvh; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); border-radius: 22px 22px 0 0; animation: qs-up .22s var(--ease-out); }
+    .ks .btn { min-height: 56px; font-size: 15px; } .qk > .btn { min-height: 46px; } .ret { min-height: 56px !important; font-size: 17px; }
+  }
+  @keyframes qs-up { from { transform: translateY(40%); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .qsheet { animation: none; } }
 </style>

@@ -74,7 +74,7 @@ test('Доска: «Keldim» сотрудника и запись контрол
   // внесли «не пришёл», а он пришёл и отметился в офисе
   ok(await put('dctl', 'db', today(), { status: 'absent' })); ok(await send(w.db, 'POST', '/api/attendance/mark', { kind: 'in' })); assert.deepEqual(last(), [id.db, 'in', null]);
   assert.equal((await day('db', today())).entry, null); assert.equal((await pool.query(`SELECT 1 FROM audit_log WHERE action='davomat_replaced'`)).rows.length, 1);
-  ok(await send(w.db, 'POST', '/api/attendance/mark', { kind: 'out' })); assert.equal((await seat('db')).presence.state, 'out'); assert.ok((await day('db', today())).last);
+  ok(await send(w.db, 'POST', '/api/attendance/mark', { kind: 'out', early: { reason: 'family' } })); assert.equal((await seat('db')).presence.state, 'out'); assert.ok((await day('db', today())).last);
   liveBus.off('breaks', on);
 });
 

@@ -44,13 +44,13 @@ export const pathName = (all: OrgNode[], id: number | null, lang: 'ru' | 'uz' = 
 export const externalRootOf = (all: OrgNode[], id: number | null) => chainOf(all, id).find((n) => n.kind === 'external') ?? null;
 export const deptIdOfNode = (all: OrgNode[], id: number | null) => [...chainOf(all, id)].reverse().find((n) => n.kind === 'dept' && n.dept_id != null)?.dept_id ?? null;
 
-/** Кто решает за сотрудника (отпуск, испытательный срок, увольнение): прямой руководитель и главы узлов его ветки (группа, подотдел, отдел и выше). */
+/** Кто решает за сотрудника (отпуск, испытательный срок, увольнение): прямой руководитель и главы узлов его ветки (группа, подотдел, отдел и выше). Порядок — от ближайшего. */
 export async function approversOf(userId: number): Promise<number[]> {
   const u = (await q('SELECT node_id,manager_id FROM users WHERE id=$1', [userId])).rows[0];
   if (!u) return [];
-  const heads = chainOf(await orgNodes(), u.node_id).filter((n) => !n.archived && n.kind !== 'external').map((n) => n.head_user_id);
+  const heads = chainOf(await orgNodes(), u.node_id).filter((n) => !n.archived && n.kind !== 'external').map((n) => n.head_user_id).reverse();   // цепочка идёт от корня — первым нужен ближайший
   const ids = [...new Set([u.manager_id, ...heads].filter((x): x is number => !!x && x !== userId))];
-  return ids.length ? (await q('SELECT id FROM users WHERE id=ANY($1::int[]) AND active ORDER BY id=$2 DESC', [ids, u.manager_id ?? 0])).rows.map((r) => r.id as number) : [];
+  return ids.length ? (await q('SELECT id FROM users WHERE id=ANY($1::int[]) AND active ORDER BY array_position($1::int[], id)', [ids])).rows.map((r) => r.id as number) : [];
 }
 /** Решает ли человек за сотрудника: один из его руководителей или тот, кто их замещает по делегированию.
  *  Администратор решает только за тех, у кого руководителей нет (верх структуры). HR здесь не участвует. */

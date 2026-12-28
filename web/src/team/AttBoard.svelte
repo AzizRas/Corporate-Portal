@@ -85,7 +85,7 @@
 
 <style>
   .ab { margin-bottom: 18px; }
-  .ab-nav { display: flex; gap: 6px; }
+  .ab-nav { display: flex; flex-wrap: wrap; gap: 6px; }
   .ab-kpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 14px; }
   .ab-kpi > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 14px; }
   .ab-kpi b { font-size: 26px; line-height: 1.1; }
