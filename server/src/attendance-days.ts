@@ -16,9 +16,13 @@ export type DayKind =
 
 export interface Day { day: string; kind: DayKind; first: string | null; last: string | null; minutes: number; planned: number;
   /** Смена по графику. */ start: string; end: string;
-  /** На сколько минут пришёл позже начала смены. */ late: number;
+  /** На сколько минут пришёл позже начала смены. */ late: number;   // в пределах льготных минут — 0
   /** Когда отметился сам. */ self: string | null;
   entry: { status: string; note: string; by: string | null; at: string } | null }
+/** grace — опоздание не больше стольких минут не считается; remind — через сколько минут после начала смены напомнить контролёру о неотмеченных (0 — не напоминать). */
+export interface DavomatSettings { grace: number; remind: number }
+export const davomatSettings = async (): Promise<DavomatSettings> => ({ grace: 5, remind: 30, ...(await getSetting<Partial<DavomatSettings>>('davomat', {})) });
+export const monthClosed = async (day: string): Promise<boolean> => (await q(`SELECT 1 FROM attendance_months WHERE month=date_trunc('month', $1::date)::date`, [day])).rows.length > 0;
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const isoDow = (day: string) => { const d = new Date(`${day}T00:00:00Z`).getUTCDay(); return d === 0 ? 7 : d; };
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -34,7 +38,7 @@ export async function dayTable(ids: number[], from: string, to: string): Promise
   const out = new Map<number, Day[]>();
   if (!ids.length) return out;
   const dates = datesBetween(from, to), today = tzDate();
-  const [us, sd, lv, mk, en] = await Promise.all([
+  const [us, sd, lv, mk, en, fr, { grace }] = await Promise.all([
     q(`SELECT id, days_off, to_char(shift_start,'HH24:MI') AS s, to_char(shift_end,'HH24:MI') AS e,
               to_char(COALESCE(hired_at, created_at::date),'YYYY-MM-DD') AS since
          FROM users WHERE id = ANY($1::int[])`, [ids]),
@@ -46,7 +50,11 @@ export async function dayTable(ids: number[], from: string, to: string): Promise
         WHERE work_date BETWEEN $2::date AND $3::date AND status <> 'rejected' AND user_id = ANY($1::int[]) ORDER BY at`, [ids, from, to]),
     q(`SELECT d.user_id, to_char(d.day,'YYYY-MM-DD') AS day, d.status, d.at, d.note, d.entered_at, a.name AS by FROM attendance_days d LEFT JOIN users a ON a.id=d.entered_by
         WHERE d.day BETWEEN $2::date AND $3::date AND d.user_id = ANY($1::int[])`, [ids, from, to]),
+    // закрытые месяцы: итог сохранён; текущий месяц закрыть нельзя
+    from.slice(0, 7) < today.slice(0, 7) ? q(`SELECT user_id, to_char(day,'YYYY-MM-DD') AS day, data FROM attendance_frozen WHERE day BETWEEN $2::date AND $3::date AND user_id = ANY($1::int[])`, [ids, from, to]) : { rows: [] as any[] },
+    davomatSettings(),
   ]);
+  const frBy = new Map(fr.rows.map((r) => [`${r.user_id}|${r.day}`, r.data as Day]));
   const enBy = new Map(en.rows.map((r) => [`${r.user_id}|${r.day}`, r]));
   const sdBy = new Map(sd.rows.map((r) => [`${r.user_id}|${r.day}`, r]));
   const lvBy = new Map<number, any[]>();
@@ -57,6 +65,8 @@ export async function dayTable(ids: number[], from: string, to: string): Promise
   for (const u of us.rows) {
     const days: Day[] = [];
     for (const day of dates) {
+      const frozen = frBy.get(`${u.id}|${day}`);
+      if (frozen) { days.push(frozen); continue; }
       // план дня: постоянный график, поверх него — одобренная особая смена или выходной, поверх всего — отпуск
       let plan: 'work' | 'off' | 'vacation' | 'sick' = (u.days_off ?? []).includes(isoDow(day)) ? 'off' : 'work';
       let s = u.s, e = u.e;
@@ -86,8 +96,9 @@ export async function dayTable(ids: number[], from: string, to: string): Promise
         if (plan === 'off' || plan === 'vacation' || plan === 'sick') kind = plan;
         else kind = day < today ? 'absent' : 'not_yet';
       }
+      const lag = first && plan === 'work' ? tzMinutes(new Date(first)) - toMin(s) : 0;
       days.push({ day, kind, first, last, minutes, planned: day < today ? planned : 0, start: s, end: e,
-        late: first && plan === 'work' ? Math.max(0, tzMinutes(new Date(first)) - toMin(s)) : 0, self: self ? new Date(self.at).toISOString() : null,
+        late: lag > grace ? lag : 0, self: self ? new Date(self.at).toISOString() : null,
         entry: ent ? { status: ent.status, note: ent.note, by: ent.by, at: new Date(ent.entered_at).toISOString() } : null });
     }
     out.set(u.id, days);

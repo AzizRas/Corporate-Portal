@@ -8,6 +8,7 @@ import { ensureBase } from './seed.js';
 import { seedHireTemplates } from './hire-templates.js';
 import { cleanupPhotos } from './modules/attendance.js';
 import { attendanceReminders } from './attendance-days.js';
+import { davomatReminder } from './davomat.js';
 import { applyDueTransfers, syncAllManagers } from './org-core.js';
 import { hireDigest } from './modules/hire.js';
 import { probationReminders } from './modules/hire-onboard.js';
@@ -69,6 +70,7 @@ async function main() {
   // обучение: автоназначение курсов новым подходящим (приём, перевод, новая должность) и напоминания о сроке курса
   // сопровождение стажёра по этапам: сообщения, встречи 1:1, пульс-опросы (экран 13)
   every('attendance_reminders', 900_000, () => attendanceReminders().then(log('напоминаний об уходе')), 55_000);
+  every('davomat_reminder', 300_000, () => davomatReminder().then(log('напоминаний контролёру о неотмеченных')), 58_000);
   every('training_stages', 1800_000, () => stageEvents().then(log('событий сопровождения')), 50_000);
   every('training_assign', 3600_000, () => syncAssignments().then(log('назначено курсов')).then(() => dueReminders()).then(log('напоминаний о сроке курса')), 45_000);
   // использование разделов: раз в неделю снимок и короткий вывод ИИ

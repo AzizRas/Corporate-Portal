@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { q } from './db.js';
 import { audit, requireAuth, requireLead, teamIds } from './auth.js';
 import { adminIds, approversOf, mayDecideFor } from './org-core.js';
+import { monthClosed } from './attendance-days.js';
 import { notify } from './notify.js';
 import { changed } from './breaks.js';
 import { tzDate } from './settings.js';
@@ -23,6 +24,7 @@ export async function attendanceCorrectionRoutes(app: FastifyInstance) {
     if (!isDay(b.date) || !isTime(b.time) || !['in', 'out'].includes(b.kind)) return err(reply, 400, 'invalid');
     if (b.date > today) return err(reply, 400, 'future');
     if (b.date < oldest) return err(reply, 400, 'too_old');
+    if (await monthClosed(b.date)) return err(reply, 409, 'month_closed');
     const reason = String(b.reason ?? '').trim();
     if (!reason) return err(reply, 400, 'reason_required');
     const at = new Date(`${b.date}T${b.time}:00+05:00`);      // время вводится по Ташкенту
@@ -65,6 +67,7 @@ export async function attendanceCorrectionRoutes(app: FastifyInstance) {
     if (!(await mayDecideFor(u, c.user_id))) { await audit(req, 'access_denied', req.url); return err(reply, 403, 'forbidden'); }
     if (c.status !== 'pending') return err(reply, 409, 'already_decided');
     const approve = !!b.approve, note = String(b.note ?? '').trim().slice(0, 300);
+    if (approve && (await monthClosed(c.wd))) return err(reply, 409, 'month_closed');
     let markId: number | null = null;
     if (approve) {
       markId = (await q(
