@@ -1,4 +1,4 @@
-// «Давомат»: настройки, закрытие месяца и утреннее напоминание контролёрам. Адреса — modules/davomat.ts.
+// «Посещаемость»: настройки, закрытие месяца и утреннее напоминание контролёрам. Адреса — modules/davomat.ts.
 import { davomatSettings, dayTable } from './attendance-days.js';
 import { q, tx } from './db.js';
 import { notify } from './notify.js';
@@ -30,7 +30,7 @@ export async function davomatReminder(nowMin = tzMinutes()): Promise<number> {
   if (!remind) return 0;
   const ctl = (await q(`SELECT u.id, u.lang FROM users u JOIN user_roles r ON r.user_id=u.id AND r.role='break_control' WHERE ${PEOPLE}`)).rows;
   if (!ctl.length) return 0;
-  // давомат ещё не ведут — не о чем напоминать
+  // посещаемость ещё не ведут — не о чем напоминать
   if (!(await officeReady()) && !(await q('SELECT 1 FROM attendance_days WHERE day >= $1::date - 7 LIMIT 1', [day])).rows.length) return 0;
   const people = (await q(`SELECT u.id, u.name FROM users u WHERE ${PEOPLE} ORDER BY u.name`)).rows, t = await dayTable(people.map((p) => p.id), day, day);
   const last = await getSetting<{ day: string; ids: number[] }>('davomat_reminded', { day: '', ids: [] }), told = new Set(last.day === day ? last.ids : []);
@@ -40,7 +40,7 @@ export async function davomatReminder(nowMin = tzMinutes()): Promise<number> {
   for (const uz of [true, false]) {
     const to = ctl.filter((c) => (c.lang === 'uz') === uz).map((c) => c.id as number), more = miss.length - 8;
     const names = miss.slice(0, 8).map((p) => p.name).join(', ') + (more > 0 ? (uz ? ` va yana ${more} kishi` : ` и ещё ${more}`) : '');
-    if (to.length) await notify(to, 'attendance', uz ? `Davomat: ${miss.length} xodim belgilanmagan` : `Давомат: не отмечены сотрудники (${miss.length})`, names, '#/davomat');
+    if (to.length) await notify(to, 'attendance', uz ? `Davomat: ${miss.length} xodim belgilanmagan` : `Посещаемость: не отмечены сотрудники (${miss.length})`, names, '#/davomat');
   }
   return miss.length;
 }

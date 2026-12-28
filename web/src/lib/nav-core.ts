@@ -146,7 +146,7 @@ export interface VisCtx {
   ariza?: string | null;   // роль в заявках клиентов
   region?: boolean; inReview?: boolean;   // региональный менеджер (роль в заявках) и его участие в цикле 360°
   breaks?: boolean;   // участвует в учёте перерывов или контролирует его
-  control?: boolean;   // контролёр перерывов или администратор: ведёт «Давомат»
+  control?: boolean;   // контролёр перерывов или администратор: ведёт «Посещаемость»
   deptHead?: boolean;   // руководитель отдела (по структуре или роли head)
 }
 export interface CtxUser extends PersonaUser { employment?: string; is_system?: boolean; dept_head?: boolean; arizalar_role?: string | null; in_review?: boolean; breaks?: string | null }
