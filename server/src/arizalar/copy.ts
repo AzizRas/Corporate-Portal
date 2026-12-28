@@ -36,7 +36,7 @@ const TABLES: Table[] = [
   T('audit', 'id at user_login action details'),
 ];
 /** Не копируются: сеансы, пароли и push-подписки — свои у портала; игры в дашборде больше нет. Остальные переносятся отдельно, выше общего списка. */
-const NOT_COPIED = ['sessions', 'push_keys', 'push_subscriptions', 'games', 'game_players', 'schema_migrations', 'sync_inbox'];
+const NOT_COPIED = ['sessions', 'push_keys', 'push_subscriptions', 'games', 'game_players', 'schema_migrations', 'sync_inbox', 'opinions'];   // opinions — мнения клиентов: их разносит мост в обе стороны
 const BY_HAND = ['brands', 'regions', 'managers', 'users', 'user_brands'];
 const BATCH = 5000;
 

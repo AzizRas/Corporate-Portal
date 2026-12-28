@@ -1,7 +1,7 @@
 // Мост между дашбордом заявок и порталом на время перехода: сотрудники работают в обоих, данные одинаковые.
 //   ARIZALAR_BRIDGE=1      — мост включён; нужны ARIZALAR_SOURCE_URL (база дашборда) и ARIZALAR_PHOTOS_URL (его сайт)
 //   ARIZALAR_BRIDGE=final  — последний обмен, после него портал сам по себе: DCRM и АТС он опрашивает сам, дашборд можно выключать. Обратно нельзя.
-// Заявки, звонки, справочники и отчёты ведёт дашборд, сюда они приходят. Запросы срока, запчасти, фото и статусы АКТ — в обе стороны.
+// Заявки, звонки, справочники и отчёты ведёт дашборд, сюда они приходят. Запросы срока, запчасти, фото, статусы АКТ и мнения клиентов — в обе стороны.
 // Сторона, где строку изменили, узнаётся по bridge_base. Изменили обе за одни и те же секунды — остаётся вариант дашборда.
 // Номера не пересекаются: дашборд выдаёт нечётные, портал чётные (в дашборде — миграция 046).
 import pg from 'pg';
@@ -30,7 +30,10 @@ const SHARED: Shared[] = [
   shared('eta_requests', 'request_id requested_at note status answered_at promised_date reply_note category reminded_at office_skip_at manager_skip_at', 'requested_by answered_by', true),
   shared('eta_comments', 'eta_id author body created_at', 'login', false, { col: 'eta_id', table: 'eta_requests' }),
 ];
-const SEQUENCES = [...SHARED.map((t) => t.name), 'audit'];
+/** Мнения клиентов о закрытых заявках: в дашборде таблица появилась позже (его миграция 047). Пока её там нет, остальной обмен идёт без неё. */
+const OPINIONS = shared('opinions', 'request_id happy note at reply replied_at', 'login replied_by');
+/** На первом обмене портал — копия дашборда, и лишнее в нём удаляется. Мнения не копировались: свои остаются. */
+const copied = (t: Shared) => t !== OPINIONS;
 /** Больше удалений в дашборде за один проход не бывает: значит, данные портала пропали, и повторять это в дашборде нельзя. */
 const MAX_DELETES = 100;
 const FULL_MS = 600_000, DRAFTS_MS = 60_000, STATUS_MS = 20_000;
@@ -192,6 +195,14 @@ export function eventsOf(plans: Plan[], side: 'd' | 'p'): BridgeEvent[] {
     else if (pl.t.name === 'request_parts') {
       for (const [id] of ins) quiet.parts.add(Number(id));
       for (const u of upd) { const s = u.set.find(([x]) => x.d === 'akt_status'); if (s?.[1] === 'cancelled') akt.push(Number(u.id)); else if (s?.[1] === '' && u.was.akt_status === 'cancelled') fix.push(Number(u.id)); else quiet.parts.add(Number(u.id)); }
+    } else if (pl.t.name === 'opinions') {
+      const calm: number[] = [];
+      for (const [id, r] of ins) if (r.happy === 'false' && !r.replied_at) out.push({ kind: 'unhappy', refs: [Number(id)] }); else calm.push(Number(id));
+      for (const u of upd) {
+        const has = (c: string) => u.set.find(([x]) => x.d === c)?.[1];
+        if (has('replied_at')) out.push({ kind: 'unhappy_reply', refs: [Number(u.id)] }); else if (has('happy') === 'false') out.push({ kind: 'unhappy', refs: [Number(u.id)] }); else calm.push(Number(u.id));
+      }
+      if (calm.length) out.push({ kind: 'opinion', refs: calm });
     } else {
       for (const [, r] of ins) { out.push({ kind: 'photo', refs: [], file: r.file! }); quiet.parts.add(Number(r.part_id)); }
       for (const id of del) { const r = pl.gone.get(id)!; out.push({ kind: 'unphoto', refs: [], file: r.file! }); quiet.parts.add(Number(r.part_id)); }
@@ -213,6 +224,8 @@ export class Bridge {
   private boot = true; private fullAt = 0; private draftsAt = 0; private statusAt = 0;
   private sign: Record<string, string> = {}; private seen = { d: '-infinity', p: '-infinity' }; private audit = { d: 0, p: 0 };
   private photosLeft = new Set<string>();
+  private tables = SHARED;
+  private get sequences() { return [...this.tables.map((t) => t.name), 'audit']; }
   constructor(private o: BridgeOptions) {
     this.d = poolFor(o.source, 'дашборд', ''); this.p = poolFor(o.target ?? config.databaseUrl, 'мост заявок', '-c search_path=arizalar');
   }
@@ -267,8 +280,9 @@ export class Bridge {
   }
 
   private async ready(state: State) {
-    const d = (await this.d.query(`SELECT to_regclass('public.sync_inbox') IS NOT NULL AS inbox,(SELECT count(*)::int FROM pg_sequences WHERE schemaname='public' AND increment_by=2 AND sequencename=ANY($1)) AS odd`, [SEQUENCES.map((s) => `${s}_id_seq`)])).rows[0];
-    if (!d.inbox || d.odd !== SEQUENCES.length) throw new Error('дашборд старой версии: нужна его миграция 046');
+    this.tables = (await this.d.query(`SELECT to_regclass('public.opinions') IS NOT NULL AS ok`)).rows[0].ok ? [...SHARED, OPINIONS] : SHARED;
+    const d = (await this.d.query(`SELECT to_regclass('public.sync_inbox') IS NOT NULL AS inbox,(SELECT count(*)::int FROM pg_sequences WHERE schemaname='public' AND increment_by=2 AND sequencename=ANY($1)) AS odd`, [this.sequences.map((s) => `${s}_id_seq`)])).rows[0];
+    if (!d.inbox || d.odd !== this.sequences.length) throw new Error('дашборд старой версии: нужна его миграция 046');
     const p = (await this.p.query('SELECT EXISTS(SELECT 1 FROM copy_runs) AS copied,EXISTS(SELECT 1 FROM copy_runs WHERE final) AS final,EXISTS(SELECT 1 FROM imports) AS filled')).rows[0];
     if (p.final) throw new Error('последний обмен уже сделан, основной — портал');
     if (!p.copied) {
@@ -320,7 +334,7 @@ export class Bridge {
   /** Первое включение: дальше портал выдаёт чётные номера, больше всех нынешних. */
   private async start(): Promise<number> {
     let audit = 0;
-    for (const t of SEQUENCES) {
+    for (const t of this.sequences) {
       const max = async (c: pg.Pool) => Number((await c.query(`SELECT GREATEST((SELECT max(id) FROM ${t}),(SELECT last_value FROM ${t}_id_seq)) AS n`)).rows[0].n);
       const top = Math.max(await max(this.d), await max(this.p)), next = top + 2 - (top % 2);
       await this.p.query(`ALTER SEQUENCE ${t}_id_seq INCREMENT BY 2 RESTART WITH ${next}`);
@@ -330,15 +344,15 @@ export class Bridge {
   }
 
   private async share(first: boolean): Promise<boolean> {
-    const mark = (extra = '') => `SELECT ${SHARED.map((t) => `(SELECT count(*)||':'||COALESCE(sum(hashtextextended(t::text,0)::numeric),0) FROM ${t.name} t)`).join(`||'|'||`)}${extra} AS x`;
+    const mark = (extra = '') => `SELECT ${this.tables.map((t) => `(SELECT count(*)||':'||COALESCE(sum(hashtextextended(t::text,0)::numeric),0) FROM ${t.name} t)`).join(`||'|'||`)}${extra} AS x`;
     const now = `${(await this.d.query(mark())).rows[0].x} ${(await this.p.query(mark(`||COALESCE((SELECT string_agg(name||user_id,',' ORDER BY name) FROM source_managers WHERE user_id IS NOT NULL),'')`))).rows[0].x}`;
     if (!first && this.sign.shared === now) return false;
 
     const plans = await this.both(async (d, p) => {
       const w = await people(d, p), out: Plan[] = [];
-      for (const t of SHARED) {
+      for (const t of this.tables) {
         const base = new Map((await p.query('SELECT id::text AS id,d,p FROM bridge_base WHERE tbl=$1', [t.name])).rows.map((r) => [r.id, { d: r.d as Row, p: r.p as Row }]));
-        out.push(planTable(t, await readRows(d, t, 'd'), await readRows(p, t, 'p'), first ? new Map() : base, w, first));
+        out.push(planTable(t, await readRows(d, t, 'd'), await readRows(p, t, 'p'), first && copied(t) ? new Map() : base, w, first && copied(t)));
       }
       return out;
     });
@@ -365,7 +379,7 @@ export class Bridge {
     const files = new Map<string, Buffer>();
     for (const e of toD) if (e.kind === 'photo') { const b = await photos.read(e.file!); if (b) files.set(e.file!, b); else console.error('[ariza_bridge] нет файла фото', e.file); }
     // сначала дашборд, потом портал вместе с bridge_base: если второе не удалось, следующий проход увидит уже одинаковые строки
-    for (const t of SHARED) types.set(t.name, await typesOf(this.p as unknown as Db, t.name));
+    for (const t of this.tables) types.set(t.name, await typesOf(this.p as unknown as Db, t.name));
     await this.write(this.d, async (c) => {
       for (const pl of plans) for (const id of await applyRows(c, pl.t, 'd', types.get(pl.t.name)!, pl.updD, pl.insD)) pl.base.delete(id);
       for (const pl of plans) if (pl.delD.length) await c.query(`DELETE FROM ${pl.t.name} WHERE id=ANY($1::int[])`, [pl.delD]);
@@ -428,9 +442,9 @@ export class Bridge {
 
   /** «Больший номер — новее» верно для обеих сторон: отставший счётчик догоняет другой. nextval, а не setval: назад он не пойдёт никогда. */
   private async numbers() {
-    const last = (c: pg.Pool) => c.query(`SELECT ${SEQUENCES.map((t) => `(SELECT last_value FROM ${t}_id_seq) AS ${t}`).join(',')}`).then((r) => r.rows[0]);
+    const last = (c: pg.Pool) => c.query(`SELECT ${this.sequences.map((t) => `(SELECT last_value FROM ${t}_id_seq) AS ${t}`).join(',')}`).then((r) => r.rows[0]);
     const [d, p] = [await last(this.d), await last(this.p)];
-    for (const t of SEQUENCES) {
+    for (const t of this.sequences) {
       const gap = Number(d[t]) - Number(p[t]), n = Math.min(Math.floor(Math.abs(gap) / 2), 10_000);
       if (n) await (gap > 0 ? this.p : this.d).query(`SELECT count(nextval('${t}_id_seq')) FROM generate_series(1,$1)`, [n]);
     }

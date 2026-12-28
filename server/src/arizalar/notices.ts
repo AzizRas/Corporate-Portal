@@ -218,3 +218,16 @@ export async function remind(now = new Date()): Promise<number> {
   }
   return due.length + late + waiting.length;
 }
+
+/* ---------- мнение клиента о закрытой заявке ---------- */
+/** Менеджеру — карточка в чате его региона. Менеджера нет — сообщаем администраторам заявок, иначе недовольство никто не увидит. */
+export async function unhappyNotice(e: EtaNote & { note: string }) {
+  const manager = await changed('eta', e.regionId), at = await place(e);
+  await tell(manager ? [manager] : await chiefs('admin'), manager ? `/#/chat/reg:${e.regionId}` : e.regionId ? '/#/ariza/managers' : '/#/ariza/settings',
+    (t) => ({ title: t(`Клиент недоволен: заявка ${e.request}`, `Mijoz norozi: ariza ${e.request}`), body: `${at} · ${e.note}${manager ? '' : ` · ${t('нет регионального менеджера', 'region menejer biriktirilmagan')}`}` }));
+}
+export async function unhappyAnswered(e: EtaNote & { reply: string | null; userId: number | null }) {
+  const to = e.userId ? [e.userId] : [];
+  await changed('eta', e.regionId, to);
+  await tell(to, '/#/chat/ariza', (t) => ({ title: t(`Заявка ${e.request}: менеджер ответил на недовольство клиента`, `Ariza ${e.request}: menejer mijoz noroziligiga javob berdi`), body: e.reply ?? '' }));
+}
