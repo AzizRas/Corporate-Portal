@@ -11,6 +11,7 @@
   import SendMedia from './SendMedia.svelte';
   import { MAX_FILES, dropPending, mediaForms, pastedFiles, patchPending, toPending, type Pending, type SendOpts } from './send-media';
   import { hid, reveal } from './spoil.svelte';
+  import Quote from './Quote.svelte';
   import ReplyBar from './ReplyBar.svelte';
   import EmojiPanel from './EmojiPanel.svelte';
   import { fitMenu } from '../lib/fit';
@@ -173,9 +174,9 @@
         {#if !mine(m)}{#if last}<button type="button" class="tp-av" aria-label={personName(m.author)} disabled={m.user_id == null} onclick={() => onuser?.(m.user_id)}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v }} size={34} /></button>{:else}<span class="tp-sp"></span>{/if}{/if}
         <div class="tp-bub">
           {#if first && !mine(m)}<div class="tp-who"><button type="button" class="tp-name" disabled={m.user_id == null} onclick={() => onuser?.(m.user_id)}>{personName(m.author)}</button></div>{/if}
-          {#if m.reply_to && m.reply_author}<button type="button" class="tp-quote" onclick={() => goto(m.reply_to)}><b>{personName(m.reply_author)}</b><span>{plainText(m.reply_body ?? '')}</span></button>{/if}
+          {#if m.reply_to && m.reply_author}<Quote {m} onclick={() => goto(m.reply_to)} />{/if}
           {@render media(m)}
-          <div class="tp-body">{@render txt(parseRich(String(m.body ?? '')))}<span class="tp-t"><time>{fmtTime(m.created_at)}</time>{#if mine(m)}<span class="tp-tick" class:seen={m.seen} aria-label={m.seen ? wt('ch_read') : wt('ch_sent')}>{m.seen ? '✓✓' : '✓'}</span>{/if}</span></div>
+          <div class="tp-body">{@render txt(parseRich(String(m.body ?? '')))}<span class="tp-t"><time>{fmtTime(m.created_at)}</time>{#if mine(m)}<span class="tp-tick" class:seen={m.seen} aria-label={m.seen ? wt('ch_read') : wt('ch_sent')}><Icon name={m.seen ? 'checks' : 'check'} inline /></span>{/if}</span></div>
           <button type="button" class="tp-rbtn" title={wt('ch_reply_short')} aria-label={wt('ch_reply_short')} onclick={() => reply(m)}>↩</button>
         </div>
       </div>
@@ -236,7 +237,7 @@
   .tp-who b { color: var(--accent-ink, var(--accent)); }
   .tp-body { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .tp-t { float: right; display: inline-flex; align-items: center; gap: 3px; margin: 6px 0 -4px 10px; font-size: 11px; color: var(--muted); }
-  .tp-tick { letter-spacing: -3px; padding-right: 3px; font-weight: 700; }
+  .tp-tick { display: inline-grid; font-size: 18px; margin-left: 3px; vertical-align: -5px; }
   .tp-tick.seen { color: #7cc5ff; }
   :global([data-theme='light']) .tp-tick.seen { color: var(--chat-seen); }
   .tp-av { border: 0; padding: 0; background: none; border-radius: 50%; cursor: pointer; flex: none; display: grid; }
@@ -249,9 +250,6 @@
   .tp-video { display: block; max-width: 100%; max-height: 320px; border-radius: 10px; margin: 4px 0; }
   .tp-doc { display: flex; align-items: center; gap: 10px; margin: 4px 0; color: inherit; text-decoration: none; font-size: 13.5px; }
   .tp-doc-ic { width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--grad-ink); display: grid; place-items: center; font-size: 18px; flex: none; }
-  .tp-quote { text-align: left; border-top: 0; border-right: 0; border-bottom: 0; font-family: inherit; color: inherit; cursor: pointer; display: flex; flex-direction: column; font-size: 12.5px; border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 4px; padding: 2px 8px; margin: 2px 0 4px; max-width: 320px; }
-  .tp-quote b { color: var(--accent-ink, var(--accent)); }
-  .tp-quote span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* «Ответить» — кружок в верхнем углу пузыря при наведении, как в Telegram */
   .tp-rbtn { position: absolute; top: -10px; right: -12px; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--border); background: var(--card); color: var(--muted); font-size: 13px; cursor: pointer; display: none; place-items: center; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
   .tp-c.me .tp-rbtn { right: auto; left: -12px; }

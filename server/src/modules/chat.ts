@@ -1,7 +1,7 @@
 // Чат: общий канал, отделы и внешние подразделения (состав по дереву), личные чаты и группы с ролями, файлы, ответы, @упоминания,
 // прочитано, закреплённое, поиск по истории. Личные чаты и группы читают только их участники — админ тоже нет.
 import { deleteFile, getFile, putFile, storageKind } from '../storage.js';
-import { deleteChatFile, thumb } from '../thumbs.js';
+import { deleteChatFile, photoMeta, thumb } from '../thumbs.js';
 import { REACTION_SET } from '../chat-reactions.js';
 import { allowedUrl, fetchPreview } from '../link-preview.js';
 import crypto from 'node:crypto';
@@ -41,8 +41,11 @@ const MSG_SELECT = `SELECT m.id,m.channel,m.body,m.created_at,m.edited_at,m.user
           FROM chat_polls p WHERE p.message_id=m.id) AS poll,(m.pinned_at IS NOT NULL) AS pinned,m.pinned_at AS pinned_at_ts,
        COALESCE(u.name,${DELETED_SQL}) AS author,u.avatar_v,u.status,u.position AS author_position,COALESCE(NOT u.active,true) AS former,${bdaySql('u')} AS bday,
        rp.body AS reply_body, rp.user_id AS reply_user_id, CASE WHEN rp.id IS NOT NULL THEN COALESCE(ru.name,${DELETED_SQL}) END AS reply_author,
-       CASE WHEN f.id IS NULL THEN NULL ELSE json_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size,'voice',f.voice,'duration_ms',f.duration_ms,'waveform',f.waveform,'as_doc',f.as_doc,'spoiler',f.spoiler) END AS file,
-       (SELECT json_agg(json_build_object('id',af.id,'name',af.name,'mime',af.mime,'size',af.size,'voice',af.voice,'duration_ms',af.duration_ms,'waveform',af.waveform,'as_doc',af.as_doc,'spoiler',af.spoiler) ORDER BY af.id) FROM chat_files af WHERE af.message_id=m.id HAVING count(*) > 1) AS files,
+       CASE WHEN rp.id IS NOT NULL THEN json_build_object('sticker',rp.sticker IS NOT NULL,'poll',(SELECT question FROM chat_polls rq WHERE rq.message_id=rp.id),
+         'n',(SELECT count(*) FROM chat_files rc WHERE rc.message_id=rp.id),
+         'file',(SELECT json_build_object('id',rf.id,'name',rf.name,'mime',rf.mime,'voice',rf.voice,'as_doc',rf.as_doc,'spoiler',rf.spoiler,'mini',rf.mini) FROM chat_files rf WHERE rf.message_id=rp.id ORDER BY rf.id LIMIT 1)) END AS reply_media,
+       CASE WHEN f.id IS NULL THEN NULL ELSE json_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size,'voice',f.voice,'duration_ms',f.duration_ms,'waveform',f.waveform,'as_doc',f.as_doc,'spoiler',f.spoiler,'w',f.w,'h',f.h,'mini',f.mini) END AS file,
+       (SELECT json_agg(json_build_object('id',af.id,'name',af.name,'mime',af.mime,'size',af.size,'voice',af.voice,'duration_ms',af.duration_ms,'waveform',af.waveform,'as_doc',af.as_doc,'spoiler',af.spoiler,'w',af.w,'h',af.h,'mini',af.mini) ORDER BY af.id) FROM chat_files af WHERE af.message_id=m.id HAVING count(*) > 1) AS files,
        COALESCE((
          SELECT json_agg(json_build_object('emoji', r.emoji, 'count', r.cnt, 'users', r.users, 'names', r.names, 'people', r.people))
          FROM (
@@ -271,7 +274,7 @@ export async function chatRoutes(app: FastifyInstance) {
     return { people };
   });
 
-  type FileRec = { name: string; mime: string; size: number; path: string; data?: Buffer | null; voice?: boolean; duration_ms?: number | null; waveform?: string | null; as_doc?: boolean; spoiler?: boolean };
+  type FileRec = { name: string; mime: string; size: number; path: string; data?: Buffer | null; voice?: boolean; duration_ms?: number | null; waveform?: string | null; as_doc?: boolean; spoiler?: boolean; w?: number | null; h?: number | null; mini?: string | null };
   type PostFields = { body: string; reply_to?: number; mentions?: number[]; sticker?: any; fwd_from?: string; fwd?: { channel: string; msg: number; user: number | null }; client_id?: string; thread_id?: number; silent?: boolean;
     poll?: { question: string; options: string[]; multiple: boolean; anonymous: boolean; correct: number | null }; moderated?: boolean; /** номер заявки, которой делятся */ ariza?: string };
   async function post(req: any, reply: any, ch: string, fields: PostFields, fileArg?: FileRec | FileRec[]) {
@@ -345,8 +348,8 @@ export async function chatRoutes(app: FastifyInstance) {
     const id = Number((await q('INSERT INTO chat_messages(channel,user_id,body,reply_to,mentions,sticker,fwd_from,thread_id,silent,fwd_channel,fwd_msg_id,fwd_user_id,ariza_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id', [ch, u.id, finalBody, replyTo, mentions, sticker, fields.fwd_from?.slice(0, 80) ?? null, threadId, silent, fields.fwd?.channel ?? null, fields.fwd?.msg ?? null, fields.fwd?.user ?? null, fields.ariza ?? null])).rows[0].id);
     if (fields.poll) await q('INSERT INTO chat_polls(message_id,question,options,multiple,anonymous,correct) VALUES($1,$2,$3,$4,$5,$6)',
       [id, fields.poll.question, JSON.stringify(fields.poll.options), fields.poll.multiple, fields.poll.anonymous, fields.poll.correct]);
-    for (const f of files) await q('INSERT INTO chat_files(message_id,name,mime,size,path,data,voice,duration_ms,waveform,as_doc,spoiler) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
-      [id, f.name, f.mime, f.size, f.path, f.data ?? null, !!f.voice, f.duration_ms ?? null, f.waveform ?? null, !!f.as_doc, !!f.spoiler]);
+    for (const f of files) await q('INSERT INTO chat_files(message_id,name,mime,size,path,data,voice,duration_ms,waveform,as_doc,spoiler,w,h,mini) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',
+      [id, f.name, f.mime, f.size, f.path, f.data ?? null, !!f.voice, f.duration_ms ?? null, f.waveform ?? null, !!f.as_doc, !!f.spoiler, f.w ?? null, f.h ?? null, f.mini ?? null]);
     if (!threadId) await markRead(u.id, ch, id);
     const link = `#/chat/${encodeURIComponent(ch)}${threadId ? `?message=${threadId}&thread=${threadId}&comment=${id}` : ''}`, preview = (fields.poll ? `📊 ${fields.poll.question}` : fields.ariza ? (body && body !== finalAriza(fields.ariza) ? `${finalAriza(fields.ariza)}: ${body}` : finalAriza(fields.ariza)) : body || (fields.sticker?.emoji ? `${fields.sticker.emoji} [Стикер]` : file?.voice ? '🎤 Голосовое сообщение' : files.length > 1 ? `📎 Файлы: ${files.length}` : `📎 ${file?.name ?? ''}`)).slice(0, 160);
     // пост канала без подписи — от имени канала: автора не называем ни в push, ни в карточке
@@ -726,7 +729,7 @@ export async function chatRoutes(app: FastifyInstance) {
                              FROM chat_messages m LEFT JOIN users u ON u.id=m.user_id LEFT JOIN chats c ON c.channel=m.channel
                             WHERE m.id = ANY($1::bigint[]) AND m.system IS NULL ORDER BY m.id`, [ids])).rows;
     const filesOf = new Map<number, FileRec[]>();
-    for (const f of (await q(`SELECT message_id,name,mime,size,path,data,voice,duration_ms,waveform,as_doc,spoiler FROM chat_files WHERE message_id = ANY($1::bigint[]) ORDER BY id`, [ids])).rows)
+    for (const f of (await q(`SELECT message_id,name,mime,size,path,data,voice,duration_ms,waveform,as_doc,spoiler,w,h,mini FROM chat_files WHERE message_id = ANY($1::bigint[]) ORDER BY id`, [ids])).rows)
       filesOf.set(Number(f.message_id), [...(filesOf.get(Number(f.message_id)) ?? []), f]);
     if (rows.length !== ids.length) return err(reply, 404, 'not_found');
     for (const ch of new Set(rows.map((r) => r.channel as string))) if (!(await chatAccess(u, ch))) return err(reply, 404, 'not_found');
@@ -827,7 +830,8 @@ export async function chatRoutes(app: FastifyInstance) {
       for (const [i, g] of got.entries()) {
         const rel = `chat/${crypto.randomUUID()}.${g.ext}`;
         await putFile(rel, g.buf, MIME[g.ext] ?? 'application/octet-stream');
-        recs.push({ name: voice ? `voice.${g.ext}` : g.filename.slice(0, 120), mime: MIME[g.ext] ?? 'application/octet-stream', size: g.buf.length, path: rel, data: useObjectStorage ? null : g.buf, voice, duration_ms: duration, waveform: wave, as_doc: !voice && fields.as_doc === '1',
+        const dims = IMAGE.test(MIME[g.ext] ?? '') ? await photoMeta(g.buf) : null;
+        recs.push({ ...dims, name: voice ? `voice.${g.ext}` : g.filename.slice(0, 120), mime: MIME[g.ext] ?? 'application/octet-stream', size: g.buf.length, path: rel, data: useObjectStorage ? null : g.buf, voice, duration_ms: duration, waveform: wave, as_doc: !voice && fields.as_doc === '1',
           spoiler: hidden.has(i) && fields.as_doc !== '1' && /^(image|video)\//.test(MIME[g.ext] ?? '') });
       }
     } catch (e) { req.log.error(e); for (const r of recs) await deleteFile(r.path).catch(() => {}); return err(reply, 502, 'storage'); }
@@ -843,6 +847,11 @@ export async function chatRoutes(app: FastifyInstance) {
     const size = (req.query as any).s;
     if ((size === 's' || size === 'm') && IMAGE.test(f.mime) && !(size === 'm' && f.mime === 'image/gif')) {
       const small = await thumb(f.id, f.data ? null : f.path, size, original);
+      // фото отправлено до появления размеров — запоминаем при первом показе (в копии «m» пропорции те же)
+      if (f.w == null && size === 'm') void (async () => {
+        const src = small ?? await original(), d = src && await photoMeta(src);
+        if (d) await q('UPDATE chat_files SET w=$2,h=$3,mini=$4 WHERE id=$1 AND w IS NULL', [f.id, d.w, d.h, d.mini]);
+      })().catch(() => {});
       if (small) return reply.header('content-type', 'image/webp').header('x-content-type-options', 'nosniff').header('cache-control', 'private, max-age=604800, immutable').send(small);
     }
     const buf = await original();

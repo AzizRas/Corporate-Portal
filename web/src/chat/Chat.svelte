@@ -37,6 +37,9 @@
   import VoiceBar from './VoiceBar.svelte';
   import ChatMenu from './ChatMenu.svelte';
   import PinsPanel from './PinsPanel.svelte';
+  import Quote from './Quote.svelte';
+  import MediaThumb from './MediaThumb.svelte';
+  import { brief, isVisual, miniBg, nameColor, photoBox } from './media-kind';
   import ReplyBar from './ReplyBar.svelte';
   import EmojiPanel from './EmojiPanel.svelte';
   import FolderEditor from './FolderEditor.svelte';
@@ -488,7 +491,10 @@
     dropMentions([id]);
     await jump(id);
   }
-  async function toBottom() { newBelow = 0; await scroll(true); }
+  async function toBottom() {
+    const from = backFromQuote();
+    if (from) { await jump(from); return; }
+    newBelow = 0; await scroll(true); }
 
   /* События потока несут само сообщение — применяем на месте, без перезапроса истории */
   const meId = () => app.user!.id;
@@ -637,6 +643,17 @@
       el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length);
     });
   });
+  /* Поле ввода ждёт текста всегда, как в Telegram Desktop: щелчок мимо и закрытое окно или меню возвращают курсор.
+     Не отбираем его у других полей, выделенного текста и открытых окон; на сенсорном экране не трогаем — вылезла бы клавиатура. */
+  const touch = window.matchMedia?.('(pointer: coarse)');
+  async function refocus() {
+    await tick();
+    if (!ta || narrow || touch?.matches || sel.length || window.getSelection()?.isCollapsed === false) return;
+    if (document.querySelector('dialog[open], [aria-modal="true"], [role="menu"], .ep, .tr-layer')) return;
+    const a = document.activeElement as HTMLElement | null;
+    if (a?.closest('input, textarea, select, [contenteditable="true"]')) return;
+    ta.focus({ preventScroll: true });
+  }
   // черновик сохраняется на каждое изменение поля (но не текст правки старого сообщения)
   $effect(() => {
     const t = text, ch = untrack(() => channel);
@@ -792,8 +809,11 @@
       return dist < 24 ? best : 0;
     };
     const onDown = (e: MouseEvent) => {
-      if (e.button !== 0 || e.detail > 1) return;
       const t = e.target as HTMLElement | null;
+      // фокус не уходит с поля ввода: слова в пузыре выделяются как обычно, остальное — фон, кнопки, фото — его не забирает
+      if (e.button === 0 && ta && document.activeElement === ta && t?.closest('.ch-main') && !t.closest('input,textarea,select,video,audio,[contenteditable="true"],[draggable="true"],dialog,[aria-modal="true"]')
+        && (t.closest('button') || !t.closest('.ch-bub,.ch-etarow,.ch-in'))) e.preventDefault();
+      if (e.button !== 0 || e.detail > 1) return;
       if (!t || !box?.contains(t) || t.closest('a,button,input,textarea,select,video,audio,img,.ch-spoiler,.vp,.ch-qr,.ch-reacts,.poll')) return;
       const id = Number(t.closest<HTMLElement>('.ch-m[data-id],.ch-etarow[data-id]')?.dataset.id ?? 0) || rowAtY(e.clientY);
       if (!id || id < 0) return;
@@ -867,12 +887,14 @@
       ta.focus({ preventScroll: true });
     };
     document.addEventListener('keydown', onType);
+    const onRefocus = (e: MouseEvent) => { if ((e.target as HTMLElement | null)?.closest('.ch-main')) void refocus(); };
+    document.addEventListener('click', onRefocus);
     document.addEventListener('mousedown', onDown);
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
     document.addEventListener('click', onClickCapture, true);
     return () => { document.removeEventListener('touchstart', onTouchStart); document.removeEventListener('touchmove', onTouchMove); document.removeEventListener('touchend', onTouchEnd); document.removeEventListener('touchcancel', onTouchEnd);
-      document.removeEventListener('visibilitychange', onVis); document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onEsc, true); document.removeEventListener('keydown', onType); document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); document.removeEventListener('click', onClickCapture, true);
+      document.removeEventListener('visibilitychange', onVis); document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onEsc, true); document.removeEventListener('keydown', onType); document.removeEventListener('click', onRefocus); document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); document.removeEventListener('click', onClickCapture, true);
       clearInterval(t); clearInterval(c); clearInterval(ty); narrowMq?.removeEventListener('change', onMq); document.removeEventListener('dblclick', onDoubleClick); document.removeEventListener('contextmenu', onContextMenu); document.removeEventListener('click', onDocumentClick); document.removeEventListener('selectionchange', onSelChange); };
   });
 
@@ -1052,7 +1074,8 @@
     const client_id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
     const payload = { body: b, reply_to: rt, mentions: ids, client_id, silent: !!opts.silent };
     const temp = { id: -Date.now(), client_id, sending: true, fresh: true, channel: ch, user_id: app.user!.id, author: app.user!.name, avatar_v: (app.user as any)?.avatar_v ?? 0, body: b, mentions: ids,
-      reply_to: rt ?? null, reply_author: replyTo?.author ?? null, reply_body: replyTo ? String(replyTo.body ?? '').slice(0, 140) : null, created_at: new Date().toISOString(), reactions: [] };
+      reply_to: rt ?? null, reply_author: replyTo?.author ?? null, reply_body: replyTo ? String(replyTo.body ?? '').slice(0, 140) : null, reply_user_id: replyTo?.user_id ?? null,
+      reply_media: replyTo ? { sticker: !!replyTo.sticker, poll: replyTo.poll?.question ?? null, n: filesOf(replyTo).length, file: filesOf(replyTo)[0] ?? null } : null, created_at: new Date().toISOString(), reactions: [] };
     text = ''; replyTo = null; picked = []; mentionQ = null; unreadFrom = 0; lastTypingSent = 0;
     if (ta) ta.style.height = '44px';
     msgs = [...msgs, temp];
@@ -1368,6 +1391,16 @@
     const el = box?.querySelector(`[data-id="${id}"]`) as HTMLElement | null;
     if (el) { if (narrow) panel = 'none'; hold = null; await tick(); (box?.querySelector(`[data-id="${id}"]`) as HTMLElement)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); hit = 0; await tick(); hit = id; clearTimeout(msgHitT); msgHitT = setTimeout(() => (hit = 0), 2300); }
   }
+  // от цитаты — к исходному сообщению, а кнопка «вниз» сначала вернёт туда, где читали, как в Telegram
+  let jumpBack: number[] = [];
+  function quoteJump(m: any) { jumpBack = [...jumpBack.filter((id) => id !== m.id), m.id]; void jump(m.reply_to); }
+  function backFromQuote(): number {
+    while (jumpBack.length) {
+      const id = jumpBack.pop()!, el = box?.querySelector<HTMLElement>(`[data-id="${id}"]`);
+      if (el && box && el.getBoundingClientRect().top >= box.getBoundingClientRect().bottom) return id;
+    }
+    return 0;
+  }
   const mine = (m: any) => m.user_id === app.user!.id;
   // 2582, 12,4K, 1,2M — как счётчик просмотров в Telegram
   const shortN = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M` : n >= 1e4 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, '')}K` : String(n));
@@ -1390,13 +1423,17 @@
   const sysText = (s: any) => sysTextOf(s, cur?.kind);
   const sizeL = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
   const previewOf = (m: any, nodes: RichNode[]) => { const link = m.file ? null : firstUrl(nodes); return link && !internalRoute(link) ? link : null; };
+  /** Пузырь — сам снимок, без полей; bare — ещё и без подписи: время поверх него, реакции под пузырём */
+  const visual = (m: any) => !m.sticker && !m.poll && !m.ariza && isVisual(filesOf(m));
+  const bare = (m: any) => visual(m) && !m.body;
   /** Где в пузыре стоит время: так под текстом не остаётся пустой строки */
   function metaPlace(m: any): 'rx' | 'poll' | 'voice' | 'body' | 'over' | 'end' {
+    if (bare(m)) return 'over';
     if (m.reactions?.length) return 'rx';
     if (m.poll) return 'poll';
     if (m.body && !m.sticker && !bareAriza(m)) return 'body';
     if (m.file?.voice) return 'voice';
-    return m.file && filesOf(m).every(isImg) && !(isChan && cur?.comments !== false) ? 'over' : 'end';
+    return 'end';
   }
   const readN = (m: any) => readers.filter((r) => r.last_id >= m.id).length;
   // окно «Просмотрели» открывается по наведению (и по нажатию на touch); список с временем подгружается с сервера
@@ -1506,6 +1543,10 @@
     return { update(n: number) { mid = n; }, destroy() { node.removeEventListener('wheel', onWheel); } };
   }
   function qrLeave() { clearTimeout(qrT); qrT = setTimeout(() => (qrFor = 0), 220); }
+  // закрыли последнее окно, меню или панель — курсор снова в поле ввода
+  const overlay = $derived(contextMessageId != null || showInfo || !!gallery || !!delAsk || !!pinAsk || !!fwdIds || !!rxFor || !!threadFor || pollNew || !!calAt || !!arizaOpen
+    || pending.length > 0 || mediaTab != null || showNew || !!removeAsk || !!schedMode || !!sendMenu || clipMenu || emojiOpen || pinsOpen || panel !== 'none' || !!etaMenu || !!bulk);
+  $effect(() => { if (!overlay) untrack(() => void refocus()); });
   function qrPick(m: any, em: string) { clearTimeout(qrT); qrFor = 0; void react(m, em); }
 </script>
 
@@ -1559,11 +1600,13 @@
     <VoiceBar onopen={(id, ch) => { if (ch === channel) void jump(id); else go(`/chat/${encodeURIComponent(ch)}?message=${id}`); }} />
     {#if pinned}
       {@const pi = Math.min(pinIdx, pins.length - 1)}
+      {@const pb = brief(pinned)}
       <div class="ch-pinbar">
         <span class="ch-pinsegs" aria-hidden="true">{#each pins.length > 1 ? pins.slice(0, 4) : [0] as _, i}<i class:on={i === Math.min(pi, 3)}></i>{/each}</span>
+        {#if pb.thumb}<MediaThumb file={pb.thumb} />{/if}
         <button type="button" class="ch-pintext" onclick={pinClick}>
           <b>{wt('ch_pinned_msg')}{pins.length > 1 ? ` #${pi + 1}` : ''}</b>
-          <span>{plainText(pinned.body) || (pinned.file?.voice ? wt('ch_pv_voice') : pinned.file?.name ?? (pinned.sticker ? wt('ch_pv_sticker') : ''))}</span>
+          <span>{pb.text || pb.label}</span>
         </button>
         {#if pins.length > 1}
           <button type="button" class="ch-ib ch-pinlist" title={wt('ch_pins_all')} aria-label={wt('ch_pins_all')} onclick={() => (pinsOpen = true)}>
@@ -1608,14 +1651,14 @@
           {@const cont = prev && !prev.system && prev.user_id === m.user_id && dayKey(prev.created_at) === dayKey(m.created_at) && !m.reply_to}
           {@const next = shownMsgs[i + 1]}
           {@const tail = !(next && !next.system && next.user_id === m.user_id && dayKey(next.created_at) === dayKey(m.created_at) && !next.reply_to)}
-          {@const rxs = m.reactions ?? []}
           {@const metaAt = metaPlace(m)}
           <div class="ch-m" class:me={mine(m) && !isChan && !sf(m)} class:post={isChan} class:sfwd={sf(m)} class:cont={cont && !sf(m)} class:tail={tail || sf(m)} class:hit={hit === m.id} class:ctx-selected={sel.includes(m.id)} class:sending={m.sending} class:fresh={m.fresh} data-id={m.id} role="group" aria-label={wt('ch_message')}>
             {#if selecting}<span class="ch-check" class:on={sel.includes(m.id)} aria-hidden="true">{#if sel.includes(m.id)}<Icon name="check" />{/if}</span>{/if}
             <!-- свои сообщения — без аватара; у собеседника аватар стоит у последнего сообщения серии, как в Telegram -->
             {#if sf(m)}<span class="ch-av">{#if m.fwd_chat?.kind === 'channel'}<ChatAva chan={{ id: m.fwd_channel, kind: 'channel', name_ru: m.fwd_chat.name, photo_v: m.fwd_chat.photo_v }} size={36} />{:else}<Avatar u={{ id: m.fwd_user_id ?? 0, name: m.fwd_from, avatar_v: m.fwd_avatar_v ?? 0 }} size={36} />{/if}</span>
             {:else if mine(m) || isChan}{:else if !tail}<span class="sp-av"></span>{:else if !m.former}<a class="ch-av" href="#/people/{m.user_id}?tab=profile" aria-label={personName(m.author)} onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}><Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: m.bday }} size={36} /></a>{:else}<Avatar u={{ id: m.user_id, name: m.author, avatar_v: m.avatar_v, bday: false }} size={36} />{/if}
-            <div class="ch-bub" class:sticker-bubble={!!m.sticker} use:reacts={m.reactions}>
+            <div class="ch-bw" use:reacts={m.reactions}>
+            <div class="ch-bub" class:sticker-bubble={!!m.sticker} class:media={visual(m)} class:headless={!(m.reply_to && m.reply_author) && !m.fwd_from && (cont || mine(m) || isChan)} class:bare={bare(m)}>
               {#if !reactOff && m.id > 0 && !selecting && !m.system}
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <div class="ch-qr" use:qrWheel={m.id} class:open={qrFor === m.id} class:down={qrFor === m.id && qrDown} onmouseenter={(e) => qrEnter(e, m.id)} onmouseleave={qrLeave}>
@@ -1625,11 +1668,11 @@
                   <button type="button" class="ch-qr-main" title={EMOJIS[0]} aria-label={`${wt('ch_react')} ${EMOJIS[0]}`} onclick={() => qrPick(m, EMOJIS[0])}>{EMOJIS[0]}</button>
                 </div>
               {/if}
-              {#if !cont && !mine(m) && !isChan}<div class="ch-who">{#if m.former}{personName(m.author)}{:else}<a href="#/people/{m.user_id}?tab=profile" onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}>{m.author}</a>{/if}{#if m.user_id == null}{:else if m.former}<small class="former">{wt('ch_former')}</small>{:else if m.bday}<small>🎂 {st('c_birthday')}</small>{:else if m.status}<small>{m.status}</small>{/if}</div>{/if}
+              {#if !cont && !mine(m) && !isChan}<div class="ch-who {nameColor(m.user_id)}">{#if m.former}{personName(m.author)}{:else}<a href="#/people/{m.user_id}?tab=profile" onclick={(e) => { e.preventDefault(); infoUser = m.user_id; showInfo = true; }}>{m.author}</a>{/if}{#if m.user_id == null}{:else if m.former}<small class="former">{wt('ch_former')}</small>{:else if m.bday}<small>🎂 {st('c_birthday')}</small>{:else if m.status}<small>{m.status}</small>{/if}</div>{/if}
               {#if sf(m)}<div class="ch-who"><span>{personName(m.fwd_from)}</span></div>
               {:else if m.fwd_from}{#if origin(m)}<button type="button" class="ch-fwd link" onclick={() => go(origin(m)!)}>{wt('ch_fwd_from', { n: personName(m.fwd_from) })}</button>{:else}<div class="ch-fwd">{wt('ch_fwd_from', { n: personName(m.fwd_from) })}</div>{/if}{/if}
               {#if m.reply_to && m.reply_author}
-                <button class="ch-quote" onclick={() => jump(m.reply_to)}><b>{personName(m.reply_author)}</b><span>{plainText(m.reply_body)}</span></button>
+                <Quote {m} onclick={() => quoteJump(m)} />
               {/if}
               {#if typeof m.sticker === 'string'}
                 {#if /^p:\d+$/.test(m.sticker)}
@@ -1645,10 +1688,11 @@
               {:else if m.file}
                 {@const fs = filesOf(m)}
                 {@const imgs = fs.filter(isImg)}
-                {#if imgs.length === 1}<button type="button" class="ch-img-open" class:spoil={hid(imgs[0])} aria-label={hid(imgs[0]) ? wt('ch_spoil_open') : imgs[0].name} onclick={() => openImage(imgs[0].id, fs)}><img class="ch-img" src="/api/chat/file/{imgs[0].id}?s=m" alt={imgs[0].name} loading="lazy" /></button>
+                <div class="ch-media" class:ch-files={!visual(m)}>
+                {#if imgs.length === 1}<button type="button" class="ch-img-open" class:spoil={hid(imgs[0])} class:sized={!!imgs[0].w} style={[photoBox(imgs[0], !bare(m)), miniBg(imgs[0])].filter(Boolean).join(';')} aria-label={hid(imgs[0]) ? wt('ch_spoil_open') : imgs[0].name} onclick={() => openImage(imgs[0].id, fs)}><img class="ch-img" src="/api/chat/file/{imgs[0].id}?s=m" alt={imgs[0].name} loading="lazy" /></button>
                 {:else if imgs.length > 1}
-                  <div class="ch-album" class:n2={imgs.length === 2} class:n3={imgs.length === 3}>
-                    {#each imgs as f (f.id)}<button type="button" class:spoil={hid(f)} aria-label={hid(f) ? wt('ch_spoil_open') : f.name} onclick={() => openImage(f.id, fs)}><img src="/api/chat/file/{f.id}?s=m" alt={f.name} loading="lazy" /></button>{/each}
+                  <div class="ch-album" class:n2={imgs.length === 2} class:n3={imgs.length === 3} class:n4={imgs.length === 4}>
+                    {#each imgs as f (f.id)}<button type="button" class:spoil={hid(f)} style={miniBg(f)} aria-label={hid(f) ? wt('ch_spoil_open') : f.name} onclick={() => openImage(f.id, fs)}><img src="/api/chat/file/{f.id}?s=m" alt={f.name} loading="lazy" /></button>{/each}
                   </div>
                 {/if}
                 {#each fs.filter((f) => !isImg(f)) as f (f.id)}
@@ -1657,6 +1701,8 @@
                   {:else if /^audio\//.test(f.mime)}<div class="ch-audio"><small>{f.name}</small><audio src="/api/chat/file/{f.id}" controls preload="none"></audio></div>
                   {:else}<a class="ch-file" href="/api/chat/file/{f.id}" download={f.name}>📎 <span><b>{f.name}</b><small>{sizeL(f.size)}</small></span></a>{/if}
                 {/each}
+                {#if metaAt === 'over'}<!-- у видео снизу кнопки плеера, поэтому время сверху -->{@render metaRow(m, true, fs.some((f) => !isImg(f) && !hid(f)))}{/if}
+                </div>
               {/if}
               {#if m.ariza}<ArizaMsg id={m.id} request={m.ariza} onopen={(x) => { if (!selecting) arizaOpen = x; }} />{/if}
               {#if m.poll}
@@ -1668,28 +1714,17 @@
                 {#if link}<LinkPreview url={link} />{#if metaAt === 'body'}{@render metaRow(m)}{/if}{/if}
               {/if}
               
-              {#if metaAt === 'end' || metaAt === 'over'}{@render metaRow(m, metaAt === 'over')}{/if}
+              {#if metaAt === 'end'}{@render metaRow(m)}{/if}
 
-              <!-- Реакции эмодзи -->
-              {#if rxs.length}
-                {@const few = !isChan && rxs.reduce((n: number, r: any) => n + r.count, 0) <= 3}
-                <div class="ch-reactions">
-                  {#each rxs as r (r.emoji)}
-                    <!-- до трёх реакций — лица, дальше — число (как в Telegram); правая кнопка или долгое нажатие — кто отреагировал -->
-                    <button type="button" class="ch-reaction-btn" data-rx={r.emoji} class:mine={r.has_mine} class:faces={few} title={r.names?.join(', ')} aria-label={`${r.emoji} ${r.count}`} onclick={() => react(m, r.emoji)}
-                      ontouchstart={(e) => rxDown(e, m, r.emoji)} ontouchmove={rxCancel} ontouchcancel={rxCancel} ontouchend={rxUp}>
-                      <span>{r.emoji}</span>{#if few && r.people?.length}<span class="ch-rx-avas">{#each r.people as p (p.id)}<Avatar u={p} size={20} />{/each}</span>{:else}<span>{r.count}</span>{/if}
-                    </button>
-                  {/each}
-                  {@render metaRow(m)}
-                </div>
-              {/if}
+              {#if !bare(m)}{@render rxRow(m)}{/if}
               {#if cur?.kind === 'channel' && m.id > 0 && cur?.comments !== false}
                 <button type="button" class="ch-comments" onclick={() => (threadFor = m.id)}>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12z" /></svg>
                   <span>{m.comments ? wt('ch_comments_n', { n: m.comments }) : wt('ch_leave_comment')}</span><Icon name="chev" />
                 </button>
               {/if}
+            </div>
+            {#if bare(m)}{@render rxRow(m)}{/if}
             </div>
             {#if sf(m) && origin(m) && !selecting}<button type="button" class="ch-share" title={wt('ch_to_original')} aria-label={wt('ch_to_original')} onclick={() => go(origin(m)!)}><svg viewBox="0 0 24 24" aria-hidden="true" class="ch-share-go"><path d="M5 12h14M13 6l6 6-6 6" /></svg></button>
             {:else if (isChan || sf(m)) && m.id > 0 && !selecting}<button type="button" class="ch-share" title={wt('ch_forward')} aria-label={wt('ch_forward')} onclick={() => (fwdIds = [m.id])}><Icon name="send" /></button>{/if}
@@ -1906,8 +1941,25 @@
 {#if mediaTab && channel}<ChatMedia channel={channel} start={mediaTab} onclose={() => (mediaTab = null)} onjump={(id) => { mediaTab = null; showInfo = false; void jump(id); }} onphotos={(items, i) => openGallery(items, i)} />{/if}
 
 <!-- Время, «изм.» и галочки: стоят в последней строке текста, в ряду реакций, в подвале опроса или голосового; на фото без подписи — поверх снимка -->
-{#snippet metaRow(m: any, over = false)}
-  <div class="ch-meta" class:over>
+{#snippet rxRow(m: any)}
+  <!-- Реакции эмодзи -->
+  {@const rxs = m.reactions ?? []}
+  {#if rxs.length}
+    {@const few = !isChan && rxs.reduce((n: number, r: any) => n + r.count, 0) <= 3}
+    <div class="ch-reactions">
+      {#each rxs as r (r.emoji)}
+        <!-- до трёх реакций — лица, дальше — число (как в Telegram); правая кнопка или долгое нажатие — кто отреагировал -->
+        <button type="button" class="ch-reaction-btn" data-rx={r.emoji} class:mine={r.has_mine} class:faces={few} title={r.names?.join(', ')} aria-label={`${r.emoji} ${r.count}`} onclick={() => react(m, r.emoji)}
+          ontouchstart={(e) => rxDown(e, m, r.emoji)} ontouchmove={rxCancel} ontouchcancel={rxCancel} ontouchend={rxUp}>
+          <span>{r.emoji}</span>{#if few && r.people?.length}<span class="ch-rx-avas">{#each r.people as p (p.id)}<Avatar u={p} size={20} />{/each}</span>{:else}<span>{r.count}</span>{/if}
+        </button>
+      {/each}
+      {#if metaPlace(m) === 'rx'}{@render metaRow(m)}{/if}
+    </div>
+  {/if}
+{/snippet}
+{#snippet metaRow(m: any, over = false, top = false)}
+  <div class="ch-meta" class:over class:top>
     {#if isChan && !m.system && m.id > 0}<span class="ch-views" title={wt('ch_views', { n: m.views ?? 1 })}><Icon name="eye" inline />{shortN(m.views ?? 1)}</span>{/if}
     {#if m.pinned}<span class="ch-meta-pin" title={m.pinned_me ? wt('ch_pin_mine') : wt('ch_pinned_msg')}><Icon name="pin" /></span>{/if}
     {#if isChan && cur?.sign_posts}<span class="ch-sign">{personName(m.author)}</span>{/if}

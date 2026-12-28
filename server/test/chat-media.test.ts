@@ -165,3 +165,22 @@ test('Уменьшенные фото: квадрат и копия для пе�
   await deleteChatFile('big.jpg');
   assert.deepEqual(fs.readdirSync(dir).filter((f) => f.startsWith('big.jpg')), [], 'копии удалены с оригиналом');
 });
+
+test('Фото: размер и размытая копия сохраняются; ответ на фото несёт миниатюру и автора; у старых фото размер заполняется при показе', async () => {
+  const { default: sharp } = await import('sharp');
+  const jpg = await sharp({ create: { width: 600, height: 300, channels: 3, background: '#1a8f7a' } }).withMetadata({ orientation: 6 }).jpeg().toBuffer();
+  assert.equal((await up(op1, ch, [['ёлка.jpg', jpg]])).statusCode, 200);
+  const last = async () => (await get(op2, `/api/chat/${ch}`)).json().messages.at(-1);
+  const pic = await last();
+  assert.deepEqual([pic.file.w, pic.file.h], [300, 600], 'поворот из EXIF учтён'); assert.match(pic.file.mini, /^data:image\/webp;base64,/); assert.ok(pic.file.mini.length < 1200);
+  assert.equal((await send(op2, 'POST', `/api/chat/${ch}`, { body: 'красиво', reply_to: pic.id })).statusCode, 200);
+  const ans = await last();
+  assert.equal(ans.reply_user_id, await uid('op1')); assert.equal(ans.reply_media.file.id, pic.file.id); assert.equal(ans.reply_media.n, 1); assert.equal(ans.reply_media.sticker, false);
+  assert.equal((await send(op2, 'POST', `/api/chat/${ch}`, { body: 'и ещё', reply_to: ans.id })).statusCode, 200);
+  assert.equal((await last()).reply_media.file, null, 'ответ на текст — без вложения');
+  await pool.query('UPDATE chat_files SET w=NULL,h=NULL,mini=NULL WHERE id=$1', [pic.file.id]);
+  assert.equal((await get(op2, `/api/chat/file/${pic.file.id}?s=m`)).statusCode, 200);
+  let row: any;
+  for (let i = 0; i < 40 && !row?.w; i++) { await new Promise((ok) => setTimeout(ok, 50)); row = (await pool.query('SELECT w,h,mini FROM chat_files WHERE id=$1', [pic.file.id])).rows[0]; }
+  assert.equal(row.w * 2, row.h, 'пропорции восстановлены'); assert.ok(row.mini);
+});

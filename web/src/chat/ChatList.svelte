@@ -685,7 +685,7 @@
   .cl-r1, .cl-r2 { display: flex; align-items: center; gap: 5px; min-width: 0; }
   .cl-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14.5px; }
   .cl-mute { color: var(--muted); display: inline-grid; }
-  .cl-tick { display: inline-grid; flex: none; margin-left: 4px; font-size: 14px; color: var(--muted); }
+  .cl-tick { display: inline-grid; flex: none; margin-left: 4px; font-size: 18px; color: var(--muted); }
   .cl-tick.seen { color: var(--chat-seen); }
   .cl-row.on .cl-tick, .cl-row.on .cl-tick.seen { color: inherit; }
   time { flex: none; font-size: 12px; color: var(--muted); }

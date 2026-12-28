@@ -46,3 +46,17 @@ export async function deleteChatFile(path: string) {
   await deleteFile(path);
   for (const s of SIZES) await deleteFile(keyOf(path, s)).catch(() => {});
 }
+
+export type PhotoMeta = { w: number; h: number; mini: string };
+/** Размер фото (с учётом поворота из EXIF) и размытая копия на 200–400 байт; null — не картинка или файл повреждён. */
+export async function photoMeta(src: Buffer): Promise<PhotoMeta | null> {
+  try {
+    return await slot(async () => {
+      const m = await sharp(src, { failOn: 'none', limitInputPixels: 80_000_000 }).metadata();
+      if (!m.width || !m.height) return null;
+      const turned = (m.orientation ?? 1) >= 5;
+      const mini = await sharp(src, { failOn: 'none', limitInputPixels: 80_000_000 }).rotate().resize(20, 20, { fit: 'inside' }).webp({ quality: 40 }).toBuffer();
+      return { w: turned ? m.height : m.width, h: turned ? m.width : m.height, mini: `data:image/webp;base64,${mini.toString('base64')}` };
+    });
+  } catch { return null; }
+}
