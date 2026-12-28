@@ -25,6 +25,7 @@
       <label>{bt('sRest')}<input type="number" min="5" max="240" required bind:value={s.rest} /></label>
       <label>{bt('sOut1')}<input type="number" min="1" max="50" required bind:value={s.max_out[1]} /></label>
       <label>{bt('sOut2')}<input type="number" min="1" max="50" required bind:value={s.max_out[2]} /></label>
+      <label>{bt('sClear')}<input type="number" min="0" max="240" required bind:value={s.clear_max} /></label>
       <label class="opt"><input type="checkbox" bind:checked={s.head_limited} />{bt('sHead')}</label>
       <label class="opt"><input type="checkbox" bind:checked={s.office_only} />{bt('sOffice')}</label>
       <div class="who"><span>{bt('sOfficeIps')}: <b>{d.office_ips.join(', ') || bt('sOfficeNone')}</b></span>{#if !d.office_ips.includes(d.my_ip)}<button type="button" class="btn sm" onclick={addOffice}>{bt('sOfficeAdd')} ({d.my_ip})</button>{/if}</div>
@@ -53,4 +54,5 @@
   legend { font-weight: 700; padding: 0 6px; }
   .who { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; }
   .end { display: flex; align-items: center; gap: 14px; }
+  input[type='number'] { flex: none; }
 </style>

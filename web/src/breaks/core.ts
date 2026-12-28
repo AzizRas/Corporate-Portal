@@ -5,8 +5,10 @@ export type Kind = (typeof KINDS)[number];
 /** Причины на кнопках. «По работе» осталась только в старых записях. */
 export const PICK_KINDS = KINDS.filter((k) => k !== 'work');
 export interface Item { id: number; kind: Kind; started_at: string; ended_at: string | null; by_control: boolean; auto_closed: boolean; check_state: 'pending' | 'ok' | null; pin_locked: boolean; objected: boolean }
+/** Обнулённое время за день: из какого лимита, сколько секунд, почему и кем. */
+export interface Clear { id: number; pot: 'lunch' | 'rest'; sec: number; reason: string; actor: string | null }
 export interface Limits { lunch: number; rest: number }
-export interface Person { user_id: number; name: string; position?: string; avatar_v?: number; items: Item[]; used: { lunch: number; rest: number }; off: string | null; limited: boolean }
+export interface Person { user_id: number; name: string; position?: string; avatar_v?: number; items: Item[]; used: { lunch: number; rest: number }; off: string | null; limited: boolean; can_clear?: boolean; clears?: Clear[] }
 export interface Seat extends Partial<Person> { id: number; room: number; no: number; is_head: boolean; closed: boolean }
 
 export const openOf = (items?: Item[]) => items?.find((i) => !i.ended_at) ?? null;

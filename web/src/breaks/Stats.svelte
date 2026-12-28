@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { esc } from '../lib/esc';
   // Отчёт по перерывам: день, неделя, месяц. Числа считает сервер (break-stats.ts); те же уходят в Excel.
   import { api, download } from '../lib/api';
   import { fmtTime, monthLong } from '../lib/format';
@@ -15,7 +16,7 @@
   import { KI } from './icons';
 
   type Period = 'day' | 'week' | 'month';
-  type Col = 'name' | 'count' | 'lunch' | 'rest' | 'over' | 'over_days' | 'longest' | 'forgot';
+  type Col = 'name' | 'count' | 'lunch' | 'rest' | 'over' | 'over_days' | 'longest' | 'forgot' | 'cleared';
   const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Tashkent' });
   let period: Period = $state('day'), date = $state(todayIso), d: any = $state(null), err: unknown = $state(null), turn = 0;
   let find = $state(''), sort: { by: Col; up: boolean } = $state({ by: 'over', up: false }), who: number | null = $state(null), items: any[] | null = $state(null), itemsErr = $state('');
@@ -57,9 +58,11 @@
     const t = find.trim().toLowerCase(), k = sort.by, m = sort.up ? 1 : -1;
     return ((d?.people ?? []) as any[]).filter((p) => p.name.toLowerCase().includes(t)).sort((a, b) => (k === 'name' ? m * a.name.localeCompare(b.name) : m * (a[k] - b[k]) || a.name.localeCompare(b.name)));
   });
-  const COLS: [Col, Parameters<typeof bt>[0]][] = [['name', 'stName'], ['count', 'stCount'], ['lunch', 'lunch'], ['rest', 'stRest'], ['over', 'stOver'], ['over_days', 'stOverDays'], ['longest', 'stLongest'], ['forgot', 'stForgot']];
+  const COLS: [Col, Parameters<typeof bt>[0]][] = [['name', 'stName'], ['count', 'stCount'], ['lunch', 'lunch'], ['rest', 'stRest'], ['over', 'stOver'], ['over_days', 'stOverDays'], ['longest', 'stLongest'], ['forgot', 'stForgot'], ['cleared', 'stCleared']];
   const by = (c: Col) => (sort = { by: c, up: sort.by === c ? !sort.up : c === 'name' });
 </script>
+
+{#if who !== null || find}<span hidden use:esc={() => { if (who !== null) who = null; else find = ''; }}></span>{/if}
 
 <div class="ctrl">
   <Segmented label={bt('stPeriod')} value={period} options={(['day', 'week', 'month'] as const).map((id) => ({ id, label: bt(`p_${id}`) }))} onchange={(p) => show(p as Period, date)} />
@@ -97,7 +100,7 @@
           {#each rows as p (p.user_id)}
             <tr class:open={who === p.user_id}>
               <td><button class="man" aria-expanded={who === p.user_id} onclick={() => toggle(p.user_id)}><Face {p} size={36} /><span>{p.name}<small>{p.position ?? ''}</small></span></button></td>
-              <td>{p.count}</td><td>{dur(p.lunch)}</td><td>{dur(p.rest)}</td><td class:bad={p.over}>{p.over ? dur(p.over) : '—'}</td><td>{p.over_days || '—'}</td><td>{dur(p.longest)}</td><td class:warn={p.forgot}>{p.forgot || '—'}</td>
+              <td>{p.count}</td><td>{dur(p.lunch)}</td><td>{dur(p.rest)}</td><td class:bad={p.over}>{p.over ? dur(p.over) : '—'}</td><td>{p.over_days || '—'}</td><td>{dur(p.longest)}</td><td class:warn={p.forgot}>{p.forgot || '—'}</td><td>{p.cleared ? dur(p.cleared) : '—'}</td>
             </tr>
             {#if who === p.user_id}
               <tr class="more"><td colspan={COLS.length}>
@@ -125,7 +128,7 @@
   .kinds { display: grid; gap: 12px; } .kinds li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto 72px; align-items: center; gap: 5px 10px; font-weight: 600; } .kinds :global(svg) { width: 20px; height: 20px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .kinds b, .kinds small { font-variant-numeric: tabular-nums; text-align: right; } .kinds small { color: var(--muted); font-size: 13px; } .kinds i { grid-column: 2 / -1; height: 8px; border-radius: 4px; background: var(--card-2); overflow: hidden; } .kinds u { display: block; height: 100%; min-width: 3px; border-radius: 4px; background: var(--accent); }
   .th { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; } .th h3 { margin: 0; } .th input { width: 260px; max-width: 100%; }
-  .scroll { overflow-x: auto; } table { width: 100%; min-width: 860px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .scroll { overflow-x: auto; } table { width: 100%; min-width: 960px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   th, td { padding: 8px 10px; border-top: 1px solid var(--border); text-align: right; white-space: nowrap; } thead th { border-top: 0; } th:first-child, td:first-child { text-align: left; padding-left: 0; white-space: normal; }
   th button { position: relative; padding: 4px 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; } th button:hover { color: var(--text); }
   th i { position: absolute; top: 50%; left: calc(100% + 3px); margin-top: -2px; width: 0; height: 0; border: 4px solid transparent; border-top-color: currentColor; border-bottom: 0; opacity: 0; } th i.on { opacity: 1; } th i.up { transform: rotate(180deg); }

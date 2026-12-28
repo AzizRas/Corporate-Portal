@@ -8,6 +8,7 @@
   import ErrorState from '../components/ErrorState.svelte';
   import Retraining from './Retraining.svelte';
   import AttMonth from '../components/AttMonth.svelte';
+  import Breaks from '../breaks/Person.svelte';
   import './team.css';
 
   let { id }: { id: number } = $props();
@@ -58,6 +59,7 @@
       {#each data.schedule as d}<div class="tm-row"><span>{fmtDate(d.day)}</span><span>{d.kind === 'off' ? L.off : L.work}{#if d.status !== 'approved'} · {L.pending}{/if}</span></div>{:else}<p class="muted small">{L.noChanges}</p>{/each}
     </section>
     <AttMonth user={id} />
+    <Breaks {id} name={p.name} />
     <section class="card stack">
       <h3 class="card-title">{L.tasks}</h3>
       {#each data.tasks as t}<div class="tm-row"><span class:muted={!!t.done_at}>{t.title}</span><span class="xs muted">{t.done_at ? L.done : t.due ? `${L.due} ${fmtDate(t.due)}` : ''}</span></div>{:else}<p class="muted small">{L.none}</p>{/each}

@@ -31,6 +31,9 @@ export async function statRows(r: Range, userId: number | null = null): Promise<
       WHERE b.work_date BETWEEN $1::date AND $2::date AND ($3::int IS NULL OR b.user_id=$3) ORDER BY b.started_at, b.id`, [r.from, r.to, userId])).rows;
 }
 
+export interface StatClear { user_id: number; day: string; pot: 'lunch' | 'rest'; sec: number }
+const statClears = async (r: Range): Promise<StatClear[]> => (await q<StatClear>(`SELECT user_id, to_char(work_date,'YYYY-MM-DD') AS day, pot, sum(sec)::int AS sec FROM break_clears WHERE work_date BETWEEN $1::date AND $2::date GROUP BY 1,2,3`, [r.from, r.to])).rows;
+
 const zero = () => ({ count: 0, lunch: 0, rest: 0, work: 0, forgot: 0, by_control: 0 });
 type Sums = ReturnType<typeof zero>;
 function add(t: Sums, b: StatRow, sec: number) {
@@ -38,20 +41,21 @@ function add(t: Sums, b: StatRow, sec: number) {
   if (b.auto_closed) t.forgot++;
   if (b.by_control) t.by_control++;
 }
-export interface PersonStat extends Sums { user_id: number; name: string; position: string | null; avatar_v: number; days: number; over: number; over_days: number; longest: number }
+export interface PersonStat extends Sums { user_id: number; name: string; position: string | null; avatar_v: number; days: number; over: number; over_days: number; longest: number; cleared: number }
 
-/** Сводка. Превышение считается за каждый день отдельно (правило лимитов — overSec: остаток обеда переходит на остальные перерывы) и складывается. */
-export function summarize(rows: StatRow[], s: Pick<BreakSettings, 'lunch' | 'rest' | 'head_limited'>, r: Range, now = Date.now()) {
+/** Сводка. Превышение считается за каждый день отдельно (правило лимитов — overSec: остаток обеда переходит на остальные перерывы) и складывается.
+ *  Обнулённое руководителем время (clears) уменьшает только превышение: сколько человек отсутствовал на самом деле, в отчёте не меняется. */
+export function summarize(rows: StatRow[], s: Pick<BreakSettings, 'lunch' | 'rest' | 'head_limited'>, r: Range, now = Date.now(), clears: StatClear[] = []) {
   const people = new Map<number, PersonStat>(), perDay = new Map<string, { p: PersonStat; day: string; lunch: number; rest: number; done: boolean; limited: boolean }>();
   const kinds = new Map<Kind, { count: number; sec: number }>(KINDS.map((k) => [k, { count: 0, sec: 0 }]));
   const days = new Map<string, Sums & { day: string; people: number; over_people: number }>();
   for (let d = r.from; d <= r.to; d = plus(d, 1)) days.set(d, { day: d, people: 0, over_people: 0, ...zero() });
   const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0, lunch: 0 }));
-  const total = { ...zero(), people: 0, person_days: 0, over: 0, over_people: 0, over_days: 0, avg: 0 };
+  const total = { ...zero(), people: 0, person_days: 0, over: 0, over_people: 0, over_days: 0, avg: 0, cleared: 0 };
   for (const b of rows) {
     const sec = secOf(b, now);
     let p = people.get(b.user_id);
-    if (!p) people.set(b.user_id, p = { user_id: b.user_id, name: b.name, position: b.position, avatar_v: b.avatar_v, days: 0, over: 0, over_days: 0, longest: 0, ...zero() });
+    if (!p) people.set(b.user_id, p = { user_id: b.user_id, name: b.name, position: b.position, avatar_v: b.avatar_v, days: 0, over: 0, over_days: 0, longest: 0, cleared: 0, ...zero() });
     for (const t of [total, p, days.get(b.day)!]) add(t, b, sec);
     if (b.kind !== 'work') p.longest = Math.max(p.longest, sec);
     const k = kinds.get(b.kind)!; k.count++; k.sec += sec;
@@ -61,6 +65,12 @@ export function summarize(rows: StatRow[], s: Pick<BreakSettings, 'lunch' | 'res
     if (!x) perDay.set(key, x = { p, day: b.day, lunch: 0, rest: 0, done: false, limited: !b.is_head || s.head_limited });
     if (lunchDone([b])) x.done = true;
     if (b.kind !== 'work') x[b.kind === 'lunch' ? 'lunch' : 'rest'] += sec;
+  }
+  for (const c of clears) {
+    const x = perDay.get(`${c.user_id} ${c.day}`);
+    if (!x) continue;
+    const sec = Math.min(c.sec, x[c.pot]);
+    x[c.pot] -= sec; x.p.cleared += sec; total.cleared += sec;
   }
   for (const x of perDay.values()) {
     const over = x.limited ? overSec(x, x.done, s) : 0, d = days.get(x.day)!;
@@ -74,15 +84,15 @@ export function summarize(rows: StatRow[], s: Pick<BreakSettings, 'lunch' | 'res
 
 export async function breakStats(period: Period, date: string, s: BreakSettings) {
   const r = rangeOf(period, date), prev = prevRange(period, r);
-  const [rows, before] = await Promise.all([statRows(r), statRows(prev)]);
-  return { period, ...r, today: tzDate(), limits: { lunch: s.lunch, rest: s.rest }, prev: { ...prev, total: summarize(before, s, prev).total }, ...summarize(rows, s, r), rows };
+  const [rows, before, cl, clBefore] = await Promise.all([statRows(r), statRows(prev), statClears(r), statClears(prev)]), now = Date.now();
+  return { period, ...r, today: tzDate(), limits: { lunch: s.lunch, rest: s.rest }, prev: { ...prev, total: summarize(before, s, prev, now, clBefore).total }, ...summarize(rows, s, r, now, cl), rows };
 }
 
 /* ---------- Excel ---------- */
-const RU = { sum: 'Сводка', people: 'Сотрудники', log: 'Перерывы', period: 'Период', n: 'Показатель', v: 'Значение', cnt: 'Перерывов', who: 'Брали перерывы, чел.', avg: 'В среднем на человека в день, мин', over: 'Сверх лимита, мин', overDays: 'Дней с превышением', overPeople: 'Превысили лимит, чел.', forgot: 'Не отметили возвращение', ctl: 'Отметил контролёр',
+const RU = { sum: 'Сводка', people: 'Сотрудники', log: 'Перерывы', period: 'Период', n: 'Показатель', v: 'Значение', cnt: 'Перерывов', who: 'Брали перерывы, чел.', avg: 'В среднем на человека в день, мин', over: 'Сверх лимита, мин', overDays: 'Дней с превышением', overPeople: 'Превысили лимит, чел.', forgot: 'Не отметили возвращение', ctl: 'Отметил контролёр', cleared: 'Обнулено руководителем, мин',
   limL: 'Лимит обеда, мин в день', limR: 'Лимит других перерывов, мин в день', name: 'ФИО', pos: 'Должность', days: 'Дней с перерывами', lunch: 'Обед, мин', rest: 'Другие перерывы, мин', work: 'По работе, мин', longest: 'Самый долгий, мин', date: 'Дата', kind: 'Причина', from: 'Вышел', to: 'Вернулся', min: 'Минут', note: 'Примечание', still: 'ещё не вернулся',
   k: { lunch: 'Обед', tea: 'Чай / кофе', prayer: 'Намаз', wc: 'Туалет', personal: 'Личное дело', other: 'Другое', work: 'По работе' } as Record<Kind, string> };
-const UZ: typeof RU = { sum: 'Umumiy', people: 'Xodimlar', log: 'Tanaffuslar', period: 'Davr', n: 'Ko‘rsatkich', v: 'Qiymat', cnt: 'Tanaffuslar soni', who: 'Tanaffusga chiqqanlar', avg: 'Bir kishiga kuniga o‘rtacha, daq', over: 'Limitdan oshgan, daq', overDays: 'Limitdan oshgan kunlar', overPeople: 'Limitdan oshganlar, kishi', forgot: 'Qaytganini belgilamagan', ctl: 'Nazoratchi belgilagan',
+const UZ: typeof RU = { sum: 'Umumiy', people: 'Xodimlar', log: 'Tanaffuslar', period: 'Davr', n: 'Ko‘rsatkich', v: 'Qiymat', cnt: 'Tanaffuslar soni', who: 'Tanaffusga chiqqanlar', avg: 'Bir kishiga kuniga o‘rtacha, daq', over: 'Limitdan oshgan, daq', overDays: 'Limitdan oshgan kunlar', overPeople: 'Limitdan oshganlar, kishi', forgot: 'Qaytganini belgilamagan', ctl: 'Nazoratchi belgilagan', cleared: 'Rahbar tozalagan, daq',
   limL: 'Tushlik limiti, kuniga daq', limR: 'Boshqa tanaffuslar limiti, kuniga daq', name: 'F.I.Sh.', pos: 'Lavozimi', days: 'Tanaffusli kunlar', lunch: 'Tushlik, daq', rest: 'Boshqa tanaffuslar, daq', work: 'Ish yuzasidan, daq', longest: 'Eng uzuni, daq', date: 'Sana', kind: 'Sababi', from: 'Chiqdi', to: 'Qaytdi', min: 'Daqiqa', note: 'Izoh', still: 'hali qaytmagan',
   k: { lunch: 'Tushlik', tea: 'Choy / kofe', prayer: 'Namoz', wc: 'Hojatxona', personal: 'Shaxsiy ish', other: 'Boshqa', work: 'Ish yuzasidan' } };
 const min = (sec: number) => Math.round(sec / 6) / 10;
@@ -96,12 +106,12 @@ export async function statsXlsx(d: Awaited<ReturnType<typeof breakStats>>, lang:
     return ws;
   };
   const a = sheet(w.sum, [[w.n, 44], [w.v, 26]]);
-  for (const x of [[w.period, d.from === d.to ? dmy(d.from) : `${dmy(d.from)} – ${dmy(d.to)}`], [w.who, t.people], [w.cnt, t.count], [w.avg, min(t.avg)], [w.lunch, min(t.lunch)], [w.rest, min(t.rest)], [w.work, min(t.work)], [w.overPeople, t.over_people], [w.over, min(t.over)],
+  for (const x of [[w.period, d.from === d.to ? dmy(d.from) : `${dmy(d.from)} – ${dmy(d.to)}`], [w.who, t.people], [w.cnt, t.count], [w.avg, min(t.avg)], [w.lunch, min(t.lunch)], [w.rest, min(t.rest)], [w.work, min(t.work)], [w.overPeople, t.over_people], [w.over, min(t.over)], [w.cleared, min(t.cleared)],
     [w.forgot, t.forgot], [w.ctl, t.by_control], [w.limL, d.limits.lunch], [w.limR, d.limits.rest]]) a.addRow(x);
   a.getColumn(2).alignment = { horizontal: 'right' };
-  const b = sheet(w.people, [[w.name, 36], [w.pos, 26], [w.days, 18], [w.cnt, 16], [w.lunch, 14], [w.rest, 24], [w.work, 18], [w.over, 20], [w.overDays, 22], [w.longest, 18], [w.forgot, 26], [w.ctl, 22]]);
-  for (const p of d.people) b.addRow([p.name, p.position ?? '', p.days, p.count, min(p.lunch), min(p.rest), min(p.work), min(p.over), p.over_days, min(p.longest), p.forgot, p.by_control]);
-  b.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: 12 } };
+  const b = sheet(w.people, [[w.name, 36], [w.pos, 26], [w.days, 18], [w.cnt, 16], [w.lunch, 14], [w.rest, 24], [w.work, 18], [w.over, 20], [w.overDays, 22], [w.longest, 18], [w.forgot, 26], [w.ctl, 22], [w.cleared, 28]]);
+  for (const p of d.people) b.addRow([p.name, p.position ?? '', p.days, p.count, min(p.lunch), min(p.rest), min(p.work), min(p.over), p.over_days, min(p.longest), p.forgot, p.by_control, min(p.cleared)]);
+  b.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: 13 } };
   const c = sheet(w.log, [[w.date, 12], [w.name, 36], [w.kind, 16], [w.from, 10], [w.to, 10], [w.min, 10], [w.note, 28]]);
   const hm = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' });
   for (const x of d.rows) c.addRow([dmy(x.day), x.name, w.k[x.kind], hm.format(x.started_at), x.ended_at && !x.auto_closed ? hm.format(x.ended_at) : '', x.auto_closed ? '' : min(secOf(x, Date.now())), x.auto_closed ? w.forgot : !x.ended_at ? w.still : x.by_control ? w.ctl : '']);
