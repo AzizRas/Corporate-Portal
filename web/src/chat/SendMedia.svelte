@@ -1,6 +1,7 @@
 <script lang="ts">
   // Отправка вложений, как в Telegram: превью, «Группировать», «Отправить как файлы», подпись, «Добавить» / «Отмена» / «Отправить»;
   // у каждого вложения меню ⋮ — заменить, редактировать фото, скрыть под спойлер
+  import { sand } from './spoiler-fx';
   import { tick } from 'svelte';
   import { wt } from '../lib/w18n';
   import { fitMenu } from '../lib/fit';
@@ -87,7 +88,7 @@
           {#each items as x, i (x)}
             {#if isMedia(x)}
               <div class="sm-tile">
-                <div class="sm-pic" class:spoil={x.spoiler}>{#if isVid(x)}<video src={urlOf(x)} muted preload="metadata"></video>{:else}<img src={urlOf(x)} alt={x.file.name} />{/if}</div>
+                <div class="sm-pic" class:spoil={x.spoiler} use:sand={!!x.spoiler}>{#if isVid(x)}<video src={urlOf(x)} muted preload="metadata"></video>{:else}<img src={urlOf(x)} alt={x.file.name} />{/if}</div>
                 {#if isVid(x)}<span class="sm-play">▶</span>{/if}
                 {#if canEdit(x)}<button type="button" class="sm-open" title={wt('ch_sm_edit')} aria-label={wt('ch_sm_edit')} disabled={busy} onclick={() => (editing = i)}></button>{/if}
                 {@render acts(x, i, false)}

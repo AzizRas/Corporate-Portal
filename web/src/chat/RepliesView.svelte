@@ -6,7 +6,8 @@
   import { wt } from '../lib/w18n';
   import { fmtTime, fmtDate } from '../lib/format';
   import Avatar from '../components/Avatar.svelte';
-  import { hid, reveal } from './spoil.svelte';
+  import { hid, picSrc, reveal } from './spoil.svelte';
+  import { sand } from './spoiler-fx';
   import Icon from '../components/Icon.svelte';
   import { personName } from '../lib/deleted';
   import { parseRich, plainText, type RichNode } from './rich';
@@ -68,7 +69,7 @@
           </button>
           {#if m.file?.voice}<div class="rv-body"><Icon name="mic" inline /> {wt('ch_pv_voice')}</div>
           {:else}{#each filesOf(m) as f (f.id)}
-            {#if isImg(f)}{#if hid(f)}<button type="button" class="ch-img-open spoil" aria-label={wt('ch_spoil_open')} onclick={() => reveal(filesOf(m))}><img class="rv-img" src="/api/chat/file/{f.id}?s=m" alt="" loading="lazy" /></button>{:else}<img class="rv-img" src="/api/chat/file/{f.id}?s=m" alt={f.name} loading="lazy" />{/if}
+            {#if isImg(f)}{#if hid(f)}<button type="button" class="ch-img-open spoil" use:sand={true} aria-label={wt('ch_spoil_open')} onclick={() => reveal(filesOf(m))}><img class="rv-img" src={picSrc(f, 'm')} alt="" loading="lazy" /></button>{:else}<img class="rv-img" src="/api/chat/file/{f.id}?s=m" alt={f.name} loading="lazy" />{/if}
             {:else}<div class="rv-body"><Icon name="file" inline /> {f.name}</div>{/if}
           {/each}{/if}
           {#if m.body}<div class="rv-body">{@render txt(parseRich(String(m.body)))}<time>{fmtTime(m.created_at)}</time></div>
