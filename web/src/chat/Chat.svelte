@@ -43,6 +43,8 @@
   import { brief, isVisual, miniBg, nameColor, photoBox } from './media-kind';
   import { markQuote, pickedText } from './quote-mark';
   import { albumRows } from './album';
+  import SelectText from './SelectText.svelte';
+  import { longPress } from './long-press';
   import ReplyBar from './ReplyBar.svelte';
   import EmojiPanel from './EmojiPanel.svelte';
   import FolderEditor from './FolderEditor.svelte';
@@ -797,6 +799,7 @@
     document.addEventListener('touchmove', onTouchMove, { passive: false });
     document.addEventListener('touchend', onTouchEnd);
     document.addEventListener('touchcancel', onTouchEnd);
+    const offPress = longPress('.ch-list .ch-m[data-id], .ch-list .ch-etarow[data-id]', 'input,textarea,select,video,audio,.vp,.ch-reaction-btn');
     const onVis = () => { if (!document.hidden && readPending) scheduleRead(readPending); };
     document.addEventListener('visibilitychange', onVis);
     // выделение рамкой: зажать на сообщении и вести вверх или вниз — отмечаются все сообщения по пути, как в Telegram
@@ -899,7 +902,7 @@
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
     document.addEventListener('click', onClickCapture, true);
-    return () => { document.removeEventListener('touchstart', onTouchStart); document.removeEventListener('touchmove', onTouchMove); document.removeEventListener('touchend', onTouchEnd); document.removeEventListener('touchcancel', onTouchEnd);
+    return () => { offPress(); document.removeEventListener('touchstart', onTouchStart); document.removeEventListener('touchmove', onTouchMove); document.removeEventListener('touchend', onTouchEnd); document.removeEventListener('touchcancel', onTouchEnd);
       document.removeEventListener('visibilitychange', onVis); document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onEsc, true); document.removeEventListener('keydown', onType); document.removeEventListener('click', onRefocus); document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); document.removeEventListener('click', onClickCapture, true);
       clearInterval(t); clearInterval(c); clearInterval(ty); narrowMq?.removeEventListener('change', onMq); document.removeEventListener('dblclick', onDoubleClick); document.removeEventListener('contextmenu', onContextMenu); document.removeEventListener('click', onDocumentClick); document.removeEventListener('selectionchange', onSelChange); };
   });
@@ -1458,6 +1461,7 @@
     if (target?.closest('a,button,input,textarea,select,[contenteditable="true"]')) return;
     replyToMessage(m);
   }
+  let partOf: any = $state(null);   // сообщение, часть текста которого выбирают в отдельном окне (телефон)
   let ctxQuote = $state('');   // выделенная часть сообщения, на котором открыли меню
   function openMessageMenu(e: MouseEvent, m: any) {
     if (m.system || sel.length) { if (sel.length) e.preventDefault(); return; }
@@ -1553,7 +1557,7 @@
   function qrLeave() { clearTimeout(qrT); qrT = setTimeout(() => (qrFor = 0), 220); }
   // закрыли последнее окно, меню или панель — курсор снова в поле ввода
   const overlay = $derived(contextMessageId != null || showInfo || !!gallery || !!delAsk || !!pinAsk || !!fwdIds || !!rxFor || !!threadFor || pollNew || !!calAt || !!arizaOpen
-    || pending.length > 0 || mediaTab != null || showNew || !!removeAsk || !!schedMode || !!sendMenu || clipMenu || emojiOpen || pinsOpen || panel !== 'none' || !!etaMenu || !!bulk);
+    || pending.length > 0 || mediaTab != null || showNew || !!removeAsk || !!schedMode || !!sendMenu || clipMenu || emojiOpen || pinsOpen || panel !== 'none' || !!etaMenu || !!bulk || !!partOf);
   $effect(() => { if (!overlay) untrack(() => void refocus()); });
   function qrPick(m: any, em: string) { clearTimeout(qrT); qrFor = 0; void react(m, em); }
 </script>
@@ -1764,6 +1768,8 @@
         <button type="button" role="menuitem" onclick={() => { sel = [etaKey(r.id)]; etaMenu = null; }}><Icon name="check" /><span>{wt('ch_select')}</span></button>
       </div>
     {/if}
+    {#if contextMessage || etaMenu}<div class="ch-ctx-dim" aria-hidden="true"></div>{/if}
+    {#if partOf}<SelectText body={String(partOf.body)} canReply={!archived && !peerGone && !!canPostHere} onclose={() => (partOf = null)} onquote={(q) => { const m = partOf; partOf = null; replyToMessage(m, q); }} />{/if}
     {#if contextMessage}
       <div class="ch-context-menu" role="menu" style={`left:${contextX}px;top:${contextY}px`} use:fitMenu use:menuLock={closeContext}>
         <div class="ch-context-reactions" hidden={reactOff}>
@@ -1776,6 +1782,7 @@
         {#if !archived && !peerGone && canPostHere}{#if ctxQuote}<button type="button" role="menuitem" onclick={() => { replyToMessage(contextMessage, ctxQuote); window.getSelection()?.removeAllRanges(); contextMessageId = null; }}><Icon name="reply" /><span>{wt('ch_reply_quote')}</span></button>{/if}<button type="button" role="menuitem" onclick={() => { replyToMessage(contextMessage); contextMessageId = null; }}><Icon name="reply" /><span>{st('c_reply')}</span></button>{/if}
         {#if mine(contextMessage) && !contextMessage.file && !contextMessage.sticker && !contextMessage.poll && !archived}<button type="button" role="menuitem" onclick={() => { startEdit(contextMessage); contextMessageId = null; }}><Icon name="pencil" /><span>{wt('ch_edit')}</span></button>{/if}
         {#if canPin(contextMessage)}<button type="button" role="menuitem" onclick={() => pin(contextMessage)}><Icon name="pin" /><span>{contextMessage.pinned ? wt('ch_unpin') : wt('ch_pin')}</span></button>{/if}
+        {#if touch?.matches && contextMessage.body && !contextMessage.sticker && !contextMessage.poll && !contextMessage.ariza}<button type="button" role="menuitem" onclick={() => { partOf = contextMessage; contextMessageId = null; }}><Icon name="cursor-text" d="M9 4h6M12 4v16M9 20h6M4 8v8M20 8v8" /><span>{wt('ch_pick_part')}</span></button>{/if}
         <button type="button" role="menuitem" onclick={() => copyMessageText(contextMessage)}><Icon name="copy" /><span>{wt('ch_copy_text')}</span></button>
         {#if cur?.kind !== 'dm' && cur?.kind !== 'saved'}<button type="button" role="menuitem" onclick={() => copyMessageLink(contextMessage)}><Icon name="link" /><span>{wt('ch_copy_link')}</span></button>{/if}
         {#if forwardable(contextMessage)}<button type="button" role="menuitem" onclick={() => { fwdIds = [contextMessage.id]; contextMessageId = null; }}><Icon name="forward" /><span>{wt('ch_forward')}</span></button>{/if}
