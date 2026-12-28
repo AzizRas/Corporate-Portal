@@ -1,6 +1,5 @@
 <script lang="ts">
-  // Экран перерыва на рабочем компьютере: портал под ним размыт и недоступен, идёт время, снять экран можно своим PIN. Время и попытки считает сервер, поэтому обновление страницы ничего не сбрасывает.
-  // Поле пароля помечено new-password нарочно: сохранённый в браузере пароль не должен подставляться сам, иначе PIN сменит сосед.
+  // Экран перерыва на рабочем компьютере: портал под ним размыт и недоступен, идёт время, снять экран можно кнопкой «Я на месте», возвращение проверит контролёр. Время считает сервер, поэтому обновление страницы ничего не сбрасывает.
   // Страницу открыли уже во время перерыва (app.user.on_break) — портал вообще не рисуется, под экраном только заставка.
   import { api } from '../lib/api';
   import { app } from '../lib/state.svelte';
@@ -11,7 +10,7 @@
   import { clock, elapsed, initials, leftOf, openOf, type Kind } from './core';
 
   let d: any = $state(null), now = $state(Date.now()), shift = 0, busy = $state(false), msg = $state(''), note = $state('');
-  let step: 'main' | 'pin' | 'set' = $state('main'), pin = $state(''), pass = $state(''), box: HTMLDialogElement | undefined = $state();
+  let box: HTMLDialogElement | undefined = $state();
   let was = false;
   const cur = $derived(d?.member && !d.phone ? openOf(d.items) as any : null);
   const left = $derived(cur ? leftOf(d, d.limits, now) : null);
@@ -24,7 +23,7 @@
   function settle() {
     now = Date.now() + shift;
     const on = !!openOf(d.items) && d.member && !d.phone;
-    if (was && !on) { step = 'main'; msg = pin = pass = ''; resyncAll(); }   // пока экран был закрыт, события и запросы не приходили — страницы перечитывают своё
+    if (was && !on) { msg = ''; resyncAll(); }   // пока экран был закрыт, события и запросы не приходили — страницы перечитывают своё
     was = on;
     if (!on && app.user) app.user.on_break = false;
   }
@@ -36,27 +35,17 @@
   $effect(() => { const t = setInterval(() => { if (!live.connected || cur) void load(); }, 30_000), k = setInterval(() => { if (cur) now = Date.now() + shift; }, 1000); return () => { clearInterval(t); clearInterval(k); }; });
   $effect(() => { if (box && !box.open) box.showModal(); });
   $effect(() => { if (!note) return; const t = setTimeout(() => (note = ''), 6000); return () => clearTimeout(t); });
-  const focus = (n: HTMLInputElement) => n.focus();
 
   async function act(fn: () => Promise<unknown>) {
     if (busy) return false;
     busy = true; msg = ''; let ok = true;
     let r: { live?: LiveBreaks } | undefined;
-    try { r = (await fn()) as typeof r; } catch (e: any) {
-      ok = false; msg = btErr(e) + (e?.body?.left ? ` ${bt('triesLeft')} ${e.body.left}.` : '');
-      if (e?.code === 'no_pin') step = 'set';
-    }
-    pin = pass = '';
+    try { r = (await fn()) as typeof r; } catch (e) { ok = false; msg = btErr(e); }
     if (!take(r?.live)) await load();
     busy = false;
     return ok;
   }
-  async function back(e: Event) { e.preventDefault(); const p = pin; if (await act(() => api.post('/api/breaks/stop', { pin: p }))) note = bt('returned'); }
-  async function setPin(e: Event) {
-    e.preventDefault(); const p = pin, w = pass;
-    if (await act(async () => { await api.post('/api/breaks/pin', { pin: p, password: w }); return api.post('/api/breaks/stop', { pin: p }); })) note = bt('returned');
-  }
-  const open = () => { msg = ''; pin = ''; step = d.has_pin ? 'pin' : 'set'; };
+  const back = async () => { if (await act(() => api.post('/api/breaks/stop'))) note = bt('returned'); };
 </script>
 
 <svelte:window onfocus={load} />
@@ -70,21 +59,9 @@
       <p class="muted">{bt(cur.kind as Kind)}, {bt('since')} {fmtTime(cur.started_at)}{#if cur.by_control}<br />{bt('byControl')}{/if}</p>
       <div class="time" class:bad={left !== null && left < 0} role="timer">{clock(elapsed(cur, now))}</div>
       <p class="rem" class:bad={left !== null && left < 0}>{cur.kind === 'work' ? bt('workNote') : left === null ? bt('noLimit') : `${bt(left < 0 ? 'remOver' : 'remLeft')} ${clock(left)}`}</p>
-      {#if cur.pin_locked}<p class="bad" role="alert"><b>{bt('e_pin_locked')}</b></p>
-      {:else if step === 'main'}
-        <button class="btn grad go" onclick={open}>{bt('atDesk')}</button>
-        {#if cur.objected}<p class="muted">{bt('objected')}</p>{:else if cur.by_control}<button class="lnk" disabled={busy} onclick={() => act(() => api.post('/api/breaks/object'))}>{bt('notMe')}</button>{/if}
-      {:else}
-        <form onsubmit={step === 'pin' ? back : setPin}>
-          {#if step === 'set'}<p>{bt('setPinHint')}</p>{/if}
-          <label>{bt(step === 'pin' ? 'enterPin' : 'newPin')}<input class="pin" type="password" inputmode="numeric" pattern="[0-9]{'{4}'}" maxlength="4" autocomplete="off" required bind:value={pin} use:focus /></label>
-          {#if step === 'set'}<label>{bt('portalPass')}<input type="password" autocomplete="new-password" required bind:value={pass} /></label>{/if}
-          <button class="btn grad go" disabled={busy}>{bt('confirm')}</button>
-        </form>
-        <button class="lnk" onclick={() => { step = 'main'; msg = ''; }}>{bt('backBtn')}</button>
-        {#if step === 'pin'}<button class="lnk" onclick={() => { step = 'set'; msg = ''; pin = ''; }}>{bt('forgotPin')}</button>{/if}
-      {/if}
-      {#if msg && !cur.pin_locked}<p class="bad" role="alert">{msg}</p>{/if}
+      <button class="btn grad go" disabled={busy} onclick={back}>{bt('atDesk')}</button>
+      {#if cur.objected}<p class="muted">{bt('objected')}</p>{:else if cur.by_control}<button class="lnk" disabled={busy} onclick={() => act(() => api.post('/api/breaks/object'))}>{bt('notMe')}</button>{/if}
+      {#if msg}<p class="bad" role="alert">{msg}</p>{/if}
     </div>
   </dialog>
 {:else if note}<div class="note card" role="status">{note}</div>{/if}
@@ -100,8 +77,6 @@
   .rem { font-size: 17px; font-weight: 600; margin-bottom: 22px; font-variant-numeric: tabular-nums; }
   .bad { color: var(--bad); }
   .go { width: 100%; min-height: 58px; justify-content: center; font-size: 18px; }
-  form { display: grid; gap: 12px; } form p { margin: 0; } label { display: grid; gap: 6px; } input { width: 100%; }
-  .pin { font-size: 34px; font-weight: 800; letter-spacing: .5em; text-indent: .5em; text-align: center; }
   .lnk { border: 0; background: none; color: var(--text); font: inherit; text-decoration: underline; text-underline-offset: 3px; padding: 12px; cursor: pointer; }
   .cold { position: fixed; inset: 0; display: grid; grid-template: 150px 1fr 1fr / 220px 1fr; gap: 24px; padding: 24px; background: var(--bg); }
   .cold i { border-radius: 20px; background: var(--card); } .cold i:first-child { grid-row: 1 / 4; } .cold i:nth-child(2) { background: linear-gradient(105deg, var(--card-2), var(--accent)); }

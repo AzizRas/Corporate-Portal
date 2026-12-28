@@ -32,8 +32,6 @@
     if (!live.apply(d, r?.live)) await load();
     busy = false;
   }
-  let pin = $state(''), pass = $state(''), saved = $state(false);
-  async function savePin(e: Event) { e.preventDefault(); saved = false; await act('/api/breaks/pin', { pin, password: pass }); saved = !msg; pin = pass = ''; }
   const start = (kind: Kind) => act('/api/breaks/start', { kind });
 </script>
 
@@ -56,17 +54,6 @@
       {#if canBreak(d)}{#if d.room}<p class={roomFull(d.room) ? 'bad' : 'muted'} role="status">{bt(roomFull(d.room) ? 'e_room_full' : 'roomOut')}{roomFull(d.room) ? '' : `: ${d.room.out} / ${d.room.max}`}</p>{/if}<div class="kinds">{#each PICK_KINDS as k}<button class="btn" disabled={busy || roomFull(d.room) || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onclick={() => start(k)}><Icon d={KI[k]} />{bt(k)}</button>{/each}</div>{/if}
     {/if}
     {#if msg}<p class="bad" role="alert">{msg}</p>{/if}
-    {#if !cur}
-      <details open={!d.has_pin}>
-        <summary>{bt('pinTitle')}</summary>
-        <p class="muted small">{bt(d.has_pin ? 'pinHave' : 'pinNone')} {bt('setPinHint')}</p>
-        <form onsubmit={savePin}>
-          <label>{bt('newPin')}<input type="password" inputmode="numeric" maxlength="4" autocomplete="off" required bind:value={pin} /></label>
-          <label>{bt('portalPass')}<input type="password" autocomplete="new-password" required bind:value={pass} /></label>
-          <button class="btn" disabled={busy}>{bt('save')}</button>{#if saved}<span role="status">{bt('saved')}</span>{/if}
-        </form>
-      </details>
-    {/if}
     {#if d.can_clear}
       <Clears items={d.clears ?? []} can onchange={load} />
       {#if d.used.lunch || d.used.rest}<button class="btn wide clr" onclick={() => (clearing = true)}>{bt('clear')}</button>{/if}
@@ -91,8 +78,7 @@
   .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .kinds .btn { min-height: 52px; justify-content: flex-start; text-align: left; padding-inline: 14px; line-height: 1.2; }
   .kinds :global(svg) { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  details { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 12px; } summary { cursor: pointer; font-weight: 700; margin-bottom: 8px; }
-  form { display: grid; gap: 10px; } label { display: grid; gap: 4px; } .btn { justify-content: center; }
+  .btn { justify-content: center; }
   ul { list-style: none; margin: 0; padding: 0; }
   li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
   li b { font-variant-numeric: tabular-nums; white-space: nowrap; }
