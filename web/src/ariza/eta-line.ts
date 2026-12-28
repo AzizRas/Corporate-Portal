@@ -19,8 +19,8 @@ function placeAt(r: EtaRow, today: string): string {
 export const chatEtas = (lists: EtaLists, today: string, keep: ReadonlySet<number> = new Set()): EtaRow[] =>
   [...lists.pending, ...lists.answered].filter((r) => active(r, today) || keep.has(r.id)).map((r) => ({ ...r, at: placeAt(r, today) })).sort((a, b) => ms(a.at) - ms(b.at) || a.id - b.id);
 
-/** «Обещано»: срок назван и ещё не прошёл; ближайшие первыми. */
-export const promisedEtas = (lists: EtaLists, today: string): EtaRow[] => lists.answered.filter((r) => r.open && !active(r, today))
+/** «Обещано»: срок назван и ещё не прошёл (просят ускорить — карточка уже в ленте, нового запроса); ближайшие первыми. */
+export const promisedEtas = (lists: EtaLists, today: string): EtaRow[] => lists.answered.filter((r) => r.open && !r.superseded && !active(r, today))
   .sort((a, b) => String(a.promisedDate).localeCompare(String(b.promisedDate)) || a.id - b.id);
 
 /** Ждут: нарушенные обещания, затем срочные, затем те, о которых клиент спрашивал чаще, затем самые старые. */

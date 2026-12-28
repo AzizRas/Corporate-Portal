@@ -45,6 +45,8 @@ const TODAY = `(now() AT TIME ZONE 'Asia/Tashkent')::date`;
 /** Ariza bo‘yicha necha marta va’da buzilgan: aytilgan kun o‘tgach yangi sana berilgan yoki hali ham berilmagan. */
 export const BROKEN = (request, day = TODAY) => `(SELECT count(*) FROM (SELECT x.date, coalesce((lead(x.at) OVER (ORDER BY x.at, x.id) AT TIME ZONE 'Asia/Tashkent')::date, ${day}) AS until
      FROM eta_promises x WHERE x.request_id = ${request}) s WHERE s.date < s.until)::int`;
+/** Shu so‘rovgacha aytilgan oxirgi sana. Javob kutilayotgan bo‘lsa, bu — kuchda turgan va’da (tezlashtirish so‘ralgan) yoki o‘tib ketgani. */
+export const PRIOR = (e) => `(SELECT x.date FROM eta_promises x WHERE x.request_id = ${e}.request_id AND x.eta_id < ${e}.id ORDER BY x.eta_id DESC, x.at DESC, x.id DESC LIMIT 1)`;
 const SEEN = (me) => `coalesce((SELECT max(v.seen_at) FROM eta_seen v WHERE v.eta_id = e.id AND who(v.login) = ${me}), '-infinity')`;
 /** me — so‘rov parametri («$6»): berilsa, izohlarda «new» belgisi shu xodimga nisbatan hisoblanadi. */
 const fields = (me) => `e.id, e.request_id::text AS request, name_of(e.requested_by) AS "requestedBy", who(e.requested_by) AS "requesterId", e.category,
@@ -53,6 +55,7 @@ const fields = (me) => `e.id, e.request_id::text AS request, name_of(e.requested
   (SELECT coalesce(json_agg(json_build_object('author', coalesce(name_of(k.login), k.author), 'userId', who(k.login), 'at', k.created_at, 'text', k.body, 'role', role_of(k.login)${me ? `, 'new', who(k.login) IS DISTINCT FROM ${me} AND k.created_at > ${SEEN(me)}` : ''}) ORDER BY k.id), '[]') FROM eta_comments k WHERE k.eta_id = e.id) AS comments,
   (SELECT count(*) FROM (SELECT x.date > lag(x.date) OVER (ORDER BY x.at, x.id) AS later FROM eta_promises x
      WHERE x.request_id = e.request_id AND x.eta_id <= e.id) s WHERE s.later)::int AS moved,
+  CASE WHEN e.status = 'pending' THEN ${PRIOR('e')} END AS "priorDate",
   ${BROKEN('e.request_id')} AS broken, (SELECT count(*) FROM eta_asks a WHERE a.request_id = e.request_id AND a.eta_id <= e.id)::int AS asks,
   (SELECT coalesce(array_agg(DISTINCT who(a.login)), '{}') FROM eta_asks a WHERE a.eta_id = e.id) AS askers,
   (SELECT json_build_object('by', name_of(a.login), 'userId', who(a.login), 'at', a.at, 'category', a.category, 'note', a.note) FROM eta_asks a WHERE a.eta_id = e.id ORDER BY a.id DESC LIMIT 1) AS "lastAsk"`;
@@ -107,6 +110,8 @@ export async function latest(pool, ids) {
  * Operator (yoki rahbar) so'raydi: ariza ochiq va muddati o'tgan bo'lishi shart.
  * Javob kutilayotgan yoki va’dasi buzilgan so'rov bo'lsa, ikkinchisi ochilmaydi: murojaat sanaladi, sabab yangilanadi,
  * menejerga esa REMIND_HOURS soatda bir martadan ko'p eslatilmaydi (notified).
+ * Va’da kuni hali kelmagan bo'lsa — tezlashtirish so'rovi: yangi so'rov ochiladi, aytilgan sana yangi javobgacha kuchda qoladi (prior).
+ * Menejer javobidan keyin REMIND_HOURS soat o'tishi kerak; «urgent» kutmaydi, lekin arizaga kuniga bir marta.
  */
 export function requestEta(pool, user, id, category, note = '') {
   const text = clean(note);
@@ -119,11 +124,19 @@ export function requestEta(pool, user, id, category, note = '') {
     if (!w.open) throw new UserError('Ariza yopilgan: muddat so‘ralmaydi', 'Заявка закрыта: срок не запрашивается');
     if (!isOverdue(w.received)) throw new UserError(`Arizaning ${OVERDUE_DAYS} kunlik muddati hali o‘tmagan: muddat so‘ralmaydi`, `Срок заявки (${OVERDUE_DAYS} дня) ещё не прошёл: запрашивать рано`);
     if (!w.regionId) throw new UserError('Arizaning hududi aniqlanmagan: region menejer yo‘q', 'У заявки не определён регион: нет регионального менеджера');
-    const last = (await c.query('SELECT id, status, promised_date AS date FROM eta_requests WHERE request_id = $1 ORDER BY id DESC LIMIT 1 FOR UPDATE', [id])).rows[0];
+    const last = (await c.query('SELECT id, status, promised_date AS date, answered_at AS at FROM eta_requests WHERE request_id = $1 ORDER BY id DESC LIMIT 1 FOR UPDATE', [id])).rows[0];
     if (last && (last.status === 'pending' || (last.date && last.date < today()))) return { ...await askAgain(c, user, id, last.id, category, text), regionId: w.regionId, filial: w.filial };
+    const free = last?.date && last.at ? new Date(last.at).getTime() + REMIND_HOURS * 3600_000 : 0;
+    if (free > Date.now()) {
+      const clock = new Date(free + 5 * 3600_000).toISOString().slice(11, 16);
+      if (category !== 'urgent') throw new UserError(`Menejer yaqinda javob berdi: soat ${clock} dan keyin yoki «Juda zarur» sababi bilan so‘rang`, `Менеджер недавно ответил: спросите после ${clock} или с причиной «Срочно»`);
+      const used = await c.query(`SELECT 1 FROM eta_asks a WHERE a.request_id = $1 AND a.category = 'urgent' AND (a.at AT TIME ZONE 'Asia/Tashkent')::date = ${TODAY}
+        AND EXISTS (SELECT 1 FROM eta_promises p WHERE p.request_id = a.request_id AND p.eta_id < a.eta_id) LIMIT 1`, [id]);
+      if (used.rowCount) throw new UserError(`Bugun bu ariza zarur deb so‘ralgan: soat ${clock} dan keyin yana so‘rash mumkin`, `Сегодня эту заявку уже просили срочно: снова можно после ${clock}`);
+    }
     const made = (await c.query('INSERT INTO eta_requests (request_id, requested_by, note, category) VALUES ($1,$2,$3,$4) RETURNING id', [id, user.login, text, category])).rows[0];
-    await audit(c, user.login, 'Muddat so‘rovi', `Ariza ${id}: muddat so‘raldi [${category}]${text ? ` (${text})` : ''}`);
-    return { id: made.id, regionId: w.regionId, filial: w.filial };
+    await audit(c, user.login, 'Muddat so‘rovi', `Ariza ${id}: ${last?.date ? `tezlashtirish so‘raldi, va’da ${last.date}` : 'muddat so‘raldi'} [${category}]${text ? ` (${text})` : ''}`);
+    return { id: made.id, prior: last?.date ?? null, regionId: w.regionId, filial: w.filial };
   });
 }
 
@@ -143,7 +156,8 @@ async function askAgain(c, user, id, etaId, category, text) {
   return { id: etaId, again: true, ...rows[0] };
 }
 
-/** Javob faqat shu hududning region menejeridan; sana bugundan oldin bo'lmaydi. Va’da buzilgan bo'lsa, yangi sana shu yerda beriladi va sababi majburiy. */
+/** Javob faqat shu hududning region menejeridan; sana bugundan oldin bo'lmaydi. Va’da buzilgan bo'lsa, yangi sana shu yerda beriladi va sababi majburiy.
+ * Tezlashtirish so'rovida: o'sha sana («kuchda») yoki ertarog'i — sababsiz, kechrog'i — sababi bilan. */
 export function answerEta(pool, user, etaId, date, note = '') {
   const text = clean(note);
   checkText(text, 'Izoh');
@@ -151,15 +165,17 @@ export function answerEta(pool, user, etaId, date, note = '') {
   const now = today();
   if (date < now) throw new UserError('O‘tgan sanani tanlab bo‘lmaydi', 'Прошедшую дату выбрать нельзя');
   if (date > addDays(now, MAX_AHEAD)) throw new UserError(`Muddat ko‘pi bilan ${MAX_AHEAD} kun`, `Срок — не больше ${MAX_AHEAD} дней`);
-  if (date > addDays(now, REASON_AFTER) && !text) throw new UserError(`${REASON_AFTER} kundan uzoq muddat uchun sababini yozing`, `Для срока дольше ${REASON_AFTER} дней укажите причину`);
   return tx(pool, async (c) => {
-    const e = (await c.query('SELECT request_id::text AS request, status, promised_date AS "promisedDate", who(requested_by) AS "requestedBy", EXISTS (SELECT 1 FROM eta_requests x WHERE x.request_id = e.request_id AND x.id > e.id) AS superseded FROM eta_requests e WHERE id = $1 FOR UPDATE', [etaId])).rows[0];
+    const e = (await c.query('SELECT request_id::text AS request, status, promised_date AS "promisedDate", who(requested_by) AS "requestedBy", EXISTS (SELECT 1 FROM eta_requests x WHERE x.request_id = e.request_id AND x.id > e.id) AS superseded, ' + PRIOR('e') + ' AS prior FROM eta_requests e WHERE id = $1 FOR UPDATE', [etaId])).rows[0];
     if (!e) throw new UserError('So‘rov topilmadi', 'Запрос не найден');
     const w = await where(c, e.request);
     if (!w.regionId || !(await ownRegions(c, user)).includes(w.regionId)) throw new UserError('Bu ariza sizning hududingizga tegishli emas', 'Эта заявка не из вашего региона');
     if (e.status !== 'pending' && !isBroken(e)) throw new UserError('Bu so‘rovga javob berilgan', 'На этот запрос уже ответили');
     if (!w.open) throw new UserError('Ariza yopilgan', 'Заявка закрыта');
-    if (!text && (await c.query(`SELECT ${BROKEN('$1::bigint')} AS n`, [e.request])).rows[0].n) throw new UserError('Va’da buzilgan: yangi sananing sababini yozing', 'Обещание нарушено: укажите причину нового срока');
+    const standing = e.status === 'pending' && e.prior >= now ? e.prior : null;
+    if (standing && date > standing && !text) throw new UserError('Va’da qilingan sanadan kechroq: sababini yozing', 'Позже обещанного срока: укажите причину');
+    if (!standing && !text && date > addDays(now, REASON_AFTER)) throw new UserError(`${REASON_AFTER} kundan uzoq muddat uchun sababini yozing`, `Для срока дольше ${REASON_AFTER} дней укажите причину`);
+    if (!standing && !text && (await c.query(`SELECT ${BROKEN('$1::bigint')} AS n`, [e.request])).rows[0].n) throw new UserError('Va’da buzilgan: yangi sananing sababini yozing', 'Обещание нарушено: укажите причину нового срока');
     await c.query('UPDATE eta_requests SET status = \'answered\', answered_by = $1, user_id = $2, answered_at = now(), promised_date = $3, reply_note = $4 WHERE id = $5', [user.login, user.id, date, text, etaId]);
     await audit(c, user.login, 'Muddat so‘rovi', `Ariza ${e.request}: muddat ${date}${text ? ` (${text})` : ''}`);
     await markSeen(c, user, etaId);
