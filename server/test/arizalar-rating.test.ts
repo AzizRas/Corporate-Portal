@@ -46,7 +46,7 @@ test('доступ: у каждой роли свои разделы, бренд
   const codes = async (url: string, method = 'GET') => Object.fromEntries(await Promise.all(['chief', 'sup', 'rm1', 'oper', 'bm', 'nobody'].map(async (w) => [w, (await call(w, method, url)).code])));
   assert.deepEqual(await codes('rating'), { chief: 200, sup: 200, rm1: 200, oper: 403, bm: 403, nobody: 403 });
   assert.deepEqual(await codes(range), { chief: 200, sup: 200, rm1: 403, oper: 200, bm: 403, nobody: 403 });
-  assert.deepEqual(await codes('feedback'), { chief: 200, sup: 200, rm1: 200, oper: 200, bm: 403, nobody: 403 });
+  assert.deepEqual(await codes('feedback'), { chief: 200, sup: 200, rm1: 403, oper: 200, bm: 403, nobody: 403 });
   assert.deepEqual(await codes('operators'), { chief: 200, sup: 403, rm1: 403, oper: 403, bm: 403, nobody: 403 });
   assert.equal((await app.inject({ url: '/api/ariza/rating' })).statusCode, 401);
   for (const u of ['operators/1', 'feedback/1']) assert.equal((await call('sup', 'DELETE', u)).code, 403);
@@ -100,7 +100,7 @@ test('операторы: закрепление, пересечение пер�
 });
 
 test('отзывы: баллы вносит администратор, телефон из комментария убирается, удалённое не считается', async () => {
-  const add = (b: any) => call('chief', 'POST', 'feedback', b), get = async (q = '') => (await call('rm1', 'GET', `feedback${q}`)).body;
+  const add = (b: any) => call('chief', 'POST', 'feedback', b), get = async (q = '') => (await call('oper', 'GET', `feedback${q}`)).body;
   assert.equal((await add({ brand: 'IMMER', points: 2, note: 'Звонил +998 90 123-45-67 @klient спасибо' })).code, 200);
   assert.equal((await add({ brand: 'RULLS', points: 1, day: '2020-05-05' })).code, 200);
   for (const b of [{ brand: 'SAMSUNG', points: 1 }, { brand: 'toString', points: 1 }, { brand: 'IMMER', points: 3 }, { brand: 'IMMER', points: 1, day: '2999-01-01' }, { brand: 'IMMER', points: 1, day: 'вчера' }, { brand: 'IMMER', points: 1, note: 'x'.repeat(501) }]) assert.equal((await add(b)).code, 400, JSON.stringify(b).slice(0, 60));
@@ -109,7 +109,7 @@ test('отзывы: баллы вносит администратор, теле
   assert.deepEqual([m.teams[0].brand, m.teams[0].points, m.teams.length, m.rows.length, m.rows[0].text], ['IMMER', 2, 4, 1, 'Звонил … … спасибо']);
   const all = await get('?period=all');
   assert.deepEqual([all.rows.length, (await get('?period=all&brand=RULLS')).rows.length, all.months.find((x: any) => x.month === '2020-05').points], [2, 1, 1]);
-  assert.equal((await call('rm1', 'GET', 'feedback?period=toString')).code, 400);
+  assert.equal((await call('oper', 'GET', 'feedback?period=toString')).code, 400);
   assert.equal((await call('chief', 'DELETE', `feedback/${m.rows[0].id}`)).code, 200);
   assert.deepEqual([(await get()).rows.length, (await call('chief', 'DELETE', `feedback/${m.rows[0].id}`)).code], [0, 400]);
 });
