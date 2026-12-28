@@ -1,5 +1,6 @@
 <script lang="ts">
   import WideScroll from '../components/WideScroll.svelte';
+  import { alertBox } from '../lib/dialog.svelte';
   import { api } from '../lib/api';
   import { fmtTime } from '../lib/format';
   import { st } from '../lib/s18n';
@@ -24,7 +25,7 @@
   let fixes: any[] = $state([]);
   const loadFixes = () => api.get('/api/attendance/corrections/team').then((r) => (fixes = r.items)).catch(() => (fixes = []));
   loadFixes();
-  async function decideFix(id: number, approve: boolean) { await api.post(`/api/attendance/corrections/${id}/decide`, { approve }); await Promise.all([loadFixes(), load()]); }
+  async function decideFix(id: number, approve: boolean) { try { await api.post(`/api/attendance/corrections/${id}/decide`, { approve }); } catch (e: any) { await alertBox(at(e?.code === 'month_closed' ? 'e_month_closed' : 'e_generic')); } await Promise.all([loadFixes(), load()]); }
   const fixDay = (d: string) => `${d.slice(8)}.${d.slice(5, 7)}`;
   const move = (n: number) => (from = add(from, n * 7));
 

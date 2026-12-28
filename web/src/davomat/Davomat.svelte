@@ -33,7 +33,8 @@
   const fresh = $derived(!!d && d.from === range[0] && d.to === range[1]);
   const base = $derived(((fresh ? d.people : []) as Row[]).filter((p) => (room === null || (room === 0 ? !p.room : p.room === room)) && p.name.toLowerCase().includes(find.trim().toLowerCase())));
   const sum = $derived(totals(base)), rows = $derived(only ? base.filter((p) => p.days.some((x) => hits(x, only!))) : base);
-  const locked = $derived(!d?.can_edit || date > today || date < d.edit_from);
+  const closed = $derived(((d?.closed ?? []) as { month: string; at: string; by: string | null }[]).find((m) => m.month === date.slice(0, 7)));
+  const locked = $derived(!d?.can_edit || !!closed || date > today || date < d.edit_from);
   const todo = $derived(view === 'day' ? base.filter((p) => stateOf(p.days[0]) === 'no' && canRow(p)) : []);
   const known = $derived(base.filter((p) => stateOf(p.days[0])).length), entered = $derived(known - sum.no);
   const canRow = (p: Row) => !locked && (d.admin || p.id !== app.user?.id);
@@ -63,6 +64,12 @@
     const day = date, r = await act(() => api.post('/api/davomat/bulk', { day, ids: todo.map((p) => p.id) }));
     if (r) { say(`${dt('bulkDone')} ${r.ids.length}${r.skipped ? `. ${dt('bulkSkip')} ${r.skipped}` : ''}`); undo = r.ids.length ? { day, ids: r.ids } : null; }
   }
+  let rules: { grace: number; remind: number } | null = $state(null);
+  async function saveRules(e: Event) { e.preventDefault(); if (await act(() => api.put('/api/davomat/settings', rules!))) { rules = null; say(dt('saved')); } }
+  async function month(op: 'close' | 'open') {
+    const no = totals(d.people).no, warn = op === 'close' ? [no ? `${dt('closeNo')} ${no}.` : '', d.pending ? `${dt('closePend')} ${d.pending}.` : ''] : [];
+    if (await confirmBox([dt(op === 'close' ? 'closeAsk' : 'openAsk'), ...warn].filter(Boolean).join(' '), { title: title, ok: dt(op === 'close' ? 'closeM' : 'openM') })) await act(() => api.post(`/api/davomat/months/${date.slice(0, 7)}/${op}`, {}));
+  }
   const back = () => { const u = undo!; void act(() => api.post('/api/davomat/bulk/undo', u)); };
   const tone = (x: Day | undefined) => (x?.late ? 'late' : stateOf(x) ?? '');
   const cell = (x: Day) => { const s = stateOf(x); if (!s) return ''; if (s === 'no') return '?'; if (view === 'week') return s === 'in' ? hm(x.first) : dt(s); return s === 'in' ? (x.late ? `+${x.late}` : '✓') : s === 'absent' ? '✕' : dt(`c_${s}` as DKey); };
@@ -88,8 +95,16 @@
     {#if only || find || room !== null}<button class="btn" onclick={() => { only = null; find = ''; room = null; }}>{dt('reset')}</button>{/if}
     <span class="sp"></span>
     {#if todo.length}<button class="btn grad" disabled={busy} onclick={bulk}>{dt('bulk')} ({todo.length})</button>{/if}
+    {#if d.admin && view === 'month' && date.slice(0, 7) < today.slice(0, 7)}<button class="btn" disabled={busy} onclick={() => month(closed ? 'open' : 'close')}>{dt(closed ? 'openM' : 'closeM')}</button>{/if}
+    {#if d.admin}<button class="btn" aria-expanded={!!rules} onclick={() => (rules = rules ? null : { ...d.settings })}>{dt('rules')}</button>{/if}
     <button class="btn" onclick={() => download(`/api/davomat.xlsx?from=${range[0]}&to=${range[1]}`)}>Excel</button>
   </div>
+  {#if rules}<form class="card rules" onsubmit={saveRules}>
+    <label>{dt('grace')}<input type="number" min="0" max="60" required bind:value={rules.grace} /></label>
+    <label>{dt('remind')}<input type="number" min="0" max="240" required bind:value={rules.remind} /></label>
+    <button class="btn grad" disabled={busy}>{dt('save')}</button>
+  </form>{/if}
+  {#if closed}<div class="msg" role="status"><Icon inline name="lock" /><span><b>{dt('closedM')}</b>, {dt('closedHint')}. {[closed.by, dtf('ru', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Tashkent' }).format(new Date(closed.at))].filter(Boolean).join(', ')}</span></div>{/if}
   {#if msg}<div class="msg" class:bad role={bad ? 'alert' : 'status'}><span>{msg}</span>{#if undo}<button class="btn sm" disabled={busy} onclick={back}>{dt('undo')}</button>{/if}</div>{/if}
 
   <section class="card box">
@@ -121,7 +136,7 @@
             <td class="t">{t.in}</td><td class="t">{t.late ? `${t.late} / ${t.min} ${dt('lateShort')}` : 0}</td><td class="t">{t.off}</td><td class="t">{t.sick}</td><td class="t">{t.vacation}</td><td class="t">{t.absent}</td></tr>
         {/each}</tbody>
       </table></div>
-      <div class="lg small"><span><b class="in">{view === 'month' ? '✓' : '09:00'}</b> {dt('lgIn')}</span><span><b class="late">+12</b> {dt('lgLate')}</span>{#if view === 'month'}{#each ['off', 'sick', 'vacation'] as const as k}<span><b class={k}>{dt(`c_${k}`)}</b> {dt(k).toLowerCase()}</span>{/each}<span><b class="absent">✕</b> {dt('absent').toLowerCase()}</span>{/if}<span><b class="no">?</b> {dt('no').toLowerCase()}</span><span class="sp"></span><span class="muted">{dt('openDay')}</span></div>
+      <div class="lg small"><span><b class="in">{view === 'month' ? '✓' : '09:00'}</b> {dt('lgIn')}</span><span><b class="late">+12</b> {dt('lgLate')}</span>{#if view === 'month'}{#each ['off', 'sick', 'vacation'] as const as k}<span><b class={k}>{dt(`c_${k}`)}</b> {dt(k).toLowerCase()}</span>{/each}<span><b class="absent">✕</b> {dt('absent').toLowerCase()}</span>{/if}<span><b class="no">?</b> {dt('no').toLowerCase()}</span><span class="sp"></span>{#if d.settings.grace && !closed}<span class="muted">{dt('graceNote')} {d.settings.grace}</span>{/if}<span class="muted">{dt('openDay')}</span></div>
     {/if}
     {#if !rows.length}<p class="muted none">{dt('empty')}</p>{/if}
   </section>
@@ -137,6 +152,7 @@
   .top, .kpi, .box { --teal: #0b7285; --blue: #1d62b5; } :global([data-theme='dark']) :is(.kpi, .box) { --teal: #7fdbe8; --blue: #8fc0ff; }
   .in { color: var(--good); } .late { color: var(--warn); } .off { color: var(--teal); } .sick { color: var(--blue); } .vacation { color: var(--accent-ink); } .absent { color: var(--bad); } .no { color: var(--muted); }
   .msg { display: flex; align-items: center; gap: 12px; padding: 10px 14px; margin-bottom: 14px; border-radius: 12px; background: var(--card-2); } .msg.bad { color: var(--bad); }
+  .rules { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; margin-bottom: 14px; } .rules label { display: grid; gap: 6px; flex: 1 1 260px; } .rules input { max-width: 140px; }
   .box { padding: 0; overflow: hidden; } .head { display: flex; align-items: center; gap: 12px; padding: 14px 18px; } .head h3 { margin: 0; font-size: 17px; font-weight: 800; }
   progress { width: 160px; height: 8px; border: 0; border-radius: 5px; overflow: hidden; background: var(--card-2); accent-color: var(--accent); } progress::-webkit-progress-bar { background: var(--card-2); } progress::-webkit-progress-value { background: var(--accent); }
   .scroll { overflow-x: auto; scrollbar-width: thin; } table { width: 100%; border-collapse: collapse; } th { font-size: 13px; font-weight: 700; color: var(--muted); text-align: left; white-space: nowrap; } td, th { border-top: 1px solid var(--border); }

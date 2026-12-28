@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import ExcelJS from 'exceljs';
 import { q, tx } from '../db.js';
 import { changed, changedAll } from '../breaks.js';
+import { monthClosed } from '../attendance-days.js';
 import { inOfficeNet, officeIps, officeReady, presenceOf } from '../presence.js';
 import { config } from '../config.js';
 import { audit, hasRole, requireAuth, requireRole, teamIds, requireLead } from '../auth.js';
@@ -191,9 +192,10 @@ export async function attendanceRoutes(app: FastifyInstance) {
   app.post('/api/attendance/:id/decide', mgr, async (req, reply) => {
     const { approve } = (req.body ?? {}) as { approve?: boolean };
     const id = Number((req.params as any).id);
-    const m = (await q('SELECT user_id FROM attendance_marks WHERE id=$1', [id])).rows[0];
+    const m = (await q(`SELECT user_id, to_char(work_date,'YYYY-MM-DD') AS day FROM attendance_marks WHERE id=$1`, [id])).rows[0];
     if (!m) return reply.code(404).send({ error: 'not_found' });
     if (!hasRole(req.user, 'admin') && !(await teamIds(req.user!)).includes(m.user_id)) return reply.code(403).send({ error: 'forbidden' });
+    if (await monthClosed(m.day)) return reply.code(409).send({ error: 'month_closed' });
     await q(`UPDATE attendance_marks SET status=$2, decided_by=$3 WHERE id=$1`, [id, approve ? 'approved' : 'rejected', req.user!.id]);
     await changed(m.user_id);
     await audit(req, 'attendance_decide', String(id), { approve });
