@@ -16,7 +16,7 @@
   import { KI } from './icons';
 
   type Period = 'day' | 'week' | 'month';
-  type Col = 'name' | 'count' | 'lunch' | 'rest' | 'over' | 'over_days' | 'longest' | 'forgot' | 'cleared';
+  type Col = 'name' | 'count' | 'lunch' | 'rest' | 'over' | 'over_days' | 'longest' | 'forgot' | 'cleared' | 'bonus';
   const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Tashkent' });
   let period: Period = $state('day'), date = $state(todayIso), d: any = $state(null), err: unknown = $state(null), turn = 0;
   let find = $state(''), sort: { by: Col; up: boolean } = $state({ by: 'over', up: false }), who: number | null = $state(null), items: any[] | null = $state(null), itemsErr = $state('');
@@ -61,7 +61,7 @@
     const t = find.trim().toLowerCase(), k = sort.by, m = sort.up ? 1 : -1;
     return ((d?.people ?? []) as any[]).filter((p) => p.name.toLowerCase().includes(t)).sort((a, b) => (k === 'name' ? m * a.name.localeCompare(b.name) : m * (a[k] - b[k]) || a.name.localeCompare(b.name)));
   });
-  const COLS: [Col, Parameters<typeof bt>[0]][] = [['name', 'stName'], ['count', 'stCount'], ['lunch', 'lunch'], ['rest', 'stRest'], ['over', 'stOver'], ['over_days', 'stOverDays'], ['longest', 'stLongest'], ['forgot', 'stForgot'], ['cleared', 'stCleared']];
+  const COLS: [Col, Parameters<typeof bt>[0]][] = [['name', 'stName'], ['count', 'stCount'], ['lunch', 'lunch'], ['rest', 'stRest'], ['over', 'stOver'], ['over_days', 'stOverDays'], ['longest', 'stLongest'], ['forgot', 'stForgot'], ['bonus', 'stBonus'], ['cleared', 'stCleared']];
   const by = (c: Col) => (sort = { by: c, up: sort.by === c ? !sort.up : c === 'name' });
 </script>
 
@@ -103,7 +103,7 @@
           {#each rows as p (p.user_id)}
             <tr class:open={who === p.user_id}>
               <td><button class="man" aria-expanded={who === p.user_id} onclick={() => toggle(p.user_id)}><Face {p} size={36} /><span>{p.name}<small>{p.position ?? ''}</small></span></button></td>
-              <td>{p.count}</td><td>{dur(p.lunch)}</td><td>{dur(p.rest)}</td><td class:bad={p.over}>{p.over ? dur(p.over) : '—'}</td><td>{p.over_days || '—'}</td><td>{dur(p.longest)}</td><td class:warn={p.forgot}>{p.forgot || '—'}</td><td>{p.cleared ? dur(p.cleared) : '—'}</td>
+              <td>{p.count}</td><td>{dur(p.lunch)}</td><td>{dur(p.rest)}</td><td class:bad={p.over}>{p.over ? dur(p.over) : '—'}</td><td>{p.over_days || '—'}</td><td>{dur(p.longest)}</td><td class:warn={p.forgot}>{p.forgot || '—'}</td><td>{p.bonus ? dur(p.bonus) : '—'}</td><td>{p.cleared ? dur(p.cleared) : '—'}</td>
             </tr>
             {#if who === p.user_id}
               <tr class="more"><td colspan={COLS.length}>

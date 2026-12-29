@@ -3,7 +3,7 @@
   import { api } from '../lib/api';
   import { useLive } from '../lib/live.svelte';
   import { bt, btErr } from './b18n';
-  import { canBreak, clock, elapsed, leftOf, openOf } from './core';
+  import { canBreak, clock, elapsed, leftOf, onBonus, openOf } from './core';
   import { serverNow, ticking, timed } from './server-clock';
   import { sync, type LiveBreaks } from './sync';
   let { home = false }: { home?: boolean } = $props();
@@ -30,7 +30,7 @@
   <div class="card bb" class:over={left !== null && left < 0}>
     {#if cur}
       <span class="t"><b>{bt('onBreak')}</b> · {bt(cur.kind)}</span>
-      <b class="n">{clock(left ?? elapsed(cur, now))}</b><span class="muted small">{left === null ? '' : left < 0 ? bt('wasOver') : bt('wasLeft')}</span>
+      <b class="n">{clock(left ?? elapsed(cur, now))}</b><span class="muted small">{left === null ? '' : left < 0 ? bt('wasOver') : bt(onBonus(d, d.limits, now) ? 'wasBonus' : 'wasLeft')}</span>
       <button class="btn sm grad go" disabled={busy} onclick={back}>{bt('atDesk')}</button>
       {#if msg}<span class="err small" role="alert">{msg}</span>{/if}
     {:else}<span class="t">{bt('mine')}</span><a class="btn sm" href="#/breaks">{bt('goBreak')}</a>{/if}

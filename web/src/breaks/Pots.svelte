@@ -1,6 +1,6 @@
 <script lang="ts">
   import { bt } from './b18n';
-  import { limitOf, lunchShort, spent, type Item, type Limits } from './core';
+  import { bonusOf, exitsUsed, limitOf, lunchShort, spent, type Item, type Limits } from './core';
   let { p, limits, now }: { p: { used: Limits; items: Item[] }; limits: Limits | null; now: number } = $props();
 </script>
 
@@ -14,9 +14,12 @@
   {#if plus > 0}<p class="plus">+{plus} {bt('min')}: {bt('fromLunch')}</p>{/if}
   {#if k === 'lunch' && limits && lunchShort(p.items, limits)}<p class="plus short">{bt('lunchShort').replace('N', String(limits.min_lunch))}</p>{/if}
 {/each}
+{#if limits?.max_exits}{@const n = exitsUsed(p.items)}<div class="pot sm"><span>{bt('exits')}</span><b class:over={n > limits.max_exits}>{n} / {limits.max_exits}</b></div>{/if}
+{#if limits?.each && limits.bonus_max}<div class="pot sm"><span>{bt('bonus')}</span><b>{Math.floor(bonusOf(p.items, limits) / 60)} {bt('min')}</b></div>{/if}
 
 <style>
   .pot { font-weight: 600; display: flex; justify-content: space-between; gap: 10px; }
+  .sm { margin-bottom: 10px; }
   .pot b { font-variant-numeric: tabular-nums; }
   .plus { margin: -8px 0 14px; color: var(--good); font-size: 13px; font-weight: 600; }
   .short { color: var(--muted); }

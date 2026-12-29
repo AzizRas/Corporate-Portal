@@ -8,7 +8,7 @@
   import { app, go } from '../lib/state.svelte';
   import Icon from '../components/Icon.svelte';
   import { bt, btErr } from './b18n';
-  import { canBreak, clock, elapsed, leftOf, lunchSpent, openOf, roomFull, type Kind } from './core';
+  import { canBreak, clock, elapsed, leftOf, lunchSpent, noExits, onBonus, openOf, roomFull, type Kind } from './core';
   import { serverNow, ticking, timed } from './server-clock';
   import Kinds from './Kinds.svelte';
   import { applyRoom, sync, type LiveBreaks } from './sync';
@@ -62,11 +62,12 @@
           <Presence {d} onchange={load} />
           <Pots p={d} limits={d.limits} {now} />
           {#if cur}
-            <p><b>{bt(cur.kind)}</b> · {clock(left ?? elapsed(cur, now))} {left === null ? '' : bt(left < 0 ? 'wasOver' : 'wasLeft')}</p>
+            <p><b>{bt(cur.kind)}</b> · {clock(left ?? elapsed(cur, now))} {left === null ? '' : bt(left < 0 ? 'wasOver' : onBonus(d, d.limits, now) ? 'wasBonus' : 'wasLeft')}</p>
             <button class="btn grad ret" disabled={busy} onclick={() => act('/api/breaks/stop')}>{bt('atDesk')}</button>
           {:else if canBreak(d)}
             {#if d.room}<p class={roomFull(d.room) ? 'bad' : 'muted'} role="status">{bt(roomFull(d.room) ? 'e_room_full' : 'roomOut')}{roomFull(d.room) ? '' : `: ${d.room.out} / ${d.room.max}`}</p>{/if}
-            <Kinds {busy} one={d.limits?.one} each={d.limits?.each} off={(k) => roomFull(d.room) || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onpick={start} />
+            {#if noExits(d, d.limits, 'tea')}<p class="bad" role="status">{bt('e_exits_used')}</p>{/if}
+            <Kinds {busy} one={d.limits?.one} each={d.limits?.each} off={(k) => roomFull(d.room) || noExits(d, d.limits, k) || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onpick={start} />
           {/if}
         {:else if d}<p class="muted">{bt('notMember')}</p>{/if}
         {#if !here}<a class="btn sm" href="#/breaks" onclick={() => (open = false)}>{bt(app.user?.breaks === 'control' ? 'toBoard' : 'toMine')}</a>{/if}

@@ -9,7 +9,7 @@
   import { sync, type LiveBreaks } from './sync';
   import { serverNow, ticking, timed } from './server-clock';
   import { wakeGuard } from './wake';
-  import { byExit, clock, elapsed, initials, leftOf, openOf, type Kind } from './core';
+  import { byExit, clock, elapsed, initials, leftOf, onBonus, openOf, type Kind } from './core';
 
   let d: any = $state(null), now = $state(serverNow()), busy = $state(false), msg = $state(''), note = $state('');
   let box: HTMLDialogElement | undefined = $state(), inner: HTMLDivElement | undefined = $state();
@@ -67,7 +67,7 @@
       <h2 id="lk-n">{app.user!.name}</h2>
       <p class="muted">{bt(cur.kind as Kind)}, {bt('since')} {fmtTime(cur.started_at)}{#if cur.by_control}<br />{bt('byControl')}{/if}</p>
       <div class="time" class:bad={left !== null && left < 0} role="timer">{clock(elapsed(cur, now))}</div>
-      <p class="rem" class:bad={left !== null && left < 0}>{cur.kind === 'work' ? bt('workNote') : left === null ? bt('noLimit') : `${bt(left < 0 ? 'remOver' : byExit(d, d.limits, now) ? 'remExit' : 'remLeft')} ${clock(left)}`}</p>
+      <p class="rem" class:bad={left !== null && left < 0}>{cur.kind === 'work' ? bt('workNote') : left === null ? bt('noLimit') : `${bt(left < 0 ? 'remOver' : onBonus(d, d.limits, now) ? 'remBonus' : byExit(d, d.limits, now) ? 'remExit' : 'remLeft')} ${clock(left)}`}</p>
       <button class="btn grad go" disabled={busy} onclick={back}>{bt('atDesk')}</button>
       {#if cur.objected}<p class="muted">{bt('objected')}</p>{:else if cur.by_control}<button class="lnk" disabled={busy} onclick={() => act(() => api.post('/api/breaks/object'))}>{bt('notMe')}</button>{/if}
       {#if msg}<p class="bad" role="alert">{msg}</p>{/if}
