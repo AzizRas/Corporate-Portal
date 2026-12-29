@@ -2,7 +2,8 @@
 // длинное меню прокручивается само и дальше прокрутку не передаёт. Ставится рядом с fitMenu: use:menuLock={() => (menu = null)}.
 // С обработчиком закрытия щелчок мимо меню только закрывает его и не нажимает то, что под ним;
 // без обработчика щелчки не трогаем (у меню своя подложка).
-type Close = (() => void) | undefined;
+// Обработчик получает щелчок, которым меню закрыли: кнопка, открывшая меню наведением, может сразу выполнить своё действие.
+type Close = ((e?: MouseEvent) => void) | undefined;
 const open = new Map<HTMLElement, Close>();
 const queued = new Set<() => void>();
 let touchY = 0;
@@ -52,11 +53,11 @@ function onPress(e: MouseEvent) {
 }
 function onClick(e: MouseEvent) {
   if (!closers().length || menuOf(e.target)) return;
-  stop(e); closeAll();
+  stop(e); closeAll(e);
 }
 // правая кнопка мимо меню: старое закрывается, а новое, если оно там есть, откроет сам элемент
 function onContext(e: MouseEvent) { if (!menuOf(e.target)) closeAll(); }
-function closeAll() { for (const c of closers()) c!(); }
+function closeAll(e?: MouseEvent) { for (const c of closers()) c!(e); }
 
 const EVENTS: [string, (e: any) => void][] = [['wheel', onWheel], ['touchstart', onTouchStart], ['touchmove', onTouchMove], ['keydown', onKey],
   ['pointerdown', onPress], ['mousedown', onPress], ['click', onClick], ['contextmenu', onContext]];

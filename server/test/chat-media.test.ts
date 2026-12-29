@@ -104,6 +104,19 @@ test('Голосовое: длительность и волна сохраня�
   assert.equal((await get(op2, `/api/chat/file/${m.file.id}`, { range: 'bytes=500-' })).statusCode, 416);
 });
 
+test('Вложения до отправки: тип, размер и число проверяются в браузере по тем же правилам, что на сервере', async () => {
+  const { FILE_ACCEPT, takeFiles } = await import('../../web/src/chat/send-media.js');
+  const src = fs.readFileSync(new URL('../src/modules/chat.ts', import.meta.url), 'utf8');
+  const server = [.../ALLOWED_EXT = new Set\(\[([^\]]+)/.exec(src)![1].matchAll(/'(\w+)'/g)].map((x) => `.${x[1]}`);
+  assert.deepEqual(FILE_ACCEPT.split(',').sort(), server.sort());
+  const f = (name: string, mb = 1) => ({ name, size: mb * 1024 * 1024 }) as File;
+  const names = (r: { ok: File[]; why: string | null; name: string }) => [r.ok.map((x) => x.name), r.why, r.name];
+  assert.deepEqual(names(takeFiles([f('a.PDF', 10), f('x.exe'), f('b.png')], [])), [['a.PDF', 'b.png'], 'type', 'x.exe']);
+  assert.deepEqual(names(takeFiles([f('big.zip', 10.1)], [])), [[], 'size', 'big.zip']);
+  assert.deepEqual(names(takeFiles([f('e.pdf', 9), f('f.txt')], [{ file: f('1.pdf', 32) }])), [['f.txt'], 'size', 'e.pdf']);
+  assert.deepEqual(names(takeFiles([f('9.txt'), f('10.txt'), f('11.txt')], Array(8).fill({ file: f('n.txt') }))), [['9.txt', '10.txt'], 'count', '11.txt']);
+});
+
 test('Музыка: длительность хранится по порядку файлов, название и исполнитель — из имени', async () => {
   const c3 = (await send(op1, 'POST', '/api/chat/dm', { user_id: await uid('op3') })).json().channel;
   await up(op1, c3, [['a.txt', Buffer.from('x')], ['Jah Khalib - Медина.mp3', Buffer.from('ID3')], ['b.mp3', Buffer.from('ID3')]], { audio_ms: '5000,222000,мусор' });

@@ -18,6 +18,24 @@ export function patchPending(list: Pending[], i: number, p: Partial<Pending>): P
     return { ...x, ...p, url: toPending(p.file).url };
   });
 }
+/** Что принимает сервер (chat.ts: ALLOWED_EXT, 10 МБ на файл, 40 МБ вместе): лишнее отсеиваем до загрузки и сразу называем причину. */
+export const FILE_ACCEPT = '.jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.mp3,.ogg,.wav,.mp4,.webm,.m4a';
+const EXT = new Set(FILE_ACCEPT.split(','));
+const MB = 1024 * 1024;
+export type Refused = 'type' | 'size' | 'count' | null;
+export function takeFiles(list: File[], now: { file: File }[]): { ok: File[]; why: Refused; name: string } {
+  let total = now.reduce((n, x) => n + x.file.size, 0), why: Refused = null, name = '';
+  const ok: File[] = [];
+  for (const f of list) {
+    const bad: Refused = !EXT.has('.' + (f.name.split('.').pop() ?? '').toLowerCase()) ? 'type'
+      : f.size > 10 * MB || total + f.size > 40 * MB ? 'size' : now.length + ok.length >= MAX_FILES ? 'count' : null;
+    if (bad) { if (!why) { why = bad; name = f.name; } continue; }
+    ok.push(f); total += f.size;
+  }
+  return { ok, why, name };
+}
+/** Текст отказа: ключ словаря и имя файла. */
+export const REFUSED = { type: 'ch_bad_type', size: 'ch_big_file', count: 'ch_max_files' } as const;
 export const pastedFiles = (e: ClipboardEvent) => [...(e.clipboardData?.items ?? [])].filter((it) => it.kind === 'file').map((it) => it.getAsFile()).filter((f): f is File => !!f);
 
 export type SendOpts = { caption: string; group: boolean; asDoc: boolean };
