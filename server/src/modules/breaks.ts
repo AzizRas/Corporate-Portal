@@ -96,9 +96,8 @@ export async function breakRoutes(app: FastifyInstance) {
     void breakAlert(r.id, 'out');
     return r;
   }));
-  /** Возвращение отмечают за рабочим компьютером: с телефона и (если включено) не из сети офиса — нельзя. У кого нет места в зале, тот работает на ходу, компьютера у него нет: ему можно с телефона. */
-  async function atDesk(req: FastifyRequest) {
-    if (isPhone(req.headers['user-agent']) && (await q('SELECT 1 FROM break_seats WHERE user_id=$1', [req.user!.id])).rows.length) throw new Bad(403, 'phone');
+  /** Возвращение отмечают и с компьютера, и с телефона: рабочий компьютер есть не у всех. Если включено «только из сети офиса», правило действует на любом устройстве. */
+  async function fromOffice(req: FastifyRequest) {
     if ((await breakSettings()).office_only) {
       const ips = await officeIps();
       if (ips.length && !ips.includes(req.ip)) throw new Bad(403, 'not_office');
@@ -106,7 +105,7 @@ export async function breakRoutes(app: FastifyInstance) {
   }
   app.post('/api/breaks/stop', me, async (req, reply) => run(reply, async () => {
     const u = req.user!;
-    await atDesk(req);
+    await fromOffice(req);
     await longToLunch(u.id);
     const r = (await q(`UPDATE breaks b SET ended_at=GREATEST(now(), b.started_at), ended_by=NULL, check_state=CASE WHEN ${NO_CHECK} THEN NULL ELSE 'pending' END WHERE b.user_id=$1 AND b.ended_at IS NULL RETURNING b.id::int AS id, b.check_state`, [u.id])).rows[0];
     if (!r) throw new Bad(409, 'not_out');

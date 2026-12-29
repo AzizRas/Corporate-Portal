@@ -8,7 +8,7 @@
   import { app, go } from '../lib/state.svelte';
   import Icon from '../components/Icon.svelte';
   import { bt, btErr } from './b18n';
-  import { canBreak, clock, elapsed, leftOf, lunchSpent, openOf, returnsHere, roomFull, type Kind } from './core';
+  import { canBreak, clock, elapsed, leftOf, lunchSpent, openOf, roomFull, type Kind } from './core';
   import Kinds from './Kinds.svelte';
   import { applyRoom, sync, type LiveBreaks } from './sync';
   import Pots from './Pots.svelte';
@@ -62,7 +62,7 @@
           <Pots p={d} limits={d.limits} {now} />
           {#if cur}
             <p><b>{bt(cur.kind)}</b> · {clock(left ?? elapsed(cur, now))} {left === null ? '' : bt(left < 0 ? 'wasOver' : 'wasLeft')}</p>
-            {#if returnsHere(d)}<button class="btn grad ret" disabled={busy} onclick={() => act('/api/breaks/stop')}>{bt('goReturn')}</button>{:else}<p class="muted">{bt('byDesk')}</p>{/if}
+            <button class="btn grad ret" disabled={busy} onclick={() => act('/api/breaks/stop')}>{bt('atDesk')}</button>
           {:else if canBreak(d)}
             {#if d.room}<p class={roomFull(d.room) ? 'bad' : 'muted'} role="status">{bt(roomFull(d.room) ? 'e_room_full' : 'roomOut')}{roomFull(d.room) ? '' : `: ${d.room.out} / ${d.room.max}`}</p>{/if}
             <Kinds {busy} one={d.limits?.one} off={(k) => roomFull(d.room) || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onpick={start} />

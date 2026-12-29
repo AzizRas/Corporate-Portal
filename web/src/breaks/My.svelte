@@ -6,7 +6,7 @@
   import ErrorState from '../components/ErrorState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import { bt, btErr } from './b18n';
-  import { canBreak, clock, elapsed, leftOf, limitOf, lunchSpent, openOf, returnsHere, roomFull, type Kind } from './core';
+  import { canBreak, clock, elapsed, leftOf, limitOf, lunchSpent, openOf, roomFull, type Kind } from './core';
   import Icon from '../components/Icon.svelte';
   import Kinds from './Kinds.svelte';
   import { applyRoom, sync, type LiveBreaks } from './sync';
@@ -50,7 +50,7 @@
         <div><span class="muted">{bt(cur.kind)}</span><span class="big">{clock(left ?? elapsed(cur, now))}</span><span class="muted">{cur.kind === 'work' ? '' : left === null ? bt('noLimit') : left < 0 ? bt('wasOver') : bt('wasLeft')}</span></div>
       </div>
       <p class="muted mid">{bt('since')} {fmtTime(cur.started_at)}{#if cur.kind === 'work'}. {bt('workNote')}{/if}</p>
-      {#if returnsHere(d)}<button class="btn grad wide ret" disabled={busy} onclick={back}><Icon name="check" />{bt('goReturn')}</button>{:else}<p class="mid"><b>{bt('byDesk')}</b></p>{/if}
+      <button class="btn grad wide ret" disabled={busy} onclick={back}><Icon name="check" />{bt('atDesk')}</button>
       {#if cur.objected}<p class="muted mid">{bt('objected')}</p>{:else if cur.by_control}<button class="btn wide" disabled={busy} onclick={() => act('/api/breaks/object')}>{bt('notMe')}</button>{/if}
     {:else}
       {#if canBreak(d)}<h3>{bt('askOut')}</h3>{/if}

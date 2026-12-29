@@ -128,23 +128,21 @@ test('Экран перерыва: сервер не отдаёт данные, 
   ok(await get(a, '/api/feed'), 423, 'on_break'); ok(await get(a, '/api/me/telegram'), 423);
   assert.equal(ok(await get(a, '/api/me')).user.on_break, true); ok(await get(a, '/api/breaks/me'));
   ok(await get({ ...a, ...PHONE }, '/api/feed')); assert.equal(ok(await get({ ...a, ...PHONE }, '/api/me')).user.on_break, false);
-  ok(await send({ ...a, ...PHONE }, '/api/breaks/stop'), 403, 'phone');
-  ok(await send(ctl, '/api/breaks/control/stop', { user_id: id.bra })); ok(await get(a, '/api/feed'));
+  ok(await send({ ...a, ...PHONE }, '/api/breaks/stop')); ok(await get(a, '/api/feed'));   // вернулся с телефона — открылся и компьютер
 });
 
-test('Возвращение с телефона: можно только тому, у кого нет места в зале', async () => {
-  await clean();
+test('Возвращение с телефона: можно всем, с местом в зале и без него', async () => {
   const was = (await pool.query('SELECT id FROM break_seats WHERE user_id=$1', [id.brb])).rows[0]?.id ?? null, phone = { ...b, ...PHONE };
-  await pool.query('UPDATE break_seats SET user_id=NULL WHERE user_id=$1', [id.brb]);
-  ok(await send(phone, '/api/breaks/start', { kind: 'tea' }));
-  const me = ok(await get(phone, '/api/breaks/me')); assert.equal(me.phone, true); assert.equal(me.seat, null);
-  ok(await send(phone, '/api/breaks/stop')); ok(await send(phone, '/api/breaks/stop'), 409, 'not_out');
-  const it = ok(await get(phone, '/api/breaks/me')).items.at(-1);
-  assert.ok(it.ended_at); assert.equal(it.check_state, 'pending', 'возвращение по-прежнему подтверждает контролёр');
-  // посадили за стол — правило рабочего компьютера снова действует
   const free = was ?? (await pool.query('SELECT id FROM break_seats WHERE user_id IS NULL AND NOT closed AND NOT is_head ORDER BY id LIMIT 1')).rows[0].id;
-  await pool.query('UPDATE break_seats SET user_id=$1 WHERE id=$2', [id.brb, free]); await pool.query('DELETE FROM breaks');
-  ok(await send(phone, '/api/breaks/start', { kind: 'tea' })); ok(await send(phone, '/api/breaks/stop'), 403, 'phone');
+  for (const seated of [false, true]) {
+    await clean();
+    await pool.query('UPDATE break_seats SET user_id=$1 WHERE id=$2', [seated ? id.brb : null, free]);
+    ok(await send(phone, '/api/breaks/start', { kind: 'tea' }));
+    const me = ok(await get(phone, '/api/breaks/me')); assert.equal(me.phone, true); assert.equal(!!me.seat, seated);
+    ok(await send(phone, '/api/breaks/stop')); ok(await send(phone, '/api/breaks/stop'), 409, 'not_out');
+    const it = ok(await get(phone, '/api/breaks/me')).items.at(-1);
+    assert.ok(it.ended_at); assert.equal(it.check_state, 'pending', 'возвращение по-прежнему подтверждает контролёр');
+  }
   if (was === null) await pool.query('UPDATE break_seats SET user_id=NULL WHERE id=$1', [free]);
   await clean();
 });
