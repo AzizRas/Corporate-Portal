@@ -10,13 +10,22 @@
   let login = $state(''), password = $state(''), code = $state(''), second = $state(false), err = $state(''), busy = $state(false), showPw = $state(false);
   const uz = $derived(app.lang === 'uz');
   const dark = $derived((app.theme, document.documentElement.dataset.theme === 'dark'));
+  // пауза: говорим, сколько ждать и чья она — этой учётной записи или всего офиса (общий адрес)
+  function waitText(x: ApiError) {
+    const s = Number(x.body?.retry_after) || 0;
+    if (!s) return t('login_locked');
+    const left = s < 60 ? (uz ? `${s} soniya` : `${s} с`) : (uz ? `${Math.ceil(s / 60)} daqiqa` : `${Math.ceil(s / 60)} мин`);
+    return x.code === 'too_many'
+      ? (uz ? `Tarmog‘ingizdan noto‘g‘ri urinishlar ko‘p bo‘ldi. ${left}dan keyin qayta urinib ko‘ring.` : `Из вашей сети было слишком много неверных попыток. Повторите через ${left}.`)
+      : (uz ? `Parol bir necha marta noto‘g‘ri kiritildi. ${left}dan keyin qayta urinib ko‘ring.` : `Пароль несколько раз введён неверно. Повторите через ${left}.`);
+  }
   async function submit(e: Event) {
     e.preventDefault(); busy = true; err = '';
     try {
       const r = await api.post('/api/login', { login, password, ...(second ? { code: code.trim() } : {}) });
       if (r?.need_2fa) { second = true; code = ''; } else await loadMe();   // пароль верный, но нужен код из приложения
     }
-    catch (x) { err = x instanceof ApiError && x.code === 'bad_code' ? (uz ? 'Kod noto‘g‘ri' : 'Неверный код') : x instanceof ApiError && x.code === 'locked' ? t('login_locked') : x instanceof ApiError && x.status === 429 ? t('login_locked') : t('login_bad'); }
+    catch (x) { err = x instanceof ApiError && x.code === 'bad_code' ? (uz ? 'Kod noto‘g‘ri' : 'Неверный код') : x instanceof ApiError && x.status === 429 ? waitText(x) : x instanceof ApiError && x.status === 401 ? t('login_bad') : (uz ? 'Server javob bermadi. Internetni tekshirib, qayta urinib ko‘ring.' : 'Сервер не ответил. Проверьте интернет и попробуйте ещё раз.'); }
     finally { busy = false; }
   }
 </script>

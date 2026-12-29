@@ -21,17 +21,21 @@ export const publicUser = (u: AuthUser) => ({
 export async function authRoutes(app: FastifyInstance) {
   app.post('/api/login', async (req, reply) => {
     const { login = '', password = '', code = '' } = (req.body ?? {}) as Record<string, string>;
-    // подбор с одного адреса: лимит неудачных попыток (проверяем раньше всего, до обращения к БД и хэширования пароля)
+    // подбор с одного адреса: лимит неудачных попыток (проверяем до хэширования пароля)
     const wait = ipWait(req.ip);
-    if (wait) return reply.code(429).header('retry-after', String(wait)).send({ error: 'too_many', retry_after: wait });
     const r = await q('SELECT * FROM users WHERE (lower(login)=lower($1) OR tab_number=$1) AND active', [String(login).trim()]);
     const u = r.rows[0];
+    // офис выходит в сеть с одного адреса: чужие ошибки не должны мешать войти по только что выданному временному паролю.
+    // Подбор такого пароля по-прежнему сдерживает пауза учётной записи (ниже)
+    if (wait && !u?.must_change_password) return reply.code(429).header('retry-after', String(wait)).send({ error: 'too_many', retry_after: wait });
     if (u?.locked_until && new Date(u.locked_until) > new Date()) {
       const left = Math.ceil((new Date(u.locked_until).getTime() - Date.now()) / 1000);
       await audit(req, 'login_locked', String(login), null, u.id);
       return reply.code(429).header('retry-after', String(left)).send({ error: 'locked', retry_after: left });
     }
-    if (!u || !(await verifyPasswordAsync(String(password), u.pass_hash))) {
+    // временный пароль (6 цифр) часто копируют из чата или Excel вместе с пробелом
+    const pw = u?.must_change_password && /^\s*\d{6}\s*$/.test(String(password)) ? String(password).trim() : String(password);
+    if (!u || !(await verifyPasswordAsync(pw, u.pass_hash))) {
       if (ipFail(req.ip) === IP_MAX) await audit(req, 'login_ip_limited', String(login));
       if (u) {
         const n = streak(u.failed_attempts, u.locked_until) + 1;
