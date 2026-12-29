@@ -597,3 +597,16 @@ test('Контролёру приходит карточка и push: сотру
     await pool.query(`UPDATE users SET lang='ru' WHERE id=$1`, [id.brctl]);
   }
 });
+
+test('экран погас во время перерыва: нажатие, которое его разбудило, не завершает перерыв', async () => {
+  const { wakeGuard, IDLE, SETTLE } = await import(new URL('../../web/src/breaks/wake.ts', import.meta.url).href);
+  const g = wakeGuard(), t0 = 1_000_000;
+  g.shown(t0);
+  assert.equal(g.ready(t0 + 200), false, 'второй щелчок двойного нажатия');
+  g.seen(t0 + SETTLE); assert.equal(g.ready(t0 + SETTLE), true);
+  const w = t0 + SETTLE + IDLE; g.seen(w);
+  assert.equal(g.ready(w), false, 'первое нажатие только будит экран');
+  g.seen(w + 300); assert.equal(g.ready(w + 300), false, 'частые нажатия подряд — тоже');
+  g.seen(w + SETTLE); assert.equal(g.ready(w + SETTLE), true, 'осознанное нажатие срабатывает');
+  g.seen(w + SETTLE + 5_000); assert.equal(g.ready(w + SETTLE + 5_000), true, 'короткая пауза не мешает');
+});
