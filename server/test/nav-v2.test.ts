@@ -319,6 +319,9 @@ const REDIR: [string, string, any, string | null][] = [
   ['/leaves', '', hrCtx, '/requests'], ['/leaves', '', admCtx, '/admin/leaves'], ['/leaves', '', leadCtx, '/team/schedule?view=leaves'], ['/leaves', '', opCtx, '/requests'],
   ['/schedule/team', '', leadCtx, '/team/schedule'], ['/schedule/team', '', hrCtx, '/schedule'], ['/schedule/team', '', admCtx, '/admin/leaves?view=schedule'], ['/schedule/team', '', opCtx, '/schedule'],
   ['/schedule', '', opCtx, null], ['/att', '', opCtx, null],
+  // уведомление о заявке человека без руководителя приходит админу: у него нет «Моей команды», решает во «Входящих»
+  ['/team', '', admCtx, '/inbox'], ['/team/schedule', 'view=leaves', admCtx, '/inbox'], ['/team/schedule', '', admCtx, null],
+  ['/team', '', leadCtx, null], ['/team/schedule', 'view=leaves', leadCtx, null], ['/team', '', opCtx, null],
   ['/training', '', opCtx, '/training/courses'], ['/training', '', leadCtx, '/training/courses'], ['/training', '', nwCtx, null],
   ['/training/courses', '', opCtx, null], ['/training/trainer', '', opCtx, null], ['/training/lesson/7', '', opCtx, null], ['/training/ready', '', nwCtx, null], ['/training/ready/12', '', leadCtx, null], ['/training/lead', '', leadCtx, null],
   ['/training/team', '', leadCtx, '/team/newbies'], ['/training/team', '', seniorCtx, '/team/newbies'], ['/training/team', '', mentorCtx, '/team/newbies'],
@@ -1114,6 +1117,7 @@ test('E2 «Справка»: темы сгруппированы по разде
     if (!heads.has(p.split('/').filter(Boolean)[0])) bad.push(`${t.id}: в роутере нет ветки ${p}`);
     for (const c of ctxs) {
       const to = nav.REDIRECTS(p, q, c);
+      if (to === '/inbox' && p.startsWith('/team') && c.roles.includes('admin') && !c.hasTeam) continue;   // админ без своей команды решает заявки во «Входящих»
       if (t.route === '/training' && !c.onboarding) { if (to !== '/training/courses') bad.push(`${t.id}: /training должен вести на курсы (${c.persona})`); } else if (to) bad.push(`${t.id}: маршрут ${t.route} старый, REDIRECTS ведёт в ${to} (${c.persona})`);
     }
     if (t.target && !targets.has(t.target)) bad.push(`${t.id}: цель подсветки «${t.target}» не существует`);

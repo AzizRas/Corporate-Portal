@@ -287,6 +287,8 @@ export function REDIRECTS(path: string, query: string, c: NavCtx): string | null
   const num = (v: string | undefined) => (v && /^\d+$/.test(v) ? Number(v) : null);
 
   if (!a) return null;
+  // за людей без руководителя решает админ; своей команды у него нет, поэтому заявки из уведомлений открываются во «Входящих»
+  if (adm && !c.hasTeam && (path === '/team' || (path === '/team/schedule' && new URLSearchParams(query).get('view') === 'leaves'))) return '/inbox';
   if (s.length === 1) {
     switch (a) {
       case 'tasks': return to('/inbox?type=task');
