@@ -12,7 +12,9 @@ const day = (d: string) => fmtDate(`${d.slice(0, 10)}T12:00:00Z`);
 const dm = (d: string) => fmtDay(`${d.slice(0, 10)}T12:00:00Z`);
 const shift = (n: number) => new Date(Date.now() + n * 864e5).toLocaleDateString('sv-SE');
 const WHY: Record<string, [string, string]> = { health: ['Плохо себя чувствует', 'Sog‘lig‘i yomon'], family: ['Семейные обстоятельства', 'Oilaviy sabab'], work: ['По работе вне офиса', 'Ish bilan ofisdan tashqarida'], boss: ['Говорит, что вы разрешили', 'Siz ruxsat berganingizni aytyapti'], other: ['Другое', 'Boshqa'] };
-export const canDecide = () => navHubs().some((h) => h.id === 'team');
+const leads = () => navHubs().some((h) => h.id === 'team');
+// админ без своей команды решает за тех, у кого нет руководителя
+export const canDecide = () => leads() || !!app.user?.roles.includes('admin');
 
 export async function loadAsks(): Promise<{ items: Ask[]; failed: boolean }> {
   if (!canDecide()) return { items: [], failed: false };
@@ -20,8 +22,9 @@ export async function loadAsks(): Promise<{ items: Ask[]; failed: boolean }> {
   // нет права (403) — просто нечего показывать; остальные сбои не должны выглядеть как «заявок нет»
   const get = (u: string) => api.get(u).catch((e) => { if (!(e instanceof ApiError && e.status === 403)) failed = true; return {}; });
   const [lv, sc, mk, fx, el] = await Promise.all([
-    get(`/api/leaves/calendar?from=${shift(-31)}&to=${shift(366)}`), get('/api/schedule/team'),
-    get(`/api/attendance/team?from=${shift(-14)}&to=${shift(0)}`), get('/api/attendance/corrections/team'), get('/api/attendance/early/team'),
+    get(`/api/leaves/calendar?from=${shift(-31)}&to=${shift(366)}`), leads() ? get('/api/schedule/team') : { pending: [] },
+    // админу сервер отдаёт выходные и отметки всей компании — их решают руководители, в его «Входящие» они не идут
+    leads() ? get(`/api/attendance/team?from=${shift(-14)}&to=${shift(0)}`) : { items: [] }, get('/api/attendance/corrections/team'), get('/api/attendance/early/team'),
   ]);
   const names = new Map<number, string>((lv.people ?? []).map((p: any) => [p.id, p.name]));
   const inOut = (k: string) => (k === 'in' ? T('Приход', 'Kelish') : T('Уход', 'Ketish'));
