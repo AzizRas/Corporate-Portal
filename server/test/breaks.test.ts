@@ -93,7 +93,7 @@ test('Перерыв: сотрудник сам, контролёр задним
   await pool.query('DELETE FROM breaks');
   for (const [k, f, t] of [['lunch', 0, 1800], ['tea', 1800, 2400], ['work', 2400, 9000]] as const) await pool.query('INSERT INTO breaks(user_id,kind,work_date,started_at,ended_at) VALUES($1,$2,$3,$4,$5)', [id.brb, k, day, at(f), at(t)]);
   const m = (await get(b, '/api/breaks/me')).json();
-  assert.deepEqual(m.used, { lunch: 1800, rest: 600 }, '«по работе» не считается'); assert.deepEqual(m.limits, { lunch: 30, rest: 60, one: 15 });
+  assert.deepEqual(m.used, { lunch: 1800, rest: 600 }, '«по работе» не считается'); assert.deepEqual(m.limits, { lunch: 30, rest: 60, one: 15, min_lunch: 10 });
 });
 
 test('Обед сверх лимита сам сотрудник начать не может, контролёр — может', async () => {
@@ -105,6 +105,21 @@ test('Обед сверх лимита сам сотрудник начать н
   assert.equal((await seat(1, 2)).items.at(-1).by_control, true);
   ok(await send(ctl, '/api/breaks/control/stop', { user_id: id.brb, minutes_ago: 60 }), 409, 'before_start');
   ok(await send(ctl, '/api/breaks/control/stop', { user_id: id.brb }));
+});
+
+test('Контролёр указывает точное время выхода и возвращения', async () => {
+  const { tzDate } = await import('../src/settings.js');
+  const hm = (m: number) => new Date(Date.now() + m * 60_000 + 5 * 3600_000).toISOString().slice(11, 16), today = (t: string) => new Date(`${tzDate()}T${t}:00+05:00`).getTime();
+  const out = (at: unknown) => send(ctl, '/api/breaks/control/start', { user_id: id.brb, kind: 'tea', at }), back = (at: unknown) => send(ctl, '/api/breaks/control/stop', { user_id: id.brb, at });
+  await pool.query('DELETE FROM breaks');
+  for (const bad of ['25:00', '9:5', '', 90]) ok(await out(bad), 400, 'bad_time');
+  if (hm(2) > hm(0)) ok(await out(hm(2)), 400, 'bad_time');   // будущее; около полуночи проверять нечего
+  ok(await out('00:00'));   // больше четырёх часов назад — тоже можно
+  assert.equal(Date.parse((await seat(1, 2)).items.at(-1).started_at), today('00:00'));
+  const t = hm(0); ok(await back(t));
+  assert.equal(Date.parse((await seat(1, 2)).items.at(-1).ended_at), today(t));
+  ok(await out('00:00'), t === '00:00' ? 200 : 409);   // наложение на записанный перерыв
+  await pool.query('DELETE FROM breaks');
 });
 
 test('Исправление: новое время, запрет наложения, прежнее значение в журнале', async () => {
@@ -262,19 +277,21 @@ test('Имена на доске: «Имя Ф.», фото отдаётся вм
 test('Остаток обеда добавляется к остальным перерывам: сервер, отчёт и страница считают одинаково', async () => {
   const { overSec, lunchDone, lunchSpent, usedSec } = await import('../src/breaks.js'), web = await import('../../web/src/breaks/core.js');
   const { tzDate } = await import('../src/settings.js'), { summarize } = await import('../src/break-stats.js');
-  const s = { lunch: 30, rest: 60 }, day = tzDate(), t0 = Date.parse('2026-01-12T08:00:00+05:00');
+  const s = { lunch: 30, rest: 60, min_lunch: 10 }, day = tzDate(), t0 = Date.parse('2026-01-12T08:00:00+05:00');
   const mk = (list: [string, number, boolean?][]) => { let t = t0; return list.map(([kind, m, auto], i) => { const x = { id: i + 1, user_id: 1, name: 'A B', position: null, avatar_v: 0, is_head: false, day: '2026-01-12', kind, started_at: new Date(t), ended_at: new Date(t + m * 60_000), auto_closed: !!auto, by_control: false } as any; t += m * 60_000; return x; }); };
   // [перерывы, лимит остальных в минутах, превышение в минутах, обед закончился]
   for (const [list, rest, over, spent] of [
     [[['lunch', 20], ['tea', 70]], 70, 0, true], [[['lunch', 15], ['tea', 80]], 75, 5, true], [[['tea', 65]], 60, 5, false], [[['lunch', 40], ['tea', 10]], 60, 10, true],
     [[['tea', 70], ['lunch', 20]], 70, 0, true], [[['lunch', 20], ['tea', 30]], 70, 0, false], [[['lunch', 10], ['lunch', 10], ['wc', 65]], 70, 0, false],
+    // короче 10 минут — не засчитан: остаток не переходит, пообедать ещё можно; части складываются
+    [[['lunch', 0.1], ['tea', 65]], 60, 5, false], [[['lunch', 9], ['tea', 60]], 60, 0, false], [[['lunch', 10], ['tea', 80]], 80, 0, true], [[['lunch', 6], ['lunch', 6], ['tea', 70]], 78, 0, false],
   ] as [[string, number][], number, number, boolean][]) {
     const rows = mk(list), u = usedSec(rows), items = rows.map((r) => ({ ...r, started_at: r.started_at.toISOString(), ended_at: r.ended_at.toISOString() })), p = { used: u, items } as any, m = JSON.stringify(list);
-    assert.equal(overSec(u, lunchDone(rows), s), over * 60, m); assert.equal(web.restLimit(p, s, t0), rest * 60, m);
-    assert.equal(lunchSpent(u, lunchDone(rows), s), spent, m); assert.equal(web.lunchSpent(p, s, t0), spent, m);
+    assert.equal(overSec(u, lunchDone(rows, s), s), over * 60, m); assert.equal(web.restLimit(p, s, t0), rest * 60, m);
+    assert.equal(lunchSpent(u, lunchDone(rows, s), s), spent, m); assert.equal(web.lunchSpent(p, s, t0), spent, m);
     assert.equal(summarize(rows, s, { from: '2026-01-12', to: '2026-01-12' }).total.over, over * 60, m);
   }
-  assert.equal(lunchDone(mk([['lunch', 5, true]])), false);
+  assert.equal(lunchDone(mk([['lunch', 5, true]]), s), false);
   // идущий перерыв: обед 20 из 30, чай идёт 65-ю минуту — осталось 5
   const [l] = mk([['lunch', 20]]), tea = { id: 9, kind: 'tea', started_at: new Date(t0 + 20 * 60_000).toISOString(), ended_at: null };
   assert.equal(web.leftOf({ used: usedSec([l]), items: [{ ...l, started_at: l.started_at.toISOString(), ended_at: l.ended_at.toISOString() }, tea] } as any, s, t0 + 85 * 60_000), 300);
@@ -283,6 +300,18 @@ test('Остаток обеда добавляется к остальным п�
   for (const [k, f, t] of [['lunch', 0, 1200], ['tea', 1200, 5400]] as const) await pool.query('INSERT INTO breaks(user_id,kind,work_date,started_at,ended_at) VALUES($1,$2,$3,$4,$5)', [id.bra, k, day, at(f), at(t)]);
   await pool.query(`UPDATE breaks SET started_at=started_at-interval '1 day', ended_at=ended_at-interval '1 day'`);
   ok(await send(a, '/api/breaks/start', { kind: 'lunch' }), 409, 'lunch_used'); ok(await send(a, '/api/breaks/start', { kind: 'tea' }));
+});
+
+test('Нажал «Обед» и сразу вернулся: остаток не переходит, на обед можно выйти снова; порог — в настройках', async () => {
+  await clean(); const web = await import('../../web/src/breaks/core.js');
+  ok(await send(a, '/api/breaks/start', { kind: 'lunch' })); ok(await send(a, '/api/breaks/stop'));
+  let me = ok(await get(a, '/api/breaks/me')); assert.equal(me.limits.min_lunch, 10);
+  assert.equal(web.restLimit(me, me.limits, Date.now()), 3600); assert.equal(web.lunchShort(me.items, me.limits), true);
+  ok(await send(a, '/api/breaks/start', { kind: 'lunch' })); ok(await send(a, '/api/breaks/stop'));
+  const set = (min_lunch: number) => send(admin, '/api/breaks/settings', { lunch: 30, rest: 60, max_out: { 1: 3, 2: 2 }, min_lunch }, 'PUT');
+  ok(await set(31), 400); ok(await set(0)); me = ok(await get(a, '/api/breaks/me'));
+  assert.ok(web.restLimit(me, me.limits, Date.now()) > 5300); assert.equal(web.lunchShort(me.items, me.limits), false);
+  ok(await set(10)); await clean();
 });
 
 test('Обнулить часть времени: администратор и руководитель сотрудника; оба и себе; контролёр, чужой руководитель и сам сотрудник — нет', async () => {
@@ -402,7 +431,7 @@ test('Без исключений: руководитель, администр�
   await pool.query('UPDATE break_seats SET user_id=NULL WHERE is_head'); await pool.query('UPDATE break_seats SET user_id=$1 WHERE is_head', [id.brchief]);
   for (const l of ['brchief', 'bradmin', 'brctl2']) {
     const w = await login(l), phone = { ...w, ...PHONE }, m = ok(await get(w, '/api/breaks/me'));
-    assert.equal(m.member, true, l); assert.deepEqual(m.limits, { lunch: 30, rest: 60, one: 15 }, l);
+    assert.equal(m.member, true, l); assert.deepEqual(m.limits, { lunch: 30, rest: 60, one: 15, min_lunch: 10 }, l);
  const r = ok(await send(w, '/api/breaks/start', { kind: 'tea' })).id;
     ok(await get(w, '/api/feed'), 423, 'on_break'); assert.equal(ok(await get(w, '/api/me')).user.on_break, true, l);
     if (l !== 'brchief') {   // с телефона доска открыта, но закрыть свой перерыв через неё нельзя

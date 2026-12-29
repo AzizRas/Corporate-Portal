@@ -13,7 +13,7 @@ export const canBreak = (p: { presence?: Presence | null }) => !p.presence || p.
 /** Сколько человек сейчас вышло из зала и сколько можно; v — версия события, из которого взято. */
 export interface Room { out: number; max: number; v?: number }
 export const roomFull = (r?: Room | null) => !!r && r.out >= r.max;
-export interface Limits { lunch: number; rest: number; /** «Другое» дольше стольких минут — обед; 0 — нет */ one?: number }
+export interface Limits { lunch: number; rest: number; /** «Другое» дольше стольких минут — обед; 0 — нет */ one?: number; /** обед короче стольких минут за день не засчитан: остаток не переходит */ min_lunch?: number }
 export interface Person { user_id: number; name: string; position?: string; avatar_v?: number; items: Item[]; used: { lunch: number; rest: number }; off: string | null; presence?: Presence | null; can_clear?: boolean; /** false — руководитель: контролёр его время не отмечает и не правит */ can_mark?: boolean; clears?: Clear[] }
 export interface Seat extends Partial<Person> { id: number; room: number; no: number; is_head: boolean; closed: boolean; /** предел зала не касается: администратор, контролёр, руководитель */ no_limit?: boolean }
 
@@ -32,15 +32,19 @@ export function leftOf(p: { used: Limits; items: Item[] }, limits: Limits | null
   const o = openOf(p.items);
   if (!o || !limits || o.kind === 'work') return null;
   const L = limits.lunch * 60 - spent(p, 'lunch', now), R = restLimit(p, limits, now) - spent(p, 'rest', now);
-  return pot(o.kind) === 'rest' ? R : lunchDone(p.items) ? Math.min(L, limits.rest * 60 + L - spent(p, 'rest', now)) : L;
+  return pot(o.kind) === 'rest' ? R : lunchDone(p.items, limits) ? Math.min(L, limits.rest * 60 + L - spent(p, 'rest', now)) : L;
 }
-const lunchDone = (items: Item[]) => items.some((i) => i.kind === 'lunch' && !!i.ended_at && !i.auto_closed);
+const lunches = (items: Item[]) => items.filter((i) => i.kind === 'lunch' && !!i.ended_at && !i.auto_closed);
+const lunchMs = (items: Item[]) => lunches(items).reduce((n, i) => n + Date.parse(i.ended_at!) - Date.parse(i.started_at), 0);
+const lunchDone = (items: Item[], l: Limits) => lunches(items).length > 0 && lunchMs(items) >= (l.min_lunch ?? 0) * 60_000;
+/** С обеда вернулись слишком быстро: он не засчитан, остаток ждёт настоящего обеда. */
+export const lunchShort = (items: Item[], l: Limits) => lunches(items).length > 0 && !lunchDone(items, l) && openOf(items)?.kind !== 'lunch';
 /** Лимит остальных перерывов в секундах: вернулся с обеда раньше — остаток обеда добавляется сюда. То же правило на сервере — server/src/breaks.ts. */
-export const restLimit = (p: { used: Limits; items: Item[] }, limits: Limits, now: number) => limits.rest * 60 + (lunchDone(p.items) ? Math.max(0, limits.lunch * 60 - spent(p, 'lunch', now)) : 0);
+export const restLimit = (p: { used: Limits; items: Item[] }, limits: Limits, now: number) => limits.rest * 60 + (lunchDone(p.items, limits) ? Math.max(0, limits.lunch * 60 - spent(p, 'lunch', now)) : 0);
 /** Лимит (секунды) того вида, к которому относится перерыв. */
 export const limitOf = (p: { used: Limits; items: Item[] }, k: Kind, limits: Limits, now: number) => (pot(k) === 'lunch' ? limits.lunch * 60 : restLimit(p, limits, now));
 /** Обед на сегодня закончился: потрачен сам или его остаток ушёл на другие перерывы. */
-export const lunchSpent = (p: { used: Limits; items: Item[] }, limits: Limits, now: number) => spent(p, 'lunch', now) >= limits.lunch * 60 || (lunchDone(p.items) && spent(p, 'rest', now) >= restLimit(p, limits, now));
+export const lunchSpent = (p: { used: Limits; items: Item[] }, limits: Limits, now: number) => spent(p, 'lunch', now) >= limits.lunch * 60 || (lunchDone(p.items, limits) && spent(p, 'rest', now) >= restLimit(p, limits, now));
 export const clock = (sec: number) => { const s = Math.abs(Math.trunc(sec)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
 /** ФИО в базе обычно начинается с фамилии: «KARIMOV DAVRON …» → имя «Davron» и первая буква фамилии «K». */
 function nameParts(n: string): [string, string] {
