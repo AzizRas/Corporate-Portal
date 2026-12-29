@@ -5,7 +5,7 @@ import { same } from './keep-rows';
 import { app } from './state.svelte';
 import { live, onLive, startLive } from './live.svelte';
 
-export const notif = $state({ prefs: null as null | { quiet_from: string | null; quiet_to: string | null }, chat: {} as Record<string, { n: number; mentions: number; muted?: boolean; marked?: boolean }>, chat_total: 0, inbox_todo: 0, ariza: { eta: 0, akt: 0 }, items: [] as any[], unread: 0 });
+export const notif = $state({ prefs: null as null | { quiet_from: string | null; quiet_to: string | null }, chat: {} as Record<string, { n: number; mentions: number; rx?: number; muted?: boolean; marked?: boolean }>, chat_total: 0, inbox_todo: 0, ariza: { eta: 0, akt: 0 }, items: [] as any[], unread: 0 });
 let seen = 0, started = false, timer: ReturnType<typeof setInterval> | undefined, baseTitle = document.title;
 
 // тихие часы: без всплывающих и браузерных уведомлений (счётчики остаются)
@@ -68,6 +68,7 @@ export function startNotify() {
       tickSoon(1500);
     } else if (ev.type === 'read' && ev.userId === meId() && !ev.thread_id) tickSoon(100);
     else if (ev.type === 'replies') tickSoon(100);
+    else if (ev.type === 'rx') tickSoon(400);   // открытый чат успевает отметить реакцию увиденной — ♥ в списке не мигает
     else if (ev.type === 'del_msg' || ev.type === 'cleared' || ev.type === 'list') tickSoon(1500);
   });
   // страховка на случай, если поток недоступен (прокси режет SSE): редкий опрос, пока соединения нет

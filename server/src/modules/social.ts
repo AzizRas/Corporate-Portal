@@ -5,7 +5,7 @@ import { requireAuth, type AuthUser } from '../auth.js';
 import { bdaySql } from '../notify.js';
 import { tzDate } from '../settings.js';
 import { isBirthday } from '../employee.js';
-import { isMuted, channelsFor, repliesUnread } from '../chat-core.js';
+import { isMuted, channelsFor, repliesUnread, unseenReactions } from '../chat-core.js';
 import { SYSTEM_USER_SQL, externalRootOf, orgNodes, subtreeIds } from '../org-core.js';
 
 export { channelsFor } from '../chat-core.js';
@@ -82,8 +82,8 @@ export async function socialRoutes(app: FastifyInstance) {
   app.get('/api/notify', auth, async (req) => {
     const u = req.user!;
     const chans = (await channelsFor(u)).filter((c) => !c.archived);
-    const prefs = (await q(`SELECT chat,mentions,news,to_char(quiet_from,'HH24:MI') AS quiet_from,to_char(quiet_to,'HH24:MI') AS quiet_to,muted,mute_until FROM notify_prefs WHERE user_id=$1`, [u.id])).rows[0]
-      ?? { chat: true, mentions: true, news: true, quiet_from: null, quiet_to: null, muted: [], mute_until: {} };
+    const prefs = (await q(`SELECT chat,mentions,news,reactions,to_char(quiet_from,'HH24:MI') AS quiet_from,to_char(quiet_to,'HH24:MI') AS quiet_to,muted,mute_until FROM notify_prefs WHERE user_id=$1`, [u.id])).rows[0]
+      ?? { chat: true, mentions: true, news: true, reactions: true, quiet_from: null, quiet_to: null, muted: [], mute_until: {} };
     // для каналов без отметки о прочтении начинаем с последнего сообщения, чтобы не завалить историей
     await q(
       `INSERT INTO chat_reads(user_id,channel,last_id)
@@ -95,7 +95,7 @@ export async function socialRoutes(app: FastifyInstance) {
          FROM chat_reads r JOIN chat_messages m ON m.channel=r.channel AND m.id>r.last_id AND m.user_id IS DISTINCT FROM $1 AND m.system IS NULL AND m.thread_id IS NULL
          LEFT JOIN chat_messages rp ON rp.id=m.reply_to   -- ответ на моё сообщение — тоже «@», как в Telegram
         WHERE r.user_id=$1 AND r.channel = ANY($2::text[]) GROUP BY r.channel`, [u.id, chans.map((c) => c.id)]);
-    const chat: Record<string, { n: number; mentions: number; muted?: boolean; marked?: boolean }> = {};
+    const chat: Record<string, { n: number; mentions: number; rx?: number; muted?: boolean; marked?: boolean }> = {};
     for (const r of un.rows) {
       const muted = !prefs.chat || isMuted(prefs, r.channel);
       // как в Telegram: у заглушённого чата полное число (в списке и на вкладках — серым), а в общий счётчик идут только упоминания
@@ -104,6 +104,8 @@ export async function socialRoutes(app: FastifyInstance) {
     // «помечен как непрочитанный» — точка в списке без числа, пока чат не откроют
     const marked = (await q('SELECT channel FROM chat_reads WHERE user_id=$1 AND marked AND channel = ANY($2::text[])', [u.id, chans.map((c) => c.id)])).rows;
     for (const r of marked) if (!chat[r.channel]) chat[r.channel] = { n: 0, mentions: 0, marked: true };
+    // ♥ — на мои сообщения отреагировали, а я ещё не видел; в общее число не входит, как в Telegram
+    for (const r of await unseenReactions(u.id, chans.map((c) => c.id))) (chat[r.channel] ??= { n: 0, mentions: 0 }).rx = (chat[r.channel].rx ?? 0) + 1;
     // переписка — у «Чатов», а не в колокольчике: ответы и «@» в комментариях каналов добавляются к числу чата, если «Ответы» не заглушены
     const quietReplies = (await q('SELECT chat_replies_muted FROM users WHERE id=$1', [u.id])).rows[0]?.chat_replies_muted;
     const replies = quietReplies ? 0 : await repliesUnread(u.id, chans.filter((c) => c.kind === 'channel').map((c) => c.id));

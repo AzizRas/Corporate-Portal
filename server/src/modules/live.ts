@@ -38,13 +38,15 @@ export async function liveRoutes(app: FastifyInstance) {
     };
     const onChange = async (ch: string, cause?: string) => { if (cause !== 'msg' && await may(ch)) send({ scope: 'chat', type: 'list', channel: ch }); };
     const onReplies = (ev: { userId: number }) => { if (ev.userId === u.id) send({ scope: 'chat', type: 'replies' }); };
+    // реакции на мои сообщения: n — сколько ещё не увидено у этого сообщения (0 — увидены или сняты)
+    const onRx = (id: number, ev: object) => { if (id === u.id) send({ ...ev, scope: 'chat', type: 'rx' }); };
     const onNotify = (ids: number[]) => { if (ids.includes(u.id)) send({ scope: 'notify' }); };
     // карточка нового сообщения: кому показать, уже решено по составу чата и настройкам (push.ts, alertTo)
     const onAlert = (ids: number[], a: object) => { if (ids.includes(u.id)) send({ ...a, scope: 'alert' }); };
     const hireOk = isLead(u) || hasRole(u, 'hr', 'recruiter');
     let ht: ReturnType<typeof setTimeout> | undefined;
     const onHire = () => { if (!hireOk || ht) return; ht = setTimeout(() => { ht = undefined; send({ scope: 'hire' }); }, 150); };
-    chatBus.on('chat:*', onChat); chatBus.on('change', onChange); chatBus.on('replies', onReplies);
+    chatBus.on('chat:*', onChat); chatBus.on('change', onChange); chatBus.on('replies', onReplies); chatBus.on('rx', onRx);
     // заявки: только признак «изменилось» — тем, кто эти данные видит; сами данные вкладка запрашивает с проверкой прав
     // звонки — отдельная область: они приходят каждые полминуты, и списки заявок из-за них не перечитываются
     const ar = u.arizalar_role, wide = { eta: ['admin', 'senior', 'supervisor', 'operator'], akt: ['admin', 'senior', 'brand', 'akt'], data: ['admin', 'senior', 'supervisor', 'operator', 'manager', 'brand', 'akt'], calls: ['admin', 'senior', 'supervisor', 'operator'] };
@@ -75,7 +77,7 @@ export async function liveRoutes(app: FastifyInstance) {
     const beat = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 25_000);
     res.on('close', () => {
       clearInterval(refresh); clearInterval(beat); clearTimeout(ht);
-      chatBus.off('chat:*', onChat); chatBus.off('change', onChange); chatBus.off('replies', onReplies);
+      chatBus.off('chat:*', onChat); chatBus.off('change', onChange); chatBus.off('replies', onReplies); chatBus.off('rx', onRx);
       liveBus.off('sessions', onSessions); liveBus.off('breaks_rooms', onRooms); liveBus.off('breaks', onBreaks); liveBus.off('notify', onNotify); liveBus.off('alert', onAlert); liveBus.off('ariza', onAriza); hireBus.off('change', onHire);
     });
   });

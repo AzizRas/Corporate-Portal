@@ -111,3 +111,10 @@ export async function repliesUnread(uid: number, channels: string[]): Promise<nu
   return (await q(`SELECT count(*)::int AS n FROM chat_messages m WHERE ${repliesWhere} AND m.id > (SELECT chat_replies_read FROM users WHERE id=$1)
       AND NOT EXISTS (SELECT 1 FROM chat_message_reads r WHERE r.message_id=m.id AND r.user_id=$1)`, [uid, channels])).rows[0].n;
 }
+
+/** Мои сообщения с реакциями, которых я ещё не видел (кнопка и значок ♥). */
+export async function unseenReactions(uid: number, channels: string[]): Promise<{ id: number; channel: string }[]> {
+  return (await q(`SELECT DISTINCT m.id, m.channel FROM chat_reactions r JOIN chat_messages m ON m.id=r.message_id
+      WHERE NOT r.seen AND m.user_id=$1 AND m.channel = ANY($2::text[])
+        AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$1) ORDER BY m.id LIMIT 500`, [uid, channels])).rows.map((r) => ({ id: Number(r.id), channel: r.channel as string }));
+}
