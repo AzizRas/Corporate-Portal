@@ -282,9 +282,9 @@ test('Остаток обеда добавляется к остальным п�
   // [перерывы, лимит остальных в минутах, превышение в минутах, обед закончился]
   for (const [list, rest, over, spent] of [
     [[['lunch', 20], ['tea', 70]], 70, 0, true], [[['lunch', 15], ['tea', 80]], 75, 5, true], [[['tea', 65]], 60, 5, false], [[['lunch', 40], ['tea', 10]], 60, 10, true],
-    [[['tea', 70], ['lunch', 20]], 70, 0, true], [[['lunch', 20], ['tea', 30]], 70, 0, false], [[['lunch', 10], ['lunch', 10], ['wc', 65]], 70, 0, false],
+    [[['tea', 70], ['lunch', 20]], 70, 0, true], [[['lunch', 20], ['tea', 30]], 70, 0, true], [[['lunch', 10], ['lunch', 10], ['wc', 65]], 70, 0, true],
     // короче 10 минут — не засчитан: остаток не переходит, пообедать ещё можно; части складываются
-    [[['lunch', 0.1], ['tea', 65]], 60, 5, false], [[['lunch', 9], ['tea', 60]], 60, 0, false], [[['lunch', 10], ['tea', 80]], 80, 0, true], [[['lunch', 6], ['lunch', 6], ['tea', 70]], 78, 0, false],
+    [[['lunch', 0.1], ['tea', 65]], 60, 5, false], [[['lunch', 9], ['tea', 60]], 60, 0, false], [[['lunch', 10], ['tea', 80]], 80, 0, true], [[['lunch', 6], ['lunch', 6], ['tea', 70]], 78, 0, true],
   ] as [[string, number][], number, number, boolean][]) {
     const rows = mk(list), u = usedSec(rows), items = rows.map((r) => ({ ...r, started_at: r.started_at.toISOString(), ended_at: r.ended_at.toISOString() })), p = { used: u, items } as any, m = JSON.stringify(list);
     assert.equal(overSec(u, lunchDone(rows, s), s), over * 60, m); assert.equal(web.restLimit(p, s, t0), rest * 60, m);
@@ -626,6 +626,16 @@ test('Бонус: сэкономленное копится и тратится 
   for (const ago of [900, 700, 500]) await add(id.brctl, 'tea', 120, ago);
   assert.equal((await send(ctl, '/api/breaks/control/start', { user_id: id.brctl, kind: 'tea' })).json().error, 'exits_used');
   await clean();
+});
+
+test('Обедают один раз: после обеда кнопка закрыта, хотя минуты остались; слишком короткий обед не в счёт', async () => {
+  const { tzDate } = await import('../src/settings.js'), web = await import('../../web/src/breaks/core.js');
+  const lunch = async (min: number) => { await pool.query('DELETE FROM breaks WHERE user_id=$1', [id.bra]); await pool.query(`INSERT INTO breaks(user_id,kind,work_date,started_at,ended_at) VALUES($1,'lunch',$2, now() - make_interval(mins => $3 + 5), now() - interval '5 minutes')`, [id.bra, tzDate(), min]); };
+  await lunch(16);
+  const me = ok(await get(a, '/api/breaks/me')); assert.equal(web.lunchSpent(me, me.limits, Date.now()), true);
+  const r = await send(a, '/api/breaks/start', { kind: 'lunch' }); assert.deepEqual([r.statusCode, r.json().error], [409, 'lunch_used']);
+  await lunch(4); ok(await send(a, '/api/breaks/start', { kind: 'lunch' }));
+  await pool.query('DELETE FROM breaks WHERE user_id=$1', [id.bra]);
 });
 
 test('Контролёру приходит карточка и push: сотрудник вышел, вернулся и ждёт проверки; о себе — нет', async () => {
