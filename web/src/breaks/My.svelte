@@ -8,6 +8,7 @@
   import { bt, btErr } from './b18n';
   import { canBreak, clock, elapsed, leftOf, limitOf, lunchSpent, openOf, roomFull, type Kind } from './core';
   import Icon from '../components/Icon.svelte';
+  import { SETTLE } from './wake';
   import Kinds from './Kinds.svelte';
   import { applyRoom, sync, type LiveBreaks } from './sync';
   import Pots from './Pots.svelte';
@@ -34,8 +35,9 @@
     busy = false;
     return ok;
   }
-  const back = async () => { if (await act('/api/breaks/stop')) note = bt(d?.items?.at(-1)?.check_state === 'pending' ? 'returned' : 'returnedOk'); };
-  const start = (kind: Kind, note?: string) => act('/api/breaks/start', { kind, note });
+  let went = 0;   // кнопка «Я на месте» встаёт на место кнопок причин: второе касание двойного нажатия сразу завершило бы перерыв
+  const back = async () => { if (Date.now() - went < SETTLE) return; if (await act('/api/breaks/stop')) note = bt(d?.items?.at(-1)?.check_state === 'pending' ? 'returned' : 'returnedOk'); };
+  const start = async (kind: Kind, note?: string) => { if (await act('/api/breaks/start', { kind, note })) went = Date.now(); };
 </script>
 
 <section class="card my">

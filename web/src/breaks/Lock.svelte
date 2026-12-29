@@ -7,10 +7,11 @@
   import { live, resyncAll, startLive, useLive } from '../lib/live.svelte';
   import { bt, btErr } from './b18n';
   import { sync, type LiveBreaks } from './sync';
+  import { wakeGuard } from './wake';
   import { clock, elapsed, initials, leftOf, openOf, type Kind } from './core';
 
   let d: any = $state(null), now = $state(Date.now()), shift = 0, busy = $state(false), msg = $state(''), note = $state('');
-  let box: HTMLDialogElement | undefined = $state();
+  let box: HTMLDialogElement | undefined = $state(), inner: HTMLDivElement | undefined = $state();
   let was = false;
   const cur = $derived(d?.member && !d.phone ? openOf(d.items) as any : null);
   const left = $derived(cur ? leftOf(d, d.limits, now) : null);
@@ -33,7 +34,14 @@
   load();
   useLive('breaks', (ev) => { if (!take(ev)) void load(); });
   $effect(() => { const t = setInterval(() => { if (!live.connected || cur) void load(); }, 30_000), k = setInterval(() => { if (cur) now = Date.now() + shift; }, 1000); return () => { clearInterval(t); clearInterval(k); }; });
-  $effect(() => { if (box && !box.open) box.showModal(); });
+  // showModal() сам ставит фокус на первую кнопку — «Я на месте», и пробел или Enter, которым будят погасший экран, завершал перерыв. Фокус — на самом окне.
+  const show = () => { if (!box) return; if (!box.open) box.showModal(); inner?.focus(); };
+  const guard = wakeGuard();
+  let mx = -1, my = -1;
+  const seen = () => guard.seen(Date.now());
+  // браузер шлёт pointermove и без движения, когда под курсором меняется страница (идёт таймер)
+  const moved = (e: PointerEvent) => { if (e.screenX === mx && e.screenY === my) return; mx = e.screenX; my = e.screenY; seen(); };
+  $effect(() => { if (box) { guard.shown(Date.now()); show(); } });
   $effect(() => { if (!note) return; const t = setTimeout(() => (note = ''), 6000); return () => clearTimeout(t); });
 
   async function act(fn: () => Promise<unknown>) {
@@ -45,15 +53,15 @@
     busy = false;
     return ok;
   }
-  const back = async () => { if (await act(() => api.post('/api/breaks/stop'))) note = bt(d?.items?.at(-1)?.check_state === 'pending' ? 'returned' : 'returnedOk'); };
+  const back = async () => { if (!guard.ready(Date.now())) { msg = bt('woke'); return; } if (await act(() => api.post('/api/breaks/stop'))) note = bt(d?.items?.at(-1)?.check_state === 'pending' ? 'returned' : 'returnedOk'); };
 </script>
 
-<svelte:window onfocus={load} />
+<svelte:window onfocus={load} onpointermovecapture={moved} onpointerdowncapture={seen} onkeydowncapture={seen} />
 
 {#if cur}
   {#if app.user?.on_break}<div class="cold" aria-hidden="true"><i></i><i></i><i></i><i></i></div>{/if}
-  <dialog bind:this={box} aria-labelledby="lk-n" oncancel={(e) => e.preventDefault()} onclose={() => box?.showModal()}>
-    <div class="in">
+  <dialog bind:this={box} aria-labelledby="lk-n" oncancel={(e) => e.preventDefault()} onclose={show}>
+    <div class="in" bind:this={inner} tabindex="-1">
       <div class="av">{initials(app.user!.name)}</div>
       <h2 id="lk-n">{app.user!.name}</h2>
       <p class="muted">{bt(cur.kind as Kind)}, {bt('since')} {fmtTime(cur.started_at)}{#if cur.by_control}<br />{bt('byControl')}{/if}</p>
@@ -68,7 +76,7 @@
 
 <style>
   dialog { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 20px; border: 0; background: color-mix(in srgb, var(--bg) 62%, transparent); color: var(--text); backdrop-filter: blur(14px) saturate(.8); overflow: auto; }
-  dialog:focus-visible { outline: none; } dialog, dialog::backdrop { animation: none; }
+  dialog:focus-visible, .in:focus { outline: none; } dialog, dialog::backdrop { animation: none; }
   dialog[open] { display: grid; place-items: center; } dialog::backdrop { background: none; }
   .in { width: 100%; max-width: 400px; text-align: center; }
   .av { width: 78px; height: 78px; border-radius: 50%; display: grid; place-items: center; margin: 0 auto 12px; background: var(--accent); color: var(--card); font-size: 27px; font-weight: 800; }
