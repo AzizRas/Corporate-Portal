@@ -5,7 +5,7 @@
   import { PICK_KINDS, type Kind } from './core';
   import { KI } from './icons';
   /** big — крупные плитки на телефоне («Мои перерывы»). */
-  let { busy, off = () => false, big = false, onpick }: { busy: boolean; off?: (k: Kind) => boolean; big?: boolean; onpick: (kind: Kind, note?: string) => void } = $props();
+  let { busy, off = () => false, big = false, one = 0, onpick }: { busy: boolean; /** «Другое» дольше стольких минут — обед: предупреждаем до выхода */ one?: number; off?: (k: Kind) => boolean; big?: boolean; onpick: (kind: Kind, note?: string) => void } = $props();
   let asking = $state(false), note = $state('');
   const ready = $derived(note.trim().length > 2);
   const focus = (n: HTMLElement) => n.focus();
@@ -14,6 +14,7 @@
 {#if asking}
   <form class="why" onsubmit={(e) => { e.preventDefault(); if (ready && !busy) onpick('other', note.trim()); }}>
     <label>{bt('noteAsk')}<textarea use:focus rows="2" maxlength="200" required placeholder={bt('notePh')} bind:value={note}></textarea></label>
+    {#if one}<p class="muted small">{bt('oneHint').replace('{n}', String(one))}</p>{/if}
     <div><button type="button" class="btn" onclick={() => (asking = false)}>{bt('noteBack')}</button><button class="btn grad" disabled={busy || !ready || off('other')}>{bt('noteGo')}</button></div>
   </form>
 {:else}

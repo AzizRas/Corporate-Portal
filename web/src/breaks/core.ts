@@ -4,7 +4,7 @@ export const KINDS = ['lunch', 'tea', 'prayer', 'wc', 'personal', 'other', 'work
 export type Kind = (typeof KINDS)[number];
 /** Причины на кнопках. «По работе» и «Личное дело» остались только в старых записях. */
 export const PICK_KINDS = KINDS.filter((k) => k !== 'work' && k !== 'personal');
-export interface Item { id: number; kind: Kind; /** пояснение к «Другое» */ note?: string; started_at: string; ended_at: string | null; by_control: boolean; auto_closed: boolean; check_state: 'pending' | 'ok' | null; objected: boolean }
+export interface Item { id: number; kind: Kind; /** пояснение к «Другое» */ note?: string; /** выбранная причина, если система перенесла перерыв в обед */ auto_from?: Kind | null; started_at: string; ended_at: string | null; by_control: boolean; auto_closed: boolean; check_state: 'pending' | 'ok' | null; objected: boolean }
 /** Обнулённое время за день: из какого лимита, сколько секунд, почему и кем. */
 export interface Clear { id: number; pot: 'lunch' | 'rest'; sec: number; reason: string; actor: string | null }
 /** На работе ли человек по отметкам «Пришёл / Ушёл»; null — офис не задан, отметки не учитываются. */
@@ -13,7 +13,7 @@ export const canBreak = (p: { presence?: Presence | null }) => !p.presence || p.
 /** Сколько человек сейчас вышло из зала и сколько можно; v — версия события, из которого взято. */
 export interface Room { out: number; max: number; v?: number }
 export const roomFull = (r?: Room | null) => !!r && r.out >= r.max;
-export interface Limits { lunch: number; rest: number }
+export interface Limits { lunch: number; rest: number; /** «Другое» дольше стольких минут — обед; 0 — нет */ one?: number }
 export interface Person { user_id: number; name: string; position?: string; avatar_v?: number; items: Item[]; used: { lunch: number; rest: number }; off: string | null; presence?: Presence | null; can_clear?: boolean; /** false — руководитель: контролёр его время не отмечает и не правит */ can_mark?: boolean; clears?: Clear[] }
 export interface Seat extends Partial<Person> { id: number; room: number; no: number; is_head: boolean; closed: boolean; /** предел зала не касается: администратор, контролёр, руководитель */ no_limit?: boolean }
 

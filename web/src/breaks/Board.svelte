@@ -329,7 +329,7 @@
             {/if}
             {#if cur.items.some((i) => i.ended_at)}
               <ul>{#each cur.items.filter((i) => i.ended_at) as i (i.id)}
-                <li><span>{fmtTime(i.started_at)}–{fmtTime(i.ended_at!)} {bt(i.kind)}{#if i.note}: {i.note}{/if}{#if i.auto_closed || i.by_control}<br /><span class="muted small">{bt(i.auto_closed ? 'auto' : 'byControl')}</span>{:else if i.check_state === 'pending' && i !== waiting}<br /><span class="muted small">{bt('unconfirmed')}</span>{/if}</span>{#if !locked && !isMe(cur)}<button class="link" onclick={() => startFix(i)}>{bt('fix')}</button>{/if}</li>
+                <li><span>{fmtTime(i.started_at)}–{fmtTime(i.ended_at!)} {bt(i.kind)}{#if i.note}: {i.note}{/if}{#if i.auto_from}<br /><span class="muted small">{bt('autoLunch')}: {bt(i.auto_from)}</span>{/if}{#if i.auto_closed || i.by_control}<br /><span class="muted small">{bt(i.auto_closed ? 'auto' : 'byControl')}</span>{:else if i.check_state === 'pending' && i !== waiting}<br /><span class="muted small">{bt('unconfirmed')}</span>{/if}</span>{#if !locked && !isMe(cur)}<button class="link" onclick={() => startFix(i)}>{bt('fix')}</button>{/if}</li>
               {/each}</ul>
             {/if}
             {#if cur.clears}<Clears items={cur.clears} can={!!cur.can_clear} onchange={load} />{/if}

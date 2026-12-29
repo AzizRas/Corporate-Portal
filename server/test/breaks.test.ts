@@ -93,7 +93,7 @@ test('Перерыв: сотрудник сам, контролёр задним
   await pool.query('DELETE FROM breaks');
   for (const [k, f, t] of [['lunch', 0, 1800], ['tea', 1800, 2400], ['work', 2400, 9000]] as const) await pool.query('INSERT INTO breaks(user_id,kind,work_date,started_at,ended_at) VALUES($1,$2,$3,$4,$5)', [id.brb, k, day, at(f), at(t)]);
   const m = (await get(b, '/api/breaks/me')).json();
-  assert.deepEqual(m.used, { lunch: 1800, rest: 600 }, '«по работе» не считается'); assert.deepEqual(m.limits, { lunch: 30, rest: 60 });
+  assert.deepEqual(m.used, { lunch: 1800, rest: 600 }, '«по работе» не считается'); assert.deepEqual(m.limits, { lunch: 30, rest: 60, one: 15 });
 });
 
 test('Обед сверх лимита сам сотрудник начать не может, контролёр — может', async () => {
@@ -404,7 +404,7 @@ test('Без исключений: руководитель, администр�
   await pool.query('UPDATE break_seats SET user_id=NULL WHERE is_head'); await pool.query('UPDATE break_seats SET user_id=$1 WHERE is_head', [id.brchief]);
   for (const l of ['brchief', 'bradmin', 'brctl2']) {
     const w = await login(l), phone = { ...w, ...PHONE }, m = ok(await get(w, '/api/breaks/me'));
-    assert.equal(m.member, true, l); assert.deepEqual(m.limits, { lunch: 30, rest: 60 }, l);
+    assert.equal(m.member, true, l); assert.deepEqual(m.limits, { lunch: 30, rest: 60, one: 15 }, l);
  const r = ok(await send(w, '/api/breaks/start', { kind: 'tea' })).id;
     ok(await get(w, '/api/feed'), 423, 'on_break'); assert.equal(ok(await get(w, '/api/me')).user.on_break, true, l);
     if (l !== 'brchief') {   // с телефона доска открыта, но закрыть свой перерыв через неё нельзя
@@ -507,6 +507,38 @@ test('«Личное дело» убрано; «Другое» — только 
   ok(await patch({ kind: 'other', note: 'к врачу' })); ok(await patch({ kind: 'personal' }), 400, 'bad_kind');
   assert.equal(ok(await get(ctl, '/api/breaks/log')).items.find((l: any) => l.action === 'edit').meta.now.note, 'к врачу');
   await pool.query('DELETE FROM breaks WHERE user_id=ANY($1::int[])', [[id.bra, id.brb]]);
+});
+
+test('Обед под видом «Другого»: по пояснению и дольше 15 минут — в лимит обеда; чай, намаз и туалет не переносятся', async () => {
+  const { noteIsLunch, longToLunch } = await import('../src/breaks.js'); const { tzDate } = await import('../src/settings.js');
+  for (const x of ['OBED', '0beddd 1', 'обед', 'На обед', 'Tushlikka', 'ovqatga', 'овқат', 'поесть']) assert.equal(noteIsLunch(x), true, x);
+  for (const x of ['магазин', 'победа', 'после обеда в банк', 'obeddan keyin bank', 'kochaga chiqib ketyabman']) assert.equal(noteIsLunch(x), false, x);
+  await clean();
+  const last = async () => (await pool.query('SELECT id::int AS id, kind, auto_from, note FROM breaks WHERE user_id=$1 ORDER BY id DESC LIMIT 1', [id.bra])).rows[0];
+  const add = (kind: string, min: number) => pool.query(`INSERT INTO breaks(user_id,kind,work_date,started_at,note) VALUES($1,$2,$3, now() - make_interval(mins => $4), $5)`, [id.bra, kind, tzDate(), min, kind === 'other' ? 'на улицу' : '']);
+  const stop = (minutes_ago = 0) => send(ctl, '/api/breaks/control/stop', { user_id: id.bra, minutes_ago });
+  // пояснение «обед»
+  ok(await send(a, '/api/breaks/start', { kind: 'other', note: '0beddd 1' }));
+  assert.deepEqual([(await last()).kind, (await last()).note], ['lunch', '0beddd 1']); await clean();
+  for (const k of ['tea', 'prayer', 'wc']) { await add(k, 40); assert.equal(await longToLunch(), 0, k); ok(await stop()); assert.equal((await last()).kind, k); await clean(); }
+  // короткий остаётся как есть, долгий фоном переходит в обед и виден на доске и в журнале
+  await add('other', 14); assert.equal(await longToLunch(), 0); await clean();
+  await add('other', 16); assert.equal(await longToLunch(), 1); assert.equal(await longToLunch(), 0);
+  assert.deepEqual([(await last()).kind, (await last()).auto_from], ['lunch', 'other']);
+  assert.equal(ok(await get(ctl, '/api/breaks/log')).items.find((l: any) => l.action === 'to_lunch').meta.kind, 'other');
+  // контролёр уточнил, что человек вернулся через 6 минут: причина прежняя
+  ok(await stop(10)); assert.deepEqual([(await last()).kind, (await last()).auto_from], ['other', null]); await clean();
+  // вернулся раньше, чем сработал фон: переносится при возвращении; исправленное контролёром снова не меняется
+  await add('other', 32); const r = ok(await stop()); assert.ok(r.live.people[0].used.lunch >= 32 * 60 - 5); assert.equal(r.live.people[0].used.rest, 0);
+  await pool.query(`UPDATE breaks SET kind='other', auto_from=NULL WHERE user_id=$1`, [id.bra]); assert.equal(await longToLunch(), 0); await clean();
+  // обедал — второй раз не переносим; случайное нажатие «Обед» не в счёт
+  await pool.query(`INSERT INTO breaks(user_id,kind,work_date,started_at,ended_at) VALUES($1,'lunch',$2, now() - interval '60 minutes', now() - interval '40 minutes')`, [id.bra, tzDate()]);
+  await add('other', 20); assert.equal(await longToLunch(), 0);
+  await pool.query(`UPDATE breaks SET ended_at=started_at + interval '5 seconds' WHERE user_id=$1 AND kind='lunch'`, [id.bra]); assert.equal(await longToLunch(), 1); await clean();
+  // 0 в настройках выключает перенос
+  const { getSetting, setSetting } = await import('../src/settings.js'), was = await getSetting<any>('breaks', {});
+  await setSetting('breaks', { ...was, max_one: 0 }); await add('other', 40); assert.equal(await longToLunch(), 0);
+  await setSetting('breaks', was); await clean();
 });
 
 test('Контролёру приходит карточка и push: сотрудник вышел, вернулся и ждёт проверки; о себе — нет', async () => {
