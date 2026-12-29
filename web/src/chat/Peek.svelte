@@ -1,6 +1,6 @@
 <script lang="ts">
   // Быстрый просмотр чата из списка (Alt + щелчок), как в Telegram: последние сообщения без открытия чата. Прочитанным чат не становится (peek=1 на сервере).
-  // Только чтение: нажатие на сообщение или шапку открывает чат. Фото, цитаты и реакции — inert: щелчок по ним попадает в само сообщение.
+  // Только чтение: нажатие на сообщение открывает чат, на шапку — карточку человека или группы, чат остаётся непрочитанным. Фото, цитаты и реакции — inert: щелчок по ним попадает в само сообщение.
   import { onMount, tick, untrack } from 'svelte';
   import { api } from '../lib/api';
   import { app, go } from '../lib/state.svelte';
@@ -26,10 +26,10 @@
   import { stickerSvg } from './stickers';
   import { sysText } from './sys';
 
-  let { c, name, sub = '', note = '', x, y, unread, people, onclose, onopen, onread, onunread }: {
+  let { c, name, sub = '', note = '', x, y, unread, people, onclose, onopen, oninfo, onread, onunread }: {
     c: any; name: string; /** «в сети», число участников */ sub?: string; /** последнее событие по заявке в чате региона: его нет среди сообщений */ note?: string;
     x: number; y: number; /** сколько непрочитанных; помеченный вручную — 1 */ unread: number; people: any[];
-    onclose: () => void; /** чат открыли из окна */ onopen: () => void; onread: () => void; onunread: () => void;
+    onclose: () => void; /** чат открыли из окна */ onopen: () => void; /** карточка человека или сведения о группе */ oninfo: () => void; onread: () => void; onunread: () => void;
   } = $props();
   const id = untrack(() => c.id as string), url = `/api/chat/${encodeURIComponent(id)}`;
   // непрочитанные видны целиком, если их не слишком много
@@ -108,7 +108,7 @@
   let pressedOut = false;
   const out = (e: Event) => e.target === dlg;
 
-  function open(msg = 0) { onopen(); go(`/chat/${encodeURIComponent(id)}${msg ? `?message=${msg}` : ''}`); }
+  function open(msg: number) { onopen(); go(`/chat/${encodeURIComponent(id)}?message=${msg}`); }
   function onMsg(e: MouseEvent, m: any) {
     if ((e.target as Element).closest('a, .ch-spoiler') || !getSelection()?.isCollapsed) return;
     open(m.id);
@@ -163,7 +163,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog bind:this={dlg} class="pk" aria-label={name} style:left="{left}px" style:top="{top}px" style:width="{w}px" style:height="{h}px" use:menuLock
   oncancel={(e) => { e.preventDefault(); onclose(); }} onpointerdown={(e) => (pressedOut = out(e))} onclick={(e) => { if (out(e) && pressedOut) onclose(); }} oncontextmenu={(e) => { if (out(e)) { e.preventDefault(); onclose(); } }}>
-  <button type="button" class="pk-head" onclick={() => open()}>
+  <button type="button" class="pk-head" onclick={oninfo}>
     <ChatAva chan={c} size={42} /><span><b>{name}</b>{#if sub}<small class:on={c.kind === 'dm' && c.peer?.online}>{sub}</small>{/if}</span>
   </button>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->

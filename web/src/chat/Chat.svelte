@@ -131,6 +131,8 @@
   // голосовое
   let recording: Recording | null = $state(null), recMs = $state(0), recLevel = $state(0), recTimer: ReturnType<typeof setInterval> | null = null;
   let mediaTab: string | null = $state(null);
+  // карточка из быстрого просмотра: чат в ней не открыт и остаётся непрочитанным
+  let cardId: string | null = $state(null), cardMedia: string | null = $state(null);
   // кто печатает в чатах списка (канал → пользователь → имя и время): превью «печатает…» видно и в закрытых чатах
   let listTypers: Record<string, Record<number, { name: string; at: number }>> = $state({});
   const listTyping = $derived(Object.fromEntries(Object.entries(listTypers).map(([ch, v]) => [ch, Object.values(v).map((x) => x.name)]).filter(([, v]) => v.length)) as Record<string, string[]>);
@@ -330,7 +332,9 @@
   const sf = (m: any) => cur?.kind === 'saved' && !!m.fwd_from;
   // фильтр «Избранного» по источнику (из сведений): только свои заметки или сохранённое от одного человека
   let savedSrc: { key: string; label: string } | null = $state(null);
-  $effect(() => { channel; savedSrc = null; });
+  let nextSrc: typeof savedSrc = null;   // источник выбрали в карточке «Избранного», пока сам чат закрыт
+  const card = $derived(cardId ? channels.find((c) => c.id === cardId) ?? null : null);
+  $effect(() => { channel; savedSrc = nextSrc; nextSrc = null; cardId = cardMedia = null; });
   // источник, как в Telegram: канал для его постов, человек для остального; старые пересылки — по имени
   const fkey = (m: any) => (m.fwd_chat?.kind === 'channel' ? `c:${m.fwd_channel}` : m.fwd_user_id ? `u:${m.fwd_user_id}` : m.fwd_from ? `n:${m.fwd_from}` : '');
   const shownMsgs = $derived(savedSrc == null || cur?.kind !== 'saved' ? msgs : msgs.filter((m) => !m.system && fkey(m) === savedSrc!.key));
@@ -1590,14 +1594,14 @@
   }
   function qrLeave() { clearTimeout(qrT); qrT = setTimeout(() => (qrFor = 0), 220); }
   // закрыли последнее окно, меню или панель — курсор снова в поле ввода
-  const overlay = $derived(contextMessageId != null || showInfo || !!gallery || !!delAsk || !!pinAsk || !!fwdIds || !!rxFor || !!threadFor || pollNew || !!calAt || !!arizaOpen
+  const overlay = $derived(contextMessageId != null || showInfo || !!card || !!gallery || !!delAsk || !!pinAsk || !!fwdIds || !!rxFor || !!threadFor || pollNew || !!calAt || !!arizaOpen
     || pending.length > 0 || mediaTab != null || showNew || !!removeAsk || !!schedMode || !!sendMenu || clipMenu || emojiOpen || pinsOpen || panel !== 'none' || !!etaMenu || !!bulk || !!partOf);
   $effect(() => { if (!overlay) untrack(() => void refocus()); });
   function qrPick(m: any, em: string) { clearTimeout(qrT); qrFor = 0; void react(m, em); }
 </script>
 
 <div class="ch" bind:this={root} class:has-chat={!!routeCh} class:resizing class:searching style:--cl-w="{searching && !narrow ? Math.max(listW, 300) : listW}px">
-  <ChatList bind:this={chatList} channels={listChannels} ariza={etaSum.mine} loading={!loaded} channel={routeCh} {replies} {people} {drafts} typing={listTyping} {folders} {leftChats} compact={listW < 200 && !narrow} onremove={(c) => (removeAsk = c)} onreturn={returnTo} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
+  <ChatList bind:this={chatList} channels={listChannels} ariza={etaSum.mine} loading={!loaded} channel={routeCh} {replies} {people} {drafts} typing={listTyping} {folders} {leftChats} compact={listW < 200 && !narrow} onremove={(c) => (removeAsk = c)} oninfo={(id) => (cardId = id)} onreturn={returnTo} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
   {#if searching}<ChatSearch chan={cur} bind:q={sq} cards={cardHits} card={byNo ? byNo.one ?? cardHits[0] : null} requests={!!etaData} onmsg={(id) => void jump(id)} oncard={(r) => void openHit(r)} ondate={() => (calAt = today())} onall={() => void searchAll()} onclose={closeSearch} />{/if}
   {#if calAt && channel}<Calendar value={calAt} max={today()} load={calLoad} onpick={(d) => void jumpDate(d)} onclose={() => (calAt = '')} />{/if}
   <div class="ch-resize" role="separator" aria-orientation="vertical" aria-label={wt('ch_resize')} title={wt('ch_resize')} onpointerdown={startResize} ondblclick={resetResize}></div>
@@ -1987,11 +1991,18 @@
     {/if}
     <div class="ch-gal-bar">
       <span>{gallery.i + 1} / {gallery.items.length}</span>
-      {#if g?.message_id}<button type="button" onclick={() => { const id = g.message_id!; imageDialog?.close(); void jump(id); }}>{wt('ch_to_msg')}</button>{/if}
+      {#if g?.message_id}<button type="button" onclick={() => { const id = g.message_id!, to = card?.id; imageDialog?.close(); if (to) { cardId = cardMedia = null; go(`/chat/${encodeURIComponent(to)}?message=${id}`); } else void jump(id); }}>{wt('ch_to_msg')}</button>{/if}
       {#if g}<a href={g.url} download={g.name}>{wt('ch_download')}</a>{/if}
     </div>
   {/if}
 </dialog>
+{#if card}
+  {@const c = card}
+  <ChatInfo chan={c} {people} away onclose={() => (cardId = cardMedia = null)} onmedia={(t) => (cardMedia = t)} onleave={() => { removeAsk = c; cardId = null; }}
+    onsource={(src) => { if (channel === c.id) { savedSrc = src; void scroll(true); } else { nextSrc = src; go(`/chat/${encodeURIComponent(c.id)}`); } cardId = null; }}
+    onchange={async (leave) => { const id = c.id; await loadChannels(); if (leave) { cardId = null; if (channel === id) go('/chat'); } }} />
+  {#if cardMedia}<ChatMedia channel={c.id} start={cardMedia} onclose={() => (cardMedia = null)} onjump={(id) => { const to = `/chat/${encodeURIComponent(c.id)}?message=${id}`; cardId = cardMedia = null; go(to); }} onphotos={(items, i) => openGallery(items, i)} />{/if}
+{/if}
 {#if mediaTab && channel}<ChatMedia channel={channel} start={mediaTab} onclose={() => (mediaTab = null)} onjump={(id) => { mediaTab = null; showInfo = false; void jump(id); }} onphotos={(items, i) => openGallery(items, i)} />{/if}
 
 <!-- Время, «изм.» и галочки: стоят в последней строке текста, в ряду реакций, в подвале опроса или голосового; на фото без подписи — поверх снимка -->

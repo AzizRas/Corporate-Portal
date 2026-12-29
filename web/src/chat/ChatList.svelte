@@ -32,10 +32,10 @@
   import { presenceText } from '../lib/presence';
   import { fmtDate, fmtWeekday, fmtDay } from '../lib/format';
 
-  let { channels, channel, people, drafts, typing = {}, folders, leftChats = [], compact = false, loading = false, replies = null, ariza = null, onnew, onchanged, oneditfolders, onremove, onreturn }: {
+  let { channels, channel, people, drafts, typing = {}, folders, leftChats = [], compact = false, loading = false, replies = null, ariza = null, onnew, onchanged, oneditfolders, onremove, onreturn, oninfo }: {
     channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; typing?: Record<string, string[]>; folders: any[]; leftChats?: any[]; compact?: boolean; loading?: boolean; replies?: { last: any; unread: number; muted?: boolean } | null;
     /** мои запросы срока; null — человек их не отправляет, ряда «Заявки» нет */ ariza?: { pending: number; reply: number; fresh: number; last: any } | null;
-    onnew: () => void; onchanged: () => void; oneditfolders: (f?: any) => void; onremove?: (c: any) => void; onreturn?: (id: string) => void;
+    onnew: () => void; onchanged: () => void; oneditfolders: (f?: any) => void; onremove?: (c: any) => void; onreturn?: (id: string) => void; /** карточка чата поверх страницы, сам чат не открывается */ oninfo?: (id: string) => void;
   } = $props();
   // стандартные папки подписываются на языке интерфейса, пока их не переименовали
   const fname = (f: any) => (f.preset ? wt(`ch_fp_${f.preset}`) : f.name);
@@ -427,9 +427,10 @@
   {/if}
 {/snippet}
 
+<!-- ряд поиска: «в сети» написано словами, поэтому точки на аватаре нет, как в Telegram -->
 {#snippet srow(c: any, isRecent = false)}
   <a class="cl-row" class:on={c.id === channel} href={href(c)} onclick={(e) => { if (!peekAt(e, c)) picked(c.id); }} oncontextmenu={(e) => isRecent && openSMenu(e, c, 'recent')}>
-    <span class="cl-ava"><ChatAva chan={c} />{#if c.kind === 'dm' && c.peer?.online}<i class="cl-online"></i>{/if}</span>
+    <span class="cl-ava"><ChatAva chan={c} /></span>
     <span class="cl-col"><span class="cl-r1"><span class="cl-nm">{label(c)}</span></span><span class="cl-r2"><span class="cl-pv" class:cl-on={c.kind === 'dm' && c.peer?.online}>{subOf(c)}</span></span></span>
   </a>
 {/snippet}
@@ -460,7 +461,7 @@
   <!-- c пустеет вместе с peek, поэтому в обработчиках окно закрываем последним -->
   {@const c = peekChat}
   {#key c.id}<Peek {c} name={label(c)} sub={subOf(c)} note={c.eta_last ? etaText(c.eta.last) : ''} x={peek.x} y={peek.y} unread={unread(c.id) || (marked(c.id) ? 1 : 0)} {people} onclose={() => (peek = null)} onopen={() => { if (sOpen) picked(c.id); q = ''; peek = null; }}
-    onread={() => { void markRead(c); peek = null; }} onunread={() => { void markUnread(c); peek = null; }} />{/key}
+    oninfo={() => { oninfo?.(c.id); peek = null; }} onread={() => { void markRead(c); peek = null; }} onunread={() => { void markUnread(c); peek = null; }} />{/key}
 {/if}
 <aside class="cl" class:compact>
   <div class="cl-top" class:s-on={sOpen}>
