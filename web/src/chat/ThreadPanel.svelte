@@ -24,6 +24,7 @@
   import type { VoiceItem } from './voice.svelte';
   import { canRecord, uploadWithProgress, type VoiceResult } from './recorder';
   import VoiceRec from './VoiceRec.svelte';
+  import { chatSound } from '../lib/sound';
   let { channel, postId, bump, focus = 0, onclose, onerror, onuser, onphotos }: { channel: string; postId: number; bump: number; focus?: number; onclose: () => void; onerror: (e: unknown) => string; onuser?: (id: number) => void; onphotos: (items: { url: string; name: string }[], index: number) => void } = $props();
   let post: any = $state(null), comments: any[] = $state([]), canMod = $state(false), text = $state(''), busy = $state(false), err = $state(''), replyTo: any = $state(null);
   let box: HTMLElement | undefined = $state(), ta: HTMLTextAreaElement | undefined = $state(), hit = $state(0), focused = 0;
@@ -53,6 +54,7 @@
     busy = true; err = '';
     try {
       await api.post(`/api/chat/${encodeURIComponent(channel)}`, { body: b, thread_id: postId, reply_to: replyTo?.id });
+      chatSound('sent');
       text = ''; replyTo = null; await load(true);
     } catch (e) { err = onerror(e); } finally { busy = false; ta?.focus(); }
   }
@@ -62,7 +64,7 @@
   async function upload(fd: FormData) {
     fd.append('thread_id', String(postId));
     uploadPct = 0; err = '';
-    try { await uploadWithProgress(`/api/chat/${encodeURIComponent(channel)}/upload`, fd, (p) => (uploadPct = p)); replyTo = null; await load(true); }
+    try { await uploadWithProgress(`/api/chat/${encodeURIComponent(channel)}/upload`, fd, (p) => (uploadPct = p)); chatSound('sent'); replyTo = null; await load(true); }
     catch (e: any) { err = wt(e?.status === 413 ? 'ch_too_big' : e?.code === 'network' ? 'ch_up_net' : 'ch_file_err'); } finally { uploadPct = -1; }
   }
   // то же окно отправки, что и в чате: подпись, правка фото, спойлер
