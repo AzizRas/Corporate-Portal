@@ -165,15 +165,17 @@ export function mobileTabDefs(): TabDef[] {
   return ids.map((id) => {
     const firstId = (TAB_ITEMS[id] ?? []).find((x) => seen.has(x));
     const badge = id === 'chat' ? notif.chat_total : id === 'ariza' ? notif.ariza.eta + notif.ariza.akt : id === 'inbox' || (id === 'home' && !ids.includes('inbox')) ? notif.inbox_todo : 0;
-    return { id, href: '#' + tabHref(id, items), icon: TAB_ICON[id] ?? items.find((i) => i.id === firstId)?.icon ?? 'more', label: wt('mt_' + id), badge };
+    return { id, href: '#' + tabHref(id, items), icon: TAB_ICON[id] ?? items.find((i) => i.id === firstId)?.icon ?? 'more', label: wt('mt_' + id), badge, ...(id === 'ariza' && aktOnly() ? { label: wt('i2_z_akt') } : {}) };
   });
 }
 /** Разделы «Ещё»: у каждого — только вкладки, которых нет в нижней панели; раздел без таких вкладок пропускается. */
 export const moreHubs = (): Hub[] => moreSections(navHubs(), mobileTabIds());
 
+/** «Наблюдатель АКТ» видит в заявках одну страницу, и ряда вкладок у него нет: раздел в меню называется «АКТ». */
+const aktOnly = (): boolean => app.user?.arizalar_role === 'akt';
 /** Названия разделов меню на языке пользователя: n2_<id> для разделов, m_<id> для групп «Управления», «Профиль и настройки» для утилит. */
 export const hubLabel = (id: string): string =>
-  HUBS.some((h) => h.id === id) ? wt('n2_' + id) : ADMIN_HUBS.some((h) => h.id === id) ? wt(id) : id === 'util' ? wt('ut_profile_settings') : id === 'manage' ? wt('am_enter') : id;
+  id === 'ariza' && aktOnly() ? wt('i2_z_akt') : HUBS.some((h) => h.id === id) ? wt('n2_' + id) : ADMIN_HUBS.some((h) => h.id === id) ? wt(id) : id === 'util' ? wt('ut_profile_settings') : id === 'manage' ? wt('am_enter') : id;
 
 /* ---------- Пути в тексте справки (ТЗ №4, E2) ---------- */
 /** Путь к пункту меню: «Раздел → вкладка» из реестра, а не набранный руками. Пункты режима «Управление» начинаются со слова «Управление»; повтор подряд («Чаты → Чаты») схлопывается,

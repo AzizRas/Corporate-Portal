@@ -316,6 +316,7 @@ test('меню: пункты заявок — по роли в заявках', 
   assert.deepEqual(seen(null), []);
   assert.deepEqual(seen('operator'), ['z_eta', 'z_map', 'z_stats', 'z_rating']);
   assert.deepEqual(seen('brand'), ['z_day', 'z_map', 'z_akt']);
+  assert.deepEqual(seen('akt'), ['z_akt']);
   assert.deepEqual(seen('manager'), ['z_list', 'z_eta', 'z_map', 'z_akt', 'z_stats', 'z_rating']);
   assert.deepEqual(seen('supervisor'), ['z_day', 'z_map', 'z_stats', 'z_rating', 'z_import', 'z_managers', 'z_audit']);
   assert.deepEqual(seen('senior'), ['z_day', 'z_drafts', 'z_map', 'z_akt', 'z_report', 'z_stats', 'z_rating', 'z_import', 'z_managers', 'z_audit']);
@@ -323,6 +324,11 @@ test('меню: пункты заявок — по роли в заявках', 
   // старые ссылки (уведомления) открываются и у руководства, где отдельного пункта нет
   const alias = (path: string, r: string) => nav.ROUTE_ALIASES(path, { persona: 'agent', me: 1, roles: [], hasTeam: false, onboarding: false, ariza: r } as any);
   assert.deepEqual([alias('/ariza/eta/5', 'admin'), alias('/ariza/eta/5', 'manager'), alias('/ariza/list', 'senior'), alias('/ariza', 'operator'), alias('/ariza', 'manager')], ['z_map', null, 'z_day', 'z_eta', 'z_list']);
+  // наблюдателю АКТ любой общий адрес раздела открывает АКТ, а «Обзор дня» закрыт
+  assert.deepEqual([alias('/ariza', 'akt'), alias('/ariza/list', 'akt')], ['z_akt', 'z_akt']);
+  const aktUser = { id: 1, roles: ['employee'], external: null, arizalar_role: 'akt' }, items = [{ id: 'z_day', href: '/ariza/day' }, { id: 'z_list', href: '/ariza/list' }, { id: 'z_akt', href: '/ariza/akt' }];
+  const open = (path: string) => nav.pathOpen(path, items, nav.navCtxOf(aktUser), nav.visCtxOf(aktUser, () => true));
+  assert.deepEqual([open('/ariza'), open('/ariza/akt'), open('/ariza/day')], [true, true, false]);
   assert.deepEqual(nav.mobileTabs('operator', () => true, true), ['home', 'chat', 'ariza', 'schedule', 'more']);
   assert.ok(readFileSync(new URL('../../web/src/lib/w18n-core.ts', import.meta.url), 'utf8').includes('mt_ariza'));
 });
