@@ -312,8 +312,8 @@
   api.get('/api/people').then((r) => (people = r.people)).catch(() => {});
   const label = (c: any) => (app.lang === 'uz' ? c.name_uz : c.name_ru);
   const cur = $derived(channels.find((c) => c.id === channel));
-  /** Личная переписка на телефоне: собеседник назван в шапке, имя и аватар у каждого сообщения только отнимают место — как в Telegram. */
-  const noWho = $derived(narrow && cur?.kind === 'dm');
+  /** Личная переписка: собеседник назван в шапке, имя и аватар у каждого сообщения только отнимают место — как в Telegram. */
+  const noWho = $derived(cur?.kind === 'dm');
   const searching = $derived(panel === 'search' && !!cur);
   const byId = $derived(new Map(people.map((p) => [p.id, p])));
   // «@Имя Фамилия» в тексте → человек: щелчок открывает его профиль, как в Telegram
