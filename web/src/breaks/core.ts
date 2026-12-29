@@ -50,5 +50,3 @@ function nameParts(n: string): [string, string] {
 /** «Davron K.» — так люди подписаны на доске. */
 export const shortName = (n: string) => { const [f, l] = nameParts(n); return l ? `${f} ${l}.` : f; };
 export const initials = (n: string) => nameParts(n).map((x) => x[0] ?? '').join('').toUpperCase();
-/** Может ли человек отметить возвращение с этого устройства: на телефоне — только тот, у кого нет места в зале (работает на ходу). То же правило на сервере — atDesk. */
-export const returnsHere = (d: { phone?: boolean; seat?: unknown }) => !d.phone || !d.seat;
