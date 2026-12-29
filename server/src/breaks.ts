@@ -12,8 +12,8 @@ export const KINDS = ['lunch', 'tea', 'prayer', 'wc', 'personal', 'other', 'work
 export type Kind = (typeof KINDS)[number];
 /** Причины, которые можно отметить. «Личное дело» (personal) тоже убрано: вместо него «Другое» с обязательным пояснением. */
 export const PICK_KINDS = KINDS.filter((k) => k !== 'work' && k !== 'personal');
-export interface BreakSettings { lunch: number; rest: number; max_out: Record<string, number>; office_only: boolean; /** сколько минут в день руководитель может обнулить одному сотруднику; 0 — без предела, администратора не касается */ clear_max: number }
-export const DEFAULTS: BreakSettings = { lunch: 30, rest: 60, max_out: { 1: 3, 2: 2 }, office_only: false, clear_max: 0 };
+export interface BreakSettings { lunch: number; rest: number; max_out: Record<string, number>; office_only: boolean; /** сколько минут в день руководитель может обнулить одному сотруднику; 0 — без предела, администратора не касается */ clear_max: number; /** «Другое» дольше стольких минут считается обедом; 0 — не считается. Чай, намаз и туалет не переносим никогда */ max_one: number }
+export const DEFAULTS: BreakSettings = { lunch: 30, rest: 60, max_out: { 1: 3, 2: 2 }, office_only: false, clear_max: 0, max_one: 15 };
 export const breakSettings = async (): Promise<BreakSettings> => ({ ...DEFAULTS, ...(await getSetting<Partial<BreakSettings>>('breaks', {})) });
 
 /** Доску видят и правят администратор (всегда) и люди с ролью «Контролёр перерывов» — её выдаёт администратор в «Управлении». */
@@ -23,11 +23,11 @@ export const isMember = (u: Pick<AuthUser, 'external' | 'is_system' | 'employmen
 /** Для меню (GET /api/me). */
 export const breakAccess = (u: AuthUser): 'control' | 'member' | null => (isControl(u) ? 'control' : isMember(u) ? 'member' : null);
 
-export interface BreakRow { id: number; user_id: number; kind: Kind; /** пояснение к «Другое» */ note: string; started_at: Date; ended_at: Date | null; by_control: boolean; auto_closed: boolean; check_state: 'pending' | 'ok' | null; objected: boolean }
+export interface BreakRow { id: number; user_id: number; kind: Kind; /** пояснение к «Другое» */ note: string; /** выбранная причина, если система перенесла перерыв в обед */ auto_from: Kind | null; started_at: Date; ended_at: Date | null; by_control: boolean; auto_closed: boolean; check_state: 'pending' | 'ok' | null; objected: boolean }
 /** Перерывы дня по людям; время идёт в порядке начала. */
 export async function dayBreaks(ids: number[], day = tzDate()): Promise<Map<number, BreakRow[]>> {
   const r = await q<BreakRow>(
-    `SELECT id::int AS id, user_id, kind, note, started_at, ended_at, auto_closed, (started_by IS NOT NULL OR ended_by IS NOT NULL) AS by_control, check_state,
+    `SELECT id::int AS id, user_id, kind, note, auto_from, started_at, ended_at, auto_closed, (started_by IS NOT NULL OR ended_by IS NOT NULL) AS by_control, check_state,
             (ended_at IS NULL AND objected_at IS NOT NULL) AS objected
        FROM breaks WHERE user_id = ANY($1::int[]) AND (work_date=$2::date OR ended_at IS NULL) ORDER BY started_at`, [ids, day]);
   const out = new Map<number, BreakRow[]>();
@@ -60,6 +60,28 @@ export const lunchSpent = (u: { lunch: number; rest: number }, done: boolean, s:
 
 export const logBreak = (actor: number | null, user: number | null, action: string, meta: unknown = {}, run: { query: (t: string, p?: any[]) => Promise<unknown> } = { query: q as any }) =>
   run.query('INSERT INTO break_log(actor_id,user_id,action,meta) VALUES($1,$2,$3,$4)', [actor, user, action, JSON.stringify(meta)]);
+
+/** «Другое» с пояснением «обед» — это обед. Буквы сравниваем без учёта повторов и нуля вместо «о» («0beddd»). «После обеда» — не обед. */
+export function noteIsLunch(note: string): boolean {
+  const s = note.toLowerCase().replace(/0/g, 'o').replace(/(\p{L})\1+/gu, '$1');
+  return /(^|[^\p{L}])(o[bv]ed|obet|abed|обед|абед|обет|tushli[kg]|тушли[кг]|ov[qk]at|ов[қкг]ат|lunch|ланч|покушать|кушать|поесть)/u.test(s) && !/после|keyin|кейин/u.test(s);
+}
+
+/** «Другое» дольше max_one минут — обед, если сегодня человек ещё не обедал (обед короче минуты — случайное нажатие). Только идущие перерывы: завершённые и исправленные контролёром не трогаем.
+ *  Вызывают раз в полминуты фоном и перед возвращением; user — один человек, at — когда он вернулся. */
+export async function longToLunch(user: number | null = null, at = new Date()): Promise<number> {
+  const { max_one } = await breakSettings();
+  if (!max_one) return 0;
+  const r = (await q(
+    `UPDATE breaks b SET auto_from=b.kind, kind='lunch'
+      WHERE b.ended_at IS NULL AND b.kind='other' AND b.work_date=$1::date AND ($2::int IS NULL OR b.user_id=$2)
+        AND $3::timestamptz - b.started_at > make_interval(mins => $4::int)
+        AND NOT EXISTS (SELECT 1 FROM breaks l WHERE l.user_id=b.user_id AND l.work_date=b.work_date AND l.kind='lunch' AND l.ended_at - l.started_at >= interval '1 minute')
+      RETURNING b.id::int AS id, b.user_id, b.auto_from, b.note`, [tzDate(), user, at, max_one])).rows;
+  for (const b of r) await logBreak(null, b.user_id, 'to_lunch', { id: b.id, kind: b.auto_from, ...(b.note ? { note: b.note } : {}) });
+  if (r.length && user == null) await changed(...r.map((b) => b.user_id as number));
+  return r.length;
+}
 
 /** Кого предел зала не касается: администратор, контролёр, руководитель (роль, узел структуры или место руководителя). s — break_seats. */
 const trusted = (uid: string) => `(EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id=${uid} AND r.role IN ('admin','break_control','manager','head'))

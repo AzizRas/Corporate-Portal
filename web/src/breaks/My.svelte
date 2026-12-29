@@ -55,7 +55,7 @@
     {:else}
       {#if canBreak(d)}<h3>{bt('askOut')}</h3>{/if}
       <Pots p={d} limits={d.limits} {now} />
-      {#if canBreak(d)}{#if d.room}<p class={roomFull(d.room) ? 'bad' : 'muted'} role="status">{bt(roomFull(d.room) ? 'e_room_full' : 'roomOut')}{roomFull(d.room) ? '' : `: ${d.room.out} / ${d.room.max}`}</p>{/if}<Kinds {busy} big off={(k) => roomFull(d.room) || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onpick={start} />{/if}
+      {#if canBreak(d)}{#if d.room}<p class={roomFull(d.room) ? 'bad' : 'muted'} role="status">{bt(roomFull(d.room) ? 'e_room_full' : 'roomOut')}{roomFull(d.room) ? '' : `: ${d.room.out} / ${d.room.max}`}</p>{/if}<Kinds {busy} one={d.limits.one} big off={(k) => roomFull(d.room) || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onpick={start} />{/if}
     {/if}
     {#if msg}<p class="bad" role="alert">{msg}</p>{/if}
     {#if note}<p class="ok" role="status">{note}</p>{/if}
@@ -65,7 +65,7 @@
     {/if}
     {#if d.items.some((i: any) => i.ended_at)}
       <h4>{bt('today')}</h4>
-      <ul>{#each d.items.filter((i: any) => i.ended_at) as i (i.id)}<li><span>{bt(i.kind)}{#if i.note}: {i.note}{/if}{#if i.auto_closed} · {bt('auto')}{:else if i.by_control} · {bt('byControl')}{/if}</span><b>{fmtTime(i.started_at)}–{fmtTime(i.ended_at)}</b></li>{/each}</ul>
+      <ul>{#each d.items.filter((i: any) => i.ended_at) as i (i.id)}<li><span>{bt(i.kind)}{#if i.note}: {i.note}{/if}{#if i.auto_from} · {bt('autoLunch')}: {bt(i.auto_from)}{/if}{#if i.auto_closed} · {bt('auto')}{:else if i.by_control} · {bt('byControl')}{/if}</span><b>{fmtTime(i.started_at)}–{fmtTime(i.ended_at)}</b></li>{/each}</ul>
     {/if}
   {/if}
 </section>

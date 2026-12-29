@@ -26,6 +26,7 @@ import { remind as arizaReminders } from './arizalar/notices.js';
 import { dcrmJob } from './arizalar/dcrm.js';
 import { pbxJob } from './arizalar/pbx-job.js';
 import { bridgeJob } from './arizalar/bridge.js';
+import { longToLunch } from './breaks.js';
 
 async function main() {
   if (config.isProd && !(process.env.DATABASE_URL || process.env.POSTGRES_URL)) {
@@ -53,6 +54,7 @@ async function main() {
   every('interview_reminders', 60_000, () => interviewReminders().then(log('suhbat eslatmalari')), 5_000);
   // «База кандидатов»: the trash keeps a candidate 30 days, then they go for good
   // заявки: менеджеру — о запросах срока без ответа и об обещанном на сегодня
+  every('break_long', 30_000, () => longToLunch(), 8_000);
   every('ariza_reminders', 30_000, () => arizaReminders(), 25_000);
   // дашборд заявок и портал работают вместе (ARIZALAR_BRIDGE)
   const bridge = bridgeJob();

@@ -65,7 +65,7 @@
             {#if returnsHere(d)}<button class="btn grad ret" disabled={busy} onclick={() => act('/api/breaks/stop')}>{bt('goReturn')}</button>{:else}<p class="muted">{bt('byDesk')}</p>{/if}
           {:else if canBreak(d)}
             {#if d.room}<p class={roomFull(d.room) ? 'bad' : 'muted'} role="status">{bt(roomFull(d.room) ? 'e_room_full' : 'roomOut')}{roomFull(d.room) ? '' : `: ${d.room.out} / ${d.room.max}`}</p>{/if}
-            <Kinds {busy} off={(k) => roomFull(d.room) || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onpick={start} />
+            <Kinds {busy} one={d.limits?.one} off={(k) => roomFull(d.room) || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onpick={start} />
           {/if}
         {:else if d}<p class="muted">{bt('notMember')}</p>{/if}
         {#if !here}<a class="btn sm" href="#/breaks" onclick={() => (open = false)}>{bt(app.user?.breaks === 'control' ? 'toBoard' : 'toMine')}</a>{/if}
