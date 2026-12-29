@@ -29,7 +29,7 @@
   import ForwardDialog from './ForwardDialog.svelte';
   import FwdOptions from './FwdOptions.svelte';
   import SendMedia from './SendMedia.svelte';
-  import { MAX_FILES, dropPending, mediaForms, pastedFiles, patchPending, toPending, type Pending, type SendOpts as MediaOpts } from './send-media';
+  import { FILE_ACCEPT, REFUSED, takeFiles, MAX_FILES, dropPending, mediaForms, pastedFiles, patchPending, toPending, type Pending, type SendOpts as MediaOpts } from './send-media';
   import { hid, hideAll, picSrc, reveal } from './spoil.svelte';
   import { sand, sandText } from './spoiler-fx';
   import VoicePlayer from './VoicePlayer.svelte';
@@ -1007,24 +1007,27 @@
 
   /* Вложения: Ctrl+V (скриншоты), скрепка (можно несколько), перетаскивание в окно чата */
   function addFiles(list: Iterable<File>) {
-    const room = MAX_FILES - pending.length;
-    err = '';
-    const add = [...list].slice(0, Math.max(0, room)).map(toPending);
-    if ([...list].length > room) err = wt('ch_max_files', { n: MAX_FILES });
-    if (add.length) pending = [...pending, ...add];
+    const r = takeFiles([...list], pending);
+    err = r.why ? wt(REFUSED[r.why], { n: r.why === 'count' ? MAX_FILES : r.name }) : '';
+    if (r.ok.length) pending = [...pending, ...r.ok.map(toPending)];
   }
   function removePending(i: number) { dropPending(pending.slice(i, i + 1)); pending = pending.filter((_, k) => k !== i); }
   function clearPending() { dropPending(pending); pending = []; }
   // окно отправки вложений (как в Telegram): одним альбомом или по одному, фото как файлы, подпись
   async function sendMedia(o: MediaOpts) {
     if (uploading || !pending.length) return;
-    let ok = true;
-    for (const fd of mediaForms(pending, o, replyTo?.id, replyTo?.quote)) { ok = await doUpload(fd, false); if (!ok) break; }
-    if (ok) { clearPending(); text = ''; if (ta) ta.style.height = '44px'; ta?.focus(); }
+    const forms = mediaForms(pending, o, replyTo?.id, replyTo?.quote);
+    let sent = 0;
+    for (const fd of forms) { if (!(await doUpload(fd, false))) break; sent++; }
+    // по одному: ушедшие убираем из окна, чтобы повтор не отправил их второй раз
+    if (sent && sent < forms.length) { dropPending(pending.slice(0, sent)); pending = pending.slice(sent); text = ''; }
+    if (sent === forms.length) { clearPending(); text = ''; if (ta) ta.style.height = '44px'; ta?.focus(); }
   }
   // скрепка: щелчок — выбрать любые файлы; наведение — меню «Фото или видео», «Документ», «Опрос»
   let mediaIn: HTMLInputElement | undefined = $state(), clipT: ReturnType<typeof setTimeout> | null = null;
-  const clipHover = (on: boolean) => { if (clipT) clearTimeout(clipT); clipT = setTimeout(() => (clipMenu = on), on ? 250 : 400); };
+  const clipHover = (on: boolean) => { if (clipT) clearTimeout(clipT); clipT = setTimeout(() => (clipMenu = on && !pending.length && !uploading), on ? 250 : 400); };
+  // окно выбора открываем, когда меню уже ушло: menuLock гасит любые щелчки мимо открытого меню, в том числе по полю файла
+  function pickFile(get: () => HTMLInputElement | undefined) { if (clipT) clearTimeout(clipT); clipMenu = false; void tick().then(() => get()?.click()); }
   function onPaste(e: ClipboardEvent) {
     const files = pastedFiles(e);
     if (files.length) { e.preventDefault(); addFiles(files); }
@@ -1069,7 +1072,7 @@
       await poll();
       return true;
     } catch (error: any) {
-      err = error?.status === 413 ? wt('ch_too_big') : sendError(new ApiError(error?.status ?? 0, error?.code ?? 'error', error?.body), wt('ch_file_err'));
+      err = error?.status === 413 ? wt('ch_too_big') : error?.code === 'network' ? wt('ch_up_net') : sendError(new ApiError(error?.status ?? 0, error?.code ?? 'error', error?.body), wt('ch_file_err'));
       return false;
     } finally { uploading = false; uploadPct = 0; }
   }
@@ -1932,15 +1935,15 @@
         </div>
         {:else}
         <div class="ch-in">
-          <input type="file" class="sr" multiple bind:this={fileIn} onchange={attach} accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.mp3,.ogg,.wav,.mp4,.webm,.m4a" />
+          <input type="file" class="sr" multiple bind:this={fileIn} onchange={attach} accept={FILE_ACCEPT} />
           <input type="file" class="sr" multiple bind:this={mediaIn} onchange={attach} accept=".jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" />
           {#if mayHere('send_media') || mayHere('send_polls')}<button class="ch-ib ch-clip" type="button" title={wt('ch_attach')} aria-label={wt('ch_attach')} disabled={uploading}
-            onclick={() => { if (clipT) clearTimeout(clipT); if (mayHere('send_media')) { clipMenu = false; fileIn?.click(); } else clipMenu = !clipMenu; }}
+            onclick={() => { if (mayHere('send_media')) pickFile(() => fileIn); else { if (clipT) clearTimeout(clipT); clipMenu = !clipMenu; } }}
             onmouseenter={() => clipHover(true)} onmouseleave={() => clipHover(false)} aria-haspopup="menu" aria-expanded={clipMenu}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-2.8-2.8l7.8-7.8" /></svg></button>{/if}
           {#if clipMenu}
-            <div class="ch-popmenu ch-clipmenu" role="menu" tabindex="-1" use:fitMenu use:menuLock={() => (clipMenu = false)} onmouseenter={() => clipHover(true)} onmouseleave={() => clipHover(false)}>
-              {#if mayHere('send_media')}<button type="button" role="menuitem" onclick={() => { clipMenu = false; mediaIn?.click(); }}><Icon name="image" />{wt('ch_attach_media')}</button>
-              <button type="button" role="menuitem" onclick={() => { clipMenu = false; fileIn?.click(); }}><Icon name="file" />{wt('ch_attach_doc')}</button>{/if}
+            <div class="ch-popmenu ch-clipmenu" role="menu" tabindex="-1" use:fitMenu use:menuLock={(e) => { clipMenu = false; if (mayHere('send_media') && (e?.target as Element | null)?.closest?.('.ch-clip')) pickFile(() => fileIn); }} onmouseenter={() => clipHover(true)} onmouseleave={() => clipHover(false)}>
+              {#if mayHere('send_media')}<button type="button" role="menuitem" onclick={() => pickFile(() => mediaIn)}><Icon name="image" />{wt('ch_attach_media')}</button>
+              <button type="button" role="menuitem" onclick={() => pickFile(() => fileIn)}><Icon name="file" />{wt('ch_attach_doc')}</button>{/if}
               {#if mayHere('send_polls')}<button type="button" role="menuitem" onclick={() => { clipMenu = false; pollNew = true; }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7" /></svg>{wt('ch_poll_new')}</button>{/if}
             </div>
           {/if}

@@ -9,7 +9,7 @@
   import { personName } from '../lib/deleted';
   import { parseRich, plainText, type RichNode } from './rich';
   import SendMedia from './SendMedia.svelte';
-  import { MAX_FILES, dropPending, mediaForms, pastedFiles, patchPending, toPending, type Pending, type SendOpts } from './send-media';
+  import { FILE_ACCEPT, REFUSED, takeFiles, MAX_FILES, dropPending, mediaForms, pastedFiles, patchPending, toPending, type Pending, type SendOpts } from './send-media';
   import { hid, picSrc, reveal } from './spoil.svelte';
   import { sand, sandText } from './spoiler-fx';
   import Quote from './Quote.svelte';
@@ -62,14 +62,14 @@
     fd.append('thread_id', String(postId));
     uploadPct = 0; err = '';
     try { await uploadWithProgress(`/api/chat/${encodeURIComponent(channel)}/upload`, fd, (p) => (uploadPct = p)); replyTo = null; await load(true); }
-    catch (e: any) { err = e?.status === 413 ? wt('ch_too_big') : wt('ch_file_err'); } finally { uploadPct = -1; }
+    catch (e: any) { err = wt(e?.status === 413 ? 'ch_too_big' : e?.code === 'network' ? 'ch_up_net' : 'ch_file_err'); } finally { uploadPct = -1; }
   }
   // то же окно отправки, что и в чате: подпись, правка фото, спойлер
   let pending: Pending[] = $state.raw([]);
   function addFiles(list: File[]) {
-    err = '';
-    if (list.length > MAX_FILES - pending.length) err = wt('ch_max_files', { n: MAX_FILES });
-    pending = [...pending, ...list.slice(0, MAX_FILES - pending.length).map(toPending)];
+    const r = takeFiles(list, pending);
+    err = r.why ? wt(REFUSED[r.why], { n: r.why === 'count' ? MAX_FILES : r.name }) : '';
+    if (r.ok.length) pending = [...pending, ...r.ok.map(toPending)];
   }
   function clearPending() { dropPending(pending); pending = []; }
   function pickFiles() {
@@ -80,7 +80,11 @@
   function onPaste(e: ClipboardEvent) { const files = pastedFiles(e); if (files.length) { e.preventDefault(); addFiles(files); } }
   async function sendMedia(o: SendOpts) {
     if (uploadPct >= 0 || !pending.length) return;
-    for (const fd of mediaForms(pending, o, replyTo?.id)) { await upload(fd); if (err) return; }
+    const one = !o.group && pending.length > 1;
+    for (const fd of mediaForms(pending, o, replyTo?.id)) {
+      await upload(fd); if (err) return;
+      if (one) { dropPending(pending.slice(0, 1)); pending = pending.slice(1); text = ''; }   // ушедшее повтор не отправит второй раз
+    }
     clearPending(); text = ''; ta?.focus();
   }
   $effect(() => () => clearPending());
@@ -202,7 +206,7 @@
       <button type="button" class="tp-send" aria-label={wt('ch_send')} onclick={sendVoice}><Icon name="send" inline /></button>
     {:else}
       <button type="button" class="tp-ib" title={wt('ch_attach')} aria-label={wt('ch_attach')} disabled={uploadPct >= 0} onclick={() => fileIn?.click()}><Icon name="clip" inline /></button>
-      <input bind:this={fileIn} type="file" multiple hidden onchange={pickFiles} />
+      <input bind:this={fileIn} type="file" multiple hidden accept={FILE_ACCEPT} onchange={pickFiles} />
       <textarea bind:this={ta} bind:value={text} rows="1" maxlength="4096" placeholder={wt('ch_comment_ph')} onpaste={onPaste} onkeydown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } if (e.key === 'Escape' && replyTo) { replyTo = null; e.stopPropagation(); } }}></textarea>
       <span class="tp-emo">
         <button type="button" class="tp-ib" class:on={emojiOpen} title={wt('ch_emoji')} aria-label={wt('ch_emoji')} onclick={() => (emojiOpen = !emojiOpen)}><Icon name="smile" inline /></button>
