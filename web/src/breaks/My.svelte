@@ -6,7 +6,7 @@
   import ErrorState from '../components/ErrorState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import { bt, btErr } from './b18n';
-  import { canBreak, clock, elapsed, leftOf, limitOf, lunchSpent, openOf, roomFull, type Kind } from './core';
+  import { canBreak, clock, elapsed, leftOf, lunchSpent, openOf, roomFull, shareOf, type Kind } from './core';
   import Icon from '../components/Icon.svelte';
   import { serverNow, ticking, timed } from './server-clock';
   import { SETTLE } from './wake';
@@ -26,7 +26,7 @@
   $effect(() => { return ticking((t) => (now = t)); });
   const cur = $derived(openOf(d?.items));
   const left = $derived(d?.member && cur ? leftOf(d, d.limits, now) : null);
-  const share = $derived(left === null || !cur ? 100 : left < 0 ? 100 : (left / limitOf(d, cur.kind, d.limits, now)) * 100);
+  const share = $derived(left === null ? 100 : shareOf(d, d.limits, now));
   async function act(path: string, body = {}) {
     if (busy) return false;
     busy = true; msg = ''; note = ''; let ok = true;
@@ -58,7 +58,7 @@
     {:else}
       {#if canBreak(d)}<h3>{bt('askOut')}</h3>{/if}
       <Pots p={d} limits={d.limits} {now} />
-      {#if canBreak(d)}{#if d.room}<p class={roomFull(d.room) ? 'bad' : 'muted'} role="status">{bt(roomFull(d.room) ? 'e_room_full' : 'roomOut')}{roomFull(d.room) ? '' : `: ${d.room.out} / ${d.room.max}`}</p>{/if}<Kinds {busy} one={d.limits.one} big off={(k) => roomFull(d.room) || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onpick={start} />{/if}
+      {#if canBreak(d)}{#if d.room}<p class={roomFull(d.room) ? 'bad' : 'muted'} role="status">{bt(roomFull(d.room) ? 'e_room_full' : 'roomOut')}{roomFull(d.room) ? '' : `: ${d.room.out} / ${d.room.max}`}</p>{/if}<Kinds {busy} one={d.limits.one} each={d.limits.each} big off={(k) => roomFull(d.room) || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onpick={start} />{/if}
     {/if}
     {#if msg}<p class="bad" role="alert">{msg}</p>{/if}
     {#if note}<p class="ok" role="status">{note}</p>{/if}

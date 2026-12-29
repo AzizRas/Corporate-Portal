@@ -389,7 +389,7 @@
   .ci-src-r1 time { color: var(--muted); font-size: 12.5px; flex: none; }
   .ci-src-r2 { color: var(--muted); font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ci-src-r2 em { font-style: normal; color: var(--accent-ink, var(--accent)); }
-  .ci-sub.online, .cinfo small.online, .cinfo .ci-row small.online { color: var(--accent-ink, var(--accent)); }
+  .ci-sub.online, .cinfo small.online, .cinfo .ci-row small.online { color: var(--online); }
   .ci-acts { display: flex; justify-content: center; gap: 8px; }
   .ci-act { flex: 1; max-width: 110px; display: grid; justify-items: center; gap: 4px; padding: 10px 6px; border: 0; border-radius: 12px; background: var(--card-2); color: var(--accent-ink, var(--accent)); font: inherit; cursor: pointer; text-decoration: none; }
   .ci-act:hover { background: color-mix(in srgb, var(--accent) 12%, var(--card-2)); text-decoration: none; }

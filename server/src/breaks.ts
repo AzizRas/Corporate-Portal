@@ -12,8 +12,8 @@ export const KINDS = ['lunch', 'tea', 'prayer', 'wc', 'personal', 'other', 'work
 export type Kind = (typeof KINDS)[number];
 /** Причины, которые можно отметить. «Личное дело» (personal) тоже убрано: вместо него «Другое» с обязательным пояснением. */
 export const PICK_KINDS = KINDS.filter((k) => k !== 'work' && k !== 'personal');
-export interface BreakSettings { lunch: number; rest: number; max_out: Record<string, number>; office_only: boolean; /** сколько минут в день руководитель может обнулить одному сотруднику; 0 — без предела, администратора не касается */ clear_max: number; /** «Другое» дольше стольких минут считается обедом; 0 — не считается. Чай, намаз и туалет не переносим никогда */ max_one: number; /** обед короче стольких минут за день не засчитан: его остаток к остальным перерывам не добавляется; 0 — засчитан любой */ min_lunch: number }
-export const DEFAULTS: BreakSettings = { lunch: 30, rest: 60, max_out: { 1: 3, 2: 2 }, office_only: false, clear_max: 0, max_one: 15, min_lunch: 10 };
+export interface BreakSettings { lunch: number; rest: number; max_out: Record<string, number>; office_only: boolean; /** сколько минут в день руководитель может обнулить одному сотруднику; 0 — без предела, администратора не касается */ clear_max: number; /** «Другое» дольше стольких минут считается обедом; 0 — не считается. Чай, намаз и туалет не переносим никогда */ max_one: number; /** обед короче стольких минут за день не засчитан: его остаток к остальным перерывам не добавляется; 0 — засчитан любой */ min_lunch: number; /** сколько минут даётся на один выход, кроме обеда; что не потрачено, остаётся в дневном лимите rest; 0 — без предела */ each: number }
+export const DEFAULTS: BreakSettings = { lunch: 30, rest: 60, max_out: { 1: 3, 2: 2 }, office_only: false, clear_max: 0, max_one: 15, min_lunch: 10, each: 15 };
 export const breakSettings = async (): Promise<BreakSettings> => ({ ...DEFAULTS, ...(await getSetting<Partial<BreakSettings>>('breaks', {})) });
 
 /** Доску видят и правят администратор (всегда) и люди с ролью «Контролёр перерывов» — её выдаёт администратор в «Управлении». */
@@ -23,11 +23,11 @@ export const isMember = (u: Pick<AuthUser, 'external' | 'is_system' | 'employmen
 /** Для меню (GET /api/me). */
 export const breakAccess = (u: AuthUser): 'control' | 'member' | null => (isControl(u) ? 'control' : isMember(u) ? 'member' : null);
 
-export interface BreakRow { id: number; user_id: number; kind: Kind; /** пояснение к «Другое» */ note: string; /** выбранная причина, если система перенесла перерыв в обед */ auto_from: Kind | null; started_at: Date; ended_at: Date | null; by_control: boolean; auto_closed: boolean; check_state: 'pending' | 'ok' | null; objected: boolean }
+export interface BreakRow { id: number; user_id: number; kind: Kind; /** пояснение к «Другое» */ note: string; /** выбранная причина, если система перенесла перерыв в обед */ auto_from: Kind | null; /** сколько минут давалось на этот выход; null — без предела */ one_max: number | null; started_at: Date; ended_at: Date | null; by_control: boolean; auto_closed: boolean; check_state: 'pending' | 'ok' | null; objected: boolean }
 /** Перерывы дня по людям; время идёт в порядке начала. */
 export async function dayBreaks(ids: number[], day = tzDate()): Promise<Map<number, BreakRow[]>> {
   const r = await q<BreakRow>(
-    `SELECT id::int AS id, user_id, kind, note, auto_from, started_at, ended_at, auto_closed, (started_by IS NOT NULL OR ended_by IS NOT NULL) AS by_control, check_state,
+    `SELECT id::int AS id, user_id, kind, note, auto_from, one_max, started_at, ended_at, auto_closed, (started_by IS NOT NULL OR ended_by IS NOT NULL) AS by_control, check_state,
             (ended_at IS NULL AND objected_at IS NOT NULL) AS objected
        FROM breaks WHERE user_id = ANY($1::int[]) AND (work_date=$2::date OR ended_at IS NULL) ORDER BY started_at`, [ids, day]);
   const out = new Map<number, BreakRow[]>();
@@ -58,7 +58,10 @@ export function lunchDone(rows: Pick<BreakRow, 'kind' | 'started_at' | 'ended_at
 type Lims = Pick<BreakSettings, 'lunch' | 'rest'>;
 /** Лимит остальных перерывов в секундах с остатком обеда. То же правило на странице — web/src/breaks/core.ts (restLimit). */
 export const restLimit = (lunchSec: number, done: boolean, s: Lims) => s.rest * 60 + (done ? Math.max(0, s.lunch * 60 - lunchSec) : 0);
-export const overSec = (u: { lunch: number; rest: number }, done: boolean, s: Lims) => Math.max(0, u.lunch - s.lunch * 60) + Math.max(0, u.rest - restLimit(u.lunch, done, s));
+/** На сколько секунд один выход длиннее, чем на него давалось. Обеда и старых отметок «По работе» не касается. */
+export const eachOver = (b: Pick<BreakRow, 'kind' | 'one_max'>, sec: number) => (b.one_max && b.kind !== 'lunch' && b.kind !== 'work' ? Math.max(0, sec - b.one_max * 60) : 0);
+/** Превышение за день. each — сумма превышений по отдельным выходам: те же минуты могли превысить и дневной лимит, поэтому берём большее, а не складываем. */
+export const overSec = (u: { lunch: number; rest: number }, done: boolean, s: Lims, each = 0) => Math.max(0, u.lunch - s.lunch * 60) + Math.max(0, each, u.rest - restLimit(u.lunch, done, s));
 /** Можно ли ещё обедать: остаток первого обеда мог уже уйти на другие перерывы. */
 export const lunchSpent = (u: { lunch: number; rest: number }, done: boolean, s: Lims) => u.lunch >= s.lunch * 60 || (done && u.rest >= restLimit(u.lunch, done, s));
 

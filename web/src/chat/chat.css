@@ -17,7 +17,7 @@
 .ch-who-txt .ch-title { display: block; font-size: 15.5px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ch-subtitle { margin: 0; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ch-dragsel, .ch-dragsel * { user-select: none; cursor: default; }
-.ch-subtitle.ch-online { color: var(--good); }
+.ch-subtitle.ch-online { color: var(--online); }
 .ch-head .live-badge { font-size: 11px; color: var(--good); background: color-mix(in srgb, var(--good) 12%, transparent); padding: 2px 8px; border-radius: 99px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
 .ch-head .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--good); animation: pulse 2s infinite; }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
