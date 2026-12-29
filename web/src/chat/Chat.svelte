@@ -23,6 +23,7 @@
   import ChatAva from './ChatAva.svelte';
   import JoinDialog from './JoinDialog.svelte';
   import RemoveChat from './RemoveChat.svelte';
+  import { chatSound } from '../lib/sound';
   import { sysText as sysTextOf } from './sys';
   import { stickerSvg, REACTIONS, QUICK_REACTIONS } from './stickers';
   import { parseRich, plainText, toggleMark, type RichNode } from './rich';
@@ -157,6 +158,7 @@
     emojiOpen = false;
     try {
       await api.post(`/api/chat/${encodeURIComponent(channel!)}`, { sticker: { pack_id: s.pack_id, sticker_id: s.id, emoji: s.emoji, file_path: s.file_path } });
+      chatSound('sent');
       await scroll(true);
     } catch (error) { err = sendError(error); }
   }
@@ -1054,6 +1056,7 @@
     uploading = true; uploadPct = 0; err = '';
     try {
       await uploadWithProgress(`/api/chat/${encodeURIComponent(ch)}/upload`, fd, (p) => (uploadPct = p));
+      chatSound('sent');
       if (ch !== channel) return true;
       if (withCaption) { text = ''; if (ta) ta.style.height = '44px'; }
       replyTo = null; unreadFrom = 0;
@@ -1122,6 +1125,7 @@
     void scroll(true);
     try {
       const r = await api.post(channelUrl, payload);
+      chatSound('sent');
       if (ch !== channel) return;
       const i = msgs.findIndex((m) => m.client_id === client_id);
       if (i >= 0 && msgs[i].sending) msgs[i] = { ...msgs[i], id: r.id, sending: false, fresh: false };   // новый id пересоздаёт ряд — второй раз не всплываем
@@ -1245,6 +1249,7 @@
     try {
       if (left.ids.length) { await api.post('/api/chat/forward', { ids: left.ids, to: left.to, hide_sender: left.hide }); left = { ...left, ids: [], items: [] }; }
       while (left.cards.length) { await api.post(`/api/chat/${encodeURIComponent(left.to)}`, { ariza: left.cards[0].request }); left = { ...left, cards: left.cards.slice(1) }; }
+      chatSound('sent');
       unreadFrom = 0; await poll(); void scroll(true);
     } catch (error) { err = sendError(error); fwdDraft = left; }
   }
@@ -1265,7 +1270,7 @@
     ta.focus(); ta.setSelectionRange(r.start, r.end);
   }
   async function createPoll(p: any) {
-    try { await api.post(`/api/chat/${encodeURIComponent(channel!)}/poll`, p); await scroll(true); return true; }
+    try { await api.post(`/api/chat/${encodeURIComponent(channel!)}/poll`, p); chatSound('sent'); await scroll(true); return true; }
     catch (e) { err = sendError(e); return false; }
   }
   async function vote(m: any, options: number[]) {

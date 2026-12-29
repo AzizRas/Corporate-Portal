@@ -17,7 +17,7 @@
   }
   // звук — настройка этого устройства: действует сразу, без «Сохранить»
   let snd = $state(soundPrefs());
-  const setSnd = () => saveSound({ on: snd.on, vol: snd.vol });
+  const setSnd = () => saveSound({ on: snd.on, chat: snd.chat, vol: snd.vol });
   const tx = (ru: string, uz: string) => (app.lang === 'uz' ? uz : ru);
   async function save() {
     busy = true; msg = '';
@@ -50,11 +50,18 @@
     <button class="btn grad" onclick={save} disabled={busy}>{app.lang === 'uz' ? 'Saqlash' : 'Сохранить'}</button>
     <div class="snd stack">
       <label class="chk"><input type="checkbox" bind:checked={snd.on} onchange={setSnd} /> {tx('Звук уведомлений на этом устройстве', 'Bu qurilmada bildirishnoma ovozi')}</label>
-      {#if snd.on}
-        <label class="snd-vol"><span>{tx('Громкость', 'Balandligi')}</span><input type="range" min="0.1" max="1" step="0.1" bind:value={snd.vol} onchange={() => { setSnd(); void testSound('msg', snd.vol); }} /></label>
+      <label class="chk"><input type="checkbox" bind:checked={snd.chat} onchange={setSnd} /> {tx('Звуки в открытом чате: отправка и новое сообщение', 'Ochiq chatdagi ovozlar: yuborish va yangi xabar')}</label>
+      {#if snd.on || snd.chat}
+        <label class="snd-vol"><span>{tx('Громкость', 'Balandligi')}</span><input type="range" min="0.1" max="1" step="0.1" bind:value={snd.vol} onchange={() => { setSnd(); void testSound(snd.on ? 'msg' : 'in', snd.vol); }} /></label>
         <div class="snd-try">
+          {#if snd.on}
           <button type="button" class="btn sm" onclick={() => testSound('msg', snd.vol)}>{tx('Прослушать: сообщение', 'Tinglash: xabar')}</button>
           <button type="button" class="btn sm" onclick={() => testSound('urgent', snd.vol)}>{tx('Прослушать: важное', 'Tinglash: muhim')}</button>
+          {/if}
+          {#if snd.chat}
+          <button type="button" class="btn sm" onclick={() => testSound('sent', snd.vol)}>{tx('Прослушать: отправлено', 'Tinglash: yuborildi')}</button>
+          <button type="button" class="btn sm" onclick={() => testSound('in', snd.vol)}>{tx('Прослушать: пришло в чат', 'Tinglash: chatga keldi')}</button>
+          {/if}
         </div>
       {/if}
       <p class="muted xs">{tx('Работает, пока портал открыт. Когда он закрыт, уведомление звучит так, как настроено в телефоне или компьютере.', 'Portal ochiq turganda ishlaydi. Yopiq bo‘lsa, telefon yoki kompyuterning o‘z bildirishnoma ovozi chiqadi.')}</p>

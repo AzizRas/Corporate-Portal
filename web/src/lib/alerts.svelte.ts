@@ -8,7 +8,7 @@ import { app, go, restart } from './state.svelte';
 import { onLive } from './live.svelte';
 import { personName } from './deleted';
 import { attachPush, detachPush } from './push-owner';
-import { armSound, playSound, type Sound } from './sound';
+import { armSound, chatSound, playSound, type Sound } from './sound';
 import { disablePush, enablePush, pushState } from './push';
 
 export type Toast = {
@@ -110,7 +110,7 @@ const ringFor = (x: Toast) => (x.silent ? Promise.resolve(false) : playSound((x.
 function deliver(id: string, x: Toast) {
   if (!away()) {
     bc?.postMessage(id);
-    if (x.channel && openChat() === x.channel) return;
+    if (x.channel && openChat() === x.channel) { if (!x.silent && !x.one) chatSound('in'); return; }   // чат на экране: карточка не нужна, только тихий сигнал; реакция — без звука
     addToast(x);
     void ringFor(x).then((rang) => system(x, rang));   // прозвучали сами — уведомление системы молчит
     if (x.icon !== 'bell') offer();
