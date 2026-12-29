@@ -13,7 +13,7 @@ export const canBreak = (p: { presence?: Presence | null }) => !p.presence || p.
 /** Сколько человек сейчас вышло из зала и сколько можно; v — версия события, из которого взято. */
 export interface Room { out: number; max: number; v?: number }
 export const roomFull = (r?: Room | null) => !!r && r.out >= r.max;
-export interface Limits { lunch: number; rest: number; /** «Другое» дольше стольких минут — обед; 0 — нет */ one?: number; /** обед короче стольких минут за день не засчитан: остаток не переходит */ min_lunch?: number; /** минут на один выход, кроме обеда; 0 — без предела */ each?: number }
+export interface Limits { lunch: number; rest: number; /** «Другое» дольше стольких минут — обед; 0 — нет */ one?: number; /** обед короче стольких минут за день не засчитан: остаток не переходит */ min_lunch?: number; /** минут на один выход, кроме обеда; 0 — без предела */ each?: number; /** выходов в день; 0 — без предела */ max_exits?: number; /** минут бонуса к одному выходу; 0 — бонуса нет */ bonus_max?: number; /** выход короче бонуса не даёт */ min_bonus?: number }
 export interface Person { user_id: number; name: string; position?: string; avatar_v?: number; items: Item[]; used: { lunch: number; rest: number }; off: string | null; presence?: Presence | null; can_clear?: boolean; /** false — руководитель: контролёр его время не отмечает и не правит */ can_mark?: boolean; clears?: Clear[] }
 export interface Seat extends Partial<Person> { id: number; room: number; no: number; is_head: boolean; closed: boolean; /** предел зала не касается: администратор, контролёр, руководитель */ no_limit?: boolean }
 
@@ -32,20 +32,48 @@ export function leftOf(p: { used: Limits; items: Item[] }, limits: Limits | null
   const o = openOf(p.items);
   if (!o || !limits || o.kind === 'work') return null;
   const L = limits.lunch * 60 - spent(p, 'lunch', now), R = restLimit(p, limits, now) - spent(p, 'rest', now);
-  return pot(o.kind) === 'rest' ? Math.min(R, exitLeft(o, now)) : lunchDone(p.items, limits) ? Math.min(L, limits.rest * 60 + L - spent(p, 'rest', now)) : L;
+  return pot(o.kind) === 'rest' ? Math.min(R, exitLeft(p.items, limits, now)) : lunchDone(p.items, limits) ? Math.min(L, limits.rest * 60 + L - spent(p, 'rest', now)) : L;
 }
-/** Осталось секунд на этот выход; без предела — бесконечность. Неиспользованное остаётся в дневном лимите. */
-const exitLeft = (o: Item, now: number) => (o.one_max && pot(o.kind) === 'rest' ? o.one_max * 60 - elapsed(o, now) : Infinity);
+const COUNTED: readonly Kind[] = ['tea', 'other', 'personal'];
+/** Сколько раз за день вышел: обед, туалет и намаз не в счёт, закрытый меньше чем через минуту — случайное нажатие. То же правило на сервере — server/src/breaks.ts. */
+export const exitsUsed = (items: Item[]) => items.filter((i) => COUNTED.includes(i.kind) && (!i.ended_at || Date.parse(i.ended_at) - Date.parse(i.started_at) >= 60_000)).length;
+/** Выходы на сегодня закончились для этой причины. */
+export const noExits = (p: { items: Item[] }, l: Limits | null | undefined, k: Kind) => !!l?.max_exits && COUNTED.includes(k) && exitsUsed(p.items) >= l.max_exits;
+/** Накопленный бонус в секундах по завершённым выходам. То же правило на сервере — bonusDay. */
+export function bonusOf(items: Item[], l: Limits): number {
+  let left = 0;
+  for (const i of items) {
+    if (!l.bonus_max || !i.one_max || !i.ended_at || i.auto_closed || pot(i.kind) === 'lunch' || i.kind === 'work') continue;
+    const sec = Math.round((Date.parse(i.ended_at) - Date.parse(i.started_at)) / 1000), d = i.one_max * 60 - sec;
+    if (d >= 0) { if (sec >= (l.min_bonus ?? 0) * 60) left += d; } else left -= Math.min(-d, left, l.bonus_max * 60);
+  }
+  return left;
+}
+/** Сколько бонуса можно добавить к одному выходу. */
+const extra = (items: Item[], l: Limits) => Math.min(bonusOf(items, l), (l.bonus_max ?? 0) * 60);
+/** Осталось секунд на этот выход; без предела — бесконечность. Сначала идут его 15 минут, затем бонус, меньше нуля — сверх. */
+function exitLeft(items: Item[], l: Limits, now: number): number {
+  const o = openOf(items);
+  if (!o?.one_max || pot(o.kind) !== 'rest') return Infinity;
+  const l1 = o.one_max * 60 - elapsed(o, now);
+  return l1 >= 0 ? l1 : l1 + extra(items, l);
+}
+/** 15 минут этого выхода прошли, идёт бонус. */
+export function onBonus(p: { items: Item[] }, l: Limits | null, now: number): boolean {
+  const o = openOf(p.items);
+  return !!l && !!o?.one_max && pot(o.kind) === 'rest' && elapsed(o, now) > o.one_max * 60 && exitLeft(p.items, l, now) >= 0;
+}
 /** Время идущего перерыва ограничено самим выходом (15 минут), а не остатком на день. */
 export function byExit(p: { used: Limits; items: Item[] }, limits: Limits | null, now: number): boolean {
   const o = openOf(p.items);
-  return !!o && leftOf(p, limits, now) === exitLeft(o, now);
+  return !!o && !!limits && leftOf(p, limits, now) === exitLeft(p.items, limits, now);
 }
 /** Доля оставшегося времени идущего перерыва (0…100) для дуги таймера. */
 export function shareOf(p: { used: Limits; items: Item[] }, limits: Limits, now: number): number {
   const o = openOf(p.items), l = leftOf(p, limits, now);
   if (!o || l === null || l < 0) return 100;
-  return (l / Math.max(1, exitLeft(o, now) < Infinity ? l + elapsed(o, now) : limitOf(p, o.kind, limits, now))) * 100;
+  if (onBonus(p, limits, now)) return (l / Math.max(1, l + elapsed(o, now) - o.one_max! * 60)) * 100;
+  return (l / Math.max(1, exitLeft(p.items, limits, now) < Infinity ? l + elapsed(o, now) : limitOf(p, o.kind, limits, now))) * 100;
 }
 const lunches = (items: Item[]) => items.filter((i) => i.kind === 'lunch' && !!i.ended_at && !i.auto_closed);
 const lunchMs = (items: Item[]) => lunches(items).reduce((n, i) => n + Date.parse(i.ended_at!) - Date.parse(i.started_at), 0);

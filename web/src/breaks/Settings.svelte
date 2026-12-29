@@ -23,6 +23,9 @@
       <label>{bt('sLunch')}<input type="number" min="5" max="240" required bind:value={s.lunch} /></label>
       <label>{bt('sRest')}<input type="number" min="5" max="240" required bind:value={s.rest} /></label>
       <label>{bt('sEach')}<input type="number" min="0" max="240" required bind:value={s.each} /></label>
+      <label>{bt('sExits')}<input type="number" min="0" max="50" required bind:value={s.max_exits} /></label>
+      <label>{bt('sBonus')}<input type="number" min="0" max="240" required bind:value={s.bonus_max} /></label>
+      <label>{bt('sMinBonus')}<input type="number" min="0" max="240" required bind:value={s.min_bonus} /></label>
       <label>{bt('sOne')}<input type="number" min="0" max="240" required bind:value={s.max_one} /></label>
       <label>{bt('sMinLunch')}<input type="number" min="0" max={s.lunch} required bind:value={s.min_lunch} /></label>
       <label>{bt('sOut1')}<input type="number" min="1" max="50" required bind:value={s.max_out[1]} /></label>

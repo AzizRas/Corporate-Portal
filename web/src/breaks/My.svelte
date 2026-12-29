@@ -6,7 +6,7 @@
   import ErrorState from '../components/ErrorState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import { bt, btErr } from './b18n';
-  import { canBreak, clock, elapsed, leftOf, lunchSpent, openOf, roomFull, shareOf, type Kind } from './core';
+  import { canBreak, clock, elapsed, leftOf, lunchSpent, noExits, onBonus, openOf, roomFull, shareOf, type Kind } from './core';
   import Icon from '../components/Icon.svelte';
   import { serverNow, ticking, timed } from './server-clock';
   import { SETTLE } from './wake';
@@ -50,7 +50,7 @@
     {#if cur}
       <div class="dial" class:over={left !== null && left < 0}>
         <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="54" /><circle class="arc" cx="60" cy="60" r="54" pathLength="100" stroke-dasharray="{share} 200" /></svg>
-        <div><span class="muted">{bt(cur.kind)}</span><span class="big">{clock(left ?? elapsed(cur, now))}</span><span class="muted">{cur.kind === 'work' ? '' : left === null ? bt('noLimit') : left < 0 ? bt('wasOver') : bt('wasLeft')}</span></div>
+        <div><span class="muted">{bt(cur.kind)}</span><span class="big">{clock(left ?? elapsed(cur, now))}</span><span class="muted">{cur.kind === 'work' ? '' : left === null ? bt('noLimit') : left < 0 ? bt('wasOver') : bt(onBonus(d, d.limits, now) ? 'wasBonus' : 'wasLeft')}</span></div>
       </div>
       <p class="muted mid">{bt('since')} {fmtTime(cur.started_at)}{#if cur.kind === 'work'}. {bt('workNote')}{/if}</p>
       <button class="btn grad wide ret" disabled={busy} onclick={back}><Icon name="check" />{bt('atDesk')}</button>
@@ -58,7 +58,7 @@
     {:else}
       {#if canBreak(d)}<h3>{bt('askOut')}</h3>{/if}
       <Pots p={d} limits={d.limits} {now} />
-      {#if canBreak(d)}{#if d.room}<p class={roomFull(d.room) ? 'bad' : 'muted'} role="status">{bt(roomFull(d.room) ? 'e_room_full' : 'roomOut')}{roomFull(d.room) ? '' : `: ${d.room.out} / ${d.room.max}`}</p>{/if}<Kinds {busy} one={d.limits.one} each={d.limits.each} big off={(k) => roomFull(d.room) || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onpick={start} />{/if}
+      {#if canBreak(d)}{#if d.room}<p class={roomFull(d.room) ? 'bad' : 'muted'} role="status">{bt(roomFull(d.room) ? 'e_room_full' : 'roomOut')}{roomFull(d.room) ? '' : `: ${d.room.out} / ${d.room.max}`}</p>{/if}{#if noExits(d, d.limits, 'tea')}<p class="bad" role="status">{bt('e_exits_used')}</p>{/if}<Kinds {busy} one={d.limits.one} each={d.limits.each} big off={(k) => roomFull(d.room) || noExits(d, d.limits, k) || (k === 'lunch' && !!d.limits && lunchSpent(d, d.limits, now))} onpick={start} />{/if}
     {/if}
     {#if msg}<p class="bad" role="alert">{msg}</p>{/if}
     {#if note}<p class="ok" role="status">{note}</p>{/if}

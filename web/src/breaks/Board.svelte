@@ -11,7 +11,7 @@
   import { app, go, openColleague } from '../lib/state.svelte';
   import { bt, btErr, seatNo } from './b18n';
   import Kinds from './Kinds.svelte';
-  import { PICK_KINDS, canBreak, clock, elapsed, initials, leftOf, openOf, shareOf, shortName, toCheck as unchecked, type Item, type Kind, type Person, type Seat } from './core';
+  import { PICK_KINDS, canBreak, clock, elapsed, initials, leftOf, onBonus, openOf, shareOf, shortName, toCheck as unchecked, type Item, type Kind, type Person, type Seat } from './core';
   import { sync, type LiveBreaks } from './sync';
   import { SIZE, SPOTS, drawRoom } from './plan';
   import Icon from '../components/Icon.svelte';
@@ -248,7 +248,7 @@
               <button class="line" onclick={() => { if (p.user_id) pick(p.room ? { seat: p.id } : { user: p.user_id }); else { pick({ seat: p.id }); openPicker(p.id!); } }}>
                 {#if p.user_id}<Face {p} tone={tone(p)} />{:else}<span class="plus" aria-hidden="true">+</span>{/if}
                 <span>{p.user_id ? tag(p) : seatNo(p.no!)}<small>{o ? `${bt(o.kind)}, ` : ''}{p.room ? `${roomName(p.room)}${p.user_id ? `, ${seatNo(p.no!)}` : ''}` : (p.position || bt('pool'))}</small></span>
-                {#if o}<b class={l === null ? 'muted' : l < 0 ? 'bad' : 'warn'}>{l === null ? clock(elapsed(o, now)) : `${clock(l)} ${bt(l < 0 ? 'over' : 'left')}`}</b>{:else if st && p.user_id}<em class={st}>{bt(word[st])}</em>{/if}</button>
+                {#if o}<b class={l === null ? 'muted' : l < 0 ? 'bad' : 'warn'}>{l === null ? clock(elapsed(o, now)) : `${clock(l)} ${bt(l < 0 ? 'over' : onBonus(p as Person, d.limits, now) ? 'bonusLeft' : 'left')}`}</b>{:else if st && p.user_id}<em class={st}>{bt(word[st])}</em>{/if}</button>
             {/each}
           </section>
         {:else}<section class="card box"><p class="muted">{bt(find ? 'nobody' : 'noneHere')}</p></section>{/each}
@@ -368,7 +368,7 @@
             <button class="line" class:on={p.room ? sel.seat === p.id : sel.user === p.user_id} onclick={() => { if (p.user_id) { pick(p.room ? { seat: p.id } : { user: p.user_id }); void reveal(() => card); } else { pick({ seat: p.id }); openPicker(p.id!); } }}>
               {#if p.user_id}<Face {p} tone={tone(p)} />{:else}<span class="plus" aria-hidden="true">+</span>{/if}
               <span>{p.user_id ? tag(p) : seatNo(p.no!)}<small>{o ? `${bt(o.kind)}, ` : ''}{p.room ? `${roomName(p.room)}${p.user_id ? `, ${seatNo(p.no!)}` : ''}` : bt('pool')}</small></span>
-              {#if o}<b class={l === null ? 'muted' : l < 0 ? 'bad' : ''}>{l === null ? clock(elapsed(o, now)) : `${clock(l)} ${bt(l < 0 ? 'over' : 'left')}`}</b>{/if}</button>
+              {#if o}<b class={l === null ? 'muted' : l < 0 ? 'bad' : ''}>{l === null ? clock(elapsed(o, now)) : `${clock(l)} ${bt(l < 0 ? 'over' : onBonus(p as Person, d.limits, now) ? 'bonusLeft' : 'left')}`}</b>{/if}</button>
           {:else}<p class="muted">{bt(only === 'vac' ? 'noSeats' : 'noneHere')}</p>{/each}
         </section>
       {:else if !edit}
@@ -377,7 +377,7 @@
           {#each out as p (p.user_id)}
             {@const l = left(p)}
             <button class="line" onclick={() => pick(p.room ? { seat: p.id } : { user: p.user_id })}><Face {p} tone={tone(p)} /><span>{tag(p)}<small>{bt(openOf(p.items)!.kind)}, {p.room ? roomName(p.room) : bt('pool')}</small></span>
-              <b class={l === null ? 'muted' : l < 0 ? 'bad' : ''}>{l === null ? bt(openOf(p.items)!.kind === 'work' ? 'notCounted' : 'noLimit') : `${clock(l)} ${bt(l < 0 ? 'over' : 'left')}`}</b></button>
+              <b class={l === null ? 'muted' : l < 0 ? 'bad' : ''}>{l === null ? bt(openOf(p.items)!.kind === 'work' ? 'notCounted' : 'noLimit') : `${clock(l)} ${bt(l < 0 ? 'over' : onBonus(p as Person, d.limits, now) ? 'bonusLeft' : 'left')}`}</b></button>
           {:else}<p class="muted">{bt('allIn')}</p>{/each}
         </section>
       {/if}

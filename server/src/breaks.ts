@@ -12,8 +12,8 @@ export const KINDS = ['lunch', 'tea', 'prayer', 'wc', 'personal', 'other', 'work
 export type Kind = (typeof KINDS)[number];
 /** Причины, которые можно отметить. «Личное дело» (personal) тоже убрано: вместо него «Другое» с обязательным пояснением. */
 export const PICK_KINDS = KINDS.filter((k) => k !== 'work' && k !== 'personal');
-export interface BreakSettings { lunch: number; rest: number; max_out: Record<string, number>; office_only: boolean; /** сколько минут в день руководитель может обнулить одному сотруднику; 0 — без предела, администратора не касается */ clear_max: number; /** «Другое» дольше стольких минут считается обедом; 0 — не считается. Чай, намаз и туалет не переносим никогда */ max_one: number; /** обед короче стольких минут за день не засчитан: его остаток к остальным перерывам не добавляется; 0 — засчитан любой */ min_lunch: number; /** сколько минут даётся на один выход, кроме обеда; что не потрачено, остаётся в дневном лимите rest; 0 — без предела */ each: number }
-export const DEFAULTS: BreakSettings = { lunch: 30, rest: 60, max_out: { 1: 3, 2: 2 }, office_only: false, clear_max: 0, max_one: 15, min_lunch: 10, each: 15 };
+export interface BreakSettings { lunch: number; rest: number; max_out: Record<string, number>; office_only: boolean; /** сколько минут в день руководитель может обнулить одному сотруднику; 0 — без предела, администратора не касается */ clear_max: number; /** «Другое» дольше стольких минут считается обедом; 0 — не считается. Чай, намаз и туалет не переносим никогда */ max_one: number; /** обед короче стольких минут за день не засчитан: его остаток к остальным перерывам не добавляется; 0 — засчитан любой */ min_lunch: number; /** сколько минут даётся на один выход, кроме обеда; что не потрачено, остаётся в дневном лимите rest; 0 — без предела */ each: number; /** сколько раз в день можно выйти (COUNTED); 0 — без предела */ max_exits: number; /** сколько минут бонуса можно добавить к одному выходу; 0 — бонуса нет */ bonus_max: number; /** выход короче стольких минут бонуса не даёт */ min_bonus: number }
+export const DEFAULTS: BreakSettings = { lunch: 30, rest: 60, max_out: { 1: 3, 2: 2 }, office_only: false, clear_max: 0, max_one: 15, min_lunch: 10, each: 15, max_exits: 3, bonus_max: 15, min_bonus: 3 };
 export const breakSettings = async (): Promise<BreakSettings> => ({ ...DEFAULTS, ...(await getSetting<Partial<BreakSettings>>('breaks', {})) });
 
 /** Доску видят и правят администратор (всегда) и люди с ролью «Контролёр перерывов» — её выдаёт администратор в «Управлении». */
@@ -58,8 +58,25 @@ export function lunchDone(rows: Pick<BreakRow, 'kind' | 'started_at' | 'ended_at
 type Lims = Pick<BreakSettings, 'lunch' | 'rest'>;
 /** Лимит остальных перерывов в секундах с остатком обеда. То же правило на странице — web/src/breaks/core.ts (restLimit). */
 export const restLimit = (lunchSec: number, done: boolean, s: Lims) => s.rest * 60 + (done ? Math.max(0, s.lunch * 60 - lunchSec) : 0);
-/** На сколько секунд один выход длиннее, чем на него давалось. Обеда и старых отметок «По работе» не касается. */
-export const eachOver = (b: Pick<BreakRow, 'kind' | 'one_max'>, sec: number) => (b.one_max && b.kind !== 'lunch' && b.kind !== 'work' ? Math.max(0, sec - b.one_max * 60) : 0);
+/** Выходы, число которых ограничено. Обед считается отдельно, туалет и намаз не ограничены никогда. */
+export const COUNTED: readonly Kind[] = ['tea', 'other', 'personal'];
+/** Сколько раз за день вышел; закрытый меньше чем через минуту — случайное нажатие. То же правило на странице — web/src/breaks/core.ts. */
+export const exitsUsed = (rows: Pick<BreakRow, 'kind' | 'started_at' | 'ended_at'>[]) => rows.filter((b) => COUNTED.includes(b.kind) && (!b.ended_at || b.ended_at.getTime() - b.started_at.getTime() >= 60_000)).length;
+/** Бонус за день, в секундах: недобранное до one_max копится, выход дольше one_max сначала тратит бонус, и только остальное — превышение.
+ *  Бонус — часть дневного лимита, а не прибавка к нему. rows — перерывы одного дня по порядку, обед и «По работе» пропускаем. То же правило на странице — web/src/breaks/core.ts. */
+export function bonusDay(rows: (Pick<BreakRow, 'kind' | 'one_max' | 'auto_closed'> & { sec: number; open: boolean })[], s: Pick<BreakSettings, 'bonus_max' | 'min_bonus'>): { left: number; used: number; over: number } {
+  const r = { left: 0, used: 0, over: 0 };
+  for (const b of rows) {
+    if (!b.one_max || b.auto_closed || b.kind === 'lunch' || b.kind === 'work') continue;
+    const d = b.one_max * 60 - b.sec;
+    if (d >= 0) { if (s.bonus_max && !b.open && b.sec >= s.min_bonus * 60) r.left += d; continue; }
+    const take = Math.min(-d, r.left, s.bonus_max * 60);
+    r.left -= take; r.used += take; r.over += -d - take;
+  }
+  return r;
+}
+/** Лимиты для страниц. */
+export const limitsOf = (s: BreakSettings) => ({ lunch: s.lunch, rest: s.rest, one: s.max_one, min_lunch: s.min_lunch, each: s.each, max_exits: s.max_exits, bonus_max: s.bonus_max, min_bonus: s.min_bonus });
 /** Превышение за день. each — сумма превышений по отдельным выходам: те же минуты могли превысить и дневной лимит, поэтому берём большее, а не складываем. */
 export const overSec = (u: { lunch: number; rest: number }, done: boolean, s: Lims, each = 0) => Math.max(0, u.lunch - s.lunch * 60) + Math.max(0, each, u.rest - restLimit(u.lunch, done, s));
 /** Можно ли ещё обедать: остаток первого обеда мог уже уйти на другие перерывы. */
