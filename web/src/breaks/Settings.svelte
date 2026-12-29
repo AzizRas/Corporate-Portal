@@ -23,6 +23,7 @@
       <label>{bt('sLunch')}<input type="number" min="5" max="240" required bind:value={s.lunch} /></label>
       <label>{bt('sRest')}<input type="number" min="5" max="240" required bind:value={s.rest} /></label>
       <label>{bt('sOne')}<input type="number" min="0" max="240" required bind:value={s.max_one} /></label>
+      <label>{bt('sMinLunch')}<input type="number" min="0" max={s.lunch} required bind:value={s.min_lunch} /></label>
       <label>{bt('sOut1')}<input type="number" min="1" max="50" required bind:value={s.max_out[1]} /></label>
       <label>{bt('sOut2')}<input type="number" min="1" max="50" required bind:value={s.max_out[2]} /></label>
       <label>{bt('sClear')}<input type="number" min="0" max="240" required bind:value={s.clear_max} /></label>

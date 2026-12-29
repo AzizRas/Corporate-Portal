@@ -21,7 +21,7 @@
   import Pots from './Pots.svelte';
 
   let d: any = $state(null), err: unknown = $state(null), busy = $state(false), msg = $state(''), now = $state(Date.now()), shift = 0;
-  let sel: { seat?: number; user?: number } = $state({}), ago = $state(0), clearing: number | null = $state(null), edit = $state(false), moving = $state(false), find = $state('');
+  let sel: { seat?: number; user?: number } = $state({}), ago = $state(0), at = $state(''), clearing: number | null = $state(null), edit = $state(false), moving = $state(false), find = $state('');
   let fix: { id: number; kind: Kind; note: string; from: string; to: string } | null = $state(null);
   /** Телефон: план зала не помещается, поэтому сначала список людей по залам, план — по переключателю. Перестановка мест — всегда на плане. */
   const mq = matchMedia('(max-width: 880px)');
@@ -89,20 +89,22 @@
     if (busy) return false;
     busy = true; msg = ''; let ok = true;
     let r: { live?: LiveBreaks } | undefined;
-    try { r = (await fn()) as typeof r; ago = 0; fix = null; } catch (e) { msg = btErr(e); ok = false; }
+    try { r = (await fn()) as typeof r; ago = 0; at = ''; fix = null; } catch (e) { msg = btErr(e); ok = false; }
     if (!live.apply(d, r?.live)) await load();
     busy = false;
     return ok;
   }
   const full = $derived(!!curSeat?.user_id && !curSeat.no_limit && count(curSeat.room).out >= d.max_out[curSeat.room]);   // контролёра предел не держит, но предупреждаем
-  const goOut = (kind: Kind, note?: string) => act(() => api.post('/api/breaks/control/start', { user_id: cur!.user_id, kind, note, minutes_ago: ago }));
+  /** Точное время, если его ввели, иначе выбранное «N минут назад». */
+  const when = () => (at ? { at } : { minutes_ago: ago });
+  const goOut = (kind: Kind, note?: string) => act(() => api.post('/api/breaks/control/start', { user_id: cur!.user_id, kind, note, ...when() }));
   const check = (i: Item, ok: boolean) => act(() => api.post(`/api/breaks/${i.id}/check`, { ok }));
   const alarms = $derived([...seats, ...pool].filter((p) => p.can_mark !== false && !isMe(p) && (toCheck(p) || p.items?.some((i) => i.objected))) as (Person & Partial<Seat>)[]);
   const locked = $derived(cur?.can_mark === false);
   const waiting = $derived(toCheck(cur));
-  const goBack = () => act(() => api.post('/api/breaks/control/stop', { user_id: cur!.user_id, minutes_ago: ago }));
+  const goBack = () => act(() => api.post('/api/breaks/control/stop', { user_id: cur!.user_id, ...when() }));
   const saveFix = (e: Event) => { e.preventDefault(); const f = fix!; void act(() => api.patch(`/api/breaks/${f.id}`, f)); };
-  const pick = (s: { seat?: number; user?: number }) => { sel = s; ago = 0; msg = ''; fix = null; moving = false; picker = null; };
+  const pick = (s: { seat?: number; user?: number }) => { sel = s; ago = 0; at = ''; msg = ''; fix = null; moving = false; picker = null; };
 
   /* ---------- перестановка ---------- */
   interface Move { user_id: number; from: number | null; to: number | null; other_id: number | null }
@@ -219,7 +221,8 @@
 {#snippet agoRow(title: string)}
   <div class="q">{title}</div>
   <div class="ago" role="group" aria-label={title}>
-    {#each [0, 2, 5, 10, 15, 30] as m}<button class="chip" aria-pressed={ago === m} onclick={() => (ago = m)}>{m ? `${m} ${bt('ago')}` : bt('now')}</button>{/each}
+    {#each [0, 2, 5, 10, 15, 30] as m}<button class="chip" aria-pressed={!at && ago === m} onclick={() => { ago = m; at = ''; }}>{m ? `${m} ${bt('ago')}` : bt('now')}</button>{/each}
+    <label class="other" class:on={!!at}>{bt('otherTime')}<input type="time" bind:value={at} /></label>
   </div>
 {/snippet}
 
@@ -469,6 +472,7 @@
   .stack { display: grid; gap: 8px; }
   ul { list-style: none; padding: 0; margin: 14px 0 0; } li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); font-variant-numeric: tabular-nums; }
   .link { border: 0; background: none; color: var(--accent-ink); font: inherit; cursor: pointer; padding: 0; }
+  .other { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 4px 4px 4px 10px; border-radius: 9px; color: var(--muted); font-size: 13px; font-weight: 700; } .other input { width: auto; min-width: 120px; } .other.on { background: var(--card); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
   .fix { display: grid; gap: 8px; margin-top: 10px; } .fix label { display: flex; justify-content: space-between; align-items: center; gap: 10px; } .row { display: flex; gap: 8px; }
   .line { display: flex; align-items: center; gap: 12px; width: calc(100% + 16px); margin-inline: -8px; padding: 8px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; font-weight: 700; text-align: left; cursor: pointer; } .line > span:nth-child(2) { flex: 1; min-width: 0; }
   .line small { display: block; color: var(--muted); font-weight: 600; } .line b { font-variant-numeric: tabular-nums; white-space: nowrap; } .line:hover, .line.on { background: var(--card-2); }

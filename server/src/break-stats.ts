@@ -45,8 +45,8 @@ export interface PersonStat extends Sums { user_id: number; name: string; positi
 
 /** Сводка. Превышение считается за каждый день отдельно (правило лимитов — overSec: остаток обеда переходит на остальные перерывы) и складывается.
  *  Обнулённое руководителем время (clears) уменьшает только превышение: сколько человек отсутствовал на самом деле, в отчёте не меняется. */
-export function summarize(rows: StatRow[], s: Pick<BreakSettings, 'lunch' | 'rest'>, r: Range, now = Date.now(), clears: StatClear[] = []) {
-  const people = new Map<number, PersonStat>(), perDay = new Map<string, { p: PersonStat; day: string; lunch: number; rest: number; done: boolean }>();
+export function summarize(rows: StatRow[], s: Pick<BreakSettings, 'lunch' | 'rest'> & { min_lunch?: number }, r: Range, now = Date.now(), clears: StatClear[] = []) {
+  const people = new Map<number, PersonStat>(), perDay = new Map<string, { p: PersonStat; day: string; lunch: number; rest: number; lunches: StatRow[] }>();
   const kinds = new Map<Kind, { count: number; sec: number }>(KINDS.map((k) => [k, { count: 0, sec: 0 }]));
   const days = new Map<string, Sums & { day: string; people: number; over_people: number }>();
   for (let d = r.from; d <= r.to; d = plus(d, 1)) days.set(d, { day: d, people: 0, over_people: 0, ...zero() });
@@ -62,8 +62,8 @@ export function summarize(rows: StatRow[], s: Pick<BreakSettings, 'lunch' | 'res
     const h = hours[Math.floor(tzMinutes(b.started_at) / 60)]; h.count++; if (b.kind === 'lunch') h.lunch++;
     const key = `${b.user_id} ${b.day}`;
     let x = perDay.get(key);
-    if (!x) perDay.set(key, x = { p, day: b.day, lunch: 0, rest: 0, done: false });
-    if (lunchDone([b])) x.done = true;
+    if (!x) perDay.set(key, x = { p, day: b.day, lunch: 0, rest: 0, lunches: [] });
+    if (b.kind === 'lunch') x.lunches.push(b);
     if (b.kind !== 'work') x[b.kind === 'lunch' ? 'lunch' : 'rest'] += sec;
   }
   for (const c of clears) {
@@ -73,7 +73,7 @@ export function summarize(rows: StatRow[], s: Pick<BreakSettings, 'lunch' | 'res
     x[c.pot] -= sec; x.p.cleared += sec; total.cleared += sec;
   }
   for (const x of perDay.values()) {
-    const over = overSec(x, x.done, s), d = days.get(x.day)!;
+    const over = overSec(x, lunchDone(x.lunches, s), s), d = days.get(x.day)!;
     x.p.days++; d.people++; total.person_days++;
     if (over) { x.p.over += over; x.p.over_days++; d.over_people++; total.over += over; total.over_days++; }
   }

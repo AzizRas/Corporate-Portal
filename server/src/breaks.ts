@@ -12,8 +12,8 @@ export const KINDS = ['lunch', 'tea', 'prayer', 'wc', 'personal', 'other', 'work
 export type Kind = (typeof KINDS)[number];
 /** Причины, которые можно отметить. «Личное дело» (personal) тоже убрано: вместо него «Другое» с обязательным пояснением. */
 export const PICK_KINDS = KINDS.filter((k) => k !== 'work' && k !== 'personal');
-export interface BreakSettings { lunch: number; rest: number; max_out: Record<string, number>; office_only: boolean; /** сколько минут в день руководитель может обнулить одному сотруднику; 0 — без предела, администратора не касается */ clear_max: number; /** «Другое» дольше стольких минут считается обедом; 0 — не считается. Чай, намаз и туалет не переносим никогда */ max_one: number }
-export const DEFAULTS: BreakSettings = { lunch: 30, rest: 60, max_out: { 1: 3, 2: 2 }, office_only: false, clear_max: 0, max_one: 15 };
+export interface BreakSettings { lunch: number; rest: number; max_out: Record<string, number>; office_only: boolean; /** сколько минут в день руководитель может обнулить одному сотруднику; 0 — без предела, администратора не касается */ clear_max: number; /** «Другое» дольше стольких минут считается обедом; 0 — не считается. Чай, намаз и туалет не переносим никогда */ max_one: number; /** обед короче стольких минут за день не засчитан: его остаток к остальным перерывам не добавляется; 0 — засчитан любой */ min_lunch: number }
+export const DEFAULTS: BreakSettings = { lunch: 30, rest: 60, max_out: { 1: 3, 2: 2 }, office_only: false, clear_max: 0, max_one: 15, min_lunch: 10 };
 export const breakSettings = async (): Promise<BreakSettings> => ({ ...DEFAULTS, ...(await getSetting<Partial<BreakSettings>>('breaks', {})) });
 
 /** Доску видят и правят администратор (всегда) и люди с ролью «Контролёр перерывов» — её выдаёт администратор в «Управлении». */
@@ -49,8 +49,12 @@ export function usedSec(rows: BreakRow[], clears: Pick<Clear, 'pot' | 'sec'>[] =
   return u;
 }
 
-/** Обед состоялся: с него вернулись. Закрытый системой не в счёт — сколько он длился, неизвестно. */
-export const lunchDone = (rows: Pick<BreakRow, 'kind' | 'ended_at' | 'auto_closed'>[]) => rows.some((b) => b.kind === 'lunch' && !!b.ended_at && !b.auto_closed);
+/** Обед состоялся: с него вернулись, и за день на него ушло не меньше min_lunch минут (обед по частям складывается). Иначе «Обед» нажимали бы на несколько секунд ради остатка.
+ *  Короткий обед остаётся в своём лимите, пообедать ещё можно. Закрытый системой не в счёт — сколько он длился, неизвестно. То же правило на странице — web/src/breaks/core.ts. */
+export function lunchDone(rows: Pick<BreakRow, 'kind' | 'started_at' | 'ended_at' | 'auto_closed'>[], s: { min_lunch?: number }): boolean {
+  const l = rows.filter((b) => b.kind === 'lunch' && !!b.ended_at && !b.auto_closed);
+  return l.length > 0 && l.reduce((n, b) => n + b.ended_at!.getTime() - b.started_at.getTime(), 0) >= (s.min_lunch ?? 0) * 60_000;
+}
 type Lims = Pick<BreakSettings, 'lunch' | 'rest'>;
 /** Лимит остальных перерывов в секундах с остатком обеда. То же правило на странице — web/src/breaks/core.ts (restLimit). */
 export const restLimit = (lunchSec: number, done: boolean, s: Lims) => s.rest * 60 + (done ? Math.max(0, s.lunch * 60 - lunchSec) : 0);
@@ -61,17 +65,17 @@ export const lunchSpent = (u: { lunch: number; rest: number }, done: boolean, s:
 export const logBreak = (actor: number | null, user: number | null, action: string, meta: unknown = {}, run: { query: (t: string, p?: any[]) => Promise<unknown> } = { query: q as any }) =>
   run.query('INSERT INTO break_log(actor_id,user_id,action,meta) VALUES($1,$2,$3,$4)', [actor, user, action, JSON.stringify(meta)]);
 
-/** «Другое» дольше max_one минут — обед, если сегодня человек ещё не обедал (обед короче минуты — случайное нажатие). Только идущие перерывы: завершённые и исправленные контролёром не трогаем.
+/** «Другое» дольше max_one минут — обед, если сегодня человек ещё не обедал (обед короче min_lunch, а без этой настройки — короче минуты, не в счёт). Только идущие перерывы: завершённые и исправленные контролёром не трогаем.
  *  Вызывают раз в полминуты фоном и перед возвращением; user — один человек, at — когда он вернулся. */
 export async function longToLunch(user: number | null = null, at = new Date()): Promise<number> {
-  const { max_one } = await breakSettings();
+  const { max_one, min_lunch } = await breakSettings();
   if (!max_one) return 0;
   const r = (await q(
     `UPDATE breaks b SET auto_from=b.kind, kind='lunch'
       WHERE b.ended_at IS NULL AND b.kind='other' AND b.work_date=$1::date AND ($2::int IS NULL OR b.user_id=$2)
         AND $3::timestamptz - b.started_at > make_interval(mins => $4::int)
-        AND NOT EXISTS (SELECT 1 FROM breaks l WHERE l.user_id=b.user_id AND l.work_date=b.work_date AND l.kind='lunch' AND l.ended_at - l.started_at >= interval '1 minute')
-      RETURNING b.id::int AS id, b.user_id, b.auto_from, b.note`, [tzDate(), user, at, max_one])).rows;
+        AND COALESCE((SELECT sum(l.ended_at - l.started_at) FROM breaks l WHERE l.user_id=b.user_id AND l.work_date=b.work_date AND l.kind='lunch' AND l.ended_at IS NOT NULL AND NOT l.auto_closed), interval '0') < make_interval(mins => $5::int)
+      RETURNING b.id::int AS id, b.user_id, b.auto_from, b.note`, [tzDate(), user, at, max_one, Math.max(1, min_lunch)])).rows;
   for (const b of r) await logBreak(null, b.user_id, 'to_lunch', { id: b.id, kind: b.auto_from, ...(b.note ? { note: b.note } : {}) });
   if (r.length && user == null) await changed(...r.map((b) => b.user_id as number));
   return r.length;
