@@ -206,6 +206,8 @@ export async function chatRoutes(app: FastifyInstance) {
     // from — догрузить историю вниз до нужного сообщения одним запросом (переход к найденному или к дате)
     const from = Number((req.query as any).from) || 0;
     const limit = before && from ? 1500 : Math.min(Number((req.query as any).limit) || 100, 200);
+    // быстрый просмотр из списка (Alt + щелчок): чат остаётся непрочитанным
+    const peek = (req.query as any).peek === '1';
     const r = before
       ? await q(`SELECT * FROM (${MSG_SELECT} WHERE m.channel=$1 AND m.thread_id IS NULL AND m.id<$2 AND m.id>=$5 AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$4) ORDER BY m.id DESC LIMIT $3) x ORDER BY id`, [ch, before, limit + 1, u.id, from ? Math.max(0, from - 30) : 0])
       : await q(`SELECT * FROM (${MSG_SELECT} WHERE m.channel=$1 AND m.thread_id IS NULL AND m.id>$2 AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$4) ORDER BY m.id DESC LIMIT $3) x ORDER BY id`, [ch, after, limit + (after ? 0 : 1), u.id]);
@@ -226,8 +228,8 @@ export async function chatRoutes(app: FastifyInstance) {
           AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$1)
         ORDER BY m.id LIMIT 200`, [u.id, ch])).rows.map((x) => Number(x.id));
     const reactionIds = before ? [] : (await unseenReactions(u.id, [ch])).map((r) => r.id);
-    if (msgs.length && !before) await markRead(u.id, ch, msgs[msgs.length - 1].id);
-    if (!after && !before) await q('UPDATE chat_reads SET marked=false WHERE user_id=$1 AND channel=$2 AND marked', [u.id, ch]);
+    if (msgs.length && !before && !peek) await markRead(u.id, ch, msgs[msgs.length - 1].id);
+    if (!after && !before && !peek) await q('UPDATE chat_reads SET marked=false WHERE user_id=$1 AND channel=$2 AND marked', [u.id, ch]);
     // «прочитано»: в личных чатах и группах видно, до какого сообщения дочитал каждый участник
     let readers: { user_id: number; last_id: number }[] = [];
     if (c.kind === 'company' || c.kind === 'dept' || c.kind === 'ext' || c.kind === 'region')

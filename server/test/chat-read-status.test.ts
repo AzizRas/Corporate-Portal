@@ -56,3 +56,19 @@ test('Список чатов: last_seen меняется после прочт�
   // чужое сообщение — нельзя
   assert.equal((await get(op2, `/api/chat/message/${id}/readers`)).statusCode, 403);
 });
+
+test('Быстрый просмотр (peek) не отмечает чат прочитанным и не снимает метку, обычное открытие — отмечает', async () => {
+  const op1 = await login('op1'), op2 = await login('op2');
+  const dm = encodeURIComponent((await send(op1, 'POST', '/api/chat/dm', { user_id: await uid('op2') })).json().channel);
+  await get(op2, `/api/chat/${dm}`);
+  assert.equal((await send(op1, 'POST', `/api/chat/${dm}`, { body: 'посмотри' })).statusCode, 200);
+  const state = async () => (await pool.query('SELECT last_id::int AS last_id, marked FROM chat_reads WHERE user_id=$1 AND channel=$2', [await uid('op2'), decodeURIComponent(dm)])).rows[0];
+  await send(op2, 'POST', `/api/chat/${dm}/unread`, { unread: true });
+  const was = await state(), r = (await get(op2, `/api/chat/${dm}?peek=1&limit=30`)).json();
+  assert.equal(r.messages.at(-1).body, 'посмотри'); assert.equal(r.last_read, was.last_id); assert.equal(was.marked, true);
+  await get(op2, `/api/chat/${dm}?peek=1&before=${r.messages.at(-1).id}`);
+  assert.deepEqual(await state(), was);
+  await get(op2, `/api/chat/${dm}`);
+  assert.deepEqual(await state(), { last_id: r.messages.at(-1).id, marked: false });
+  assert.equal((await get(await login('head'), `/api/chat/${dm}?peek=1`)).statusCode, 403);
+});

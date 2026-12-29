@@ -25,6 +25,7 @@
   import { replay, tabInk } from '../lib/motion-ui';
   import Skeleton from '../components/Skeleton.svelte';
   import MediaThumb from './MediaThumb.svelte';
+  import Peek from './Peek.svelte';
   import { picSrc } from './spoil.svelte';
   import { sand } from './spoiler-fx';
   import { t as az } from '../ariza/core.svelte';
@@ -75,6 +76,16 @@
   }
   function touchStart(e: TouchEvent, c: any) { pressed = false; const t = e.touches[0]; press = setTimeout(() => { pressed = true; openMenu(t, c); }, 500); }
   function touchEnd(e: TouchEvent) { if (press) clearTimeout(press); press = null; if (pressed) { e.preventDefault(); pressed = false; } }
+  // Alt + щелчок по чату — быстрый просмотр, как в Telegram. preventDefault обязателен: иначе браузер скачает ссылку
+  let peek: { c: any; x: number; y: number } | null = $state(null);
+  const peekChat = $derived(peek && (channels.find((c) => c.id === peek!.c.id) ?? peek.c));
+  function peekAt(e: MouseEvent, c: any): boolean {
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return false;
+    e.preventDefault(); menu = null;
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), key = !e.detail;   // Alt + Enter: координат мыши нет
+    peek = { c, x: key ? r.left + r.width / 2 : e.clientX, y: key ? r.top : e.clientY };
+    return true;
+  }
   let err = $state('');
   async function act(fn: () => Promise<unknown>) {
     menu = null; sMenu = null; err = '';
@@ -133,7 +144,7 @@
   $effect(() => { const ids = pinnedIds().join(); if (untrack(() => localOrder?.join() === ids)) localOrder = null; });
   let drag: { id: string; y: number; moved: boolean } | null = $state(null), dragSwallow = false;
   function pinDown(e: PointerEvent, c: any) {
-    if (e.pointerType !== 'mouse' || e.button !== 0 || c.pinned_pos == null || needle) return;
+    if (e.pointerType !== 'mouse' || e.button !== 0 || e.altKey || c.pinned_pos == null || needle) return;
     drag = { id: c.id, y: e.clientY, moved: false };
     const start = localOrder ?? pinnedIds();
     const move = (ev: PointerEvent) => {
@@ -377,7 +388,7 @@
 {#snippet row(c: any)}
   {@const draft = c.id !== channel ? drafts[c.id]?.trim() : ''}
   <a class="cl-row" class:on={c.id === channel} class:dragging={drag?.moved && drag.id === c.id} href={href(c)} draggable="false" data-pin={c.pinned_pos != null && !needle ? c.id : undefined}
-    onpointerdown={(e) => pinDown(e, c)} onclick={(e) => { if (dragSwallow) { e.preventDefault(); return; } if (sOpen) picked(c.id); q = ''; }}
+    onpointerdown={(e) => pinDown(e, c)} onclick={(e) => { if (dragSwallow) { e.preventDefault(); return; } if (peekAt(e, c)) return; if (sOpen) picked(c.id); q = ''; }}
     oncontextmenu={(e) => { e.preventDefault(); openMenu(e, c); }} ontouchstart={(e) => touchStart(e, c)} ontouchend={touchEnd} ontouchmove={() => press && clearTimeout(press)}>
     <span class="cl-ava" title={compact ? label(c) : undefined}><ChatAva chan={c} />{#if c.kind === 'dm' && c.peer?.online}<i class="cl-online" aria-label="online"></i>{/if}{#if compact && unread(c.id)}<em class="cl-cn" class:quiet={c.muted}>{unread(c.id) > 99 ? '99+' : unread(c.id)}</em>{/if}</span>
     <span class="cl-col">
@@ -417,7 +428,7 @@
 {/snippet}
 
 {#snippet srow(c: any, isRecent = false)}
-  <a class="cl-row" class:on={c.id === channel} href={href(c)} onclick={() => picked(c.id)} oncontextmenu={(e) => isRecent && openSMenu(e, c, 'recent')}>
+  <a class="cl-row" class:on={c.id === channel} href={href(c)} onclick={(e) => { if (!peekAt(e, c)) picked(c.id); }} oncontextmenu={(e) => isRecent && openSMenu(e, c, 'recent')}>
     <span class="cl-ava"><ChatAva chan={c} />{#if c.kind === 'dm' && c.peer?.online}<i class="cl-online"></i>{/if}</span>
     <span class="cl-col"><span class="cl-r1"><span class="cl-nm">{label(c)}</span></span><span class="cl-r2"><span class="cl-pv" class:cl-on={c.kind === 'dm' && c.peer?.online}>{subOf(c)}</span></span></span>
   </a>
@@ -445,6 +456,12 @@
   </a>
 {/snippet}
 
+{#if peek && peekChat}
+  <!-- c пустеет вместе с peek, поэтому в обработчиках окно закрываем последним -->
+  {@const c = peekChat}
+  {#key c.id}<Peek {c} name={label(c)} sub={subOf(c)} note={c.eta_last ? etaText(c.eta.last) : ''} x={peek.x} y={peek.y} unread={unread(c.id) || (marked(c.id) ? 1 : 0)} {people} onclose={() => (peek = null)} onopen={() => { if (sOpen) picked(c.id); q = ''; peek = null; }}
+    onread={() => { void markRead(c); peek = null; }} onunread={() => { void markUnread(c); peek = null; }} />{/key}
+{/if}
 <aside class="cl" class:compact>
   <div class="cl-top" class:s-on={sOpen}>
     <label class="cl-search">
