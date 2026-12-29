@@ -84,8 +84,8 @@ export const lunchShort = (items: Item[], l: Limits) => lunches(items).length > 
 export const restLimit = (p: { used: Limits; items: Item[] }, limits: Limits, now: number) => limits.rest * 60 + (lunchDone(p.items, limits) ? Math.max(0, limits.lunch * 60 - spent(p, 'lunch', now)) : 0);
 /** Лимит (секунды) того вида, к которому относится перерыв. */
 export const limitOf = (p: { used: Limits; items: Item[] }, k: Kind, limits: Limits, now: number) => (pot(k) === 'lunch' ? limits.lunch * 60 : restLimit(p, limits, now));
-/** Обед на сегодня закончился: потрачен сам или его остаток ушёл на другие перерывы. */
-export const lunchSpent = (p: { used: Limits; items: Item[] }, limits: Limits, now: number) => spent(p, 'lunch', now) >= limits.lunch * 60 || (lunchDone(p.items, limits) && spent(p, 'rest', now) >= restLimit(p, limits, now));
+/** Обед на сегодня закончился: обедают один раз. Слишком короткий (min_lunch) не засчитан — пообедать ещё можно. То же правило на сервере — server/src/breaks.ts. */
+export const lunchSpent = (p: { used: Limits; items: Item[] }, limits: Limits, now: number) => lunchDone(p.items, limits) || spent(p, 'lunch', now) >= limits.lunch * 60;
 export const clock = (sec: number) => { const s = Math.abs(Math.trunc(sec)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
 /** ФИО в базе обычно начинается с фамилии: «KARIMOV DAVRON …» → имя «Davron» и первая буква фамилии «K». */
 function nameParts(n: string): [string, string] {

@@ -79,8 +79,8 @@ export function bonusDay(rows: (Pick<BreakRow, 'kind' | 'one_max' | 'auto_closed
 export const limitsOf = (s: BreakSettings) => ({ lunch: s.lunch, rest: s.rest, one: s.max_one, min_lunch: s.min_lunch, each: s.each, max_exits: s.max_exits, bonus_max: s.bonus_max, min_bonus: s.min_bonus });
 /** Превышение за день. each — сумма превышений по отдельным выходам: те же минуты могли превысить и дневной лимит, поэтому берём большее, а не складываем. */
 export const overSec = (u: { lunch: number; rest: number }, done: boolean, s: Lims, each = 0) => Math.max(0, u.lunch - s.lunch * 60) + Math.max(0, each, u.rest - restLimit(u.lunch, done, s));
-/** Можно ли ещё обедать: остаток первого обеда мог уже уйти на другие перерывы. */
-export const lunchSpent = (u: { lunch: number; rest: number }, done: boolean, s: Lims) => u.lunch >= s.lunch * 60 || (done && u.rest >= restLimit(u.lunch, done, s));
+/** Обед на сегодня закончился: обедают один раз, остаток засчитанного обеда уже у остальных перерывов. Короче min_lunch — не засчитан, пообедать ещё можно. */
+export const lunchSpent = (u: { lunch: number }, done: boolean, s: Pick<Lims, 'lunch'>) => done || u.lunch >= s.lunch * 60;
 
 export const logBreak = (actor: number | null, user: number | null, action: string, meta: unknown = {}, run: { query: (t: string, p?: any[]) => Promise<unknown> } = { query: q as any }) =>
   run.query('INSERT INTO break_log(actor_id,user_id,action,meta) VALUES($1,$2,$3,$4)', [actor, user, action, JSON.stringify(meta)]);
