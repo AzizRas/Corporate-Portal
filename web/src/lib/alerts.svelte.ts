@@ -1,5 +1,6 @@
 // Карточки справа вверху и уведомления браузера. Правила:
-//   портал в фокусе, открыт этот же чат — ничего; открыт другой раздел — карточка;
+//   портал в фокусе, открыт этот же чат — ничего; открыт другой раздел — карточка,
+//   а если портал установлен как программа — ещё и уведомление системы, как у Telegram: service worker при окне в фокусе молчит;
 //   человек в другой вкладке или программе — уведомление браузера (service worker, public/sw.js), а если push на устройстве не подключён — отсюда;
 //   карточка при этом ждёт его возвращения: иначе в списке чатов виден только счётчик, и непонятно, откуда сообщение.
 // Кому и что показать, решает сервер (push.ts, alertTo): состав чата, заглушённые чаты, тихие часы.
@@ -13,7 +14,7 @@ export type Toast = {
   key: string; title: string; body?: string; link?: string | null; icon?: 'bell';
   author?: { id: number; name: string; avatar_v: number } | null; photo?: string | null;
   /** сообщений из этого чата в одной карточке */ n?: number; mention?: boolean; /** карточка об одном предмете: обновляется, сообщения не считает */ one?: boolean;
-  channel?: string; offer?: boolean;
+  channel?: string; offer?: boolean; /** «без звука» */ silent?: boolean; /** ответ прямо из уведомления */ reply?: { channel: string; id: number };
   ms?: number; left?: number;
 };
 /** На телефоне карточки закрывали пол-экрана: там видна одна, самая новая (остальное — в колокольчике); предложение включить уведомления — вторым. */
@@ -90,12 +91,25 @@ const seenElsewhere = (id: string) => { shown.add(id); if (shown.size > 200) sho
 if (bc) bc.onmessage = (e) => seenElsewhere(String(e.data));
 
 const openChat = () => { const m = /^#\/chat\/([^?]+)/.exec(location.hash); try { return m ? decodeURIComponent(m[1]) : null; } catch { return null; } };
+const installed = () => !!globalThis.matchMedia?.('(display-mode: standalone)').matches;
+/** Установленная программа в фокусе: уведомление системы показываем сами. tag, data и кнопка — как в public/sw.js: нажатие обработает он же, а push о том же событии заменит, а не удвоит. */
+async function system(x: Toast) {
+  if (!installed() || !granted() || push === 'idle') return;   // idle — человек отключил push на этом устройстве
+  const url = (x.link || '#/').replace(/^#/, '/#');
+  if (x.link && location.hash.split('?')[0] === url.slice(1)) return;   // нужная страница и так открыта
+  try {
+    const reg = await navigator.serviceWorker.getRegistration(), tag = x.one || (!x.channel && x.icon !== 'bell') ? x.key : url;
+    await reg?.showNotification(x.title, { body: x.body ?? '', icon: '/icon-192.png', badge: '/badge-72.png', tag, renotify: !x.silent, silent: !!x.silent,
+      data: { url, reply: x.reply ?? null }, actions: x.reply ? [{ action: 'reply', type: 'text', title: 'Javob yozish / Ответить', placeholder: 'Javob… / Ответ…' }] : [] } as NotificationOptions);
+  } catch { /* карточка в портале уже показана */ }
+}
 /** id — общий для всех вкладок номер события. */
 function deliver(id: string, x: Toast) {
   if (!away()) {
     bc?.postMessage(id);
     if (x.channel && openChat() === x.channel) return;
     addToast(x);
+    void system(x);
     if (x.icon !== 'bell') offer();
     return;
   }
@@ -137,7 +151,8 @@ export function startAlerts() {
       return deliver(`r${a.rx.ev}`, { key: `rx${a.id}`, one: true, channel: a.channel, title: [who + more, room].filter(Boolean).join(' · '), body: a.body, link: a.link, author: a.author });
     }
     deliver(`m${a.id}`, { key: `c${a.channel}`, channel: a.channel, title: [room, who].filter(Boolean).join(' · '), body: a.body, link: a.link,
-      author: a.author ?? { id: 0, name: room, avatar_v: 0 }, photo: !a.author && a.photo_v ? `/api/chat/${encodeURIComponent(a.channel!)}/photo?v=${a.photo_v}` : null, mention: a.kind !== 'chat' });
+      author: a.author ?? { id: 0, name: room, avatar_v: 0 }, photo: !a.author && a.photo_v ? `/api/chat/${encodeURIComponent(a.channel!)}/photo?v=${a.photo_v}` : null, mention: a.kind !== 'chat',
+      silent: a.silent, reply: { channel: a.channel!, id: a.id } });
   });
   // вернувшегося уже проверили (в том числе другой контролёр) — карточка не нужна
   onLive('breaks', (ev) => { for (const p of ev.people ?? []) if (!p.items.some((i: any) => !i.ended_at || i.check_state === 'pending')) closeToast(`b${p.user_id}`); });

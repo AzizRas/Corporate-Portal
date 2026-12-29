@@ -364,7 +364,7 @@ export async function chatRoutes(app: FastifyInstance) {
     // пост канала без подписи — от имени канала: автора не называем ни в push, ни в карточке
     const unsigned = c.kind === 'channel' && !threadId && !c.sign_posts, pushTitle = unsigned ? c.name_ru : `${c.name_ru} · ${u.name}`;
     const alert = (ids: number[], kind: string) => void alertTo(ids, { channel: ch, id, name_ru: c.kind === 'dm' ? '' : c.name_ru, name_uz: c.kind === 'dm' ? '' : c.name_uz,
-      author: unsigned ? null : { id: u.id, name: u.name, avatar_v: u.avatar_v }, photo_v: c.photo_v, body: preview, link }, { kind, ...(kind === 'chat' ? { channel: ch } : {}) });
+      author: unsigned ? null : { id: u.id, name: u.name, avatar_v: u.avatar_v }, photo_v: c.photo_v, body: preview, link, silent }, { kind, ...(kind === 'chat' ? { channel: ch } : {}) });
     alert(mentions, 'mention');
     await notify(mentions, 'mention', `@ ${unsigned ? c.name_ru : u.name}`, preview, link, { silent });
     // ответ в комментариях не тревожит, если «Ответы» заглушены (кнопка внизу «Ответов», как в Telegram)
