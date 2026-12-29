@@ -27,6 +27,15 @@
   const shut = () => { clearTimeout(popT); pop = null; };
   const tap = (p: Pop) => { clearTimeout(popT); pop = byTouch && pop === p ? null : p; };
   const onKey = (p: Pop) => (e: KeyboardEvent) => { if (e.key === 'ArrowDown') { e.preventDefault(); clearTimeout(popT); pop = p; } };
+  // колесо над кнопкой или ползунком: щелчок колеса — 5 %, тачпад — плавно; страница при этом не прокручивается
+  function wheel(e: WheelEvent) {
+    if (e.ctrlKey || !e.deltaY) return;
+    e.preventDefault();
+    const by = -Math.max(-1, Math.min(1, e.deltaY / (e.deltaMode ? 3 : 100))) * 0.05;
+    if (silent && by < 0) return;
+    setVolume(Math.round(((silent ? 0 : vp.volume) + by) * 1000) / 1000);
+    clearTimeout(popT); pop = 'vol';
+  }
   $effect(() => () => clearTimeout(popT));
   $effect(() => { if (!vp.item) shut(); });
 </script>
@@ -45,7 +54,7 @@
     <button type="button" class="vb-who" onclick={() => onopen(it.msgId, it.channel)}>{#if it.music}{#if it.music.performer}<b>{it.music.performer}</b> – {it.music.title}{:else}<b>{it.music.title}</b>{/if}{:else}<b>{it.author}</b> <span>{when(it.at)}</span>{/if}</button>
     <span class="vb-time">{fmt(vp.pos)}</span>
 
-    <span class="vb-pop vb-vol" role="presentation" onpointerenter={(e) => hover(e, 'vol')} onpointerleave={(e) => hover(e, null)}>
+    <span class="vb-pop vb-vol" role="presentation" onpointerenter={(e) => hover(e, 'vol')} onpointerleave={(e) => hover(e, null)} onwheel={wheel}>
       <button type="button" class="vb-ib" class:on={!silent} aria-label={silent ? wt('ch_sound_on') : wt('ch_sound_off')} onclick={toggleMute} onkeydown={onKey('vol')}>
         <svg viewBox="0 0 24 24" aria-hidden="true" class="stroke"><path d="M4 9v6h4l5 4V5L8 9z" />{#if silent}<path d="M17 9l5 6M22 9l-5 6" />{:else}<path d="M16.5 8.5a5 5 0 0 1 0 7" />{#if vp.volume > 0.5}<path d="M19 6a8.5 8.5 0 0 1 0 12" />{/if}{/if}</svg>
       </button>
