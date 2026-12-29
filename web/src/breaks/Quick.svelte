@@ -9,22 +9,23 @@
   import Icon from '../components/Icon.svelte';
   import { bt, btErr } from './b18n';
   import { canBreak, clock, elapsed, leftOf, lunchSpent, openOf, roomFull, type Kind } from './core';
+  import { serverNow, ticking, timed } from './server-clock';
   import Kinds from './Kinds.svelte';
   import { applyRoom, sync, type LiveBreaks } from './sync';
   import Pots from './Pots.svelte';
   import Presence from './Presence.svelte';
 
-  let d: any = $state(null), open = $state(false), busy = $state(false), msg = $state(''), pos = $state(''), now = $state(Date.now()), shift = 0, btn: HTMLButtonElement | undefined = $state();
+  let d: any = $state(null), open = $state(false), busy = $state(false), msg = $state(''), pos = $state(''), now = $state(serverNow()), btn: HTMLButtonElement | undefined = $state();
   const live = sync<any>((x) => [x], true);
   async function load() {
     if (!btn?.offsetParent) return;
-    try { d = live.fresh(await api.get('/api/breaks/me'), d); shift = d.server_time ? Date.parse(d.server_time) - Date.now() : 0; now = Date.now() + shift; } catch (e) { if (open) msg = btErr(e); }
+    try { d = live.fresh(await timed(() => api.get('/api/breaks/me')), d); now = serverNow(); } catch (e) { if (open) msg = btErr(e); }
   }
   $effect(() => { if (btn) void load(); });
   useLive('breaks_rooms', (ev) => applyRoom(d, ev));
   useLive('breaks', (ev) => { if (!live.apply(d, ev)) void load(); });
   const cur = $derived(openOf(d?.items)), left = $derived(cur ? leftOf(d, d.limits, now) : null);
-  $effect(() => { if (!cur && !open) return; const t = setInterval(() => (now = Date.now() + shift), 1000); return () => clearInterval(t); });
+  $effect(() => { if (cur || open) return ticking((t) => (now = t)); });
   function place() {
     if (matchMedia('(max-width: 880px)').matches) { pos = ''; return; }   // телефон: окно выезжает снизу, под большой палец
     const r = btn!.getBoundingClientRect(), w = Math.min(340, innerWidth - 24);

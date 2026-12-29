@@ -8,6 +8,7 @@
   import { bt, btErr } from './b18n';
   import { canBreak, clock, elapsed, leftOf, limitOf, lunchSpent, openOf, roomFull, type Kind } from './core';
   import Icon from '../components/Icon.svelte';
+  import { serverNow, ticking, timed } from './server-clock';
   import { SETTLE } from './wake';
   import Kinds from './Kinds.svelte';
   import { applyRoom, sync, type LiveBreaks } from './sync';
@@ -16,13 +17,13 @@
   import ClearBox from './ClearBox.svelte';
   import Clears from './Clears.svelte';
 
-  let d: any = $state(null), err: unknown = $state(null), msg = $state(''), note = $state(''), busy = $state(false), clearing = $state(false), now = $state(Date.now()), shift = 0;
+  let d: any = $state(null), err: unknown = $state(null), msg = $state(''), note = $state(''), busy = $state(false), clearing = $state(false), now = $state(serverNow());
   const live = sync<any>((x) => [x], true);
-  const load = () => api.get('/api/breaks/me').then((r) => { d = live.fresh(r, d); err = null; shift = r.server_time ? Date.parse(r.server_time) - Date.now() : 0; now = Date.now() + shift; }).catch((e) => (err = e));
+  const load = () => timed(() => api.get('/api/breaks/me')).then((r) => { d = live.fresh(r, d); err = null; now = serverNow(); }).catch((e) => (err = e));
   load();
   useLive('breaks_rooms', (ev) => applyRoom(d, ev));
   useLive('breaks', (ev) => { if (!live.apply(d, ev)) void load(); });
-  $effect(() => { const t = setInterval(() => (now = Date.now() + shift), 1000); return () => clearInterval(t); });
+  $effect(() => { return ticking((t) => (now = t)); });
   const cur = $derived(openOf(d?.items));
   const left = $derived(d?.member && cur ? leftOf(d, d.limits, now) : null);
   const share = $derived(left === null || !cur ? 100 : left < 0 ? 100 : (left / limitOf(d, cur.kind, d.limits, now)) * 100);

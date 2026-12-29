@@ -4,15 +4,16 @@
   import { useLive } from '../lib/live.svelte';
   import { bt, btErr } from './b18n';
   import { canBreak, clock, elapsed, leftOf, openOf } from './core';
+  import { serverNow, ticking, timed } from './server-clock';
   import { sync, type LiveBreaks } from './sync';
   let { home = false }: { home?: boolean } = $props();
   const live = sync<any>((x) => [x], true);
-  let d: any = $state(null), now = $state(Date.now()), shift = 0;
-  const load = () => api.get('/api/breaks/me').then((r) => { d = live.fresh(r, d); shift = r.server_time ? Date.parse(r.server_time) - Date.now() : 0; now = Date.now() + shift; }).catch(() => {});
+  let d: any = $state(null), now = $state(serverNow());
+  const load = () => timed(() => api.get('/api/breaks/me')).then((r) => { d = live.fresh(r, d); now = serverNow(); }).catch(() => {});
   load();
   useLive('breaks', (ev) => { if (!live.apply(d, ev)) void load(); });
   const cur = $derived(openOf(d?.items));
-  $effect(() => { if (!cur) return; const t = setInterval(() => (now = Date.now() + shift), 1000); return () => clearInterval(t); });
+  $effect(() => { if (cur) return ticking((t) => (now = t)); });
   let busy = $state(false), msg = $state('');
   async function back() {
     if (busy) return;
