@@ -39,8 +39,10 @@ function allowed(r: Prefs, o: PushOpts): boolean {
 }
 
 export interface ChatAlert { channel: string; id: number; name_ru: string; name_uz: string; author: { id: number; name: string; avatar_v: number } | null; photo_v?: number; body: string; link: string }
+/** Карточка не из чата; key — одна карточка на предмет: новая заменяет прежнюю. */
+export interface KeyAlert { key: string; id: string; title: string; body: string; link: string; author: ChatAlert['author'] }
 /** Карточка нового сообщения в открытом портале (событие alert в /api/live): адресаты и настройки те же, что у push, поэтому карточка и push не расходятся. */
-export async function alertTo(userIds: number[], a: ChatAlert, o: PushOpts): Promise<void> {
+export async function alertTo(userIds: number[], a: ChatAlert | KeyAlert, o: PushOpts): Promise<void> {
   if (!userIds.length) return;
   try {
     const rows = (await q(`SELECT u.id, ${PREFS} FROM users u LEFT JOIN notify_prefs p ON p.user_id=u.id WHERE u.active AND u.id = ANY($1::int[])`, [[...new Set(userIds)]])).rows;
@@ -49,13 +51,13 @@ export async function alertTo(userIds: number[], a: ChatAlert, o: PushOpts): Pro
   } catch { /* карточка не должна мешать отправке сообщения */ }
 }
 /** Шлёт уведомление подписанным устройствам сотрудников с учётом их настроек (тип, тихие часы, отключённый чат). Ошибки не пробрасывает. */
-export async function pushTo(userIds: number[], p: { title: string; body: string; url: string; silent?: boolean; sticky?: boolean; reply?: { channel: string; id: number } }, o: PushOpts): Promise<number> {
+export async function pushTo(userIds: number[], p: { title: string; body: string; url: string; silent?: boolean; sticky?: boolean; /** уведомления с одним tag заменяют друг друга; без него — по адресу */ tag?: string; reply?: { channel: string; id: number } }, o: PushOpts): Promise<number> {
   if (!sender || !userIds.length) return 0;
   try {
     const rows = (await q(
       `SELECT s.id, s.endpoint, s.keys, ${PREFS}
          FROM user_push_subs s LEFT JOIN notify_prefs p ON p.user_id=s.user_id WHERE s.user_id = ANY($1::int[])`, [[...new Set(userIds)]])).rows;
-    const payload = JSON.stringify({ title: p.title.slice(0, 80), body: p.body.slice(0, 160), url: p.url.replace(/^#/, '/#'), silent: !!p.silent, ...(p.sticky ? { sticky: true } : {}), ...(p.reply ? { reply: p.reply } : {}) });
+    const payload = JSON.stringify({ title: p.title.slice(0, 80), body: p.body.slice(0, 160), url: p.url.replace(/^#/, '/#'), silent: !!p.silent, ...(p.sticky ? { sticky: true } : {}), ...(p.tag ? { tag: p.tag } : {}), ...(p.reply ? { reply: p.reply } : {}) });
     let sent = 0;
     for (const r of rows) {
       if (!allowed(r, o)) continue;

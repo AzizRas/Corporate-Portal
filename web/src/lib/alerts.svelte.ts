@@ -96,7 +96,7 @@ function deliver(id: string, x: Toast) {
     bc?.postMessage(id);
     if (x.channel && openChat() === x.channel) return;
     addToast(x);
-    if (x.channel) offer();
+    if (x.icon !== 'bell') offer();
     return;
   }
   setTimeout(() => {
@@ -104,7 +104,7 @@ function deliver(id: string, x: Toast) {
     if (!(x.channel && openChat() === x.channel)) addToast(x);   // дождётся возвращения; в открытом чате сообщение видно и так
     if (!granted() || push === 'on') return;   // при подключённом push уведомление покажет service worker
     try {
-      const n = new Notification(x.title, { body: x.body, icon: '/icon-192.png', tag: x.channel ?? id });
+      const n = new Notification(x.title, { body: x.body, icon: '/icon-192.png', tag: x.channel ?? x.key });
       n.onclick = () => { window.focus(); closeToast(x.key); if (x.link) go(x.link); n.close(); };
     } catch { /* телефон: только через service worker */ }
   }, 300);
@@ -129,10 +129,14 @@ export function startAlerts() {
   void pushState().then((s) => { push = s; if (s === 'on') return attachPush(); }).catch(() => {});
   onLive('alert', (a) => {
     if (a.type === 'resync') return;   // связь восстановилась: это не сообщение, иначе выйдет пустое уведомление без ссылки
+    // контролёру: сотрудник вышел или вернулся (server/src/break-alerts.ts); проверить — держим дольше
+    if (a.key) return deliver(a.id, { key: a.key, title: a.title, body: a.body, link: a.link, author: a.author, ms: 15000 });
     const room = uz() ? a.name_uz || a.name_ru : a.name_ru, who = a.author ? personName(a.author.name) : '';
     deliver(`m${a.id}`, { key: `c${a.channel}`, channel: a.channel, title: [room, who].filter(Boolean).join(' · '), body: a.body, link: a.link,
       author: a.author ?? { id: 0, name: room, avatar_v: 0 }, photo: !a.author && a.photo_v ? `/api/chat/${encodeURIComponent(a.channel!)}/photo?v=${a.photo_v}` : null, mention: a.kind !== 'chat' });
   });
+  // вернувшегося уже проверили (в том числе другой контролёр) — карточка не нужна
+  onLive('breaks', (ev) => { for (const p of ev.people ?? []) if (!p.items.some((i: any) => !i.ended_at || i.check_state === 'pending')) closeToast(`b${p.user_id}`); });
   // чат открыли или прочитали в другой вкладке — его карточка больше не нужна
   const drop = (ch: string | null | undefined) => { if (ch) closeToast(`c${ch}`); };
   onLive('chat', (ev) => { if (ev.type === 'read' && ev.userId === app.user?.id && !ev.thread_id) drop(ev.channel); });

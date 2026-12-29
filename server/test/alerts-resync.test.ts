@@ -56,4 +56,14 @@ test('Восстановление связи не показывает пуст
   send({ scope: 'alert', channel: 'region:5', id: 8, name_ru: 'Jizzax', name_uz: 'Jizzax', author: null, body: 'x', link: '#/chat/region%3A5', kind: 'chat' });
   await wait();
   assert.equal(M.toasts.list.length, 0, 'этот чат открыт — карточки нет');
+  // контролёру: «вернулся» заменяет «вышел», после проверки карточка уходит
+  const br = (id: string, title: string) => send({ scope: 'alert', key: 'b5', id, title, body: 'Чай', link: '#/breaks', author: { id: 5, name: 'Ali', avatar_v: 0 }, kind: 'break' });
+  const live = (item: object) => send({ scope: 'breaks', v: 1, people: [{ user_id: 5, items: [item] }] });
+  shown.length = 0;
+  br('1out', 'Ali: перерыв'); await wait(); live({ ended_at: null }); assert.equal(M.toasts.list.length, 1);
+  br('1back', 'Проверьте: Ali на месте?'); await wait();
+  assert.deepEqual(M.toasts.list.map((x: any) => x.title), ['Проверьте: Ali на месте?']);
+  assert.deepEqual(shown.map((n) => n.o.tag), ['b5', 'b5']);
+  live({ ended_at: 'x', check_state: 'pending' }); assert.equal(M.toasts.list.length, 1);
+  live({ ended_at: 'x', check_state: 'ok' }); assert.equal(M.toasts.list.length, 0);
 });

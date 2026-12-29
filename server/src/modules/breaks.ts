@@ -7,6 +7,7 @@ import { dayTable } from '../attendance-days.js';
 import { breakStats, isDate, rangeOf, secOf, statRows, statsXlsx, type Period } from '../break-stats.js';
 import { inOfficeNet, officeIps, presenceOf } from '../presence.js';
 import { settingsFor } from './attendance.js';
+import { breakAlert } from '../break-alerts.js';
 import { PICK_KINDS, lunchDone, lunchSpent, breakSettings, isPhone, changed, changedAll, mine, nextV, offKind, dayBreaks, dayClears, isControl, isMember, logBreak, tidy, lockRoom, roomsNow, NO_CHECK, NO_LIMIT, usedSec, type BreakSettings, type Kind } from '../breaks.js';
 
 class Bad extends Error { constructor(public status: number, public code: string, public extra: object = {}) { super(code); } }
@@ -86,7 +87,9 @@ export async function breakRoutes(app: FastifyInstance) {
   app.post('/api/breaks/start', me, async (req, reply) => run(reply, async () => {
     if (!isMember(req.user!)) throw new Bad(403, 'forbidden');
     const b = (req.body ?? {}) as any, kind = kindOf(b.kind);
-    return start(req.user!.id, kind, noteOf(kind, b.note), new Date(), null);
+    const r = await start(req.user!.id, kind, noteOf(kind, b.note), new Date(), null);
+    void breakAlert(r.id, 'out');
+    return r;
   }));
   /** Возвращение отмечают за рабочим компьютером: с телефона и (если включено) не из сети офиса — нельзя. У кого нет места в зале, тот работает на ходу, компьютера у него нет: ему можно с телефона. */
   async function atDesk(req: FastifyRequest) {
@@ -99,10 +102,12 @@ export async function breakRoutes(app: FastifyInstance) {
   app.post('/api/breaks/stop', me, async (req, reply) => run(reply, async () => {
     const u = req.user!;
     await atDesk(req);
-    const r = (await q(`UPDATE breaks b SET ended_at=GREATEST(now(), b.started_at), ended_by=NULL, check_state=CASE WHEN ${NO_CHECK} THEN NULL ELSE 'pending' END WHERE b.user_id=$1 AND b.ended_at IS NULL RETURNING b.id::int AS id`, [u.id])).rows[0];
+    const r = (await q(`UPDATE breaks b SET ended_at=GREATEST(now(), b.started_at), ended_by=NULL, check_state=CASE WHEN ${NO_CHECK} THEN NULL ELSE 'pending' END WHERE b.user_id=$1 AND b.ended_at IS NULL RETURNING b.id::int AS id, b.check_state`, [u.id])).rows[0];
     if (!r) throw new Bad(409, 'not_out');
-    await logBreak(u.id, u.id, 'return', r);
-    return { ok: true, live: mine(await changed(u.id)) };
+    await logBreak(u.id, u.id, 'return', { id: r.id });
+    const live = mine(await changed(u.id));
+    if (r.check_state) void breakAlert(r.id, 'back');   // руководителя и контролёра не проверяют — и не сообщаем
+    return { ok: true, live };
   }));
   app.post('/api/breaks/object', me, async (req, reply) => run(reply, async () => {
     const r = await q('UPDATE breaks SET objected_at=now() WHERE user_id=$1 AND ended_at IS NULL AND started_by IS NOT NULL AND objected_at IS NULL RETURNING id::int AS id', [req.user!.id]);
