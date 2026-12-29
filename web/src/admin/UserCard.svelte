@@ -101,7 +101,7 @@
   .uc-top { display: grid; justify-items: center; gap: 6px; text-align: center; padding: 0 30px; }
   .uc-top h2 { margin: 8px 0 0; font-size: 21px; }
   .uc-sub { margin: 0; color: var(--muted); font-size: 14px; }
-  .uc-sub.online { color: var(--accent-ink, var(--accent)); }
+  .uc-sub.online { color: var(--online); }
   .uc-acts { display: flex; justify-content: center; gap: 8px; margin: 16px 0 10px; }
   .uc-act { flex: 1; max-width: 92px; display: grid; justify-items: center; gap: 4px; padding: 10px 6px; border: 0; border-radius: 14px; background: var(--card-2); color: var(--accent-ink, var(--accent)); font: inherit; cursor: pointer; text-decoration: none; }
   .uc-act:hover { background: color-mix(in srgb, var(--accent) 14%, var(--card-2)); }

@@ -5,7 +5,7 @@
   import { PICK_KINDS, type Kind } from './core';
   import { KI } from './icons';
   /** big — крупные плитки на телефоне («Мои перерывы»). */
-  let { busy, off = () => false, big = false, one = 0, onpick }: { busy: boolean; /** «Другое» дольше стольких минут — обед: предупреждаем до выхода */ one?: number; off?: (k: Kind) => boolean; big?: boolean; onpick: (kind: Kind, note?: string) => void } = $props();
+  let { busy, off = () => false, big = false, one = 0, each = 0, onpick }: { busy: boolean; /** «Другое» дольше стольких минут — обед: предупреждаем до выхода */ one?: number; /** минут на один выход, кроме обеда */ each?: number; off?: (k: Kind) => boolean; big?: boolean; onpick: (kind: Kind, note?: string) => void } = $props();
   let asking = $state(false), note = $state('');
   const ready = $derived(note.trim().length > 2);
   const focus = (n: HTMLElement) => n.focus();
@@ -19,12 +19,14 @@
   </form>
 {:else}
   <div class="ks" class:big>{#each PICK_KINDS as k}<button class="btn" disabled={busy || off(k)} onclick={() => { if (k === 'other') asking = true; else onpick(k); }}><Icon d={KI[k]} />{bt(k)}</button>{/each}</div>
+  {#if each}<p class="muted small each">{bt('eachHint').replace('{n}', String(each))}</p>{/if}
 {/if}
 
 <style>
   .ks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .ks .btn { justify-content: flex-start; min-height: 46px; padding: 0 12px; line-height: 1.2; text-align: left; } .ks .btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .ks :global(svg) { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .each { margin: 10px 0 0; }
   .why, .why label { display: grid; gap: 8px; } .why label { font-weight: 700; } .why textarea { width: 100%; resize: vertical; font-weight: 400; }
   .why div { display: grid; grid-template-columns: auto 1fr; gap: 8px; } .why .btn { justify-content: center; min-height: 46px; }
   @media (max-width: 880px) {

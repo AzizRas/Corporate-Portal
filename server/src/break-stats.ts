@@ -1,5 +1,5 @@
 // Отчёт по перерывам за день, неделю или месяц: расчёт отделён от адресов (modules/breaks.ts), чтобы страница и Excel показывали одни и те же числа.
-import { KINDS, lunchDone, overSec, type BreakSettings, type Kind } from './breaks.js';
+import { KINDS, eachOver, lunchDone, overSec, type BreakSettings, type Kind } from './breaks.js';
 import { q } from './db.js';
 import { tzDate, tzMinutes } from './settings.js';
 
@@ -19,13 +19,13 @@ export function rangeOf(period: Period, day: string): Range {
 }
 export const prevRange = (period: Period, r: Range): Range => rangeOf(period, plus(r.from, -1));
 
-export interface StatRow { id: number; user_id: number; name: string; position: string | null; avatar_v: number; kind: Kind; note: string; day: string; started_at: Date; ended_at: Date | null; by_control: boolean; auto_closed: boolean }
+export interface StatRow { id: number; user_id: number; name: string; position: string | null; avatar_v: number; kind: Kind; note: string; one_max: number | null; day: string; started_at: Date; ended_at: Date | null; by_control: boolean; auto_closed: boolean }
 /** Незакрытый перерыв считается до текущей минуты. Закрытый системой (forgot) времени не даёт: когда человек вернулся, неизвестно. */
 export const secOf = (b: Pick<StatRow, 'started_at' | 'ended_at' | 'auto_closed'>, now: number) => (b.auto_closed ? 0 : Math.max(0, Math.round(((b.ended_at?.getTime() ?? now) - b.started_at.getTime()) / 1000)));
 
 export async function statRows(r: Range, userId: number | null = null): Promise<StatRow[]> {
   return (await q<StatRow>(
-    `SELECT b.id::int AS id, b.user_id, u.name, u.position, u.avatar_v, b.kind, b.note, to_char(b.work_date,'YYYY-MM-DD') AS day, b.started_at, b.ended_at,
+    `SELECT b.id::int AS id, b.user_id, u.name, u.position, u.avatar_v, b.kind, b.note, b.one_max, to_char(b.work_date,'YYYY-MM-DD') AS day, b.started_at, b.ended_at,
             (b.started_by IS NOT NULL OR b.ended_by IS NOT NULL) AS by_control, b.auto_closed
        FROM breaks b JOIN users u ON u.id=b.user_id
       WHERE b.work_date BETWEEN $1::date AND $2::date AND ($3::int IS NULL OR b.user_id=$3) ORDER BY b.started_at, b.id`, [r.from, r.to, userId])).rows;
@@ -46,7 +46,7 @@ export interface PersonStat extends Sums { user_id: number; name: string; positi
 /** Сводка. Превышение считается за каждый день отдельно (правило лимитов — overSec: остаток обеда переходит на остальные перерывы) и складывается.
  *  Обнулённое руководителем время (clears) уменьшает только превышение: сколько человек отсутствовал на самом деле, в отчёте не меняется. */
 export function summarize(rows: StatRow[], s: Pick<BreakSettings, 'lunch' | 'rest'> & { min_lunch?: number }, r: Range, now = Date.now(), clears: StatClear[] = []) {
-  const people = new Map<number, PersonStat>(), perDay = new Map<string, { p: PersonStat; day: string; lunch: number; rest: number; lunches: StatRow[] }>();
+  const people = new Map<number, PersonStat>(), perDay = new Map<string, { p: PersonStat; day: string; lunch: number; rest: number; each: number; lunches: StatRow[] }>();
   const kinds = new Map<Kind, { count: number; sec: number }>(KINDS.map((k) => [k, { count: 0, sec: 0 }]));
   const days = new Map<string, Sums & { day: string; people: number; over_people: number }>();
   for (let d = r.from; d <= r.to; d = plus(d, 1)) days.set(d, { day: d, people: 0, over_people: 0, ...zero() });
@@ -62,18 +62,19 @@ export function summarize(rows: StatRow[], s: Pick<BreakSettings, 'lunch' | 'res
     const h = hours[Math.floor(tzMinutes(b.started_at) / 60)]; h.count++; if (b.kind === 'lunch') h.lunch++;
     const key = `${b.user_id} ${b.day}`;
     let x = perDay.get(key);
-    if (!x) perDay.set(key, x = { p, day: b.day, lunch: 0, rest: 0, lunches: [] });
+    if (!x) perDay.set(key, x = { p, day: b.day, lunch: 0, rest: 0, each: 0, lunches: [] });
     if (b.kind === 'lunch') x.lunches.push(b);
+    x.each += eachOver(b, sec);
     if (b.kind !== 'work') x[b.kind === 'lunch' ? 'lunch' : 'rest'] += sec;
   }
   for (const c of clears) {
     const x = perDay.get(`${c.user_id} ${c.day}`);
     if (!x) continue;
     const sec = Math.min(c.sec, x[c.pot]);
-    x[c.pot] -= sec; x.p.cleared += sec; total.cleared += sec;
+    x[c.pot] -= sec; if (c.pot === 'rest') x.each = Math.max(0, x.each - sec); x.p.cleared += sec; total.cleared += sec;
   }
   for (const x of perDay.values()) {
-    const over = overSec(x, lunchDone(x.lunches, s), s), d = days.get(x.day)!;
+    const over = overSec(x, lunchDone(x.lunches, s), s, x.each), d = days.get(x.day)!;
     x.p.days++; d.people++; total.person_days++;
     if (over) { x.p.over += over; x.p.over_days++; d.over_people++; total.over += over; total.over_days++; }
   }
@@ -85,16 +86,16 @@ export function summarize(rows: StatRow[], s: Pick<BreakSettings, 'lunch' | 'res
 export async function breakStats(period: Period, date: string, s: BreakSettings) {
   const r = rangeOf(period, date), prev = prevRange(period, r);
   const [rows, before, cl, clBefore] = await Promise.all([statRows(r), statRows(prev), statClears(r), statClears(prev)]), now = Date.now();
-  return { period, ...r, today: tzDate(), limits: { lunch: s.lunch, rest: s.rest }, prev: { ...prev, total: summarize(before, s, prev, now, clBefore).total }, ...summarize(rows, s, r, now, cl), rows };
+  return { period, ...r, today: tzDate(), limits: { lunch: s.lunch, rest: s.rest, each: s.each }, prev: { ...prev, total: summarize(before, s, prev, now, clBefore).total }, ...summarize(rows, s, r, now, cl), rows };
 }
 
 /* ---------- Excel ---------- */
 const RU = { sum: 'Сводка', people: 'Сотрудники', log: 'Перерывы', period: 'Период', n: 'Показатель', v: 'Значение', cnt: 'Перерывов', who: 'Брали перерывы, чел.', avg: 'В среднем на человека в день, мин', over: 'Сверх лимита, мин', overDays: 'Дней с превышением', overPeople: 'Превысили лимит, чел.', forgot: 'Не отметили возвращение', ctl: 'Отметил контролёр', cleared: 'Обнулено руководителем, мин',
-  limL: 'Лимит обеда, мин в день', limR: 'Лимит других перерывов, мин в день', name: 'ФИО', pos: 'Должность', days: 'Дней с перерывами', lunch: 'Обед, мин', rest: 'Другие перерывы, мин', work: 'По работе, мин', longest: 'Самый долгий, мин', date: 'Дата', kind: 'Причина', from: 'Вышел', to: 'Вернулся', min: 'Минут', note: 'Примечание', still: 'ещё не вернулся',
+  limL: 'Лимит обеда, мин в день', limR: 'Лимит других перерывов, мин в день', limE: 'На один выход, кроме обеда, мин', name: 'ФИО', pos: 'Должность', days: 'Дней с перерывами', lunch: 'Обед, мин', rest: 'Другие перерывы, мин', work: 'По работе, мин', longest: 'Самый долгий, мин', date: 'Дата', kind: 'Причина', from: 'Вышел', to: 'Вернулся', min: 'Минут', note: 'Примечание', still: 'ещё не вернулся',
   why: 'Пояснение',
   k: { lunch: 'Обед', tea: 'Чай / кофе', prayer: 'Намаз', wc: 'Туалет', personal: 'Личное дело', other: 'Другое', work: 'По работе' } as Record<Kind, string> };
 const UZ: typeof RU = { sum: 'Umumiy', people: 'Xodimlar', log: 'Tanaffuslar', period: 'Davr', n: 'Ko‘rsatkich', v: 'Qiymat', cnt: 'Tanaffuslar soni', who: 'Tanaffusga chiqqanlar', avg: 'Bir kishiga kuniga o‘rtacha, daq', over: 'Limitdan oshgan, daq', overDays: 'Limitdan oshgan kunlar', overPeople: 'Limitdan oshganlar, kishi', forgot: 'Qaytganini belgilamagan', ctl: 'Nazoratchi belgilagan', cleared: 'Rahbar tozalagan, daq',
-  limL: 'Tushlik limiti, kuniga daq', limR: 'Boshqa tanaffuslar limiti, kuniga daq', name: 'F.I.Sh.', pos: 'Lavozimi', days: 'Tanaffusli kunlar', lunch: 'Tushlik, daq', rest: 'Boshqa tanaffuslar, daq', work: 'Ish yuzasidan, daq', longest: 'Eng uzuni, daq', date: 'Sana', kind: 'Sababi', from: 'Chiqdi', to: 'Qaytdi', min: 'Daqiqa', note: 'Izoh', still: 'hali qaytmagan',
+  limL: 'Tushlik limiti, kuniga daq', limR: 'Boshqa tanaffuslar limiti, kuniga daq', limE: 'Bir chiqishga (tushlikdan tashqari), daq', name: 'F.I.Sh.', pos: 'Lavozimi', days: 'Tanaffusli kunlar', lunch: 'Tushlik, daq', rest: 'Boshqa tanaffuslar, daq', work: 'Ish yuzasidan, daq', longest: 'Eng uzuni, daq', date: 'Sana', kind: 'Sababi', from: 'Chiqdi', to: 'Qaytdi', min: 'Daqiqa', note: 'Izoh', still: 'hali qaytmagan',
   why: 'Izoh (sabab)',
   k: { lunch: 'Tushlik', tea: 'Choy / kofe', prayer: 'Namoz', wc: 'Hojatxona', personal: 'Shaxsiy ish', other: 'Boshqa', work: 'Ish yuzasidan' } };
 const min = (sec: number) => Math.round(sec / 6) / 10;
@@ -109,7 +110,7 @@ export async function statsXlsx(d: Awaited<ReturnType<typeof breakStats>>, lang:
   };
   const a = sheet(w.sum, [[w.n, 44], [w.v, 26]]);
   for (const x of [[w.period, d.from === d.to ? dmy(d.from) : `${dmy(d.from)} – ${dmy(d.to)}`], [w.who, t.people], [w.cnt, t.count], [w.avg, min(t.avg)], [w.lunch, min(t.lunch)], [w.rest, min(t.rest)], [w.work, min(t.work)], [w.overPeople, t.over_people], [w.over, min(t.over)], [w.cleared, min(t.cleared)],
-    [w.forgot, t.forgot], [w.ctl, t.by_control], [w.limL, d.limits.lunch], [w.limR, d.limits.rest]]) a.addRow(x);
+    [w.forgot, t.forgot], [w.ctl, t.by_control], [w.limL, d.limits.lunch], [w.limR, d.limits.rest], ...(d.limits.each ? [[w.limE, d.limits.each]] : [])]) a.addRow(x);
   a.getColumn(2).alignment = { horizontal: 'right' };
   const b = sheet(w.people, [[w.name, 36], [w.pos, 26], [w.days, 18], [w.cnt, 16], [w.lunch, 14], [w.rest, 24], [w.work, 18], [w.over, 20], [w.overDays, 22], [w.longest, 18], [w.forgot, 26], [w.ctl, 22], [w.cleared, 28]]);
   for (const p of d.people) b.addRow([p.name, p.position ?? '', p.days, p.count, min(p.lunch), min(p.rest), min(p.work), min(p.over), p.over_days, min(p.longest), p.forgot, p.by_control, min(p.cleared)]);

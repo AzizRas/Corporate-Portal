@@ -93,7 +93,7 @@ test('Перерыв: сотрудник сам, контролёр задним
   await pool.query('DELETE FROM breaks');
   for (const [k, f, t] of [['lunch', 0, 1800], ['tea', 1800, 2400], ['work', 2400, 9000]] as const) await pool.query('INSERT INTO breaks(user_id,kind,work_date,started_at,ended_at) VALUES($1,$2,$3,$4,$5)', [id.brb, k, day, at(f), at(t)]);
   const m = (await get(b, '/api/breaks/me')).json();
-  assert.deepEqual(m.used, { lunch: 1800, rest: 600 }, '«по работе» не считается'); assert.deepEqual(m.limits, { lunch: 30, rest: 60, one: 15, min_lunch: 10 });
+  assert.deepEqual(m.used, { lunch: 1800, rest: 600 }, '«по работе» не считается'); assert.deepEqual(m.limits, { lunch: 30, rest: 60, one: 15, min_lunch: 10, each: 15 });
 });
 
 test('Обед сверх лимита сам сотрудник начать не может, контролёр — может', async () => {
@@ -431,7 +431,7 @@ test('Без исключений: руководитель, администр�
   await pool.query('UPDATE break_seats SET user_id=NULL WHERE is_head'); await pool.query('UPDATE break_seats SET user_id=$1 WHERE is_head', [id.brchief]);
   for (const l of ['brchief', 'bradmin', 'brctl2']) {
     const w = await login(l), phone = { ...w, ...PHONE }, m = ok(await get(w, '/api/breaks/me'));
-    assert.equal(m.member, true, l); assert.deepEqual(m.limits, { lunch: 30, rest: 60, one: 15, min_lunch: 10 }, l);
+    assert.equal(m.member, true, l); assert.deepEqual(m.limits, { lunch: 30, rest: 60, one: 15, min_lunch: 10, each: 15 }, l);
  const r = ok(await send(w, '/api/breaks/start', { kind: 'tea' })).id;
     ok(await get(w, '/api/feed'), 423, 'on_break'); assert.equal(ok(await get(w, '/api/me')).user.on_break, true, l);
     if (l !== 'brchief') {   // с телефона доска открыта, но закрыть свой перерыв через неё нельзя
@@ -568,6 +568,30 @@ test('Обед под видом «Другого»: по пояснению и 
   const { getSetting, setSetting } = await import('../src/settings.js'), was = await getSetting<any>('breaks', {});
   await setSetting('breaks', { ...was, max_one: 0 }); await add('other', 40); assert.equal(await longToLunch(), 0);
   await setSetting('breaks', was); await clean();
+});
+
+test('На каждый выход 15 минут: остаток не сгорает, лишнее считается превышением, обед и прежние перерывы не затронуты', async () => {
+  const web = await import('../../web/src/breaks/core.js'), { summarize } = await import('../src/break-stats.js'), { usedSec } = await import('../src/breaks.js');
+  const s = { lunch: 30, rest: 60, min_lunch: 10, each: 15 }, t0 = Date.parse('2026-01-12T08:00:00+05:00'), r = { from: '2026-01-12', to: '2026-01-12' };
+  const mk = (list: [string, number, number | null][]) => { let t = t0; return list.map(([kind, m, one_max], i) => { const x = { id: i + 1, user_id: 1, name: 'A B', position: null, avatar_v: 0, day: '2026-01-12', kind, one_max, started_at: new Date(t), ended_at: new Date(t + m * 60_000), auto_closed: false, by_control: false } as any; t += m * 60_000; return x; }); };
+  for (const [list, over] of [
+    [[['tea', 10, 15], ['wc', 15, 15]], 0], [[['tea', 20, 15]], 5], [[['tea', 20, 15], ['wc', 18, 15]], 8], [[['lunch', 25, 15]], 0], [[['tea', 40, null]], 0],
+    [[['tea', 65, 15]], 50],   // и выход, и день превышены одними и теми же минутами — дважды не считаем
+    [Array.from({ length: 5 }, () => ['tea', 14, 15]), 10],
+  ] as [[string, number, number | null][], number][]) assert.equal(summarize(mk(list), s, r).total.over, over * 60, JSON.stringify(list));
+  assert.equal(summarize(mk([['tea', 20, 15]]), s, r, undefined, [{ user_id: 1, day: '2026-01-12', pot: 'rest', sec: 300 }]).total.over, 0);
+  // страница: после 10-минутного выхода следующий — снова 15 минут, а в конце дня — сколько осталось
+  const now = (list: [string, number, number | null][], kind: string, min: number, one_max: number | null = 15) => { const rows = mk(list), t = t0 + list.reduce((n, x) => n + x[1], 0) * 60_000; return [{ used: usedSec(rows), items: [...rows.map((x) => ({ ...x, started_at: x.started_at.toISOString(), ended_at: x.ended_at.toISOString() })), { id: 99, kind, one_max, started_at: new Date(t).toISOString(), ended_at: null }] } as any, t + min * 60_000] as const; };
+  for (const [list, kind, min, left, exit] of [[[['tea', 10, 15]], 'wc', 0, 15, true], [[['tea', 10, 15]], 'wc', 17, -2, true], [[['tea', 55, null]], 'wc', 2, 3, false], [[], 'lunch', 16, 14, false]] as [[string, number, number | null][], string, number, number, boolean][]) {
+    const [p, t] = now(list, kind, min); assert.equal(web.leftOf(p, s, t), left * 60, kind + min); assert.equal(web.byExit(p, s, t), exit, kind + min);
+  }
+  { const [p, t] = now([], 'tea', 0); assert.equal(web.shareOf(p, s, t), 100); }
+  // сервер ставит предел при выходе и отдаёт его странице; 0 в настройках — без предела
+  const { getSetting, setSetting } = await import('../src/settings.js'), was = await getSetting<any>('breaks', {});
+  const max = async () => { await pool.query('DELETE FROM breaks WHERE user_id=$1', [id.bra]); ok(await send(a, '/api/breaks/start', { kind: 'tea' })); const m = ok(await get(a, '/api/breaks/me')); return m.items.at(-1).one_max; };
+  assert.equal(await max(), 15);
+  await setSetting('breaks', { ...was, each: 0 }); assert.equal(await max(), null);
+  await setSetting('breaks', was); await pool.query('DELETE FROM breaks WHERE user_id=$1', [id.bra]);
 });
 
 test('Контролёру приходит карточка и push: сотрудник вышел, вернулся и ждёт проверки; о себе — нет', async () => {

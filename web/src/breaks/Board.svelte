@@ -11,7 +11,7 @@
   import { app, go, openColleague } from '../lib/state.svelte';
   import { bt, btErr, seatNo } from './b18n';
   import Kinds from './Kinds.svelte';
-  import { PICK_KINDS, canBreak, clock, elapsed, initials, leftOf, limitOf, openOf, shortName, toCheck as unchecked, type Item, type Kind, type Person, type Seat } from './core';
+  import { PICK_KINDS, canBreak, clock, elapsed, initials, leftOf, openOf, shareOf, shortName, toCheck as unchecked, type Item, type Kind, type Person, type Seat } from './core';
   import { sync, type LiveBreaks } from './sync';
   import { SIZE, SPOTS, drawRoom } from './plan';
   import Icon from '../components/Icon.svelte';
@@ -53,7 +53,7 @@
   const sub = (s: Seat) => { const o = openOf(s.items); return edit ? `№ ${s.no}` : o ? clock(elapsed(o, now)) : ''; };
   const word = { closed: 'closedSeat', vac: 'freeSeat', over: 'lgOver', out: 'lgOut', off: 'lgOff', in: 'lgIn', chk: 'lgCheck', no: 'wNo', left: 'wLeft' } as const;
   /** Доля оставшегося времени (0…100) для дуги вокруг кружка; null — дуги нет. */
-  const share = (s: Seat) => { const l = left(s), o = openOf(s.items), m = lim(s); return l === null || l < 0 || !o || !m ? null : (l / limitOf(s as Person, o.kind, m, now)) * 100; };
+  const share = (s: Seat) => { const l = left(s), m = lim(s); return l === null || l < 0 || !m ? null : shareOf(s as Person, m, now); };
   const tone = (p: any) => { if (!openOf(p.items)) return ''; const l = left(p); return l !== null && l < 0 ? 'over' : 'out'; };
   type Group = 'in' | 'out' | 'over' | 'chk' | 'no' | 'left' | 'off' | 'vac';
   const groups = $derived.by(() => {

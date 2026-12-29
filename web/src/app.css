@@ -39,6 +39,7 @@
   --chat-mine-ink: #ffffff;
   --chat-mine-muted: #c3daf0;
   --chat-seen: #8fd0ff;
+  --online: #5eb5f7;
   color-scheme: dark;
 }
 :root[data-theme='light'] {
@@ -78,6 +79,7 @@
   --chat-mine-ink: #14301a;
   --chat-mine-muted: #43703a;
   --chat-seen: #2277c4;
+  --online: #2277c4;
   color-scheme: light;
 }
 

@@ -700,8 +700,8 @@
   .cl-ths :global(.ch-th) { width: 18px; height: 18px; border-radius: 3px; }
   .cl-draft { color: var(--bad); }
   .cl-ava { position: relative; }
-  .cl-online { position: absolute; right: 1px; bottom: 1px; width: 13px; height: 13px; border-radius: 50%; background: var(--good); border: 2.5px solid var(--card); box-sizing: border-box; }
-  .cl-row.on .cl-online { border-color: var(--accent); }
+  .cl-online { position: absolute; right: 1px; bottom: 1px; width: 13px; height: 13px; border-radius: 50%; background: var(--online); border: 2.5px solid var(--card); box-sizing: border-box; }
+  .cl-row.on .cl-online { background: #fff; border-color: var(--accent); }
   .cl-typing { color: var(--accent); }
   .cl-row.on .cl-typing { color: inherit; }
   .cl-tdots { display: inline-flex; gap: 2px; margin-left: 3px; vertical-align: middle; }
@@ -770,7 +770,7 @@
   .cl-pt { flex: none; width: 70px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px; border-radius: 12px; color: var(--text); text-decoration: none; }
   .cl-pt:hover { background: var(--card-2); text-decoration: none; }
   .cl-ptn { max-width: 66px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cl-pv.cl-on { color: var(--accent-ink, var(--accent)); }
+  .cl-pv.cl-on { color: var(--online); }
   .cl-mgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding-top: 6px; }
   .cl-mgrid button { position: relative; padding: 0; border: 0; background: var(--card-2); aspect-ratio: 1; cursor: pointer; overflow: hidden; }
   .cl-mgrid img, .cl-mgrid video { width: 100%; height: 100%; object-fit: cover; display: block; }

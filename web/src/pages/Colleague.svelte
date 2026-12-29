@@ -85,7 +85,7 @@
   h1 { margin: 0; font-size: 1.45rem; overflow-wrap: anywhere; }
   p, dl, dd { margin: 0; }
   .presence, dt { color: var(--muted); }
-  .online { color: var(--accent); }
+  .online { color: var(--online); }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .preview .actions { justify-content: center; }
   dl { display: grid; gap: 12px; border-top: 1px solid var(--border); padding-top: 16px; }
