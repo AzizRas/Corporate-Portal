@@ -44,8 +44,8 @@ self.addEventListener('push', (e) => {
     data: { url: d.url || '/#/', reply: d.reply || null },
     // «Ответить» прямо из уведомления: где браузер умеет поле ввода — отвечаем сразу, иначе открываем чат
     actions: d.reply ? [{ action: 'reply', type: 'text', title: 'Javob yozish / Ответить', placeholder: 'Javob… / Ответ…' }] : [],
-    tag: d.url || undefined,       // несколько сообщений из одного чата не копятся в шторке
-    renotify: !!d.url && !d.silent,
+    tag: d.tag || d.url || undefined,       // несколько сообщений из одного чата не копятся в шторке
+    renotify: !!(d.tag || d.url) && !d.silent,
     requireInteraction: !!d.sticky,   // срочное не исчезает само
     silent: !!d.silent,          // «отправить без звука» из чата
     });

@@ -507,3 +507,31 @@ test('«Личное дело» убрано; «Другое» — только 
   assert.equal(ok(await get(ctl, '/api/breaks/log')).items.find((l: any) => l.action === 'edit').meta.now.note, 'к врачу');
   await pool.query('DELETE FROM breaks WHERE user_id=ANY($1::int[])', [[id.bra, id.brb]]);
 });
+
+test('Контролёру приходит карточка и push: сотрудник вышел, вернулся и ждёт проверки; о себе — нет', async () => {
+  const { liveBus } = await import('../src/live.js'), { setPushSender } = await import('../src/push.js');
+  await pool.query('DELETE FROM breaks WHERE user_id=ANY($1::int[])', [[id.bra, id.brctl]]);
+  await pool.query(`INSERT INTO user_push_subs(user_id,endpoint,keys) VALUES($1,'https://push.test/ctl','{"p256dh":"x","auth":"y"}'),($2,'https://push.test/a','{"p256dh":"x","auth":"y"}')`, [id.brctl, id.bra]);
+  await pool.query(`UPDATE users SET lang='uz' WHERE id=$1`, [id.brctl]);
+  const cards: any[] = [], pushes: any[] = [], on = (ids: number[], x: any) => { if (ids.includes(id.brctl)) cards.push({ ids, ...x }); };   // другие контролёры могли остаться от прежних тестов
+  liveBus.on('alert', on); setPushSender(async (s, p) => { pushes.push({ to: s.endpoint, ...JSON.parse(p) }); });
+  const until = async (n: number) => { for (let i = 0; i < 200 && (cards.length < n || pushes.length < n); i++) await new Promise((r) => setTimeout(r, 10)); };
+  try {
+    ok(await send(a, '/api/breaks/start', { kind: 'other', note: 'в банк' })); await until(1);
+    assert.deepEqual(cards.map((c) => [c.ids, c.key, c.title, c.link]), [[[id.brctl], `b${id.bra}`, 'Тест bra tanaffusga chiqdi', '#/breaks']]);
+    assert.match(cards[0].body, /^Boshqa: в банк/);
+    assert.deepEqual(pushes.map((p) => [p.to, p.tag, p.url, !!p.sticky]), [['https://push.test/ctl', `b${id.bra}`, '/#/breaks', false]]);
+    ok(await send(a, '/api/breaks/stop')); await until(2);
+    assert.equal(cards[1].title, 'Tekshiring: Тест bra qaytdi');
+    assert.deepEqual([pushes[1].tag, pushes[1].sticky], [`b${id.bra}`, true], 'заменяет «вышел» и не исчезает само');
+    // свой перерыв контролёру не сообщаем
+    ok(await send(ctl, '/api/breaks/start', { kind: 'tea' })); ok(await send(ctl, '/api/breaks/stop'));
+    await new Promise((r) => setTimeout(r, 150));
+    assert.deepEqual([cards.length, pushes.length], [2, 2]);
+  } finally {
+    liveBus.off('alert', on); setPushSender(null);
+    await pool.query('DELETE FROM user_push_subs WHERE user_id=ANY($1::int[])', [[id.bra, id.brctl]]);
+    await pool.query('DELETE FROM breaks WHERE user_id=ANY($1::int[])', [[id.bra, id.brctl]]);
+    await pool.query(`UPDATE users SET lang='ru' WHERE id=$1`, [id.brctl]);
+  }
+});
