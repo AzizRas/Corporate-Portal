@@ -2,27 +2,36 @@
   // Музыка в пузыре, как в Telegram: круглая кнопка, название, исполнитель (во время игры — полоса перемотки) и время.
   // Играет общий плеер (voice.svelte.ts): сверху чата его полоса, следующая песня включается сама.
   import { wt } from '../lib/w18n';
-  import { vp, play, seek, type VoiceItem } from './voice.svelte';
+  import { vp, play, seek, setQueue, type VoiceItem } from './voice.svelte';
   import { trackOf } from './music';
 
-  let { file, item, queue, size }: { file: { id: number; name: string; duration_ms?: number | null }; item: VoiceItem; queue: () => VoiceItem[]; size: string } = $props();
+  let { file, item, queue, all, size }: { file: { id: number; name: string; duration_ms?: number | null }; item: VoiceItem; queue: () => VoiceItem[]; /** вся музыка чата, а не только загруженная в ленту */ all?: () => Promise<VoiceItem[]>; size: string } = $props();
   const tr = $derived(trackOf(file.name));
   const active = $derived(vp.item?.id === file.id);
   const known = $derived((file.duration_ms ?? 0) / 1000);
   const dur = $derived(active && vp.dur ? vp.dur : known);
   const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  async function press() {
+    const start = !active;
+    void play(item, queue());
+    if (!start || !all) return;
+    const list = await all().catch(() => []);
+    // пока список шёл, могли включить другое: очередь меняем, только если играет песня из него
+    const now = vp.item;
+    if (now?.music && now.channel === item.channel && list.some((x) => x.id === now.id)) setQueue(list, now.id);
+  }
   const pct = $derived(active && dur ? Math.min(100, (vp.pos / dur) * 100) : 0);
 </script>
 
 <div class="vp mp">
-  <button type="button" class="mp-btn" aria-label={`${active && vp.playing ? wt('ch_pause') : wt('ch_play')}: ${tr.title}`} onclick={() => play(item, queue())}>
+  <button type="button" class="mp-btn" aria-label={`${active && vp.playing ? wt('ch_pause') : wt('ch_play')}: ${tr.title}`} onclick={press}>
     {#if active && vp.playing}<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
     {:else}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" /></svg>{/if}
   </button>
   <div class="mp-col">
     <b title={file.name}>{tr.title}</b>
     <div class="mp-mid">
-      {#if active}<input type="range" min="0" max="100" step="0.1" value={pct} style:--p="{pct}%" aria-label={wt('ch_seek')} aria-valuetext={fmt(vp.pos)} oninput={(e) => seek(Number(e.currentTarget.value) / 100)} />
+      {#if active}<input type="range" min="0" max="100" step="0.1" value={pct} style:--p="{pct}%" aria-label={wt('ch_seek')} aria-valuetext={fmt(vp.pos)} oninput={(e) => seek(Number(e.currentTarget.value) / 100)} onpointerup={(e) => e.currentTarget.blur()} />
       {:else}<span>{tr.performer || wt('ch_pv_audio')}</span>{/if}
     </div>
     <small>{active ? `${fmt(vp.pos)} / ${dur ? fmt(dur) : '–:––'}` : [known ? fmt(known) : '', size].filter(Boolean).join(' · ')}</small>

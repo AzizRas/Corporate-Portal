@@ -72,7 +72,8 @@
   import { live, startLive, useLive, type LiveEvent } from '../lib/live.svelte';
   import Scheduled from './Scheduled.svelte';
   import { close as closePlayer, vp, type VoiceItem } from './voice.svelte';
-  import { canRecord, startRecording, uploadWithProgress, type Recording } from './recorder';
+  import { canRecord, uploadWithProgress, type VoiceResult } from './recorder';
+  import VoiceRec from './VoiceRec.svelte';
   import './chat.css';
 
   let { channel: routeCh, join = null }: { channel: string | null; join?: string | null } = $props();
@@ -131,7 +132,7 @@
   // вложения перед отправкой (скрепка, Ctrl+V, перетаскивание): до 10, уходят одним сообщением — альбомом
   let pending: Pending[] = $state.raw([]), uploadPct = $state(0), dragDepth = $state(0);
   // голосовое
-  let recording: Recording | null = $state(null), recMs = $state(0), recLevel = $state(0), recTimer: ReturnType<typeof setInterval> | null = null;
+  let recording = $state(false), voiceRec: ReturnType<typeof VoiceRec> | undefined = $state();
   let mediaTab: string | null = $state(null);
   // карточка из быстрого просмотра: чат в ней не открыт и остаётся непрочитанным
   let cardId: string | null = $state(null), cardMedia: string | null = $state(null);
@@ -914,7 +915,6 @@
       if (document.querySelector('dialog[open], [aria-modal="true"], [role="menu"], .ch-read-pop, .ep, .tr-layer, .cl-archhead, .cl-stabs')) return;
       if (threadFor) { threadFor = null; stopEsc(e); return; }
       if (pinsOpen) { pinsOpen = false; stopEsc(e); return; }
-      if (recording) { cancelVoice(); stopEsc(e); return; }
       if (mentionQ !== null || editingMsg) return; // их гасит поле ввода
       if (sel.length || selMode) { sel = []; selMode = false; stopEsc(e); return; }
       if (replyTo) { replyTo = null; stopEsc(e); return; }
@@ -929,7 +929,7 @@
     document.addEventListener('keydown', onEsc, true);
     // буква, нажатая мимо поля ввода (после щелчка по сообщению, списку и т.п.), уходит в поле ввода
     const onType = (e: KeyboardEvent) => {
-      if (!ta || !channel || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.key.length !== 1) return;
+      if (!ta || !channel || recording || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.key.length !== 1) return;
       const t = e.target as HTMLElement | null;
       if (t && t.closest('input, textarea, select, button, [contenteditable="true"], [role="menu"]')) return;
       if (document.querySelector('dialog[open], [aria-modal="true"], .tr-layer') || sel.length) return;
@@ -1039,22 +1039,10 @@
   function onDragLeave(e: DragEvent) { if (!hasFiles(e)) return; dragDepth = Math.max(0, dragDepth - 1); }
   function onDrop(e: DragEvent) { if (!hasFiles(e) || !canDrop()) return; e.preventDefault(); dragDepth = 0; addFiles(e.dataTransfer?.files ?? []); }
 
-  /* Голосовое: нажали микрофон — пишем; «Отправить» — загружаем, крестик или Esc — отмена */
-  async function startVoice() {
-    if (recording || !channel) return;
-    err = '';
-    try { recording = await startRecording(); }
-    catch { err = wt('ch_mic_denied'); return; }
-    recMs = 0;
-    recTimer = setInterval(() => { if (recording) { recMs = recording.elapsed(); recLevel = recording.level(); } }, 100);
-  }
-  function stopTimer() { if (recTimer) clearInterval(recTimer); recTimer = null; recLevel = 0; }
-  function cancelVoice() { recording?.cancel(); recording = null; stopTimer(); }
-  async function sendVoice() {
-    const r = recording; if (!r || !channel) return;
-    recording = null; stopTimer();
-    const res = await r.stop();
-    if (!res) return;
+  /* Голосовое записывает VoiceRec: здесь только отправка готовой записи */
+  const cancelVoice = () => voiceRec?.cancel();
+  async function sendVoice(res: VoiceResult) {
+    if (!channel) return;
     const fd = new FormData();
     fd.append('voice', '1'); fd.append('duration_ms', String(res.duration_ms)); fd.append('waveform', res.waveform);
     if (replyTo) { fd.append('reply_to', String(replyTo.id)); if (replyTo.quote) fd.append('reply_quote', replyTo.quote); }
@@ -1359,10 +1347,16 @@
   }
   // голосовые чата по порядку — очередь общего плеера
   const voiceItem = (m: any): VoiceItem => ({ id: m.file.id, msgId: m.id, channel: channel!, author: personName(m.author), at: m.created_at, duration_ms: m.file.duration_ms, waveform: m.file.waveform });
+  const openPlaying = (id: number, ch: string) => { if (ch === channel) void jump(id); else go(`/chat/${encodeURIComponent(ch)}?message=${id}`); };
   const voiceQueue = () => msgs.filter((m) => m.file?.voice).map(voiceItem);
   const isSong = (f: any) => /^audio\//.test(f.mime ?? '') && !f.voice;
   const songItem = (m: any, f: any): VoiceItem => ({ id: f.id, msgId: m.id, channel: channel!, author: personName(m.author), at: m.created_at, duration_ms: f.duration_ms, music: trackOf(f.name) });
   const songQueue = () => msgs.flatMap((m) => filesOf(m).filter(isSong).map((f) => songItem(m, f)));
+  // вся музыка чата (до 120 последних) от старых к новым: иначе «вперемешку» и «дальше» знали бы только загруженное в ленту
+  const allSongs = async (): Promise<VoiceItem[]> => {
+    const ch = channel!, r = await api.get(`/api/chat/${encodeURIComponent(ch)}/media?type=audio`);
+    return r.items.map((x: any): VoiceItem => ({ id: x.file.id, msgId: x.message_id, channel: ch, author: personName(x.author), at: x.created_at, duration_ms: x.file.duration_ms, music: trackOf(x.file.name) })).reverse();
+  };
   // вне раздела «Чаты» полосы плеера нет — песню там было бы нечем остановить
   $effect(() => () => { if (vp.item?.music) closePlayer(); });
   // календарь чата: из поиска — на сегодня, с даты в переписке — на этот день
@@ -1610,12 +1604,14 @@
   function qrPick(m: any, em: string) { clearTimeout(qrT); qrFor = 0; void react(m, em); }
 </script>
 
-<div class="ch" bind:this={root} class:has-chat={!!routeCh} class:resizing class:searching style:--cl-w="{searching && !narrow ? Math.max(listW, 300) : listW}px">
+<div class="ch" bind:this={root} class:has-chat={!!routeCh} class:resizing class:searching class:bar-top={narrow && !routeCh && !!vp.item} style:--cl-w="{searching && !narrow ? Math.max(listW, 300) : listW}px">
+  {#if narrow && !routeCh}<VoiceBar onopen={openPlaying} />{/if}
   <ChatList bind:this={chatList} channels={listChannels} ariza={etaSum.mine} loading={!loaded} channel={routeCh} {replies} {people} {drafts} typing={listTyping} {folders} {leftChats} compact={listW < 200 && !narrow} onremove={(c) => (removeAsk = c)} oninfo={(id) => (cardId = id)} onreturn={returnTo} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
   {#if searching}<ChatSearch chan={cur} bind:q={sq} cards={cardHits} card={byNo ? byNo.one ?? cardHits[0] : null} requests={!!etaData} onmsg={(id) => void jump(id)} oncard={(r) => void openHit(r)} ondate={() => (calAt = today())} onall={() => void searchAll()} onclose={closeSearch} />{/if}
   {#if calAt && channel}<Calendar value={calAt} max={today()} load={calLoad} onpick={(d) => void jumpDate(d)} onclose={() => (calAt = '')} />{/if}
   <div class="ch-resize" role="separator" aria-orientation="vertical" aria-label={wt('ch_resize')} title={wt('ch_resize')} onpointerdown={startResize} ondblclick={resetResize}></div>
   <section class="ch-main" class:selecting class:drag={dragDepth > 0} ondragenter={onDragEnter} ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} aria-label={cur ? label(cur) : ''}>
+    {#if !narrow || routeCh}<VoiceBar onopen={openPlaying} />{/if}
     {#if isReplies}
       <RepliesView bump={repliesBump} onback={() => go('/chat')} onopen={openThread} onuser={(id) => go(`/people/${id}?tab=profile`)} onread={() => (replies = { ...replies, unread: 0 })} />
     {:else if isAriza}
@@ -1657,7 +1653,6 @@
     </div>
     {/if}
 
-    <VoiceBar onopen={(id, ch) => { if (ch === channel) void jump(id); else go(`/chat/${encodeURIComponent(ch)}?message=${id}`); }} />
     {#if pinned}
       {@const pi = Math.min(pinIdx, pins.length - 1)}
       {@const pb = brief(pinned)}
@@ -1758,7 +1753,7 @@
                 {#each fs.filter((f) => !isImg(f)) as f (f.id)}
                   {#if hid(f)}<button type="button" class="ch-vid-spoil spoil" use:sand={true} aria-label={wt('ch_spoil_open')} onclick={() => reveal(fs)}><Icon name="video" /></button>
                   {:else if /^video\//.test(f.mime) && !f.as_doc}<video class="ch-video" src="/api/chat/file/{f.id}" controls preload="metadata"><track kind="captions" /></video>
-                  {:else if isSong(f)}<MusicPlayer file={f} item={songItem(m, f)} queue={songQueue} size={sizeL(f.size)} />
+                  {:else if isSong(f)}<MusicPlayer file={f} item={songItem(m, f)} queue={songQueue} all={allSongs} size={sizeL(f.size)} />
                   {:else}<a class="ch-file" href="/api/chat/file/{f.id}" download={f.name}>📎 <span><b>{f.name}</b><small>{sizeL(f.size)}</small></span></a>{/if}
                 {/each}
                 {#if metaAt === 'over'}<!-- у видео снизу кнопки плеера, поэтому время сверху -->{@render metaRow(m, true, fs.some((f) => !isImg(f) && !hid(f)))}{/if}
@@ -1925,15 +1920,6 @@
             <button type="button" title="Ctrl+Shift+P" onmousedown={(e) => { e.preventDefault(); mark('||'); }}>{wt('ch_fmt_spoiler')}</button>
           </div>
         {/if}
-        {#if recording}
-        <div class="ch-in ch-rec">
-          <button class="ch-ib" type="button" title={st('c_cancel')} aria-label={st('c_cancel')} onclick={cancelVoice}><Icon name="close" /></button>
-          <span class="ch-rec-dot" style:transform="scale({1 + Math.min(1, recLevel * 6) * 0.6})"></span>
-          <span class="ch-rec-time">{Math.floor(recMs / 60000)}:{String(Math.floor((recMs / 1000) % 60)).padStart(2, '0')}</span>
-          <span class="ch-rec-hint">{wt('ch_rec_hint')}</span>
-          <button class="btn grad ch-send" type="button" onclick={sendVoice} aria-label={st('c_send')}><span class="ch-send-t">{st('c_send')}</span><span class="ch-send-i"><Icon name="send" /></span></button>
-        </div>
-        {:else}
         <div class="ch-in">
           <input type="file" class="sr" multiple bind:this={fileIn} onchange={attach} accept={FILE_ACCEPT} />
           <input type="file" class="sr" multiple bind:this={mediaIn} onchange={attach} accept=".jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" />
@@ -1948,12 +1934,10 @@
             </div>
           {/if}
           {#if scheduled.length}<button class="ch-ib ch-sched-btn" type="button" title={wt('ch_scheduled')} aria-label={wt('ch_scheduled')} onclick={() => (schedMode = 'list')}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4M12 13v3l2 1" /></svg><em>{scheduled.length}</em></button>{/if}
-          <textarea bind:this={ta} bind:value={text} placeholder={cur?.kind === 'channel' ? wt('ch_broadcast_ph') : narrow ? st('c_ph').split(' (')[0] : st('c_ph')} maxlength="4096" rows="1" oninput={onInput} onkeydown={onKey} onpaste={onPaste}></textarea>
+          <textarea bind:this={ta} bind:value={text} placeholder={cur?.kind === 'channel' ? wt('ch_broadcast_ph') : narrow ? st('c_ph').split(' (')[0] : st('c_ph')} maxlength="4096" rows="1" readonly={recording} oninput={onInput} onkeydown={onKey} onpaste={onPaste}></textarea>
           <button class="ch-ib ch-emoji-btn" class:on={emojiOpen} type="button" title={wt('ch_emoji')} aria-label={wt('ch_emoji')} onclick={() => (emojiOpen = !emojiOpen)}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01" /></svg></button>
-          {#if !editingMsg && !text.trim() && !pending.length && !fwdHere && canRecord()}
-            <button class="ch-mic" type="button" title={wt('ch_voice')} aria-label={wt('ch_voice')} disabled={uploading} onclick={startVoice}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
-            </button>
+          {#if recording || (!editingMsg && !text.trim() && !pending.length && !fwdHere && canRecord())}
+            <VoiceRec bind:this={voiceRec} bind:active={recording} disabled={uploading} onsend={(r) => void sendVoice(r)} onerror={(t) => (err = t)} />
           {:else}
           <button class="btn grad ch-send" onclick={() => send()} oncontextmenu={(e) => { e.preventDefault(); openSendMenu(e); }}
             ontouchstart={(e) => { sendPressed = false; const t = e.touches[0]; sendPress = setTimeout(() => { sendPressed = true; openSendMenu(t); }, 450); }}
@@ -1962,7 +1946,6 @@
           </button>
           {/if}
         </div>
-        {/if}
       {/if}
     </div>
       {/if}

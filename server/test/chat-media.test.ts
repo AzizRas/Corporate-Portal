@@ -104,6 +104,19 @@ test('Голосовое: длительность и волна сохраня�
   assert.equal((await get(op2, `/api/chat/file/${m.file.id}`, { range: 'bytes=500-' })).statusCode, 416);
 });
 
+test('Очередь музыки: обычный, обратный и случайный порядок, повтор списка', async () => {
+  const { neighbour: n, shuffled } = await import('../../web/src/chat/music.js');
+  const ids = [1, 2, 3];
+  assert.deepEqual([n(ids, 1, 1, 'normal', 'off', []), n(ids, 3, 1, 'normal', 'off', []), n(ids, 1, -1, 'normal', 'off', [])], [2, null, null]);
+  assert.deepEqual([n(ids, 3, 1, 'reverse', 'off', []), n(ids, 1, 1, 'reverse', 'off', []), n(ids, 2, -1, 'reverse', 'off', [])], [2, null, 3]);
+  assert.deepEqual([n(ids, 3, 1, 'normal', 'all', []), n(ids, 1, -1, 'normal', 'all', []), n(ids, 1, 1, 'reverse', 'all', [])], [1, 3, 3], 'список замкнут в круг');
+  assert.equal(n(ids, 3, 1, 'normal', 'one', []), null, 'повтор одной песни не мешает кнопке «дальше»');
+  const mix = shuffled([1, 2, 3, 4, 5], 3);
+  assert.equal(mix[0], 3); assert.deepEqual([...mix].sort(), [1, 2, 3, 4, 5]);
+  assert.equal(n([1, 2, 3, 4, 5], 3, 1, 'shuffle', 'off', mix), mix[1]); assert.equal(n([1, 2, 3, 4, 5], mix[4], 1, 'shuffle', 'off', mix), null);
+  assert.equal(n(ids, 9, 1, 'normal', 'all', []), null);
+});
+
 test('Вложения до отправки: тип, размер и число проверяются в браузере по тем же правилам, что на сервере', async () => {
   const { FILE_ACCEPT, takeFiles } = await import('../../web/src/chat/send-media.js');
   const src = fs.readFileSync(new URL('../src/modules/chat.ts', import.meta.url), 'utf8');

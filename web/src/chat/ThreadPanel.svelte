@@ -22,7 +22,8 @@
   import MusicPlayer from './MusicPlayer.svelte';
   import { trackOf } from './music';
   import type { VoiceItem } from './voice.svelte';
-  import { canRecord, startRecording, uploadWithProgress, type Recording } from './recorder';
+  import { canRecord, uploadWithProgress, type VoiceResult } from './recorder';
+  import VoiceRec from './VoiceRec.svelte';
   let { channel, postId, bump, focus = 0, onclose, onerror, onuser, onphotos }: { channel: string; postId: number; bump: number; focus?: number; onclose: () => void; onerror: (e: unknown) => string; onuser?: (id: number) => void; onphotos: (items: { url: string; name: string }[], index: number) => void } = $props();
   let post: any = $state(null), comments: any[] = $state([]), canMod = $state(false), text = $state(''), busy = $state(false), err = $state(''), replyTo: any = $state(null);
   let box: HTMLElement | undefined = $state(), ta: HTMLTextAreaElement | undefined = $state(), hit = $state(0), focused = 0;
@@ -57,7 +58,7 @@
   }
   /* поле как в Telegram: скрепка, свой аватар, текст, смайлик и микрофон (при тексте — «Отправить») */
   let fileIn: HTMLInputElement | undefined = $state(), emojiOpen = $state(false), uploadPct = $state(-1);
-  let rec: Recording | null = $state(null), recMs = $state(0), recTimer: ReturnType<typeof setInterval> | null = null;
+  let recording = $state(false);
   async function upload(fd: FormData) {
     fd.append('thread_id', String(postId));
     uploadPct = 0; err = '';
@@ -88,25 +89,14 @@
     clearPending(); text = ''; ta?.focus();
   }
   $effect(() => () => clearPending());
-  async function startVoice() {
-    if (rec) return;
+  async function sendVoice(res: VoiceResult) {
     err = '';
-    try { rec = await startRecording(); } catch { err = wt('ch_mic_denied'); return; }
-    recMs = 0; recTimer = setInterval(() => { if (rec) recMs = rec.elapsed(); }, 100);
-  }
-  function stopTimer() { if (recTimer) clearInterval(recTimer); recTimer = null; }
-  function cancelVoice() { rec?.cancel(); rec = null; stopTimer(); }
-  async function sendVoice() {
-    const r = rec; if (!r) return;
-    rec = null; stopTimer();
-    const res = await r.stop(); if (!res) return;
     const fd = new FormData();
     fd.append('voice', '1'); fd.append('duration_ms', String(res.duration_ms)); fd.append('waveform', res.waveform);
     if (replyTo) fd.append('reply_to', String(replyTo.id));
     fd.append('file', res.blob, `voice.${res.ext}`);
     await upload(fd);
   }
-  $effect(() => () => { rec?.cancel(); stopTimer(); });
   function addEmoji(e: string) {
     const a = ta?.selectionStart ?? text.length, b = ta?.selectionEnd ?? text.length;
     text = text.slice(0, a) + e + text.slice(b);
@@ -128,7 +118,6 @@
   const songItem = (m: any, f: any): VoiceItem => ({ id: f.id, msgId: m.id, channel, author: personName(m.author), at: m.created_at, duration_ms: f.duration_ms, music: trackOf(f.name) });
   const songQueue = () => [post, ...comments].filter(Boolean).flatMap((m) => filesOf(m).filter(isSong).map((f) => songItem(m, f)));
   const sizeL = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
-  const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
   const views = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M` : n >= 1e4 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, '')}K` : String(n));
   async function del(m: any) {
     try { await api.post('/api/chat/messages/delete', { ids: [m.id], scope: 'all' }); comments = comments.filter((x) => x.id !== m.id); }
@@ -200,21 +189,15 @@
   {#if pending.length}<div use:portal><SendMedia items={pending} caption={text} busy={uploadPct >= 0} pct={Math.max(0, uploadPct)} error={err} onremove={(i) => { dropPending(pending.slice(i, i + 1)); pending = pending.filter((_, k) => k !== i); }} onpatch={(i, p) => (pending = patchPending(pending, i, p))} onpaste={onPaste} onadd={() => fileIn?.click()} oncancel={clearPending} onsend={sendMedia} /></div>{/if}
   {#if uploadPct >= 0}<div class="tp-prog"><i style:width="{uploadPct}%"></i></div>{/if}
   <div class="tp-in">
-    {#if rec}
-      <span class="tp-rec"><i></i>{mmss(recMs)}</span>
-      <button type="button" class="tp-ib tp-cancel" onclick={cancelVoice}>{wt('ch_cancel_rec')}</button>
-      <button type="button" class="tp-send" aria-label={wt('ch_send')} onclick={sendVoice}><Icon name="send" inline /></button>
-    {:else}
       <button type="button" class="tp-ib" title={wt('ch_attach')} aria-label={wt('ch_attach')} disabled={uploadPct >= 0} onclick={() => fileIn?.click()}><Icon name="clip" inline /></button>
       <input bind:this={fileIn} type="file" multiple hidden accept={FILE_ACCEPT} onchange={pickFiles} />
-      <textarea bind:this={ta} bind:value={text} rows="1" maxlength="4096" placeholder={wt('ch_comment_ph')} onpaste={onPaste} onkeydown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } if (e.key === 'Escape' && replyTo) { replyTo = null; e.stopPropagation(); } }}></textarea>
+      <textarea bind:this={ta} bind:value={text} rows="1" maxlength="4096" readonly={recording} placeholder={wt('ch_comment_ph')} onpaste={onPaste} onkeydown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } if (e.key === 'Escape' && replyTo) { replyTo = null; e.stopPropagation(); } }}></textarea>
       <span class="tp-emo">
         <button type="button" class="tp-ib" class:on={emojiOpen} title={wt('ch_emoji')} aria-label={wt('ch_emoji')} onclick={() => (emojiOpen = !emojiOpen)}><Icon name="smile" inline /></button>
         {#if emojiOpen}<EmojiPanel onemoji={addEmoji} onclose={() => (emojiOpen = false)} />{/if}
       </span>
-      {#if text.trim() || !canRecord()}<button type="button" class="tp-send" disabled={busy || !text.trim()} aria-label={wt('ch_send')} onclick={send}><Icon name="send" inline /></button>
-      {:else}<button type="button" class="tp-ib" title={wt('ch_voice')} aria-label={wt('ch_voice')} onclick={startVoice}><Icon name="mic" inline /></button>{/if}
-    {/if}
+      {#if !recording && (text.trim() || !canRecord())}<button type="button" class="tp-send" disabled={busy || !text.trim()} aria-label={wt('ch_send')} onclick={send}><Icon name="send" inline /></button>
+      {:else}<VoiceRec small bind:active={recording} disabled={uploadPct >= 0} onsend={(r) => void sendVoice(r)} onerror={(t) => (err = t)} />{/if}
   </div>
 </div>
 {#if menu}
@@ -274,7 +257,7 @@
   .tp-rep-t b { color: var(--accent-ink, var(--accent)); font-size: 12.5px; }
   .tp-rep-t small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* как в Telegram: плоская полоса без рамки у поля — скрепка, аватар, текст, смайлик, микрофон */
-  .tp-in { display: flex; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--border); align-items: flex-end; background: var(--card); min-height: 54px; box-sizing: border-box; }
+  .tp-in { position: relative; display: flex; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--border); align-items: flex-end; background: var(--card); min-height: 54px; box-sizing: border-box; }
   .tp-in textarea { flex: 1; min-height: 42px; max-height: 140px; padding: 11px 4px; resize: none; background: none; border: 0; outline: none; box-shadow: none; font-size: 14.5px; color: var(--text); }
   .tp-in textarea::placeholder { color: var(--muted); }
   .tp-ib { width: 42px; height: 42px; flex: none; border: 0; border-radius: 50%; background: none; color: var(--muted); display: grid; place-items: center; cursor: pointer; font-size: 21px; }
@@ -282,10 +265,6 @@
   .tp-ib:disabled { opacity: .5; cursor: default; }
   .tp-emo { position: relative; display: flex; }
   .tp-emo :global(.ep) { right: 0; left: auto; bottom: 48px; }
-  .tp-cancel { width: auto; padding: 0 12px; border-radius: 10px; font-size: 14px; color: var(--accent); margin-left: auto; }
-  .tp-rec { display: flex; align-items: center; gap: 8px; height: 42px; padding-left: 8px; font-variant-numeric: tabular-nums; }
-  .tp-rec i { width: 10px; height: 10px; border-radius: 50%; background: var(--bad); animation: tp-blink 1s infinite; }
-  @keyframes tp-blink { 50% { opacity: .3; } }
   .tp-prog { height: 3px; background: var(--card-2); } .tp-prog i { display: block; height: 100%; background: var(--accent); transition: width .2s; }
   .tp-send { width: 42px; height: 42px; border: 0; border-radius: 50%; background: none; color: var(--accent); display: grid; place-items: center; cursor: pointer; font-size: 20px; }
   .tp-send:disabled { color: var(--muted); cursor: default; }

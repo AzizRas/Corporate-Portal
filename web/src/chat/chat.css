@@ -324,14 +324,6 @@
 .ch-progress { position: relative; height: 22px; border-radius: 11px; background: var(--card-2); overflow: hidden; }
 .ch-progress i { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--accent) 45%, transparent); transition: width .15s; }
 .ch-progress span { position: relative; display: block; text-align: center; font-size: 12px; line-height: 22px; }
-.ch-mic { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--grad, var(--accent)); color: var(--grad-ink); display: grid; place-items: center; cursor: pointer; }
-.ch-mic:disabled { opacity: .5; cursor: default; }
-.ch-mic svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
-.ch-rec { align-items: center; }
-.ch-rec-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--bad); flex: none; transition: transform .1s; animation: ch-blink 1s infinite; }
-@keyframes ch-blink { 50% { opacity: .45; } }
-.ch-rec-time { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 44px; }
-.ch-rec-hint { flex: 1; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-main .ch-drop { position: absolute; inset: 6px; z-index: 30; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 14px; background: color-mix(in srgb, var(--card) 88%, transparent); pointer-events: none; }
 .ch-drop span { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700; color: var(--accent-ink, var(--accent)); }
 .ch-drop svg { width: 26px; height: 26px; stroke: currentColor; fill: none; stroke-width: 1.8; }
@@ -467,8 +459,7 @@ button.ch-fwd.link:hover { text-decoration: underline; }
 :where(.ch-pop, .ch-fmt) { transform-origin: bottom left; animation: menu-in var(--dur-2) var(--ease-out); }
 :where(.ch-selbar, .ch-pinbar, .ch-srcbar) { animation: ch-down var(--dur-2) var(--ease-out); }
 :where(.ch-down) { animation: ch-pop var(--dur-2) var(--ease-spring); }
-:where(.ch-mic, .ch-send) { animation: ch-pop var(--dur-2) var(--ease-spring); }
-:where(.ch-rec) { animation: ch-up var(--dur-2) var(--ease-out); }
+:where(.ch-send) { animation: ch-pop var(--dur-2) var(--ease-spring); }
 :where(.ch-drop) { animation: backdrop-in var(--dur-2) var(--ease-out); }
 :where(.ch-drop > span) { animation: ch-pop var(--dur-3) var(--ease-spring); }
 :where(.ch-toast) { animation: ch-up var(--dur-3) var(--ease-spring); }
@@ -661,6 +652,9 @@ button.ch-fwd.link:hover { text-decoration: underline; }
   .main:has(> .ch.has-chat) > .topbar, .shell:has(.ch.has-chat) .tabbar { display: none; }
   .ch.has-chat { height: var(--vvh, 100dvh); min-height: 0; }
   .ch.has-chat .ch-head { padding-top: calc(8px + env(safe-area-inset-top)); }
+  .ch.has-chat .vb { padding-top: calc(6px + env(safe-area-inset-top)); }
+  .ch.has-chat .vb ~ .ch-head { padding-top: 8px; }
+  .ch.bar-top { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 0; }
   .ch.has-chat .ch-form { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
   .ch-head .ch-ib, .ch-form .ch-ib { width: 44px; height: 44px; }
   .ch-form textarea { font-size: 16px; }   /* меньше 16px — iPhone увеличивает страницу при вводе */
