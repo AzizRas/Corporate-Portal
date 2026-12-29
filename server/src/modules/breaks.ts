@@ -8,7 +8,8 @@ import { breakStats, isDate, rangeOf, secOf, statRows, statsXlsx, type Period } 
 import { inOfficeNet, officeIps, presenceOf } from '../presence.js';
 import { settingsFor } from './attendance.js';
 import { breakAlert } from '../break-alerts.js';
-import { DEFAULTS, PICK_KINDS, longToLunch, noteIsLunch, lunchDone, lunchSpent, breakSettings, isPhone, changed, changedAll, mine, nextV, offKind, dayBreaks, dayClears, isControl, isMember, logBreak, tidy, lockRoom, roomsNow, NO_CHECK, NO_LIMIT, usedSec, type BreakSettings, type Kind } from '../breaks.js';
+import { noteIsLunch } from '../break-words.js';
+import { DEFAULTS, PICK_KINDS, longToLunch, lunchDone, lunchSpent, breakSettings, isPhone, changed, changedAll, mine, nextV, offKind, dayBreaks, dayClears, isControl, isMember, logBreak, tidy, lockRoom, roomsNow, NO_CHECK, NO_LIMIT, usedSec, type BreakSettings, type Kind } from '../breaks.js';
 
 class Bad extends Error { constructor(public status: number, public code: string, public extra: object = {}) { super(code); } }
 const int = (x: unknown): number => { const n = Number(x); if (!Number.isInteger(n) || n < 1 || n > 2147483647) throw new Bad(400, 'bad_id'); return n; };

@@ -510,9 +510,11 @@ test('«Личное дело» убрано; «Другое» — только 
 });
 
 test('Обед под видом «Другого»: по пояснению и дольше 15 минут — в лимит обеда; чай, намаз и туалет не переносятся', async () => {
-  const { noteIsLunch, longToLunch } = await import('../src/breaks.js'); const { tzDate } = await import('../src/settings.js');
-  for (const x of ['OBED', '0beddd 1', 'обед', 'На обед', 'Tushlikka', 'ovqatga', 'овқат', 'поесть']) assert.equal(noteIsLunch(x), true, x);
-  for (const x of ['магазин', 'победа', 'после обеда в банк', 'obeddan keyin bank', 'kochaga chiqib ketyabman']) assert.equal(noteIsLunch(x), false, x);
+  const { longToLunch } = await import('../src/breaks.js'), { noteIsLunch } = await import('../src/break-words.js'); const { tzDate } = await import('../src/settings.js');
+  for (const x of ['OBED', '0beddd 1', 'abed', 'Abedga chiqdim', 'abet', 'obet', 'obyed', 'ob3d', '@bed', 'o b e d', 'o.b.e.d', 'ob ed', 'o-bed', 'obde', 'оbеd', 'обед', 'абед', 'обет', 'об ед', 'На обед', 'пообедать', 'обедаю', 'щиув', 'j,tl', 'obed, keyin bank',
+    'Tushlikka', 'tushlk', 'tuhslik', 'тушликка', 'ovqatga', 'ovkat', 'avqat', 'ovqt', 'овқатланиш', 'oshxonaga', 'osh', 'taomlanish', 'yegani', 'lunch', 'ланч', 'покушать', 'поесть', 'столовая', 'перекус']) assert.equal(noteIsLunch(x), true, x);
+  for (const x of ['магазин', 'магаз', 'В магазин', 'победа', 'после обеда в банк', 'obeddan keyin bank', 'tushlikdan so‘ng', 'kochaga chiqib ketyabman', 'Obid aka bilan', 'Abid', 'OLED TV', 'объединение', 'объект', 'vaqt', 'toshkent', 'bankka', 'в банк', 'к врачу', 'на улицу',
+    'telefon', 'dorixona', 'аптека', 'avgust', 'адвокат', 'uyga', 'собеседование', 'bola bog‘chadan', 'еду домой', 'toshloq', 'kofe', 'chekishga', 'mashina', 'ob-havo', 'do‘kon']) assert.equal(noteIsLunch(x), false, x);
   await clean();
   const last = async () => (await pool.query('SELECT id::int AS id, kind, auto_from, note FROM breaks WHERE user_id=$1 ORDER BY id DESC LIMIT 1', [id.bra])).rows[0];
   const add = (kind: string, min: number) => pool.query(`INSERT INTO breaks(user_id,kind,work_date,started_at,note) VALUES($1,$2,$3, now() - make_interval(mins => $4), $5)`, [id.bra, kind, tzDate(), min, kind === 'other' ? 'на улицу' : '']);
