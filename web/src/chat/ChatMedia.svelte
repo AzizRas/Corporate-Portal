@@ -1,5 +1,6 @@
 <script lang="ts">
   // «Медиа, файлы и ссылки» чата — вкладки как в Telegram. Фото открываются в просмотрщике, остальное — переход к сообщению.
+  import { esc } from '../lib/esc';
   import { untrack } from 'svelte';
   import { api } from '../lib/api';
   import { wt } from '../lib/w18n';
@@ -44,9 +45,8 @@
   const vItem = (x: any) => ({ id: x.file.id, msgId: x.message_id ?? x.id, channel, author: personName(x.author), at: x.created_at, duration_ms: x.file.duration_ms, waveform: x.file.waveform });
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === 'Escape') onclose(); }} />
 <div class="md-wrap" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onclose(); }}>
-  <div class="md-box" role="dialog" aria-modal="true" aria-label={wt('ch_media_title')}>
+  <div class="md-box" use:esc={onclose} role="dialog" aria-modal="true" aria-label={wt('ch_media_title')}>
     <div class="md-head"><b>{wt('ch_media_title')}</b><button type="button" class="md-x" aria-label={wt('ch_close')} onclick={onclose}><Icon name="close" inline /></button></div>
     <div class="md-tabs" role="tablist">
       {#each tabs as t (t)}<button type="button" role="tab" aria-selected={tab === t} class:on={tab === t} onclick={() => (tab = t)}>{wt(`ch_mt_${t}`)}</button>{/each}

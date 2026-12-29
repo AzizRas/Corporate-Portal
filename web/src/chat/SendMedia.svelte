@@ -1,6 +1,7 @@
 <script lang="ts">
   // Отправка вложений, как в Telegram: превью, «Группировать», «Отправить как файлы», подпись, «Добавить» / «Отмена» / «Отправить»;
   // у каждого вложения меню ⋮ — заменить, редактировать фото, скрыть под спойлер
+  import { esc } from '../lib/esc';
   import { sand } from './spoiler-fx';
   import { tick } from 'svelte';
   import { wt } from '../lib/w18n';
@@ -61,11 +62,6 @@
     cap = cap.slice(0, a) + e + cap.slice(b);
     queueMicrotask(() => { capEl?.focus(); capEl?.setSelectionRange(a + e.length, a + e.length); });
   }
-  function onKey(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || e.defaultPrevented || busy || editing !== null || emoji) return;   // у редактора и смайликов свой Esc
-    e.stopPropagation();
-    if (menu) menu = null; else oncancel();
-  }
   const send = () => { if (!busy && items.length) onsend({ caption: cap.trim(), group, asDoc }); };
 </script>
 
@@ -76,9 +72,8 @@
   </span>
 {/snippet}
 
-<svelte:window onkeydown={onKey} />
 <div class="sm-wrap" role="presentation" onclick={(e) => { if (e.target === e.currentTarget && !busy) oncancel(); }}>
-  <div class="sm-box" role="dialog" aria-modal="true" aria-label={title}>
+  <div class="sm-box" use:esc={() => { if (!busy) oncancel(); }} role="dialog" aria-modal="true" aria-label={title}>
     <div class="sm-head"><h3>{title}</h3>
       {#if media.length && !asDoc}<button type="button" class="sm-dots" aria-label={wt('ch_more')} aria-haspopup="menu" disabled={busy} onclick={(e) => openMenu(e, -1)}><Icon name="dots-v" inline /></button>{/if}
     </div>
@@ -130,7 +125,7 @@
   <input bind:this={swapIn} type="file" hidden onchange={swap} />
   {#if menu}
     {@const x = items[menu.i]}
-    <div class="sm-menu" role="menu" style:left="{menu.x}px" style:top="{menu.y}px" use:fitMenu use:menuLock={() => (menu = null)}>
+    <div class="sm-menu" role="menu" use:esc={() => (menu = null)} style:left="{menu.x}px" style:top="{menu.y}px" use:fitMenu use:menuLock={() => (menu = null)}>
       {#if x}
         <button type="button" role="menuitem" onclick={() => act(pickSwap)}><Icon d={MI.replace} inline />{wt('ch_sm_replace')}</button>
         {#if canEdit(x)}<button type="button" role="menuitem" onclick={() => act((k) => (editing = k))}><Icon d={MI.brush} inline />{wt('ch_sm_edit')}</button>{/if}

@@ -1,5 +1,6 @@
 <script lang="ts">
   // «Общие медиа» в «Ответах», как в Telegram: щелчок по шапке — окно со счётчиками (ссылки, фото, файлы…) и списком выбранного.
+  import { esc } from '../lib/esc';
   import { picSrc } from './spoil.svelte';
   import { sand } from './spoiler-fx';
   import { api } from '../lib/api';
@@ -29,9 +30,8 @@
   const EMPTY: Record<T, string> = { photo: 'ch_rm_no_photo', video: 'ch_rm_no_video', file: 'ch_rm_no_file', audio: 'ch_rm_no_audio', voice: 'ch_rm_no_voice', link: 'ch_rm_no_link' };
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onclose(); } }} />
 <div class="rm-wrap" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onclose(); }}>
-  <div class="rm-box" role="dialog" aria-modal="true" aria-label={wt('ch_shared_media')}>
+  <div class="rm-box" use:esc={onclose} role="dialog" aria-modal="true" aria-label={wt('ch_shared_media')}>
     <div class="rm-head"><b>{wt('ch_shared_media')}</b><button type="button" class="rm-x" aria-label={wt('ch_close')} onclick={onclose}><Icon name="close" inline /></button></div>
     {#if rows.length}
       <div class="rm-rows">

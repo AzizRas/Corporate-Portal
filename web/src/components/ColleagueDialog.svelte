@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { esc } from '../lib/esc';
   import { onMount } from 'svelte';
   import { app, colleaguePreview } from '../lib/state.svelte';
   import Colleague from '../pages/Colleague.svelte';
@@ -19,7 +20,7 @@
   }
 </script>
 
-<dialog bind:this={dialog} onclose={dismiss} aria-label={uz ? 'Hamkasb profili' : 'Профиль коллеги'}>
+<dialog bind:this={dialog} use:esc={() => dialog.close()} onclose={dismiss} aria-label={uz ? 'Hamkasb profili' : 'Профиль коллеги'}>
   <form method="dialog" class="close">
     <button class="btn" aria-label={uz ? 'Yopish' : 'Закрыть'}><Icon inline name="close" /></button>
   </form>

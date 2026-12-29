@@ -1,6 +1,7 @@
 <script lang="ts">
   // Сведения о чате, как в Telegram: карточка человека (личный чат или автор сообщения), группа и канал
   // (фото, описание, участники, медиа) с полными настройками, «Избранное» и общие каналы компании.
+  import { esc } from '../lib/esc';
   import { dtf } from '../lib/dtf';
   import { roleShort } from '../ariza/core.svelte';
   import { untrack } from 'svelte';
@@ -163,7 +164,7 @@
         {#if admin && m.id !== app.user?.id && m.role !== 'owner' && !(m.role === 'admin' && mine !== 'owner')}
           <button type="button" class="ch-ib" aria-label={wt('ch_more')} onclick={() => (memberMenu = memberMenu === m.id ? null : m.id)}><Icon name="dots-v" /></button>
           {#if memberMenu === m.id}
-            <div class="ci-pop" role="menu" use:fitMenu use:menuLock={() => (memberMenu = null)}>
+            <div class="ci-pop" role="menu" use:esc={() => (memberMenu = null)} use:fitMenu use:menuLock={() => (memberMenu = null)}>
               {#if mine === 'owner'}<button type="button" role="menuitem" onclick={() => { memberMenu = null; void setRole(m, m.role === 'admin' ? 'member' : 'admin'); }}>{m.role === 'admin' ? wt('ch_make_member') : wt('ch_make_admin')}</button>{/if}
               {#if mine === 'owner'}<button type="button" role="menuitem" onclick={() => { memberMenu = null; void transfer(m); }}>{wt('ch_transfer')}</button>{/if}
               <button type="button" role="menuitem" class="danger" onclick={() => { memberMenu = null; void removeMember(m); }}>{isChannel ? wt('ch_remove_sub') : wt('ch_remove')}</button>
@@ -175,9 +176,8 @@
   </div>
 {/snippet}
 
-<svelte:window onkeydown={(e) => { if (e.key === 'Escape') { if (memberMenu != null) memberMenu = null; else if (canBack) back(); else onclose(); } }} />
 <div class="ci-back" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onclose(); }}>
-  <div class="cinfo" role="dialog" aria-modal="true" aria-label={title}>
+  <div class="cinfo" use:esc={() => { if (canBack) back(); else onclose(); }} role="dialog" aria-modal="true" aria-label={title}>
     <header class="ci-head">
       {#if canBack}<button type="button" class="ch-ib" aria-label={wt('ch_back')} onclick={back}><Icon name="back" /></button>{/if}
       <h3>{title}</h3>

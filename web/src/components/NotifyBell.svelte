@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { esc } from '../lib/esc';
   import { bump } from '../lib/motion';
   import { notif, markRead, enableBrowserNotifications } from '../lib/notify.svelte';
   import { st } from '../lib/s18n-core';
@@ -37,7 +38,7 @@
   async function markOne(e: Event, i: any) { e.stopPropagation(); await markRead([i.id]); }
 </script>
 
-<svelte:window onresize={() => open && place()} onkeydown={(e) => open && e.key === 'Escape' && (open = false)} />
+<svelte:window onresize={() => open && place()} />
 
 <button class="bell" bind:this={btn} aria-label={st('nt_title')} aria-expanded={open} onclick={toggle}>
   <i><Icon name="bell" /></i>
@@ -47,7 +48,7 @@
 {#if open}
   <div use:portal class="np-layer">
     <div class="np-back" role="presentation" onclick={() => (open = false)}></div>
-    <div class="np-pop card" style={pos} role="dialog" aria-label={st('nt_title')}>
+    <div class="np-pop card" style={pos} use:esc={() => (open = false)} role="dialog" aria-label={st('nt_title')}>
       <div class="row np-head">
         <b>{st('nt_title')}</b>
         {#if notif.unread}<span class="chip">{wt('nt_unread_n', { n: notif.unread })}</span>{/if}

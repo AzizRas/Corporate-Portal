@@ -1,6 +1,7 @@
 <script lang="ts">
   // Удалить чат или покинуть группу/канал, как в Telegram: в личке — у себя или у обоих,
   // владелец группы может удалить её для всех, иначе выходит (и потом сможет вернуться).
+  import { esc } from '../lib/esc';
   import { api } from '../lib/api';
   import { app } from '../lib/state.svelte';
   import { wt } from '../lib/w18n';
@@ -21,9 +22,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === 'Escape') onclose(); }} />
 <div class="rc-back" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onclose(); }}>
-  <div class="rc" role="dialog" aria-modal="true" aria-label={name}>
+  <div class="rc" use:esc={onclose} role="dialog" aria-modal="true" aria-label={name}>
     <div class="rc-head"><ChatAva {chan} size={40} /><b>{isDm || chan.kind === 'saved' ? wt('ch_delete_chat') : name}</b></div>
     {#if chan.kind === 'saved'}<p>{wt('ch_delete_saved_q')}</p>
     {:else if isDm}

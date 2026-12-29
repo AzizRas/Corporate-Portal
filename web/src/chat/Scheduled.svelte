@@ -1,5 +1,6 @@
 <script lang="ts">
   // Отложенные сообщения: выбор времени и список запланированного в этом чате (отправить сейчас, перенести, удалить).
+  import { esc } from '../lib/esc';
   import { app } from '../lib/state.svelte';
   import { fmtDayTime } from '../lib/format';
   import { wt } from '../lib/w18n';
@@ -24,9 +25,8 @@
   const fmt = (iso: string) => fmtDayTime(iso);
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === 'Escape') onclose(); }} />
 <div class="sc-back" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onclose(); }}>
-  <div class="sc" role="dialog" aria-modal="true" aria-label={mode === 'pick' ? wt('ch_schedule') : wt('ch_scheduled')}>
+  <div class="sc" use:esc={onclose} role="dialog" aria-modal="true" aria-label={mode === 'pick' ? wt('ch_schedule') : wt('ch_scheduled')}>
     <header><h3>{mode === 'pick' ? wt('ch_schedule') : wt('ch_scheduled')}</h3><button type="button" class="ch-ib" aria-label={wt('ch_close')} onclick={onclose}><Icon name="close" /></button></header>
     {#if mode === 'pick'}
       <div class="sc-presets">

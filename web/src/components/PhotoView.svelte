@@ -1,12 +1,13 @@
 <script lang="ts">
   // Фото профиля или группы во весь экран, как в Telegram. Закрывается щелчком, крестиком и Esc.
+  import { esc } from '../lib/esc';
   let { src, name, close, onclose }: { src: string; name: string; /** подпись крестика */ close: string; onclose: () => void } = $props();
   let box: HTMLDialogElement | undefined = $state(), side = $state(0);
   $effect(() => { if (box && !box.open) box.showModal(); });
 </script>
 
 <!-- Esc закрывает только фото: карточка под ним остаётся -->
-<dialog class="phv" bind:this={box} aria-label={name} {onclose} onclick={() => box?.close()} onkeydown={(e) => { if (e.key === 'Escape') e.stopPropagation(); }}>
+<dialog class="phv" bind:this={box} use:esc={() => box?.close()} aria-label={name} {onclose} onclick={() => box?.close()}>
   <!-- маленькое старое фото сильно не растягиваем: иначе видно мыло -->
   <img {src} alt={name} class:ready={side > 0} style:--side="{Math.max(side, 360)}px" onload={(e) => { const i = e.currentTarget as HTMLImageElement; side = Math.max(i.naturalWidth, i.naturalHeight); }} />
   <b>{name}</b>
