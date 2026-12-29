@@ -45,7 +45,7 @@ function tickSoon(ms = 350) { clearTimeout(soon); soon = setTimeout(() => { void
 const meId = () => app.user?.id;
 /** Счётчики «Заявок клиентов»: только у тех, у кого есть роль в заявках. */
 export async function refreshAriza() {
-  if (!app.user?.arizalar_role || app.user.arizalar_role === 'brand') return;
+  if (!app.user?.arizalar_role || ['brand', 'akt'].includes(app.user.arizalar_role)) return;
   try { notif.ariza = await api.get('/api/ariza/count'); } catch { /* временно нет связи */ }
 }
 export function startNotify() {

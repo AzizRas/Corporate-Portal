@@ -9,7 +9,7 @@ export const PART_STATUS = { asked: 'So‘ralgan', notfound: 'Topilmadi', ordere
 /** Menejer tanlaydigan holatlar, ikkalasida ham sabab majburiy. Qolganlari faqat eski yozuvlarda qolgan. */
 export const CHOICES = ['notfound', 'cancelled'];
 
-/** AKT holati: faqat admin qo‘yadi; bo‘sh — hali belgilanmagan. */
+/** AKT holati: admin va AKT kuzatuvchi qo‘yadi; bo‘sh — hali belgilanmagan. */
 export const AKT_STATUS = { accepted: 'Qabul qilindi', ready: 'Tayyor', cancelled: 'Bekor qilindi' };
 
 /** Menejer o'z hududlarini ko'radi; hudud biriktirilmagan bo'lsa — hech narsa. user.id — portal xodimi, user.login — uning yozuvlardagi belgisi «#id». */

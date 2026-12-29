@@ -201,7 +201,7 @@ const RULES: Record<string, (c: VisCtx) => boolean> = {
   z_drafts: (c) => ariza(c, 'admin', 'senior'),
   z_eta: (c) => ariza(c, 'operator', 'manager'),
   z_map: (c) => ariza(c, 'admin', 'senior', 'supervisor', 'operator', 'manager', 'brand'),
-  z_akt: (c) => ariza(c, 'admin', 'senior', 'manager', 'brand'),
+  z_akt: (c) => ariza(c, 'admin', 'senior', 'manager', 'brand', 'akt'),
   z_report: (c) => ariza(c, 'admin', 'senior'),
   z_stats: (c) => ariza(c, 'admin', 'senior', 'supervisor', 'operator', 'manager'),
   z_rating: (c) => ariza(c, 'admin', 'senior', 'supervisor', 'operator', 'manager'),

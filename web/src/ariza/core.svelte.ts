@@ -37,7 +37,7 @@ export const aktStatus = (s: string) => ({ accepted: t('Принято', 'Qabul 
 export const partTitle = (i: { kind: string; name: string; qty: number }) => (i.kind === 'firmware' ? t('Прошивка', 'Proshivka') : `${i.name} × ${i.qty}`);
 export const CATS = ['urgent', 'repeat', 'overdue', 'info', 'other'];
 export const catName = (c: string) => ({ urgent: t('Срочно', 'Juda zarur'), repeat: t('Клиент спрашивает снова', 'Mijoz qayta so‘radi'), overdue: t('Срок прошёл', 'Muddat o‘tdi'), info: t('Просто уточнить', 'Shunchaki aniqlashtirish'), other: t('Другое', 'Boshqa') } as Record<string, string>)[c] ?? c;
-export const roleShort = (r: string | null) => ({ admin: t('администратор', 'admin'), senior: t('старший рег. менеджер', 'katta region menejer'), supervisor: t('супервайзер', 'supervayzer'), operator: t('оператор', 'operator'), manager: t('рег. менеджер', 'region menejer') } as Record<string, string>)[r ?? ''] ?? '';
+export const roleShort = (r: string | null) => ({ admin: t('администратор', 'admin'), senior: t('старший рег. менеджер', 'katta region menejer'), supervisor: t('супервайзер', 'supervayzer'), operator: t('оператор', 'operator'), manager: t('рег. менеджер', 'region menejer'), akt: t('наблюдатель АКТ', 'AKT kuzatuvchi') } as Record<string, string>)[r ?? ''] ?? '';
 
 /** Фото уменьшается в браузере (длинная сторона 1600 px, JPEG): 5 МБ с телефона становятся ~300 КБ, координаты съёмки пропадают. */
 export async function toJpeg(file: Blob): Promise<Blob> {

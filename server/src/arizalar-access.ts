@@ -2,7 +2,7 @@
 import type { PoolClient } from 'pg';
 import { q } from './db.js';
 
-export const ARIZA_ROLES = ['admin', 'senior', 'supervisor', 'operator', 'manager', 'brand'] as const;
+export const ARIZA_ROLES = ['admin', 'senior', 'supervisor', 'operator', 'manager', 'brand', 'akt'] as const;
 export type ArizaRole = (typeof ARIZA_ROLES)[number];
 export interface ArizaAccess { role: ArizaRole | null; regions: number[]; brands: number[]; lines: { brand_id: number; ext: string }[] }
 export type RegionHolder = { id: number; name: string; user_id: number; user_name: string };

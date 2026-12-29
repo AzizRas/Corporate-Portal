@@ -7,7 +7,7 @@ export const emptyAccess = (): ArizaAccess => ({ role: null, regions: [], brands
 
 export const ARIZA_ROLES: [string, string, string][] = [
   ['manager', 'Региональный менеджер', 'Hududiy menejer'], ['senior', 'Старший региональный менеджер', 'Katta hududiy menejer'],
-  ['operator', 'Оператор', 'Operator'], ['supervisor', 'Супервайзер', 'Supervayzer'], ['brand', 'Бренд-менеджер', 'Brend menejer'], ['admin', 'Администратор заявок', 'Arizalar administratori'],
+  ['operator', 'Оператор', 'Operator'], ['supervisor', 'Супервайзер', 'Supervayzer'], ['brand', 'Бренд-менеджер', 'Brend menejer'], ['akt', 'Наблюдатель АКТ', 'AKT kuzatuvchi'], ['admin', 'Администратор заявок', 'Arizalar administratori'],
 ];
 export const arizaRoleLabel = (role: string, uz: boolean): string => { const r = ARIZA_ROLES.find(([c]) => c === role); return r ? r[uz ? 2 : 1] : role; };
 

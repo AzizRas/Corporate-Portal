@@ -15,7 +15,7 @@ process.env.PHONE_KEY = 'test-key';
 
 let app: any, pool: pg.Pool, core: any, setPush: any, live: any;
 const id: Record<string, number> = {}, ck: Record<string, any> = {};
-const PEOPLE: Record<string, any> = { rm1: { role: 'manager', regions: [1] }, rm2: { role: 'manager', regions: [2] }, oper: { role: 'operator' }, oper2: { role: 'operator' }, chief: { role: 'admin' }, sup: { role: 'supervisor' }, bm: { role: 'brand', brands: [2] }, nobody: null };
+const PEOPLE: Record<string, any> = { rm1: { role: 'manager', regions: [1] }, rm2: { role: 'manager', regions: [2] }, oper: { role: 'operator' }, oper2: { role: 'operator' }, chief: { role: 'admin' }, sup: { role: 'supervisor' }, aktv: { role: 'akt' }, bm: { role: 'brand', brands: [2] }, nobody: null };
 
 before(async () => {
   const c = new pg.Client({ connectionString: `${base}/postgres` });
@@ -136,6 +136,19 @@ test('АКТ: статус ставит администратор заявок;
   assert.deepEqual([await linkOf('rm1'), await linkOf('chief')], ['/#/ariza/akt/101', '/#/ariza/akt/101']);
   await call('chief', 'PUT', '/api/ariza/akt', { ids: [pid], status: 'accepted' });
   assert.match((await call('rm1', 'PUT', `/api/ariza/parts/${pid}`, { status: 'cancelled', reason: 'x' })).body.message, /уже отметил/);
+});
+
+test('наблюдатель АКТ: видит весь АКТ и ставит статусы, остальные разделы закрыты', async () => {
+  const all = (await call('chief', 'GET', '/api/ariza/akt')).body.rows, seen = await call('aktv', 'GET', '/api/ariza/akt');
+  assert.ok(all.length); assert.deepEqual(seen.body.rows.map((r: any) => r.id), all.map((r: any) => r.id));
+  for (const u of ['state', 'akt.xlsx']) assert.equal((await call('aktv', 'GET', `/api/ariza/${u}`)).status, 200, u);
+  assert.equal((await call('aktv', 'GET', '/api/ariza/akt?view=rest')).status, 400);
+  for (const u of ['requests', 'requests/101', 'requests/101/details', 'requests/101/parts', 'eta', 'count', 'map', 'day', 'stats', 'rating', 'opinions', 'feedback', 'managers', 'settings', 'audit', 'parts/summary', 'leader'])
+    assert.equal((await call('aktv', 'GET', `/api/ariza/${u}`)).status, 403, u);
+  const { id: pid, aktStatus: was } = all[0], next = was === 'ready' ? 'accepted' : 'ready';
+  assert.equal((await call('aktv', 'PUT', '/api/ariza/akt', { ids: [pid], status: next })).body.changed, 1);
+  assert.equal((await call('chief', 'GET', '/api/ariza/akt')).body.rows.find((r: any) => r.id === pid).aktStatus, next);
+  assert.equal((await call('chief', 'PUT', '/api/ariza/akt', { ids: [pid], status: was })).status, 200);
 });
 
 test('как в дашборде: менеджер региона в списке, отчёт об остальных запчастях, фильтры Excel', async () => {
