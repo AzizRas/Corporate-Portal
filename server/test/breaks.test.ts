@@ -477,7 +477,8 @@ test('Предел зала: лишний не выйдет сам; админи
   // другой зал и сотрудник без места от этого зала не зависят
   await pool.query('UPDATE break_seats SET user_id=$1 WHERE room=2 AND no=2', [id.bra]); ok(await send(a, '/api/breaks/start', { kind: 'tea' }));
   ok(await send(ctl, '/api/breaks/control/stop', { user_id: ids[out] })); ok(await go(late));
-  for (let i = 0; i < 100 && seen.at(-1)?.rooms[2]?.out !== 1; i++) await new Promise((x) => setTimeout(x, 10));
+  // рассылка идёт после ответа: ждём последнюю (в зале 1 снова трое), а не промежуточную после возврата одного
+  for (let i = 0; i < 100 && !(seen.at(-1)?.rooms[1]?.out === 3 && seen.at(-1)?.rooms[2]?.out === 1); i++) await new Promise((x) => setTimeout(x, 10));
   assert.deepEqual(seen.at(-1).rooms, { 1: { out: 3, max: 3 }, 2: { out: 1, max: 2 } }, 'счётчики залов разосланы, без имён');
   // забытый со вчера перерыв место не занимает
   await pool.query(`UPDATE breaks SET work_date=work_date-1, started_at=started_at - interval '1 day' WHERE user_id=$1`, [ids[late]]); ok(await go(out));
