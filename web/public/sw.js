@@ -31,12 +31,27 @@ self.addEventListener('fetch', (e) => {
   }
 });
 
+/** Портал открыт, но не в фокусе: пусть прозвучит сама вкладка, тогда уведомление молчит. Не ответила за 0,7 с (спит) или браузер ещё не разрешил ей звук — звучит система. */
+function rings(list, kind) {
+  if (!list.length) return Promise.resolve(false);
+  return new Promise((done) => {
+    let left = list.length;
+    setTimeout(() => done(false), 700);
+    for (const c of list) {
+      const ch = new MessageChannel();
+      ch.port1.onmessage = (m) => { if (m.data === true) done(true); else if (!--left) done(false); };
+      c.postMessage({ type: 'sound?', kind }, [ch.port2]);
+    }
+  });
+}
+
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : '' }; }
   // портал открыт и в фокусе — человек и так видит сообщение (звук/значок обновит сам портал), шторку не засоряем
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (list) => {
     if (list.some((c) => c.focused && c.visibilityState === 'visible')) return;
+    const rang = !d.silent && await rings(list, d.sticky ? 'urgent' : 'msg');
     return self.registration.showNotification(d.title || 'Qadam', {
     body: d.body || '',
     icon: '/icon-192.png',
@@ -47,7 +62,7 @@ self.addEventListener('push', (e) => {
     tag: d.tag || d.url || undefined,       // несколько сообщений из одного чата не копятся в шторке
     renotify: !!(d.tag || d.url) && !d.silent,
     requireInteraction: !!d.sticky,   // срочное не исчезает само
-    silent: !!d.silent,          // «отправить без звука» из чата
+    silent: !!d.silent || rang,  // «отправить без звука» из чата или уже прозвучал сам портал
     });
   }));
 });

@@ -8,6 +8,7 @@ import { app, go, restart } from './state.svelte';
 import { onLive } from './live.svelte';
 import { personName } from './deleted';
 import { attachPush, detachPush } from './push-owner';
+import { armSound, playSound, type Sound } from './sound';
 import { disablePush, enablePush, pushState } from './push';
 
 export type Toast = {
@@ -15,6 +16,7 @@ export type Toast = {
   author?: { id: number; name: string; avatar_v: number } | null; photo?: string | null;
   /** сообщений из этого чата в одной карточке */ n?: number; mention?: boolean; /** карточка об одном предмете: обновляется, сообщения не считает */ one?: boolean;
   channel?: string; offer?: boolean; /** «без звука» */ silent?: boolean; /** ответ прямо из уведомления */ reply?: { channel: string; id: number };
+  /** сотрудник вернулся и ждёт проверки: сигнал заметнее */ urgent?: boolean;
   ms?: number; left?: number;
 };
 /** На телефоне карточки закрывали пол-экрана: там видна одна, самая новая (остальное — в колокольчике); предложение включить уведомления — вторым. */
@@ -93,32 +95,35 @@ if (bc) bc.onmessage = (e) => seenElsewhere(String(e.data));
 const openChat = () => { const m = /^#\/chat\/([^?]+)/.exec(location.hash); try { return m ? decodeURIComponent(m[1]) : null; } catch { return null; } };
 const installed = () => !!globalThis.matchMedia?.('(display-mode: standalone)').matches;
 /** Установленная программа в фокусе: уведомление системы показываем сами. tag, data и кнопка — как в public/sw.js: нажатие обработает он же, а push о том же событии заменит, а не удвоит. */
-async function system(x: Toast) {
+async function system(x: Toast, rang: boolean) {
   if (!installed() || !granted() || push === 'idle') return;   // idle — человек отключил push на этом устройстве
   const url = (x.link || '#/').replace(/^#/, '/#');
   if (x.link && location.hash.split('?')[0] === url.slice(1)) return;   // нужная страница и так открыта
   try {
     const reg = await navigator.serviceWorker.getRegistration(), tag = x.one || (!x.channel && x.icon !== 'bell') ? x.key : url;
-    await reg?.showNotification(x.title, { body: x.body ?? '', icon: '/icon-192.png', badge: '/badge-72.png', tag, renotify: !x.silent, silent: !!x.silent,
+    await reg?.showNotification(x.title, { body: x.body ?? '', icon: '/icon-192.png', badge: '/badge-72.png', tag, renotify: !x.silent, silent: !!x.silent || rang,
       data: { url, reply: x.reply ?? null }, actions: x.reply ? [{ action: 'reply', type: 'text', title: 'Javob yozish / Ответить', placeholder: 'Javob… / Ответ…' }] : [] } as NotificationOptions);
   } catch { /* карточка в портале уже показана */ }
 }
+const ringFor = (x: Toast) => (x.silent ? Promise.resolve(false) : playSound((x.urgent ? 'urgent' : 'msg') as Sound).catch(() => false));
 /** id — общий для всех вкладок номер события. */
 function deliver(id: string, x: Toast) {
   if (!away()) {
     bc?.postMessage(id);
     if (x.channel && openChat() === x.channel) return;
     addToast(x);
-    void system(x);
+    void ringFor(x).then((rang) => system(x, rang));   // прозвучали сами — уведомление системы молчит
     if (x.icon !== 'bell') offer();
     return;
   }
-  setTimeout(() => {
+  setTimeout(async () => {
     if (shown.has(id)) return;   // показала вкладка, которая в фокусе
     if (!(x.channel && openChat() === x.channel)) addToast(x);   // дождётся возвращения; в открытом чате сообщение видно и так
-    if (!granted() || push === 'on') return;   // при подключённом push уведомление покажет service worker
+    if (granted() && push === 'on') return;   // при подключённом push уведомление покажет service worker, он же попросит вкладку прозвучать
+    const rang = await ringFor(x);
+    if (!granted()) return;
     try {
-      const n = new Notification(x.title, { body: x.body, icon: '/icon-192.png', tag: x.one ? x.key : x.channel ?? x.key });
+      const n = new Notification(x.title, { body: x.body, icon: '/icon-192.png', tag: x.one ? x.key : x.channel ?? x.key, silent: !!x.silent || rang });
       n.onclick = () => { window.focus(); closeToast(x.key); if (x.link) go(x.link); n.close(); };
     } catch { /* телефон: только через service worker */ }
   }, 300);
@@ -140,11 +145,12 @@ export function startAlerts() {
   if (started) return;
   started = true;
   if (app.user) tellTabs(app.user.id);
+  armSound();
   void pushState().then((s) => { push = s; if (s === 'on') return attachPush(); }).catch(() => {});
   onLive('alert', (a) => {
     if (a.type === 'resync') return;   // связь восстановилась: это не сообщение, иначе выйдет пустое уведомление без ссылки
     // контролёру: сотрудник вышел или вернулся (server/src/break-alerts.ts); проверить — держим дольше
-    if (a.key) return deliver(a.id, { key: a.key, title: a.title, body: a.body, link: a.link, author: a.author, ms: 15000 });
+    if (a.key) return deliver(a.id, { key: a.key, title: a.title, body: a.body, link: a.link, author: a.author, ms: 15000, urgent: String(a.id).endsWith('back') });
     const room = uz() ? a.name_uz || a.name_ru : a.name_ru, who = a.author ? personName(a.author.name) : '';
     if (a.rx) {   // реакция на моё сообщение: одна карточка на сообщение
       const more = a.rx.more ? (uz() ? ` va yana ${a.rx.more} kishi` : ` и ещё ${a.rx.more}`) : '';

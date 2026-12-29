@@ -4,6 +4,7 @@
   // Кнопка не пересоздаётся: иначе палец потерял бы её посреди записи. Полоса записи ложится поверх поля ввода (родитель — position: relative).
   import { onDestroy } from 'svelte';
   import { esc } from '../lib/esc';
+  import { hush } from '../lib/sound';
   import { wt } from '../lib/w18n';
   import { startRecording, type Recording } from './recorder';
   import { toggle, vp } from './voice.svelte';
@@ -25,7 +26,8 @@
     return r;
   }
   export function cancel() { reset()?.cancel(); }
-  onDestroy(() => { run++; clearInterval(timer); rec?.cancel(); });
+  $effect(() => { hush.on = active; });   // сигнал уведомления не должен попасть в запись
+  onDestroy(() => { hush.on = false; run++; clearInterval(timer); rec?.cancel(); });
 
   async function start(m: 'hold' | 'lock') {
     const my = ++run;
