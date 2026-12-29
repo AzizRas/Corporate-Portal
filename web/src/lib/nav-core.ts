@@ -335,7 +335,7 @@ export function ROUTE_ALIASES(path: string, c: NavCtx, extra?: { testArea?: 'lea
   const s = path.split('/').filter(Boolean);
   const a = s[0], b = s[1];
   // заявки: у руководства запросы срока живут в «Карте», список заявок — в «Обзоре» (ссылки уведомлений остаются прежними)
-  if (a === 'ariza' && (!b || b === 'list') && c.ariza !== 'manager') return c.ariza === 'operator' ? 'z_eta' : 'z_day';
+  if (a === 'ariza' && (!b || b === 'list') && c.ariza !== 'manager') return c.ariza === 'operator' ? 'z_eta' : c.ariza === 'akt' ? 'z_akt' : 'z_day';
   if (a === 'ariza' && !b) return 'z_list';
   if (a === 'ariza' && b === 'eta' && !['operator', 'manager'].includes(c.ariza ?? '')) return 'z_map';
   if (a === 'training' && (b === 'lesson' || b === 'course' || b === 'badges' || b === 'pulse')) return c.onboarding ? 'start' : 'courses';   // урок, страница курса и значки — внутри «Мой старт» или «Курсы»

@@ -23,7 +23,7 @@
   const auditLoader = () => import('./History.svelte');
   const ratingLoader = () => import('./Rating.svelte');
   // «Мои заявки» — страница менеджера; у остальных список открывается из «Обзора»
-  const view = $derived(page === 'list' && !isManager() ? (role() === 'operator' ? 'eta' : 'day') : page);
+  const view = $derived(page === 'list' && !isManager() ? (role() === 'operator' ? 'eta' : role() === 'akt' ? 'akt' : 'day') : page);
   const HEADS: Record<string, () => [string, string]> = {
     list: () => [t('Мои заявки', 'Mening arizalarim'), ''],
     drafts: () => [t('В процессе', 'Jarayondagi'), t('Запросы в работе, как в DCRM: в общие заявки не входят', 'Jarayondagi so‘rovlar · DCRM’dagidek, umumiy arizalarga qo‘shilmaydi')],
