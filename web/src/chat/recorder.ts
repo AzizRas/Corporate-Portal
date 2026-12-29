@@ -1,4 +1,5 @@
 // Запись голосового: микрофон → MediaRecorder; заодно меряем громкость, чтобы нарисовать волну, как в Telegram.
+import { audioMs } from './music';
 export type VoiceResult = { blob: Blob; ext: string; duration_ms: number; waveform: string };
 export type Recording = { stop: () => Promise<VoiceResult | null>; cancel: () => void; level: () => number; elapsed: () => number };
 
@@ -59,8 +60,10 @@ export async function startRecording(): Promise<Recording> {
   };
 }
 
-/** Загрузка с ходом выполнения (fetch его не даёт) */
-export function uploadWithProgress(url: string, fd: FormData, onPct: (p: number) => void): Promise<any> {
+/** Загрузка с ходом выполнения (fetch его не даёт); у песен вместе с файлом уходит длительность */
+export async function uploadWithProgress(url: string, fd: FormData, onPct: (p: number) => void): Promise<any> {
+  const ms = fd.has('voice') ? null : await audioMs(fd.getAll('file').filter((f): f is File => f instanceof File));
+  if (ms) fd.append('audio_ms', ms);
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
     x.open('POST', url); x.withCredentials = true; x.responseType = 'json';

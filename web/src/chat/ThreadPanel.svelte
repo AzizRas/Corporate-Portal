@@ -19,6 +19,8 @@
   import { portal } from '../lib/portal';
   import { menuLock } from '../lib/menu-lock';
   import VoicePlayer from './VoicePlayer.svelte';
+  import MusicPlayer from './MusicPlayer.svelte';
+  import { trackOf } from './music';
   import type { VoiceItem } from './voice.svelte';
   import { canRecord, startRecording, uploadWithProgress, type Recording } from './recorder';
   let { channel, postId, bump, focus = 0, onclose, onerror, onuser, onphotos }: { channel: string; postId: number; bump: number; focus?: number; onclose: () => void; onerror: (e: unknown) => string; onuser?: (id: number) => void; onphotos: (items: { url: string; name: string }[], index: number) => void } = $props();
@@ -118,6 +120,10 @@
   }
   const voiceItem = (m: any): VoiceItem => ({ id: m.file.id, msgId: m.id, channel, author: personName(m.author), at: m.created_at, duration_ms: m.file.duration_ms, waveform: m.file.waveform });
   const voiceQueue = () => comments.filter((x) => x.file?.voice).map(voiceItem);
+  const isSong = (f: any) => /^audio\//.test(f.mime ?? '') && !f.voice;
+  const songItem = (m: any, f: any): VoiceItem => ({ id: f.id, msgId: m.id, channel, author: personName(m.author), at: m.created_at, duration_ms: f.duration_ms, music: trackOf(f.name) });
+  const songQueue = () => [post, ...comments].filter(Boolean).flatMap((m) => filesOf(m).filter(isSong).map((f) => songItem(m, f)));
+  const sizeL = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
   const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
   const views = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M` : n >= 1e4 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, '')}K` : String(n));
   async function del(m: any) {
@@ -145,6 +151,7 @@
     {#if isImg(f)}<button type="button" class="tp-img" class:spoil={hid(f)} use:sand={hid(f)} aria-label={hid(f) ? wt('ch_spoil_open') : f.name} onclick={() => openImage(f.id, filesOf(m))}><img src={picSrc(f, 'm')} alt={f.name} loading="lazy" /></button>
     {:else if hid(f)}<button type="button" class="ch-vid-spoil spoil" use:sand={true} aria-label={wt('ch_spoil_open')} onclick={() => reveal(filesOf(m))}><Icon name="video" /></button>
     {:else if /^video\//.test(f.mime ?? '') && !f.as_doc}<video class="tp-video" src="/api/chat/file/{f.id}" controls preload="metadata"><track kind="captions" /></video>
+    {:else if isSong(f)}<MusicPlayer file={f} item={songItem(m, f)} queue={songQueue} size={sizeL(f.size)} />
     {:else}<a class="tp-doc" href="/api/chat/file/{f.id}" download={f.name}><span class="tp-doc-ic"><Icon name="file" inline /></span><span>{f.name}</span></a>{/if}
   {/each}{/if}
 {/snippet}

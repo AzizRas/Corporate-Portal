@@ -104,6 +104,29 @@ test('Голосовое: длительность и волна сохраня�
   assert.equal((await get(op2, `/api/chat/file/${m.file.id}`, { range: 'bytes=500-' })).statusCode, 416);
 });
 
+test('Музыка: длительность хранится по порядку файлов, название и исполнитель — из имени', async () => {
+  const c3 = (await send(op1, 'POST', '/api/chat/dm', { user_id: await uid('op3') })).json().channel;
+  await up(op1, c3, [['a.txt', Buffer.from('x')], ['Jah Khalib - Медина.mp3', Buffer.from('ID3')], ['b.mp3', Buffer.from('ID3')]], { audio_ms: '5000,222000,мусор' });
+  const m = (await get(op1, `/api/chat/${c3}`)).json().messages.at(-1);
+  assert.deepEqual(m.files.map((f: any) => [f.name, f.voice, f.duration_ms]), [['a.txt', false, null], ['Jah Khalib - Медина.mp3', false, 222000], ['b.mp3', false, null]]);
+  const { trackOf } = await import('../../web/src/chat/music.js');
+  assert.deepEqual(trackOf('Jah Khalib - Медина.mp3'), { performer: 'Jah Khalib', title: 'Медина' });
+  assert.deepEqual(trackOf('Hi-Fi_track.mp3'), { performer: '', title: 'Hi-Fi track' });
+  assert.deepEqual(trackOf('.mp3'), { performer: '', title: '.mp3' });
+});
+
+test('Удалили пост канала — файлы комментариев к нему тоже стёрты', async () => {
+  const chan = (await send(op1, 'POST', '/api/chat/groups', { name: 'Канал с файлами', kind: 'channel', member_ids: [await uid('op2')] })).json().channel;
+  const post = (await send(op1, 'POST', `/api/chat/${encodeURIComponent(chan)}`, { body: 'пост' })).json().id;
+  const r = await up(op1, encodeURIComponent(chan), [['c.txt', Buffer.from('комментарий')]], { thread_id: String(post) });
+  assert.equal(r.statusCode, 200, r.body);
+  const p = (await pool.query(`SELECT f.path FROM chat_files f JOIN chat_messages m ON m.id=f.message_id WHERE m.thread_id=$1`, [post])).rows[0].path;
+  const full = `${process.env.UPLOAD_DIR}/${p}`;
+  assert.equal(fs.existsSync(full), true);
+  assert.equal((await send(op1, 'POST', '/api/chat/messages/delete', { ids: [post], scope: 'all' })).statusCode, 200);
+  assert.equal(fs.existsSync(full), false);
+});
+
 test('Раздел «Медиа»: фото, файлы, голосовые и ссылки по отдельности; чужой чат закрыт', async () => {
   await send(op1, 'POST', `/api/chat/${ch}`, { body: 'Смотри https://example.com/a и www.test.uz.' });
   const kinds = async (t: string) => (await get(op2, `/api/chat/${ch}/media?type=${t}`)).json().items;

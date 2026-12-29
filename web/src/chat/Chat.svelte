@@ -33,6 +33,8 @@
   import { hid, hideAll, picSrc, reveal } from './spoil.svelte';
   import { sand, sandText } from './spoiler-fx';
   import VoicePlayer from './VoicePlayer.svelte';
+  import MusicPlayer from './MusicPlayer.svelte';
+  import { trackOf } from './music';
   import LinkPreview from './LinkPreview.svelte';
   import ChatMedia from './ChatMedia.svelte';
   import VoiceBar from './VoiceBar.svelte';
@@ -69,7 +71,7 @@
   import Skeleton from '../components/Skeleton.svelte';
   import { live, startLive, useLive, type LiveEvent } from '../lib/live.svelte';
   import Scheduled from './Scheduled.svelte';
-  import type { VoiceItem } from './voice.svelte';
+  import { close as closePlayer, vp, type VoiceItem } from './voice.svelte';
   import { canRecord, startRecording, uploadWithProgress, type Recording } from './recorder';
   import './chat.css';
 
@@ -1355,6 +1357,11 @@
   // голосовые чата по порядку — очередь общего плеера
   const voiceItem = (m: any): VoiceItem => ({ id: m.file.id, msgId: m.id, channel: channel!, author: personName(m.author), at: m.created_at, duration_ms: m.file.duration_ms, waveform: m.file.waveform });
   const voiceQueue = () => msgs.filter((m) => m.file?.voice).map(voiceItem);
+  const isSong = (f: any) => /^audio\//.test(f.mime ?? '') && !f.voice;
+  const songItem = (m: any, f: any): VoiceItem => ({ id: f.id, msgId: m.id, channel: channel!, author: personName(m.author), at: m.created_at, duration_ms: f.duration_ms, music: trackOf(f.name) });
+  const songQueue = () => msgs.flatMap((m) => filesOf(m).filter(isSong).map((f) => songItem(m, f)));
+  // вне раздела «Чаты» полосы плеера нет — песню там было бы нечем остановить
+  $effect(() => () => { if (vp.item?.music) closePlayer(); });
   // календарь чата: из поиска — на сегодня, с даты в переписке — на этот день
   let calAt = $state('');
   const dayName = (d: string) => (d === todayKey() ? st('c_today') : dayTitle(d, todayKey(), app.lang === 'uz'));
@@ -1748,7 +1755,7 @@
                 {#each fs.filter((f) => !isImg(f)) as f (f.id)}
                   {#if hid(f)}<button type="button" class="ch-vid-spoil spoil" use:sand={true} aria-label={wt('ch_spoil_open')} onclick={() => reveal(fs)}><Icon name="video" /></button>
                   {:else if /^video\//.test(f.mime) && !f.as_doc}<video class="ch-video" src="/api/chat/file/{f.id}" controls preload="metadata"><track kind="captions" /></video>
-                  {:else if /^audio\//.test(f.mime)}<div class="ch-audio"><small>{f.name}</small><audio src="/api/chat/file/{f.id}" controls preload="none"></audio></div>
+                  {:else if isSong(f)}<MusicPlayer file={f} item={songItem(m, f)} queue={songQueue} size={sizeL(f.size)} />
                   {:else}<a class="ch-file" href="/api/chat/file/{f.id}" download={f.name}>📎 <span><b>{f.name}</b><small>{sizeL(f.size)}</small></span></a>{/if}
                 {/each}
                 {#if metaAt === 'over'}<!-- у видео снизу кнопки плеера, поэтому время сверху -->{@render metaRow(m, true, fs.some((f) => !isImg(f) && !hid(f)))}{/if}
