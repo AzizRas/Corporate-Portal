@@ -173,7 +173,7 @@
   /** Карточка заявки без комментария: в тексте только служебный номер. */
   const bareAriza = (m: any) => m.ariza && m.body === `Заявка ${m.ariza}`;
   const askLoader = () => import('../ariza/AskView.svelte');
-  const inAriza = () => !!app.user?.arizalar_role && app.user.arizalar_role !== 'brand';
+  const inAriza = () => !!app.user?.arizalar_role && !['brand', 'akt'].includes(app.user.arizalar_role);
   let etaSum: { regions: any[]; mine: any } = $state({ regions: [], mine: null }), etaData: EtaLists | null = $state(null), unhappy: any[] = $state([]), etaKeep = $state(new Set<number>()), etaCur = $state(0), etaIdx = $state(0), etaHit = $state(0), etaUnfold = $state(false), etaList = $state(false);
   const etaDay = $derived(arizaSt.cur?.today ?? ''), allEtas = $derived(etaData ? chatEtas(etaData, etaDay, etaKeep) : []), promised = $derived(etaData ? promisedEtas(etaData, etaDay) : []);
   const loadEtaSum = async () => { if (inAriza()) try { const r = await api.get('/api/ariza/eta/chats'); if (!same(etaSum, r)) etaSum = { ...r, regions: keepRows(etaSum.regions, r.regions, (x: any) => x.id) }; } catch { /* временно нет связи */ } };

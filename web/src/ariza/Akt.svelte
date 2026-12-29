@@ -26,9 +26,9 @@
   first.then(() => { if (isManager() && rows?.some((r) => r.aktNew)) api.post('/api/ariza/akt/seen').then(refreshAriza).catch(() => {}); });
   useLive('ariza', (ev) => { if (ev.type !== 'eta') void load(); });
 
-  const admin = $derived(role() === 'admin' && view === 'akt');
+  const admin = $derived(['admin', 'akt'].includes(role()) && view === 'akt');
   /** Менеджер и бренд-менеджер видят свой АКТ: строки собраны по заявкам. */
-  const own = !['admin', 'senior'].includes(role());
+  const own = !['admin', 'senior', 'akt'].includes(role());
   const AKT_SET = ['accepted', 'ready', 'cancelled'];
   /** АКТ фильтруется по отметке администратора, отчёт — по статусу запчасти. */
   const marked = (r: any, k: string) => !k || (view === 'rest' ? r.kind === 'part' && r.status === k : k === 'none' ? !r.aktStatus : r.aktStatus === k);

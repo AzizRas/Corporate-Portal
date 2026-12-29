@@ -63,10 +63,10 @@ export async function arizalarRoutes(app: FastifyInstance) {
   const setup = (...roles: ArizaRole[]) => ({ preHandler: [allow(...roles).preHandler, async (_req: FastifyRequest, reply: FastifyReply) => {
     if ((await dataMode()) !== 'own') return reply.code(409).send({ error: 'ariza_read_only' });
   }] });
-  const READERS: ArizaRole[] = ['admin', 'senior', 'supervisor', 'manager', 'brand'], AKT: ArizaRole[] = ['admin', 'senior', 'manager', 'brand'], ETA: ArizaRole[] = ['admin', 'senior', 'supervisor', 'operator', 'manager'];
+  const READERS: ArizaRole[] = ['admin', 'senior', 'supervisor', 'manager', 'brand'], AKT: ArizaRole[] = ['admin', 'senior', 'manager', 'brand', 'akt'], ETA: ArizaRole[] = ['admin', 'senior', 'supervisor', 'operator', 'manager'];
   const ASK: ArizaRole[] = ['admin', 'senior', 'supervisor', 'operator'];
 
-  app.get('/api/ariza/state', allow(...ETA, 'brand'), h(async (req) => ({
+  app.get('/api/ariza/state', allow(...ETA, 'brand', 'akt'), h(async (req) => ({
     role: who(req).role, brands: (await pool.query('SELECT id,name,floor(extract(epoch FROM logo_at))::int AS logo FROM brands WHERE logo IS NOT NULL ORDER BY id')).rows, readOnly: await readOnly(), phone: phoneSearch(), today: today(),
     day: (await pool.query('SELECT max(day) AS day FROM imports')).rows[0].day,
     sync: CHIEF.includes(who(req).role) ? await syncStatus() : null,
@@ -254,7 +254,7 @@ export async function arizalarRoutes(app: FastifyInstance) {
     if (!logo) return reply.code(404).send({ error: 'not_found' });
     return reply.type('image/png').header('cache-control', 'private, max-age=31536000, immutable').send(logo);
   };
-  app.get('/api/ariza/brands/:id/logo', allow(...ETA, 'brand'), h(sendLogo));
+  app.get('/api/ariza/brands/:id/logo', allow(...ETA, 'brand', 'akt'), h(sendLogo));
 
   /* ---------- загрузка: DCRM сам, файл — вручную ---------- */
   app.get('/api/ariza/imports', allow(...CHIEF), h(async () => {
@@ -399,7 +399,7 @@ export async function arizalarRoutes(app: FastifyInstance) {
       { name: t('Итого', 'Jamlama'), head: [[t('Регион', 'Hudud'), 22], [t('Запчасть', 'Zapchast'), 36], [t('Кол-во', 'Soni'), 10], [t('Заявок', 'Arizalar'), 10]],
         rows: [...sum.values()].sort((a, b) => a.region.localeCompare(b.region) || b.qty - a.qty).map((s) => [s.region, s.name, s.qty, s.requests.size]) }]);
   }));
-  app.put('/api/ariza/akt', write('admin'), h(async (req) => {
+  app.put('/api/ariza/akt', write('admin', 'akt'), h(async (req) => {
     const b = (req.body ?? {}) as any;
     if (!Array.isArray(b.ids) || !b.ids.length || b.ids.length > 500 || !b.ids.every((x: unknown) => Number.isInteger(x))) throw new UserError('Zapchastni tanlang', 'Выберите запчасти');
     const done = await setAktStatus(pool, who(req), b.ids, str(b.status, 20), str(b.reason, 200)) as any[];

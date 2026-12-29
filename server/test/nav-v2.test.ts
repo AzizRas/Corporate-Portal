@@ -1446,4 +1446,5 @@ test('региональный менеджер (роль в заявках): б
   assert.deepEqual(rm(), base);
   assert.deepEqual(rm({ in_review: true }), [...base, 'reviews'].sort());
   assert.ok(rm({ team_nodes: 1 }).includes('team'));
+  assert.deepEqual(rm({ arizalar_role: 'akt' }).filter((i) => i.startsWith('z_')), ['z_akt'], 'наблюдатель АКТ видит только АКТ');
 });
