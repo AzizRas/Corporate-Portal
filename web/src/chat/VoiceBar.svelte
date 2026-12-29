@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Полоса сверху чата, пока играет голосовое (как в Telegram Desktop): назад, пауза, вперёд, автор и когда, время, звук, скорость, закрыть.
+  // Полоса сверху чата, пока играет голосовое или музыка (как в Telegram Desktop): назад, пауза, вперёд, автор и когда, время, звук, скорость, закрыть.
   import { dtf } from '../lib/dtf';
   import { app } from '../lib/state.svelte';
   import { wt } from '../lib/w18n';
@@ -26,7 +26,7 @@
       {:else}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" /></svg>{/if}
     </button>
     <button type="button" class="vb-ib" aria-label={wt('ch_next')} disabled={idx < 0 || idx >= vp.queue.length - 1} onclick={next}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 6v12l8-6zM3 6v12l8-6z" /></svg></button>
-    <button type="button" class="vb-who" onclick={() => vp.item && onopen(vp.item.msgId, vp.item.channel)}><b>{vp.item.author}</b> <span>{when(vp.item.at)}</span></button>
+    <button type="button" class="vb-who" onclick={() => vp.item && onopen(vp.item.msgId, vp.item.channel)}>{#if vp.item.music}<b>{vp.item.music.title}</b> <span>{vp.item.music.performer}</span>{:else}<b>{vp.item.author}</b> <span>{when(vp.item.at)}</span>{/if}</button>
     <span class="vb-time">{fmt(vp.pos)} / {fmt(vp.dur)}</span>
     <button type="button" class="vb-ib" aria-label={vp.muted ? wt('ch_sound_on') : wt('ch_sound_off')} onclick={toggleMute}>
       <svg viewBox="0 0 24 24" aria-hidden="true" class="stroke"><path d="M4 9v6h4l5 4V5L8 9z" />{#if vp.muted}<path d="M17 9l5 6M22 9l-5 6" />{:else}<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />{/if}</svg>

@@ -10,6 +10,8 @@
   import Icon from '../components/Icon.svelte';
   import { personName } from '../lib/deleted';
   import VoicePlayer from './VoicePlayer.svelte';
+  import MusicPlayer from './MusicPlayer.svelte';
+  import { trackOf } from './music';
 
   let { channel, start = 'photo', onclose, onjump, onphotos }: {
     channel: string; start?: string; onclose: () => void; onjump: (messageId: number) => void;
@@ -43,6 +45,7 @@
   const photos = $derived(items.filter((x) => x.file && !hid(x.file)).map((x) => ({ url: `/api/chat/file/${x.file?.id}`, name: x.file?.name ?? '', message_id: x.message_id })));
   const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
   const vItem = (x: any) => ({ id: x.file.id, msgId: x.message_id ?? x.id, channel, author: personName(x.author), at: x.created_at, duration_ms: x.file.duration_ms, waveform: x.file.waveform });
+  const sItem = (x: any) => ({ id: x.file.id, msgId: x.message_id ?? x.id, channel, author: personName(x.author), at: x.created_at, duration_ms: x.file.duration_ms, music: trackOf(x.file.name) });
 </script>
 
 <div class="md-wrap" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onclose(); }}>
@@ -62,7 +65,7 @@
       {:else if tab === 'voice'}
         {#each items.filter((x) => x.file) as x (x.file.id)}<div class="md-row"><VoicePlayer file={x.file} item={vItem(x)} queue={() => items.map(vItem)} /><span class="md-sub">{personName(x.author)} · {fmtDate(x.created_at)}</span></div>{/each}
       {:else if tab === 'audio'}
-        {#each items as x (x.file.id)}<div class="md-row col"><b>{x.file.name}</b><audio src="/api/chat/file/{x.file.id}" controls preload="none"></audio></div>{/each}
+        {#each items as x (x.file.id)}<div class="md-row"><MusicPlayer file={x.file} item={sItem(x)} queue={() => items.map(sItem)} size={sizeL(x.file.size)} /></div>{/each}
       {:else if tab === 'link'}
         {#each items as x, i (i)}<div class="md-row"><a class="md-link" href={x.url} target="_blank" rel="noopener noreferrer"><b>{host(x.url)}</b><span>{x.url}</span></a><button type="button" class="md-go" onclick={() => onjump(x.message_id)}>{wt('ch_to_msg')}</button></div>{/each}
       {:else}

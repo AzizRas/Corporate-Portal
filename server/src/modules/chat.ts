@@ -867,6 +867,8 @@ export async function chatRoutes(app: FastifyInstance) {
     const voice = fields.voice === '1' && got.length === 1 && VOICE_EXT.has(got[0].ext);
     const duration = voice ? Math.max(0, Math.min(Number(fields.duration_ms) || 0, 60 * 60 * 1000)) : null;
     const wave = voice && /^\d{1,2}(,\d{1,2}){0,99}$/.test(fields.waveform ?? '') ? fields.waveform! : null;
+    // audio_ms — длительности песен по порядку файлов: показываются в плеере до первого нажатия
+    const songMs = (fields.audio_ms ?? '').split(',').map((x) => (/^\d{1,8}$/.test(x) && Number(x) > 0 ? Number(x) : null));
     // spoiler — номера файлов (с нуля, через запятую), скрытых под спойлер; действует только на фото и видео, показанные в ленте
     const hidden = new Set((fields.spoiler ?? '').split(',').filter((x) => /^\d$/.test(x)).map(Number));
     const useObjectStorage = storageKind() === 's3';
@@ -876,7 +878,7 @@ export async function chatRoutes(app: FastifyInstance) {
         const rel = `chat/${crypto.randomUUID()}.${g.ext}`;
         await putFile(rel, g.buf, MIME[g.ext] ?? 'application/octet-stream');
         const dims = IMAGE.test(MIME[g.ext] ?? '') ? await photoMeta(g.buf) : null;
-        recs.push({ ...dims, name: voice ? `voice.${g.ext}` : g.filename.slice(0, 120), mime: MIME[g.ext] ?? 'application/octet-stream', size: g.buf.length, path: rel, data: useObjectStorage ? null : g.buf, voice, duration_ms: duration, waveform: wave, as_doc: !voice && fields.as_doc === '1',
+        recs.push({ ...dims, name: voice ? `voice.${g.ext}` : g.filename.slice(0, 120), mime: MIME[g.ext] ?? 'application/octet-stream', size: g.buf.length, path: rel, data: useObjectStorage ? null : g.buf, voice, duration_ms: voice ? duration : /^audio\//.test(MIME[g.ext] ?? '') ? songMs[i] ?? null : null, waveform: wave, as_doc: !voice && fields.as_doc === '1',
           spoiler: hidden.has(i) && fields.as_doc !== '1' && /^(image|video)\//.test(MIME[g.ext] ?? '') });
       }
     } catch (e) { req.log.error(e); for (const r of recs) await deleteFile(r.path).catch(() => {}); return err(reply, 502, 'storage'); }
@@ -924,7 +926,8 @@ export async function chatRoutes(app: FastifyInstance) {
   const canDeleteAll = (u: AuthUser, m: { user_id: number | null }, c: Channel | null) =>
     !!c && (m.user_id === u.id || c.kind === 'dm' || (isRoom(c) && canModerate(u, c)) || (isStaff(u) && (c.kind === 'company' || c.kind === 'dept' || c.kind === 'ext' || c.kind === 'region')));
   async function removeMessages(req: any, ids: number[]) {
-    const files = (await q(`SELECT DISTINCT path FROM chat_files WHERE message_id = ANY($1::bigint[])`, [ids])).rows.map((r) => r.path as string);
+    // вместе с постом база удаляет и комментарии к нему — их файлы тоже
+    const files = (await q(`SELECT DISTINCT path FROM chat_files WHERE message_id IN (SELECT id FROM chat_messages WHERE id = ANY($1::bigint[]) OR thread_id = ANY($1::bigint[]))`, [ids])).rows.map((r) => r.path as string);
     const gone = (await q(`DELETE FROM chat_messages WHERE id = ANY($1::bigint[]) RETURNING id,channel`, [ids])).rows;
     // пересланная копия ссылается на тот же файл — удаляем его из хранилища, только когда ссылок не осталось
     for (const path of files) if (!(await q('SELECT 1 FROM chat_files WHERE path=$1 LIMIT 1', [path])).rowCount) await deleteChatFile(path);
