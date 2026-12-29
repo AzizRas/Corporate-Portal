@@ -20,8 +20,8 @@
   import { fitMenu } from '../lib/fit';
   import { menuLock } from '../lib/menu-lock';
 
-  let { chan, people, userId = null, onclose, onchange, onmedia, onleave, onsource }: {
-    chan: any; people: any[]; userId?: number | null; onclose: () => void; onchange: (leave?: boolean) => void; onmedia?: (type: string) => void; onleave?: () => void; onsource?: (src: { key: string; label: string }) => void;
+  let { chan, people, userId = null, away = false, onclose, onchange, onmedia, onleave, onsource }: {
+    chan: any; people: any[]; userId?: number | null; /** карточка открыта из списка, самого чата за ней нет: нужна кнопка «Написать» */ away?: boolean; onclose: () => void; onchange: (leave?: boolean) => void; onmedia?: (type: string) => void; onleave?: () => void; onsource?: (src: { key: string; label: string }) => void;
   } = $props();
 
   type View = 'info' | 'edit' | 'perms' | 'admins' | 'add' | 'user' | 'invites' | 'reactions' | 'subs';
@@ -199,7 +199,7 @@
           <p class="ci-sub" class:online={p.online}>{p.id === app.user?.id ? wt('ch_you') : presence(p)}</p>
         </div>
         <div class="ci-acts">
-          {#if !isPeer && p.id !== app.user?.id}<button type="button" class="ci-act" onclick={() => writeTo(p.id)}><Icon name="chat" /><small>{wt('ch_write')}</small></button>{/if}
+          {#if (!isPeer || away) && p.id !== app.user?.id}<button type="button" class="ci-act" onclick={() => writeTo(p.id)}><Icon name="chat" /><small>{wt('ch_write')}</small></button>{/if}
           {#if isPeer}<button type="button" class="ci-act" disabled={busy} onclick={toggleMute}><Icon name={chan.muted ? 'bell' : 'mute'} /><small>{chan.muted ? wt('ch_unmute') : wt('ch_mute')}</small></button>{/if}
           <button type="button" class="ci-act" onclick={() => { onclose(); go(`/people/${p.id}?tab=profile`); }}><Icon name="user" /><small>{wt('ch_open_profile')}</small></button>
           {#if p.phone}<a class="ci-act" href="tel:{p.phone}"><Icon name="phone" /><small>{wt('ch_call')}</small></a>{/if}
