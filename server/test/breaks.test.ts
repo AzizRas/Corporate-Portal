@@ -645,6 +645,8 @@ test('Контролёру приходит карточка и push: сотру
   await pool.query(`UPDATE users SET lang='uz' WHERE id=$1`, [id.brctl]);
   const cards: any[] = [], pushes: any[] = [], on = (ids: number[], x: any) => { if (ids.includes(id.brctl)) cards.push({ ids, ...x }); };   // другие контролёры могли остаться от прежних тестов
   liveBus.on('alert', on); setPushSender(async (s, p) => { pushes.push({ to: s.endpoint, ...JSON.parse(p) }); });
+  // сигналы уходят в фоне: последний из прежних тестов мог прийти уже сюда
+  await new Promise((r) => setTimeout(r, 300)); cards.length = pushes.length = 0;
   const until = async (n: number) => { for (let i = 0; i < 200 && (cards.length < n || pushes.length < n); i++) await new Promise((r) => setTimeout(r, 10)); };
   try {
     ok(await send(a, '/api/breaks/start', { kind: 'other', note: 'в банк' })); await until(1);

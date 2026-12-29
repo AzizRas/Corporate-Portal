@@ -138,6 +138,30 @@ test('Ссылка в push всегда с корня сайта: «#/…» ин
   }
 });
 
+test('Звук push: открытый портал звучит сам и уведомление молчит; закрыт, не отвечает или не может — звучит система', async () => {
+  const vm = await import('node:vm'), { readFileSync } = await import('node:fs');
+  const code = readFileSync(new URL('../../web/public/sw.js', import.meta.url), 'utf8');
+  const run = async (tabs: (boolean | null)[], data: object, focused = false) => {
+    const on: Record<string, (e: any) => void> = {}, shown: any[] = [], asked: string[] = [];
+    // вкладка отвечает через переданный порт; null — не отвечает
+    const list = tabs.map((a) => ({ focused, visibilityState: focused ? 'visible' : 'hidden', postMessage: (m: any, [port]: any[]) => { asked.push(m.kind); if (a !== null) port.reply(a); } }));
+    class MessageChannel { port1: any = {}; port2 = { reply: (v: boolean) => setImmediate(() => this.port1.onmessage({ data: v })) }; }
+    const self = { addEventListener: (n: string, f: (e: any) => void) => { on[n] = f; }, clients: { matchAll: async () => list }, registration: { showNotification: async (_: string, o: any) => { shown.push(o.silent); } } };
+    vm.runInNewContext(code, { self, caches: {}, location: { origin: 'https://p.example' }, URL, MessageChannel, setTimeout });
+    let done: Promise<unknown> = Promise.resolve();
+    on.push({ data: { json: () => data }, waitUntil: (p: Promise<unknown>) => { done = p; } });
+    await done;
+    return { shown, asked };
+  };
+  assert.deepEqual(await run([true], {}), { shown: [true], asked: ['msg'] });
+  assert.deepEqual(await run([false, true], { sticky: true }), { shown: [true], asked: ['urgent', 'urgent'] });
+  assert.deepEqual((await run([false], {})).shown, [false]);
+  assert.deepEqual((await run([null], {})).shown, [false], 'вкладка спит — ждём недолго и показываем со звуком');
+  assert.deepEqual(await run([], {}), { shown: [false], asked: [] });
+  assert.deepEqual(await run([true], { silent: true }), { shown: [true], asked: [] }, '«без звука» вкладку не беспокоит');
+  assert.deepEqual(await run([true], {}, true), { shown: [], asked: [] }, 'портал в фокусе — шторка не нужна');
+});
+
 test('Нажатие на push: открытая вкладка переходит по ссылке, а если перейти в ней нельзя — открывается новая', async () => {
   const vm = await import('node:vm'), { readFileSync } = await import('node:fs');
   const code = readFileSync(new URL('../../web/public/sw.js', import.meta.url), 'utf8');

@@ -78,7 +78,7 @@ test('Установленная программа в фокусе: о сооб
   g.EventSource = class { static CLOSED = 2; readyState = 1; onmessage: any; constructor() { stream = this; } close() {} };
   g.Notification = class { static permission = 'granted'; };
   g.BroadcastChannel = undefined;
-  Object.defineProperty(g, 'navigator', { configurable: true, value: { serviceWorker: { getRegistration: async () => ({ showNotification: async (title: string, o: any) => { shown.push({ title, ...o }); } }) } } });
+  Object.defineProperty(g, 'navigator', { configurable: true, value: { serviceWorker: { addEventListener: () => {}, getRegistration: async () => ({ showNotification: async (title: string, o: any) => { shown.push({ title, ...o }); } }) } } });
   const code = await bundle(), M = new Function(`${code}; return M;`)();
   t.after(() => { M.closeAll(); delete g.matchMedia; delete g.localStorage; if (had) Object.defineProperty(g, 'navigator', had); else delete g.navigator; });
   const msg = async (id: number, more = {}) => { stream.onmessage({ data: JSON.stringify({ scope: 'alert', channel: 'dm:1:2', id, name_ru: '', name_uz: '', author: { id: 2, name: 'Ali', avatar_v: 0 }, body: 'Салом', link: '#/chat/dm%3A1%3A2', kind: 'chat', ...more }) }); await new Promise((r) => setTimeout(r, 20)); };
