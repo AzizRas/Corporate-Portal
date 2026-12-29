@@ -1,5 +1,6 @@
 <script lang="ts">
   // Параметры пересылки, как в Telegram: превью, скрыть имя отправителя, сменить получателя, не пересылать
+  import { esc } from '../lib/esc';
   import { wt } from '../lib/w18n';
   import Icon from '../components/Icon.svelte';
 
@@ -12,9 +13,8 @@
   const shown = $derived(items.slice(0, 3));
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onclose(); } }} />
 <div class="fo-wrap" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onclose(); }}>
-  <div class="fo-box" role="dialog" aria-modal="true" aria-label={wt('ch_fwd_options')}>
+  <div class="fo-box" use:esc={onclose} role="dialog" aria-modal="true" aria-label={wt('ch_fwd_options')}>
     <h3>{items.length > 1 ? wt('ch_fwd_title_n', { n: items.length }) : wt('ch_fwd_title_one')}</h3>
     <div class="fo-prev">
       {#each shown as it, i (i)}

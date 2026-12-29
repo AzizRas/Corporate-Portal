@@ -1,6 +1,7 @@
 <script lang="ts">
   // Кнопка «Перерыв» в верхней панели: выйти на перерыв, не открывая раздел. Идёт перерыв — на кнопке таймер.
   // Панель стоит в разметке дважды (компьютер и телефон), поэтому данные берёт только видимая кнопка.
+  import { esc } from '../lib/esc';
   import { api } from '../lib/api';
   import { useLive } from '../lib/live.svelte';
   import { portal } from '../lib/portal';
@@ -45,14 +46,14 @@
   const here = $derived(/^\/breaks(?![^/?])/.test(app.route));   // раздел уже открыт — ссылка на него не нужна
 </script>
 
-<svelte:window onresize={() => { if (!btn?.offsetParent) open = false; else if (open) place(); if (!d) void load(); }} onkeydown={(e) => { if (open && e.key === 'Escape') close(); }} />
+<svelte:window onresize={() => { if (!btn?.offsetParent) open = false; else if (open) place(); if (!d) void load(); }} />
 
 <button class="qb" class:run={cur} class:late={left !== null && left < 0} bind:this={btn} aria-label={bt('quick')} title={bt('quick')} aria-haspopup="dialog" aria-expanded={open} onclick={toggle}><Icon name="coffee" />{#if cur}<b>{clock(left ?? elapsed(cur, now))}</b>{/if}</button>
 
 {#if open}
   <div use:portal class="np-layer">
     <div class="np-back" role="presentation" onclick={close}></div>
-    <div class="np-pop card qsheet" style={pos} role="dialog" aria-label={bt('quick')}>
+    <div class="np-pop card qsheet" style={pos} use:esc={close} role="dialog" aria-label={bt('quick')}>
       <div class="row np-head"><b>{bt(cur ? 'onBreak' : 'quick')}</b><span class="sp"></span><button class="np-x" aria-label={bt('cancel')} onclick={close}><Icon name="close" /></button></div>
       <div class="qk">
         {#if msg}<p class="bad" role="alert">{msg}</p>{/if}

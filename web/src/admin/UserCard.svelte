@@ -1,6 +1,7 @@
 <script lang="ts">
   // Карточка сотрудника в «Кадрах» — как профиль в мессенджере: большой аватар, «в сети / был(а) …», «Написать», «Профиль», «Позвонить»,
   // контакты и общие группы; ниже — учётная запись (табельный №, логин, роли, отдел, руководитель, дата приёма) из списка «Кадров».
+  import { esc } from '../lib/esc';
   import { onMount } from 'svelte';
   import { api } from '../lib/api';
   import { app, go } from '../lib/state.svelte';
@@ -72,7 +73,7 @@
 {/snippet}
 
 {#if panel}<aside class="card uc-side" aria-label={u.name}>{@render body()}</aside>
-{:else}<dialog bind:this={dialog} class="uc" onclose={onclose} aria-label={u.name}>
+{:else}<dialog bind:this={dialog} use:esc={() => dialog?.close()} class="uc" onclose={onclose} aria-label={u.name}>
   <form method="dialog" class="uc-x"><button class="btn" aria-label={T('Закрыть', 'Yopish')}><Icon inline name="close" /></button></form>
   {@render body()}
 </dialog>{/if}

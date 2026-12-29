@@ -1,5 +1,6 @@
 <script lang="ts">
   // Выбор получателя пересылки, как в Telegram: выбранный чат открывается, пересылка ждёт над полем ввода до нажатия «Отправить»
+  import { esc } from '../lib/esc';
   import { app } from '../lib/state.svelte';
   import { wt } from '../lib/w18n';
   import { initials } from '../lib/format';
@@ -20,9 +21,8 @@
   const pick = (c: any) => ondone(c.id);
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === 'Escape') onclose(); }} />
 <div class="fw-wrap" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onclose(); }}>
-  <div class="fw-box" role="dialog" aria-modal="true" aria-label={wt('ch_fwd_title')}>
+  <div class="fw-box" use:esc={onclose} role="dialog" aria-modal="true" aria-label={wt('ch_fwd_title')}>
     <div class="fw-head">
       <b>{wt('ch_fwd_title')}{ids.length > 1 ? ` · ${ids.length}` : ''}</b>
       <button type="button" class="fw-x" aria-label={wt('ch_close')} onclick={onclose}><Icon name="close" inline /></button>

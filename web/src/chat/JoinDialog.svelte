@@ -1,5 +1,6 @@
 <script lang="ts">
   // Вступление по пригласительной ссылке, как в Telegram: предпросмотр группы или канала, вход сразу или по заявке.
+  import { esc } from '../lib/esc';
   import { api } from '../lib/api';
   import { wt } from '../lib/w18n';
   import ChatAva from './ChatAva.svelte';
@@ -24,9 +25,8 @@
   const isChannel = $derived(inv?.kind === 'channel');
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === 'Escape') onclose(); }} />
 <div class="jd-back" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onclose(); }}>
-  <div class="jd" role="dialog" aria-modal="true" aria-label={wt('ch_invite_join')}>
+  <div class="jd" use:esc={onclose} role="dialog" aria-modal="true" aria-label={wt('ch_invite_join')}>
     {#if err}
       <p class="jd-err">{err}</p>
       <button type="button" class="btn" onclick={onclose}>{wt('ch_close')}</button>

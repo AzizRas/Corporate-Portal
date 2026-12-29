@@ -1,5 +1,6 @@
 <script lang="ts">
   // Папки чатов (как в Telegram): список своих папок с порядком, создание и правка — типы чатов, выбранные чаты, исключения.
+  import { esc } from '../lib/esc';
   import { untrack } from 'svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/state.svelte';
@@ -38,9 +39,8 @@
   const toggle = (arr: string[], v: string) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === 'Escape') onclose(); }} />
 <div class="fe-back" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onclose(); }}>
-  <div class="fe" role="dialog" aria-modal="true" aria-label={wt('ch_folders')}>
+  <div class="fe" use:esc={onclose} role="dialog" aria-modal="true" aria-label={wt('ch_folders')}>
     {#if !edit}
       <header><h3>{wt('ch_folders')}</h3><button type="button" class="ch-ib" aria-label={wt('ch_close')} onclick={onclose}><Icon name="close" /></button></header>
       <p class="fe-hint">{wt('ch_folders_hint')}</p>

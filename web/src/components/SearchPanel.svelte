@@ -1,5 +1,6 @@
 <script lang="ts">
   // Окно поиска: результаты, справка «как …?», ответ по базе знаний. Отдельный кусок кода — грузится при первом открытии (Search.svelte).
+  import { esc } from '../lib/esc';
   import { api, ApiError } from '../lib/api';
   import { openColleague, app, can, go } from '../lib/state.svelte';
   import { visibleItems, hubLabel, fillPaths } from '../lib/nav';
@@ -129,8 +130,7 @@
   }
   function key(e: KeyboardEvent) {
     if (!open) return;
-    if (e.key === 'Escape') hide();
-    else if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(sel + 1, rows.length - 1); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(sel + 1, rows.length - 1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(sel - 1, 0); }
     else if (e.key === 'Enter') { e.preventDefault(); if (rows[sel]) pick(rows[sel]); else if (!busy) ask(); }
   }
@@ -156,7 +156,7 @@
 {#if open}
   <div use:portal class="sr-layer">
     <div class="sr-back" role="presentation" onclick={hide}></div>
-    <div class="sr-box card" role="dialog" aria-label={wt('sr_open')}>
+    <div class="sr-box card" use:esc={hide} role="dialog" aria-label={wt('sr_open')}>
       <div class="sr-in">
         <i><Icon name="search" /></i>
         <input bind:this={input} bind:value={q} placeholder={wt('sr_ph')} autocomplete="off" aria-label={wt('sr_open')} />

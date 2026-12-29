@@ -1,5 +1,6 @@
 <script lang="ts">
   // Новый опрос: вопрос, 2–10 вариантов, анонимный или открытый, несколько ответов, викторина с правильным ответом.
+  import { esc } from '../lib/esc';
   import { wt } from '../lib/w18n';
   import Icon from '../components/Icon.svelte';
   let { onclose, onsend }: { onclose: () => void; onsend: (p: { question: string; options: string[]; anonymous: boolean; multiple: boolean; correct: number | null }) => Promise<boolean> } = $props();
@@ -18,9 +19,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === 'Escape') onclose(); }} />
 <div class="pc-back" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onclose(); }}>
-  <div class="pc" role="dialog" aria-modal="true" aria-label={wt('ch_poll_new')}>
+  <div class="pc" use:esc={onclose} role="dialog" aria-modal="true" aria-label={wt('ch_poll_new')}>
     <header><h3>{wt('ch_poll_new')}</h3><button type="button" class="ch-ib" aria-label={wt('ch_close')} onclick={onclose}><Icon name="close" /></button></header>
     <label class="f">{wt('ch_poll_question')}<input bind:value={question} maxlength="300" placeholder={wt('ch_poll_question_ph')} /></label>
     <h4>{wt('ch_poll_options')}</h4>
