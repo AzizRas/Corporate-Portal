@@ -27,18 +27,19 @@ export function inQuietHours(from: string | null, to: string | null, now = new D
 }
 
 export interface PushOpts { kind: string; channel?: string }
-type Prefs = { chat: boolean | null; mentions: boolean | null; news: boolean | null; qf: string | null; qt: string | null; muted: string[] | null; mute_until: Record<string, string> | null };
-const PREFS = `p.chat, p.mentions, p.news, to_char(p.quiet_from,'HH24:MI') AS qf, to_char(p.quiet_to,'HH24:MI') AS qt, p.muted, p.mute_until`;
+type Prefs = { chat: boolean | null; mentions: boolean | null; news: boolean | null; reactions: boolean | null; qf: string | null; qt: string | null; muted: string[] | null; mute_until: Record<string, string> | null };
+const PREFS = `p.chat, p.mentions, p.news, p.reactions, to_char(p.quiet_from,'HH24:MI') AS qf, to_char(p.quiet_to,'HH24:MI') AS qt, p.muted, p.mute_until`;
 /** Можно ли сейчас тревожить: тип уведомления включён, чат не заглушён, не тихие часы. */
 function allowed(r: Prefs, o: PushOpts): boolean {
   if (r.chat === false && o.kind === 'chat') return false;
   if (r.mentions === false && (o.kind === 'mention' || o.kind === 'reply')) return false;
   if (r.news === false && o.kind === 'news') return false;
+  if (r.reactions === false && o.kind === 'reaction') return false;
   if (o.channel && isMuted(r, o.channel)) return false;
   return !inQuietHours(r.qf, r.qt);
 }
 
-export interface ChatAlert { channel: string; id: number; name_ru: string; name_uz: string; author: { id: number; name: string; avatar_v: number } | null; photo_v?: number; body: string; link: string }
+export interface ChatAlert { channel: string; id: number; name_ru: string; name_uz: string; author: { id: number; name: string; avatar_v: number } | null; photo_v?: number; body: string; link: string; /** реакция на моё сообщение: номер события и сколько ещё людей отреагировало */ rx?: { ev: string; more: number } }
 /** Карточка не из чата; key — одна карточка на предмет: новая заменяет прежнюю. */
 export interface KeyAlert { key: string; id: string; title: string; body: string; link: string; author: ChatAlert['author'] }
 /** Карточка нового сообщения в открытом портале (событие alert в /api/live): адресаты и настройки те же, что у push, поэтому карточка и push не расходятся. */

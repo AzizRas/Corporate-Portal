@@ -17,7 +17,7 @@
   async function save() {
     busy = true; msg = '';
     try {
-      await api.put('/api/me/notify-prefs', { chat: p.chat, mentions: p.mentions, news: p.news, quiet_from: quiet ? p.quiet_from : null, quiet_to: quiet ? p.quiet_to : null });
+      await api.put('/api/me/notify-prefs', { chat: p.chat, mentions: p.mentions, news: p.news, reactions: p.reactions, quiet_from: quiet ? p.quiet_from : null, quiet_to: quiet ? p.quiet_to : null });
       msg = wt('np_saved'); await refreshNotify();
     } catch { msg = wt('ch_err'); } finally { busy = false; }
   }
@@ -28,6 +28,7 @@
   {#if p}
     <label class="chk"><input type="checkbox" bind:checked={p.chat} /> {wt('np_chat')}</label>
     <label class="chk"><input type="checkbox" bind:checked={p.mentions} /> {wt('np_mentions')}</label>
+    <label class="chk"><input type="checkbox" bind:checked={p.reactions} /> {wt('np_reactions')}</label>
     <label class="chk"><input type="checkbox" bind:checked={p.news} /> {wt('np_news')}</label>
     <label class="chk"><input type="checkbox" bind:checked={quiet} /> {wt('np_quiet')}</label>
     {#if quiet}

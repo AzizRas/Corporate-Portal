@@ -274,6 +274,7 @@
   }
   const unread = (id: string) => notif.chat[id]?.n ?? 0;
   const mentions = (id: string) => notif.chat[id]?.mentions ?? 0;
+  const hearts = (id: string) => notif.chat[id]?.rx ?? 0;
   const href = (c: any) => `#/chat/${encodeURIComponent(c.id)}`;
 
   async function startDm(p: any) {
@@ -393,6 +394,7 @@
         {:else}<span class="cl-pv"><span class="cl-who">{who(c)}</span>{#if !c.eta_last && c.last_thumbs?.length}<span class="cl-ths">{#each c.last_thumbs as f (f.id)}<MediaThumb file={f} />{/each}</span>{/if}{preview(c)}</span>{/if}
         {#if c.eta?.wait}<em class="cl-n cl-eta" title={az('Ждут ответа по заявкам', 'Arizalar bo‘yicha javob kutilmoqda')}>{c.eta.wait}</em>{/if}
         {#if mentions(c.id)}<em class="cl-at" title={wt('ch_mentions')}>@</em>{/if}
+        {#if hearts(c.id)}<em class="cl-at cl-rx" role="img" aria-label={wt('ch_rx_new')} title={wt('ch_rx_new')}><Icon name="heart" inline /></em>{/if}
         {#if unread(c.id)}<em class="cl-n" class:quiet={c.muted} use:bump={{ k: `cl${c.id}`, v: unread(c.id) }}>{unread(c.id) > 999 ? '999+' : unread(c.id)}</em>{:else if marked(c.id)}<em class="cl-n cl-dot" aria-label={wt('ch_marked_unread')}></em>
         {:else if c.pinned_pos != null}<span class="cl-pin" title={wt('ch_pinned_chat')}><Icon name="pin" inline /></span>{/if}
       </span>
@@ -709,6 +711,7 @@
   em { flex: none; font-style: normal; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--accent); color: var(--grad-ink); }
   em.quiet { background: color-mix(in srgb, var(--muted) 70%, transparent); }
   .cl-at { padding: 0; width: 22px; }
+  .cl-rx :global(svg) { width: 13px; height: 13px; fill: currentColor; }
   .cl-arch { display: flex; align-items: center; gap: 12px; padding: 7px 10px; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; border-radius: 12px; margin-top: 6px; }
   .cl-arch:hover { background: var(--card-2); }
   .cl-arch small { margin-left: auto; }

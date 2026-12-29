@@ -430,6 +430,7 @@
         refreshNotify();
       }
       if (requestedChannel === channel && r.mention_ids?.length) { addMentions(r.mention_ids); await tick(); seeMentions(); }
+      if (requestedChannel === channel && r.reaction_ids) { rxIds = r.reaction_ids; await tick(); seeReactions(); }
     } catch { err = st('c_err'); }
   }
 
@@ -468,7 +469,7 @@
     if (hold === 'end') heldTop = Math.max(heldTop, box.scrollTop);
     atBottom = gap() < 140;
     if (atBottom) newBelow = 0;
-    seeMentions();
+    seeMentions(); seeReactions();
     // бесконечная прокрутка: у верхнего края подгружаем более ранние сообщения
     if (box.scrollTop < 300 && hasMore && !loadingOlder) void older();
   }
@@ -485,13 +486,33 @@
     ids.forEach((id) => mnSeen.add(id));
     mnIds = mnIds.filter((id) => !ids.includes(id));
   }
-  function seeMentions() {
-    if (!box || !mnIds.length || document.hidden) return;
-    const b = box.getBoundingClientRect();
-    dropMentions(mnIds.filter((id) => {
+  const onScreen = (ids: number[]) => {
+    const b = box!.getBoundingClientRect();
+    return ids.filter((id) => {
       const r = box!.querySelector(`[data-id="${id}"]`)?.getBoundingClientRect();
       return !!r && r.top < b.bottom - 20 && r.bottom > b.top + 20;
-    }));
+    });
+  };
+  function seeMentions() {
+    if (!box || !mnIds.length || document.hidden) return;
+    dropMentions(onScreen(mnIds));
+  }
+  /* Кнопка «♥»: реакции на мои сообщения, которых я ещё не видел; сообщение на экране — увидено (и в других вкладках) */
+  let rxIds: number[] = $state([]);
+  function dropReactions(ids: number[]) {
+    if (!ids.length || !channel) return;
+    rxIds = rxIds.filter((id) => !ids.includes(id));
+    void api.post(`/api/chat/${encodeURIComponent(channel)}/reactions-seen`, { ids }).catch(() => {});
+  }
+  function seeReactions() {
+    if (!box || !rxIds.length || document.hidden || !document.hasFocus()) return;
+    dropReactions(onScreen(rxIds));
+  }
+  async function nextReaction() {
+    const id = rxIds[0];
+    if (!id) return;
+    dropReactions([id]);
+    await jump(id);
   }
   async function nextMention() {
     const id = mnIds[0];
@@ -527,8 +548,13 @@
     // комментарии канала живут в своей панели, в ленте меняется только счётчик у поста
     if (ev.thread_id) { if (threadFor === ev.thread_id) threadBump++; return; }
     if (ev.type === 'settings') { void loadChannels(); return; }
+    if (ev.type === 'rx') {
+      rxIds = ev.n ? [...new Set([...rxIds, ev.messageId as number])].sort((a, b) => a - b) : rxIds.filter((id) => id !== ev.messageId);
+      if (ev.n) void tick().then(seeReactions);
+      return;
+    }
     if (ev.type === 'requests') return;
-    if (ev.type === 'del_msg') { mnIds = mnIds.filter((id) => id !== ev.messageId); msgs = msgs.filter((m) => m.id !== ev.messageId); if (threadFor) threadBump++; return; }
+    if (ev.type === 'del_msg') { mnIds = mnIds.filter((id) => id !== ev.messageId); rxIds = rxIds.filter((id) => id !== ev.messageId); msgs = msgs.filter((m) => m.id !== ev.messageId); if (threadFor) threadBump++; return; }
     if (ev.refetch) { void refetch(ev.messageId, ev.type); return; }
     if (ev.type === 'read') {
       if (ev.userId === app.user?.id) return;
@@ -629,7 +655,7 @@
       shownCh = channel;
     });
     last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; panel = 'none'; sq = calAt = floatDay = ''; floatOn = false; msgs = []; readers = []; msgsReady = false;
-    showInfo = false; infoUser = null; arizaOpen = ''; rxFor = null; typers = untrack(() => ({ ...(channel ? listTypers[channel] : {}) })); unreadFrom = 0; newBelow = 0; mnIds = []; mnSeen.clear(); atBottom = true; hasMore = false; sel = []; selMode = false; pinIdx = 0; delAsk = null; fwdIds = null; untrack(() => { clearPending(); cancelVoice(); }); mediaTab = null;
+    showInfo = false; infoUser = null; arizaOpen = ''; rxFor = null; typers = untrack(() => ({ ...(channel ? listTypers[channel] : {}) })); unreadFrom = 0; newBelow = 0; mnIds = []; mnSeen.clear(); rxIds = []; atBottom = true; hasMore = false; sel = []; selMode = false; pinIdx = 0; delAsk = null; fwdIds = null; untrack(() => { clearPending(); cancelVoice(); }); mediaTab = null;
     pinsOpen = false; pinAsk = null; emojiOpen = false; pins = []; threadFor = null; scheduled = []; sendMenu = null; clipMenu = false;
     void loadScheduled();
     text = channel ? untrack(() => drafts[channel!] ?? '') : '';
@@ -809,6 +835,7 @@
     const offPress = longPress('.ch-list .ch-m[data-id], .ch-list .ch-etarow[data-id]', 'input,textarea,select,video,audio,.vp,.ch-reaction-btn');
     const onVis = () => { if (!document.hidden && readPending) scheduleRead(readPending); };
     document.addEventListener('visibilitychange', onVis);
+    addEventListener('focus', seeReactions);
     // выделение рамкой: зажать на сообщении и вести вверх или вниз — отмечаются все сообщения по пути, как в Telegram
     let drag: { start: number; x: number; y: number; add: boolean; base: number[]; moved: boolean; bub: HTMLElement | null } | null = null, swallow = false;
     // строка сообщения под курсором по вертикали: тянуть можно и сбоку от пузыря, и по пустому месту ленты
@@ -910,7 +937,7 @@
     document.addEventListener('mouseup', onUp);
     document.addEventListener('click', onClickCapture, true);
     return () => { vv?.removeEventListener('resize', fitKb); offPress(); document.removeEventListener('touchstart', onTouchStart); document.removeEventListener('touchmove', onTouchMove); document.removeEventListener('touchend', onTouchEnd); document.removeEventListener('touchcancel', onTouchEnd);
-      document.removeEventListener('visibilitychange', onVis); document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onEsc, true); document.removeEventListener('keydown', onType); document.removeEventListener('click', onRefocus); document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); document.removeEventListener('click', onClickCapture, true);
+      removeEventListener('focus', seeReactions); document.removeEventListener('visibilitychange', onVis); document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onEsc, true); document.removeEventListener('keydown', onType); document.removeEventListener('click', onRefocus); document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); document.removeEventListener('click', onClickCapture, true);
       clearInterval(t); clearInterval(c); clearInterval(ty); narrowMq?.removeEventListener('change', onMq); document.removeEventListener('dblclick', onDoubleClick); document.removeEventListener('contextmenu', onContextMenu); document.removeEventListener('click', onDocumentClick); document.removeEventListener('selectionchange', onSelChange); };
   });
 
@@ -1754,6 +1781,11 @@
       {#if line}{@render etaCards(line.tail)}{/if}
     </div>
 
+    {#if rxIds.length}
+      <button type="button" class="ch-down ch-rxb" class:up={!atBottom !== !!mnIds.length} class:up2={!atBottom && !!mnIds.length} aria-label={wt('ch_to_rx')} title={wt('ch_to_rx')} onclick={nextReaction}>
+        <Icon name="heart" /><em>{rxIds.length > 99 ? '99+' : rxIds.length}</em>
+      </button>
+    {/if}
     {#if mnIds.length}
       <button type="button" class="ch-down ch-mn" class:up={!atBottom} aria-label={wt('ch_to_mention')} title={wt('ch_to_mention')} onclick={nextMention}>
         <span aria-hidden="true">@</span><em>{mnIds.length > 99 ? '99+' : mnIds.length}</em>

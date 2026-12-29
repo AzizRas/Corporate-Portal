@@ -12,7 +12,7 @@ import { disablePush, enablePush, pushState } from './push';
 export type Toast = {
   key: string; title: string; body?: string; link?: string | null; icon?: 'bell';
   author?: { id: number; name: string; avatar_v: number } | null; photo?: string | null;
-  /** сообщений из этого чата в одной карточке */ n?: number; mention?: boolean;
+  /** сообщений из этого чата в одной карточке */ n?: number; mention?: boolean; /** карточка об одном предмете: обновляется, сообщения не считает */ one?: boolean;
   channel?: string; offer?: boolean;
   ms?: number; left?: number;
 };
@@ -39,7 +39,7 @@ function settle() {
 }
 export function addToast(x: Toast) {
   const old = x.channel ? toasts.list.find((y) => y.key === x.key) : undefined;
-  const card: Toast = { ...x, n: (old?.n ?? 0) + 1, mention: x.mention || old?.mention, left: x.offer ? undefined : x.ms ?? MS };
+  const card: Toast = { ...x, n: x.one ? 1 : (old?.n ?? 0) + 1, mention: x.mention || old?.mention, left: x.offer ? undefined : x.ms ?? MS };
   const rest = toasts.list.filter((y) => y.key !== x.key);
   // новое — сверху; лишнее уходит в строку «Ещё N». Предложение включить уведомления не вытесняется
   const list = x.offer ? [...rest, card] : [card, ...rest];
@@ -104,7 +104,7 @@ function deliver(id: string, x: Toast) {
     if (!(x.channel && openChat() === x.channel)) addToast(x);   // дождётся возвращения; в открытом чате сообщение видно и так
     if (!granted() || push === 'on') return;   // при подключённом push уведомление покажет service worker
     try {
-      const n = new Notification(x.title, { body: x.body, icon: '/icon-192.png', tag: x.channel ?? x.key });
+      const n = new Notification(x.title, { body: x.body, icon: '/icon-192.png', tag: x.one ? x.key : x.channel ?? x.key });
       n.onclick = () => { window.focus(); closeToast(x.key); if (x.link) go(x.link); n.close(); };
     } catch { /* телефон: только через service worker */ }
   }, 300);
@@ -132,6 +132,10 @@ export function startAlerts() {
     // контролёру: сотрудник вышел или вернулся (server/src/break-alerts.ts); проверить — держим дольше
     if (a.key) return deliver(a.id, { key: a.key, title: a.title, body: a.body, link: a.link, author: a.author, ms: 15000 });
     const room = uz() ? a.name_uz || a.name_ru : a.name_ru, who = a.author ? personName(a.author.name) : '';
+    if (a.rx) {   // реакция на моё сообщение: одна карточка на сообщение
+      const more = a.rx.more ? (uz() ? ` va yana ${a.rx.more} kishi` : ` и ещё ${a.rx.more}`) : '';
+      return deliver(`r${a.rx.ev}`, { key: `rx${a.id}`, one: true, channel: a.channel, title: [who + more, room].filter(Boolean).join(' · '), body: a.body, link: a.link, author: a.author });
+    }
     deliver(`m${a.id}`, { key: `c${a.channel}`, channel: a.channel, title: [room, who].filter(Boolean).join(' · '), body: a.body, link: a.link,
       author: a.author ?? { id: 0, name: room, avatar_v: 0 }, photo: !a.author && a.photo_v ? `/api/chat/${encodeURIComponent(a.channel!)}/photo?v=${a.photo_v}` : null, mention: a.kind !== 'chat' });
   });
@@ -139,9 +143,12 @@ export function startAlerts() {
   onLive('breaks', (ev) => { for (const p of ev.people ?? []) if (!p.items.some((i: any) => !i.ended_at || i.check_state === 'pending')) closeToast(`b${p.user_id}`); });
   // чат открыли или прочитали в другой вкладке — его карточка больше не нужна
   const drop = (ch: string | null | undefined) => { if (ch) closeToast(`c${ch}`); };
+  onLive('chat', (ev) => { if (ev.type === 'rx' && !ev.n) closeToast(`rx${ev.messageId}`); });   // увидел в другой вкладке или реакцию сняли
   onLive('chat', (ev) => { if (ev.type === 'read' && ev.userId === app.user?.id && !ev.thread_id) drop(ev.channel); });
   addEventListener('hashchange', () => {
-    drop(openChat());
+    const ch = openChat();
+    drop(ch);
+    for (const x of toasts.list) if (x.one && x.channel === ch) closeToast(x.key);
     // пришли по уведомлению браузера — та же карточка уже не нужна
     for (const x of toasts.list) if (x.link?.replace(/^\//, '') === location.hash) closeToast(x.key);
   });

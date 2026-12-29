@@ -12,7 +12,7 @@ import { checkChatText, strictChatModeration } from '../chat-moderation.js';
 import { STICKERS } from '../stickers.js';
 import { audit, hasRole, loadUserById, requireAuth, type AuthUser } from '../auth.js';
 import { bdaySql, notify } from '../notify.js';
-import { channelsFor, chatAccess, DELETED_SQL, dmChannel, DEFAULT_PERMS, isRoom, type Channel, type ChatPerms, repliesWhere, repliesUnread } from '../chat-core.js';
+import { channelsFor, chatAccess, DELETED_SQL, dmChannel, DEFAULT_PERMS, isRoom, type Channel, type ChatPerms, repliesWhere, repliesUnread, unseenReactions } from '../chat-core.js';
 import { every } from '../jobs.js';
 import { externalRootOf, orgHooks, orgNodes, subtreeIds, SYSTEM_USER_SQL } from '../org-core.js';
 
@@ -225,6 +225,7 @@ export async function chatRoutes(app: FastifyInstance) {
           AND ($1 = ANY(m.mentions) OR (rp.user_id=$1 AND m.channel NOT LIKE 'dm:%'))
           AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_id=m.id AND h.user_id=$1)
         ORDER BY m.id LIMIT 200`, [u.id, ch])).rows.map((x) => Number(x.id));
+    const reactionIds = before ? [] : (await unseenReactions(u.id, [ch])).map((r) => r.id);
     if (msgs.length && !before) await markRead(u.id, ch, msgs[msgs.length - 1].id);
     if (!after && !before) await q('UPDATE chat_reads SET marked=false WHERE user_id=$1 AND channel=$2 AND marked', [u.id, ch]);
     // «прочитано»: в личных чатах и группах видно, до какого сообщения дочитал каждый участник
@@ -247,7 +248,7 @@ export async function chatRoutes(app: FastifyInstance) {
       const seen = (await q('SELECT last_id FROM chat_reads WHERE channel=$1', [ch])).rows.map((r) => Number(r.last_id));
       for (const m of [...msgs, ...updated] as any[]) if (!m.system) m.views = Math.max(1, seen.filter((x) => x >= Number(m.id)).length);
     }
-    return { messages: msgs, updated, now, last_read: lastRead, mention_ids: mentionIds, typing: activeTyping, peer, has_more: more, readers, channel: c, can_moderate: canModerate(u, c), can_post: canPost(u, c) };
+    return { messages: msgs, updated, now, last_read: lastRead, mention_ids: mentionIds, reaction_ids: reactionIds, typing: activeTyping, peer, has_more: more, readers, channel: c, can_moderate: canModerate(u, c), can_post: canPost(u, c) };
   });
 
   /** Карточка заявки из сообщения: видна всем, кто видит сообщение. full — человеку доступно и окно «Подробнее». */
@@ -708,25 +709,59 @@ export async function chatRoutes(app: FastifyInstance) {
     const id = Number((req.params as any).id), u = req.user!;
     const emoji = String((req.body as any)?.emoji ?? '').trim();
     if (!REACTION_SET.has(emoji)) return err(reply, 400, 'invalid_emoji');
-    const m = (await q('SELECT channel FROM chat_messages WHERE id=$1', [id])).rows[0];
+    const m = (await q('SELECT channel,user_id,system IS NOT NULL AS sys FROM chat_messages WHERE id=$1', [id])).rows[0];
     if (!m) return err(reply, 404, 'not_found');
     const c = await chatAccess(u, m.channel);
     if (!c) return err(reply, 403, 'forbidden');
     // в канале владелец может выключить реакции; снять свою старую реакцию можно всегда
     if (c.kind === 'channel' && c.reactions === false && !(await q('SELECT 1 FROM chat_reactions WHERE message_id=$1 AND user_id=$2 AND emoji=$3', [id, u.id, emoji])).rowCount) return err(reply, 403, 'reactions_off');
 
+    // автору — уведомление и ♥, если он ещё в этом чате; у постов каналов — нет, как в Telegram
+    const author = Number(m.user_id) || 0;
+    const tell = !!author && author !== u.id && !m.sys && c.kind !== 'channel' && (c.kind === 'dm' ? c.peer?.id === author : (await audience(c)).includes(author));
     const on = await tx(async (client) => {
       await client.query('SELECT id FROM chat_messages WHERE id=$1 FOR UPDATE', [id]);
       const removed = await client.query('DELETE FROM chat_reactions WHERE message_id=$1 AND user_id=$2 AND emoji=$3', [id, u.id, emoji]);
       if (!removed.rowCount) {
-        await client.query('INSERT INTO chat_reactions(message_id,user_id,emoji) VALUES($1,$2,$3)', [id, u.id, emoji]);
+        await client.query('INSERT INTO chat_reactions(message_id,user_id,emoji,seen) VALUES($1,$2,$3,$4)', [id, u.id, emoji, !tell]);
       }
       await client.query('UPDATE chat_messages SET touched_at=now() WHERE id=$1', [id]);
       return !removed.rowCount;
     });
     await emitMsg('reaction', m.channel, id);
+    if (tell) await tellReaction(u, c, id, author, on ? emoji : null).catch((e) => req.log.warn(e, 'reaction alert'));   // реакция уже стоит: сбой уведомления её не отменяет
     return { ok: true, active: on, on };
   }
+  /** Одно обновляемое уведомление на сообщение («Имя и ещё 9»). Тот же человек в течение минуты второй раз не тревожит: переключает реакции. */
+  const rxTold = new Map<string, number>();
+  async function tellReaction(u: AuthUser, c: Channel, id: number, author: number, emoji: string | null) {
+    const people = (await q('SELECT DISTINCT user_id FROM chat_reactions WHERE message_id=$1 AND NOT seen', [id])).rows.map((r) => Number(r.user_id));
+    chatBus.emit('rx', author, { channel: c.id, messageId: id, n: people.length });
+    if (!emoji) return;
+    const key = `${id}:${u.id}`, now = Date.now();
+    if (now - (rxTold.get(key) ?? 0) < 60_000) return;
+    if (rxTold.size > 1000) for (const [k, t] of rxTold) if (now - t >= 60_000) rxTold.delete(k);
+    rxTold.set(key, now);
+    const x = (await q(`SELECT m.body, m.sticker, (SELECT question FROM chat_polls WHERE message_id=m.id) AS poll, f.name, f.mime, f.voice
+        FROM chat_messages m LEFT JOIN LATERAL (SELECT name,mime,voice FROM chat_files WHERE message_id=m.id ORDER BY id LIMIT 1) f ON true WHERE m.id=$1`, [id])).rows[0];
+    if (!x) return;
+    // скрытый текст в уведомлении не раскрываем
+    const text = String(x.body ?? '').replace(/\|\|[\s\S]+?\|\|/g, '▒▒▒').replace(/\s+/g, ' ').trim();
+    const what = x.poll ? `📊 ${x.poll}` : text ? `«${text.length > 100 ? `${text.slice(0, 100)}…` : text}»` : x.voice ? '🎤' : x.sticker ? readSticker(x.sticker)?.emoji ?? '' : String(x.mime ?? '').startsWith('image/') ? '🖼' : x.name ? `📎 ${x.name}` : '';
+    const body = what ? `${emoji} ${what}` : emoji, link = `#/chat/${encodeURIComponent(c.id)}?message=${id}`, more = people.filter((p) => p !== u.id).length;
+    const o = { kind: 'reaction', channel: c.id }, dm = c.kind === 'dm';
+    void alertTo([author], { channel: c.id, id, name_ru: dm ? '' : c.name_ru, name_uz: dm ? '' : c.name_uz, author: { id: u.id, name: u.name, avatar_v: u.avatar_v }, body, link, rx: { ev: `${id}-${u.id}-${now}`, more } }, o);
+    void pushTo([author], { title: `${u.name}${more ? ` +${more}` : ''}${dm ? '' : ` · ${c.name_ru}`}`, body, url: `/${link}`, tag: `rx${id}`, silent: more > 0 }, o);
+  }
+  /** Автор увидел реакции на экране — ♥ гаснет во всех его вкладках. */
+  app.post('/api/chat/:ch/reactions-seen', auth, async (req, reply) => {
+    const ch = (req.params as any).ch, u = req.user!, raw = (req.body as any)?.ids;
+    const ids = (Array.isArray(raw) ? raw : []).map(Number).filter((x) => Number.isSafeInteger(x) && x > 0).slice(0, 500);
+    if (!(await chatAccess(u, ch))) return err(reply, 403, 'forbidden');
+    const rows = (await q(`UPDATE chat_reactions r SET seen=true FROM chat_messages m WHERE m.id=r.message_id AND NOT r.seen AND m.user_id=$1 AND m.channel=$2 AND m.id = ANY($3::bigint[]) RETURNING m.id`, [u.id, ch, ids])).rows;
+    for (const id of new Set(rows.map((r) => Number(r.id)))) chatBus.emit('rx', u.id, { channel: ch, messageId: id, n: 0 });
+    return { ok: true };
+  });
 
   /* Пересылка: одно или несколько сообщений (текст, стикер, файл) в другой доступный чат; порядок сохраняется */
   async function forward(req: any, reply: any, ids: number[], to: string, hide = false) {
@@ -1620,17 +1655,17 @@ export async function chatRoutes(app: FastifyInstance) {
       [req.user!.id, ch, mute ? [ch] : [], mute, until]);
     return { ok: true, muted: mute, until };
   });
-  const PREFS = `SELECT chat,mentions,news,to_char(quiet_from,'HH24:MI') AS quiet_from,to_char(quiet_to,'HH24:MI') AS quiet_to,muted FROM notify_prefs WHERE user_id=$1`;
-  const DEFAULT_PREFS = { chat: true, mentions: true, news: true, quiet_from: null, quiet_to: null, muted: [] as string[] };
+  const PREFS = `SELECT chat,mentions,news,reactions,to_char(quiet_from,'HH24:MI') AS quiet_from,to_char(quiet_to,'HH24:MI') AS quiet_to,muted FROM notify_prefs WHERE user_id=$1`;
+  const DEFAULT_PREFS = { chat: true, mentions: true, news: true, reactions: true, quiet_from: null, quiet_to: null, muted: [] as string[] };
   app.get('/api/me/notify-prefs', auth, async (req) => ({ prefs: (await q(PREFS, [req.user!.id])).rows[0] ?? DEFAULT_PREFS }));
   app.put('/api/me/notify-prefs', auth, async (req, reply) => {
     const b = (req.body ?? {}) as any;
     const t = (v: unknown) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v ?? '')) ? String(v) : null);
     const from = t(b.quiet_from), to = t(b.quiet_to);
     if ((from === null) !== (to === null)) return err(reply, 400, 'invalid');
-    await q(`INSERT INTO notify_prefs(user_id,chat,mentions,news,quiet_from,quiet_to) VALUES($1,$2,$3,$4,$5,$6)
-             ON CONFLICT (user_id) DO UPDATE SET chat=$2,mentions=$3,news=$4,quiet_from=$5,quiet_to=$6`,
-      [req.user!.id, b.chat !== false, b.mentions !== false, b.news !== false, from, to]);
+    await q(`INSERT INTO notify_prefs(user_id,chat,mentions,news,quiet_from,quiet_to,reactions) VALUES($1,$2,$3,$4,$5,$6,COALESCE($7,true))
+             ON CONFLICT (user_id) DO UPDATE SET chat=$2,mentions=$3,news=$4,quiet_from=$5,quiet_to=$6,reactions=COALESCE($7,notify_prefs.reactions)`,
+      [req.user!.id, b.chat !== false, b.mentions !== false, b.news !== false, from, to, typeof b.reactions === 'boolean' ? b.reactions : null]);
     return { prefs: (await q(PREFS, [req.user!.id])).rows[0] };
   });
 
