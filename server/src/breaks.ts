@@ -61,12 +61,6 @@ export const lunchSpent = (u: { lunch: number; rest: number }, done: boolean, s:
 export const logBreak = (actor: number | null, user: number | null, action: string, meta: unknown = {}, run: { query: (t: string, p?: any[]) => Promise<unknown> } = { query: q as any }) =>
   run.query('INSERT INTO break_log(actor_id,user_id,action,meta) VALUES($1,$2,$3,$4)', [actor, user, action, JSON.stringify(meta)]);
 
-/** «Другое» с пояснением «обед» — это обед. Буквы сравниваем без учёта повторов и нуля вместо «о» («0beddd»). «После обеда» — не обед. */
-export function noteIsLunch(note: string): boolean {
-  const s = note.toLowerCase().replace(/0/g, 'o').replace(/(\p{L})\1+/gu, '$1');
-  return /(^|[^\p{L}])(o[bv]ed|obet|abed|обед|абед|обет|tushli[kg]|тушли[кг]|ov[qk]at|ов[қкг]ат|lunch|ланч|покушать|кушать|поесть)/u.test(s) && !/после|keyin|кейин/u.test(s);
-}
-
 /** «Другое» дольше max_one минут — обед, если сегодня человек ещё не обедал (обед короче минуты — случайное нажатие). Только идущие перерывы: завершённые и исправленные контролёром не трогаем.
  *  Вызывают раз в полминуты фоном и перед возвращением; user — один человек, at — когда он вернулся. */
 export async function longToLunch(user: number | null = null, at = new Date()): Promise<number> {
