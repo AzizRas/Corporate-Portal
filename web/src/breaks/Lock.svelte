@@ -7,22 +7,22 @@
   import { live, resyncAll, startLive, useLive } from '../lib/live.svelte';
   import { bt, btErr } from './b18n';
   import { sync, type LiveBreaks } from './sync';
+  import { serverNow, ticking, timed } from './server-clock';
   import { wakeGuard } from './wake';
   import { clock, elapsed, initials, leftOf, openOf, type Kind } from './core';
 
-  let d: any = $state(null), now = $state(Date.now()), shift = 0, busy = $state(false), msg = $state(''), note = $state('');
+  let d: any = $state(null), now = $state(serverNow()), busy = $state(false), msg = $state(''), note = $state('');
   let box: HTMLDialogElement | undefined = $state(), inner: HTMLDivElement | undefined = $state();
   let was = false;
   const cur = $derived(d?.member && !d.phone ? openOf(d.items) as any : null);
   const left = $derived(cur ? leftOf(d, d.limits, now) : null);
   const flow = sync<any>((x) => [x], true);
   async function load() {
-    try { d = flow.fresh(await api.get('/api/breaks/me'), d); } catch { return; }
-    if (d.server_time) shift = Date.parse(d.server_time) - Date.now();
+    try { d = flow.fresh(await timed(() => api.get('/api/breaks/me')), d); } catch { return; }
     settle();
   }
   function settle() {
-    now = Date.now() + shift;
+    now = serverNow();
     const on = !!openOf(d.items) && d.member && !d.phone;
     if (was && !on) { msg = ''; resyncAll(); }   // пока экран был закрыт, события и запросы не приходили — страницы перечитывают своё
     was = on;
@@ -33,7 +33,8 @@
   startLive();
   load();
   useLive('breaks', (ev) => { if (!take(ev)) void load(); });
-  $effect(() => { const t = setInterval(() => { if (!live.connected || cur) void load(); }, 30_000), k = setInterval(() => { if (cur) now = Date.now() + shift; }, 1000); return () => { clearInterval(t); clearInterval(k); }; });
+  $effect(() => { const t = setInterval(() => { if (!live.connected || cur) void load(); }, 30_000); return () => clearInterval(t); });
+  $effect(() => { if (cur) return ticking((t) => (now = t)); });
   // showModal() сам ставит фокус на первую кнопку — «Я на месте», и пробел или Enter, которым будят погасший экран, завершал перерыв. Фокус — на самом окне.
   const show = () => { if (!box) return; if (!box.open) box.showModal(); inner?.focus(); };
   const guard = wakeGuard();

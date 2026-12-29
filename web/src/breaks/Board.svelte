@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { serverNow, ticking, timed } from './server-clock';
   import { tick } from 'svelte';
   // Доска контролёра: план залов, отметки выхода и возвращения, перестановка людей перетаскиванием (мышь, палец) или кнопкой «Переместить» (клавиатура).
   import { api } from '../lib/api';
@@ -20,7 +21,7 @@
   import Face from './Face.svelte';
   import Pots from './Pots.svelte';
 
-  let d: any = $state(null), err: unknown = $state(null), busy = $state(false), msg = $state(''), now = $state(Date.now()), shift = 0;
+  let d: any = $state(null), err: unknown = $state(null), busy = $state(false), msg = $state(''), now = $state(serverNow());
   let sel: { seat?: number; user?: number } = $state({}), ago = $state(0), at = $state(''), clearing: number | null = $state(null), edit = $state(false), moving = $state(false), find = $state('');
   let fix: { id: number; kind: Kind; note: string; from: string; to: string } | null = $state(null);
   /** Телефон: план зала не помещается, поэтому сначала список людей по залам, план — по переключателю. Перестановка мест — всегда на плане. */
@@ -29,10 +30,10 @@
   $effect(() => { const f = () => (narrow = mq.matches); mq.addEventListener('change', f); return () => mq.removeEventListener('change', f); });
   const list = $derived(narrow && !plan && !edit);
   const live = sync<any>((x) => [...x.seats, ...x.pool]);
-  const load = () => api.get('/api/breaks/board').then((r) => { d = live.fresh(r, d); err = null; shift = Date.parse(r.server_time) - Date.now(); now = Date.now() + shift; }).catch((e) => { if (!d) err = e; });
+  const load = () => timed(() => api.get('/api/breaks/board')).then((r) => { d = live.fresh(r, d); err = null; now = serverNow(); }).catch((e) => { if (!d) err = e; });
   load();
   useLive('breaks', (ev) => { if (!live.apply(d, ev)) void load(); });
-  $effect(() => { const t = setInterval(() => (now = Date.now() + shift), 1000), r = setInterval(load, 60_000); return () => { clearInterval(t); clearInterval(r); }; });
+  $effect(() => { const stop = ticking((t) => (now = t)), r = setInterval(load, 60_000); return () => { stop(); clearInterval(r); }; });
 
   const seats = $derived((d?.seats ?? []) as Seat[]), pool = $derived((d?.pool ?? []) as Person[]);
   const seatOf = (id?: number) => seats.find((s) => s.id === id);
