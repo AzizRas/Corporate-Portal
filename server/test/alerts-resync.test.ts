@@ -67,3 +67,31 @@ test('Восстановление связи не показывает пуст
   live({ ended_at: 'x', check_state: 'pending' }); assert.equal(M.toasts.list.length, 1);
   live({ ended_at: 'x', check_state: 'ok' }); assert.equal(M.toasts.list.length, 0);
 });
+
+test('Установленная программа в фокусе: о сообщении в другом чате — и карточка, и уведомление системы; в обычной вкладке, открытом чате и при отключённом push — нет', async (t) => {
+  const g = globalThis as any, shown: any[] = [], had = Object.getOwnPropertyDescriptor(g, 'navigator');
+  let stream: any, app = true;
+  g.window = g; g.addEventListener = () => {}; g.location = { hash: '#/breaks' };
+  g.document = { hidden: false, hasFocus: () => true };
+  g.matchMedia = (m: string) => ({ matches: app && m.includes('standalone') });
+  g.localStorage = { getItem: () => '1', setItem: () => {} };
+  g.EventSource = class { static CLOSED = 2; readyState = 1; onmessage: any; constructor() { stream = this; } close() {} };
+  g.Notification = class { static permission = 'granted'; };
+  g.BroadcastChannel = undefined;
+  Object.defineProperty(g, 'navigator', { configurable: true, value: { serviceWorker: { getRegistration: async () => ({ showNotification: async (title: string, o: any) => { shown.push({ title, ...o }); } }) } } });
+  const code = await bundle(), M = new Function(`${code}; return M;`)();
+  t.after(() => { M.closeAll(); delete g.matchMedia; delete g.localStorage; if (had) Object.defineProperty(g, 'navigator', had); else delete g.navigator; });
+  const msg = async (id: number, more = {}) => { stream.onmessage({ data: JSON.stringify({ scope: 'alert', channel: 'dm:1:2', id, name_ru: '', name_uz: '', author: { id: 2, name: 'Ali', avatar_v: 0 }, body: 'Салом', link: '#/chat/dm%3A1%3A2', kind: 'chat', ...more }) }); await new Promise((r) => setTimeout(r, 20)); };
+  M.startLive(); M.startAlerts();
+  await msg(1);
+  assert.equal(shown.length, 1); assert.equal(M.toasts.list.length, 1);
+  assert.deepEqual([shown[0].title, shown[0].body, shown[0].tag, shown[0].data, shown[0].silent], ['Ali', 'Салом', '/#/chat/dm%3A1%3A2', { url: '/#/chat/dm%3A1%3A2', reply: { channel: 'dm:1:2', id: 1 } }, false]);
+  await msg(2, { silent: true }); assert.deepEqual([shown[1].silent, shown[1].renotify], [true, false]);
+  shown.length = 0;
+  g.location.hash = '#/chat/dm%3A1%3A2'; await msg(3); assert.equal(shown.length, 0, 'этот чат открыт');
+  const br = { scope: 'alert', key: 'b5', channel: undefined, link: '#/breaks', kind: 'break' };
+  await msg(4, br); assert.equal(shown[0].tag, 'b5');
+  g.location.hash = '#/breaks'; await msg(5, br); assert.equal(shown.length, 1, 'доска перерывов открыта');
+  app = false; await msg(6); assert.equal(shown.length, 1, 'обычная вкладка — только карточка');
+  app = true; await M.togglePush(false); await msg(7); assert.equal(shown.length, 1, 'push отключён на устройстве');
+});

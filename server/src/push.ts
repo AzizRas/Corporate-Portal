@@ -39,7 +39,7 @@ function allowed(r: Prefs, o: PushOpts): boolean {
   return !inQuietHours(r.qf, r.qt);
 }
 
-export interface ChatAlert { channel: string; id: number; name_ru: string; name_uz: string; author: { id: number; name: string; avatar_v: number } | null; photo_v?: number; body: string; link: string; /** реакция на моё сообщение: номер события и сколько ещё людей отреагировало */ rx?: { ev: string; more: number } }
+export interface ChatAlert { channel: string; id: number; name_ru: string; name_uz: string; author: { id: number; name: string; avatar_v: number } | null; photo_v?: number; body: string; link: string; /** «отправить без звука» */ silent?: boolean; /** реакция на моё сообщение: номер события и сколько ещё людей отреагировало */ rx?: { ev: string; more: number } }
 /** Карточка не из чата; key — одна карточка на предмет: новая заменяет прежнюю. */
 export interface KeyAlert { key: string; id: string; title: string; body: string; link: string; author: ChatAlert['author'] }
 /** Карточка нового сообщения в открытом портале (событие alert в /api/live): адресаты и настройки те же, что у push, поэтому карточка и push не расходятся. */
@@ -63,7 +63,10 @@ export async function pushTo(userIds: number[], p: { title: string; body: string
     for (const r of rows) {
       if (!allowed(r, o)) continue;
       try { await sender({ endpoint: r.endpoint, keys: r.keys }, payload); sent++; }
-      catch (e: any) { if (e?.statusCode === 404 || e?.statusCode === 410) await q('DELETE FROM user_push_subs WHERE id=$1', [r.id]); }
+      catch (e: any) {
+        if (e?.statusCode === 404 || e?.statusCode === 410) await q('DELETE FROM user_push_subs WHERE id=$1', [r.id]);
+        else console.error('push: не отправлено', { sub: r.id, status: e?.statusCode ?? null, error: String(e?.body || e?.message || e).slice(0, 200) });   // иначе сбой отправки ничем себя не выдаёт
+      }
     }
     return sent;
   } catch { return 0; }
