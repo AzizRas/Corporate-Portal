@@ -3,33 +3,39 @@
   import Icon from './Icon.svelte';
   import AiFeedback from './AiFeedback.svelte';
   // Плавающее окно помощника оператора: ищет в базе знаний, иначе даёт готовый ответ ИИ, а нерешённое передаёт руководителю.
-  import { tick } from 'svelte';
-  import { ApiError, api } from '../lib/api';
+  import { tick, untrack } from 'svelte';
+  import { api } from '../lib/api';
   import { app } from '../lib/state.svelte';
   import { wt } from '../lib/w18n';
   import { firstName } from '../lib/person-name';
+  import { ask, chat, reset, restore } from '../lib/ai-chat.svelte';
 
-  interface Msg { role: 'user' | 'assistant'; content: string; kb?: any; kbBusy?: boolean; ai?: any; aiBusy?: boolean }
-  let open = $state(false), text = $state(''), busy = $state(false), msgs: Msg[] = $state([]), copied = $state(-1);
-  let start: { kind: 'asked' | 'topics' | 'exam'; items: string[] } | null = $state(null), fab: HTMLButtonElement | undefined = $state();
+  let open = $state(false), text = $state(''), copied = $state(-1);
+  let start: { kind: 'asked' | 'topics'; items: string[] } | null = $state(null), fab: HTMLButtonElement | undefined = $state();
   let box: HTMLDivElement | undefined = $state(), inp: HTMLTextAreaElement | undefined = $state();
   // «Спросить ИИ» не показывается в мессенджере (/chat…): у него поле ввода на всю область, и плавающая кнопка могла бы закрыть «Отправить»
   const onChat = $derived(app.route.split('?')[0].split('/').filter(Boolean)[0] === 'chat');
 
   // идёт тест урока или проверка готовности: сервер ИИ не отвечает; закончился — окно откроется само
-  const exam = $derived(start?.kind === 'exam');
+  const exam = $derived(chat.exam), busy = $derived(chat.busy), msgs = $derived(chat.msgs);
   $effect(() => { if (!open || !exam) return; const t = setInterval(loadStart, 20000); return () => clearInterval(t); });
   const list = $derived(exam && !busy ? [] : msgs);
   const hi = $derived(firstName(app.user?.name));
+
+  restore();
+  // окно видно — ответ прочитан; закрыли его или ушли в чаты — новый ответ отметит кнопку
+  const shown = $derived(open && !onChat && !app.noAi);
+  $effect(() => { chat.seen = shown; if (shown) { chat.fresh = false; untrack(down); } return () => { chat.seen = false; }; });
+  $effect(() => { if (chat.rev) untrack(down); });
 
   function show() {
     open = true;
     setTimeout(() => inp?.focus(), 50);
     loadStart();
   }
-  const loadStart = () => { api.get('/api/search/chat/start').then((r) => (start = r)).catch(() => { /* подсказки не обязательны */ }); };
+  const loadStart = () => { api.get('/api/search/chat/start').then((r) => { chat.exam = r.kind === 'exam'; if (!chat.exam) start = r; }).catch(() => { /* подсказки не обязательны */ }); };
   async function hide() { open = false; await tick(); fab?.focus(); }
-  function fresh() { if (busy) return; msgs = []; loadStart(); inp?.focus(); }
+  function fresh() { if (busy) return; reset(); loadStart(); inp?.focus(); }
   function pick(t: string) { text = t; send(); }
   /** Первая фраза ответа крупно, остальное — обычным текстом. Номера ссылок [1] убираем: статьи и так стоят под ответом. */
   function lead(answer: string): [string, string] {
@@ -42,19 +48,11 @@
     box?.scrollTo({ top: el ? Math.max(0, el.offsetTop - 8) : 0, behavior: 'smooth' });
   }
 
-  // два запроса сразу: быстрый (база знаний + данные портала) показывается тут же, ИИ подключается, когда ответит
-  async function send() {
+  function send() {
     const t = text.trim();
     if (t.length < 3 || busy || exam) return;
-    msgs.push({ role: 'user', content: t }); text = '';
-    const history = msgs.map((m) => ({ role: m.role, content: m.role === 'user' ? m.content : (m.ai?.answer || '') })).filter((m) => m.content).slice(-8);
-    const i = msgs.push({ role: 'assistant', content: '', kbBusy: true, aiBusy: true }) - 1;
-    busy = true; down();
-    const fast = api.post('/api/search/chat/kb', { messages: history }).then((r) => { msgs[i].kb = r; }).catch(() => { msgs[i].kb = null; }).finally(() => { msgs[i].kbBusy = false; down(); });
-    const slow = api.post('/api/search/chat', { messages: history }).then((r) => { msgs[i].ai = r; }).catch((e) => { if (e instanceof ApiError && e.code === 'exam_running') start = { kind: 'exam', items: [] }; msgs[i].ai = { mode: 'err' }; }).finally(() => { msgs[i].aiBusy = false; down(); });
-    await Promise.all([fast, slow]);
-    busy = false;
-    if (exam) msgs.splice(i - 1, 2);   // вопрос не ушёл: убираем его, вместо разговора — объяснение
+    text = '';
+    ask(t);
   }
   async function copy(s: string, i: number) {
     try { await navigator.clipboard.writeText(s); copied = i; setTimeout(() => (copied = -1), 1500); } catch { /* буфер недоступен */ }
@@ -162,13 +160,14 @@
     </section>
   {:else}
     <!-- на компьютере «таблетка» со значком и подписью, на телефоне круг 52 px (подпись — в aria-label); при открытом окне кнопки нет: она закрывала бы страницу -->
-    <button bind:this={fab} class="ac-fab" class:mini={app.route.startsWith('/breaks')} title={wt('ac_title')} onclick={show} aria-label={wt('ac_title')} aria-expanded="false" data-tour="assist-fab"><Icon name="spark" /><span class="ac-fab-t">{wt('ac_title')}</span></button>
+    <button bind:this={fab} class="ac-fab" class:mini={app.route.startsWith('/breaks')} title={wt('ac_title')} onclick={show} aria-label={wt('ac_title')} aria-expanded="false" data-tour="assist-fab"><Icon name="spark" /><span class="ac-fab-t">{wt('ac_title')}</span>{#if chat.fresh}<i class="new" role="status" aria-label={wt('ac_ready')}></i>{/if}</button>
   {/if}
 {/if}
 
 <style>
   .ac-fab { position: fixed; right: 20px; bottom: 20px; z-index: 40; height: 48px; padding: 0 var(--sp-4); border-radius: 999px; border: 0; background: var(--grad); color: var(--grad-ink); display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2); font: inherit; font-size: var(--fs-2); font-weight: 600; box-shadow: 0 6px 20px rgba(0, 0, 0, .35); cursor: pointer; }
   .ac-fab :global(svg) { width: 20px; height: 20px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .new { position: absolute; top: -2px; right: -2px; width: 14px; height: 14px; border-radius: 50%; background: #ffc27a; border: 2px solid var(--bg); }
   .ac-fab.mini { width: 48px; padding: 0; } .ac-fab.mini .ac-fab-t { display: none; }   /* доска перерывов: подпись закрывала список людей */
   .ac.card { --sun: #ffc27a; position: fixed; right: 20px; bottom: 20px; z-index: 40; width: 428px; height: min(760px, calc(100vh - 40px)); display: flex; flex-direction: column; padding: 0; overflow: hidden; border-radius: 20px; box-shadow: 0 16px 50px rgba(0, 0, 0, .4); animation: up .22s ease-out; }
   @keyframes up { from { opacity: 0; transform: translateY(12px); } }

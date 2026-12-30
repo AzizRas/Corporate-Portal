@@ -97,6 +97,7 @@ export const go = (p: string) => { location.hash = p.replace(/^\/?#/, ''); };
    всегда начинает с чистой страницы: перезагрузка надёжнее, чем вручную чистить каждое хранилище. */
 let owner = 0;   // чьи данные загружены в эту вкладку
 export async function restart() {
+  try { sessionStorage.removeItem('ai-chat'); } catch { /* */ }   // разговор с ИИ — личный
   app.user = null;
   await tick();   // экраны закрылись — их «несохранённые изменения» не остановят перезагрузку
   history.replaceState(null, '', '#/');
