@@ -4,10 +4,11 @@
 // слияние RRF (k = 60, бонус за первые места), переранжирование (Jev) с учётом позиции, ответ ИИ только по найденному и со ссылками, проверка обоснованности.
 import { q } from './db.js';
 import { AiUnavailable, aiCall, aiStatus, logHelperCost, parseJson } from './ai.js';
-import { findAnswer, saveAnswer, safeReply } from './ai-answers.js';
+import { findAnswer, saveAnswer, safeReply, type Cite } from './ai-answers.js';
 import { decide, decideAvailable } from './ai-decide.js';
 import { getSetting, setSetting } from './settings.js';
-import { searchArticles } from './modules/kb.js';
+import { expandWords, searchArticles } from './modules/kb.js';
+import { searchAssist, trustFind, type AssistFound } from './assist-search.js';
 
 /* ---------------- нарезка ---------------- */
 const CYR: Record<string, string> = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'yo', ж: 'j', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'x', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sh', ъ: '', ы: 'i', ь: '', э: 'e', ю: 'yu', я: 'ya', ў: 'o', қ: 'q', ғ: 'g', ҳ: 'h' };
@@ -113,18 +114,22 @@ export const blend = (pos: number, retrieval: number, rerank: number) => {
   return w * retrieval + (1 - w) * rerank;
 };
 
-export async function hybridSearch(query: string, deptId: number | null, limit = 8): Promise<Hit[]> {
-  const toks = [...new Set([...tokensOf(query), ...tokensOf(toLatin(query))])].filter((t) => /^[\p{L}\p{N}]+$/u.test(t)).slice(0, 12);
-  if (!toks.length) return [];
+/** find — тот же вопрос без опечаток (см. route в ai-act.ts): второй взгляд на случай, когда исходные слова ничего не находят. */
+export async function hybridSearch(query: string, deptId: number | null, limit = 8, find = ''): Promise<Hit[]> {
+  const asks = [query, find].filter((x) => tokensOf(x).length);
+  if (!asks.length) return [];
   // доступ: только опубликованные и разрешённые отделу — фильтр ДО поиска, чтобы не показать отрывки закрытых статей
   const allowedSql = `a.status='published' AND (cardinality(a.dept_ids)=0 OR $2::int = ANY(a.dept_ids))`;
-  const fts = (await q(`SELECT c.id FROM kb_chunks c JOIN kb_articles a ON a.id=c.article_id
+  const ftsOf = async (toks: string[]) => (!toks.length ? [] : (await q(`SELECT c.id FROM kb_chunks c JOIN kb_articles a ON a.id=c.article_id
                          WHERE ${allowedSql} AND c.tsv @@ to_tsquery('simple', $1) ORDER BY ts_rank_cd(c.tsv, to_tsquery('simple', $1)) DESC LIMIT 30`,
-    [toks.map((t) => `${t}:*`).join(' | '), deptId])).rows.map((r) => Number(r.id));
-  const fuzzyArticles = (await searchArticles(query, deptId, false)).slice(0, 15).map((a) => a.id);
-  const firstChunk = fuzzyArticles.length ? new Map((await q(`SELECT DISTINCT ON (article_id) article_id, id FROM kb_chunks WHERE article_id = ANY($1::int[]) ORDER BY article_id, seq`, [fuzzyArticles])).rows.map((r) => [r.article_id, Number(r.id)])) : new Map();
-  const fuzzy = fuzzyArticles.map((id) => firstChunk.get(id)).filter((x): x is number => !!x);
-  const lists = [fts, fuzzy];
+    [toks.map((t) => `${t}:*`).join(' | '), deptId])).rows.map((r) => Number(r.id)));
+  const lists: number[][] = [];
+  for (const ask of asks) {
+    lists.push(await ftsOf(await expandWords(ask)));
+    const fuzzyArticles = (await searchArticles(ask, deptId, false)).slice(0, 15).map((a) => a.id);
+    const firstChunk = fuzzyArticles.length ? new Map((await q(`SELECT DISTINCT ON (article_id) article_id, id FROM kb_chunks WHERE article_id = ANY($1::int[]) ORDER BY article_id, seq`, [fuzzyArticles])).rows.map((r) => [r.article_id, Number(r.id)])) : new Map();
+    lists.push(fuzzyArticles.map((id) => firstChunk.get(id)).filter((x): x is number => !!x));
+  }
   if (useEmbed()) {
     const qv = await embedQuery(query).catch(() => null);
     if (qv) {
@@ -162,33 +167,51 @@ export async function hybridSearch(query: string, deptId: number | null, limit =
 }
 
 /* ---------------- ответ со ссылками ---------------- */
-export interface Answer { id: number; answer: string; /** готовый текст клиенту; пусто, если вопрос не о клиенте */ reply: string; grounded: boolean; mode: 'ai' | 'extract' | 'none'; citations: { n: number; article_id: number; title: string }[] }
+export interface Answer { id: number; answer: string; /** готовый текст клиенту; пусто, если вопрос не о клиенте */ reply: string; grounded: boolean; mode: 'ai' | 'extract' | 'none'; citations: Cite[] }
 const NO_ANSWER = { ru: 'Точного ответа в базе знаний нет. Можно отправить вопрос эксперту — ответ добавят в базу.', uz: 'Bilimlar bazasida aniq javob yo‘q. Savolni ekspertga yuborish mumkin — javob bazaga qo‘shiladi.' };
-export async function askKb(u: { id: number; dept_id: number | null; lang: string }, question: string): Promise<Answer> {
-  const lang = /[a-z]/i.test(question) && !/[а-яё]/i.test(question) ? 'uz' : (u.lang === 'uz' ? 'uz' : 'ru');
+const ASK_RULES = `Как понимать вопрос: сотрудники колл-центра пишут быстро — с опечатками, разговорно, по-русски и по-узбекски вперемешку («чо делать», «nma qilay», «стералка»). Пойми, что имелось в виду, и отвечай по сути; на ошибки не указывай.
+Код ошибки: E03, E3, Е-03 и «е3» — одна запись. Если вид техники и модель названы — ответь только про них. Если нет, а у разной техники код значит разное, — дай краткий список «техника — что значит — что делать», начиная с точного написания кода, одинаковые значения объедини, и в конце спроси вид техники и модель. Это полноценный ответ: grounded=true.
+Неисправность: сначала безопасность, затем что спросить и проверить с клиентом по телефону, затем когда нужен мастер. Служебные метки вида (a), (b1) в ответ не переноси.
+Вопрос слишком общий — дай то полезное, что есть, и задай один уточняющий вопрос. Фрагменты только похожи по словам, но не об этом (другая техника, другой код, другое правило) — grounded=false.
+Длина ответа — до 900 знаков.`;
+export async function askKb(u: { id: number; dept_id: number | null; lang: string }, question: string, o: { /** искать и в «Помощнике оператора» */ assist?: boolean; find?: string } = {}): Promise<Answer> {
+  const find = trustFind(question, o.find ?? '');
+  const bare = question.replace(/(?<!\p{L})[a-z]{1,3}[\s-]?\d+[a-z]?(?!\p{L})/giu, '');      // «E03» — код, а не узбекское слово
+  const lang = /[a-z]/i.test(bare) && !/[а-яё]/i.test(bare) ? 'uz' : (u.lang === 'uz' ? 'uz' : 'ru');
   // сначала готовые ответы: тот же или похожий вопрос уже задавали → сохранённый ответ другими словами, без дорогой модели
-  const cached = await findAnswer(u, lang, question, embedQuery);
+  const cached = await findAnswer({ ...u, assist: o.assist }, lang, question, embedQuery);
   if (cached.hit) return { id: await logAnswer(u.id, question, cached.hit.answer, cached.hit.citations, true, 'ai', cached.hit.id), answer: cached.hit.answer, reply: cached.hit.reply, grounded: true, mode: 'ai', citations: cached.hit.citations };
-  const hits = await hybridSearch(question, u.dept_id, 6);
+  const guide: AssistFound = o.assist ? await searchAssist(question, lang, find) : { docs: [], missing: null, codes: [] };
+  const coded = guide.docs.some((d) => d.code) && guide.codes.length > 0;
+  const found = await hybridSearch(question, u.dept_id, coded ? 3 : 6, find);
+  const own = guide.docs.map((d) => ({ article_id: null, href: d.href, title: d.sub ? `${d.title} (${d.sub})` : d.title, text: d.text, score: 1 }));
+  const arts = found.map((h) => ({ article_id: h.article_id, href: undefined, title: h.title, text: h.text, score: h.score }));
+  const hits = coded ? [...own, ...arts] : [...arts, ...own];
   const spent: { cost?: number } = {};
-  const cites = hits.map((h, i) => ({ n: i + 1, article_id: h.article_id, title: h.title }));
+  const cites: Cite[] = hits.map((h, i) => ({ n: i + 1, article_id: h.article_id, title: h.title, ...(h.href ? { href: h.href } : {}) }));
   let answer = '', reply = '', grounded = false, mode: Answer['mode'] = 'none', used: number[] = [];
   if (hits.length) {
     const st = await aiStatus('search', u.id);
     if (st.available) {
       try {
         const schema = await getSetting<string>('kb_schema', '');
-        const text = await aiCall({
-          role: 'search', user: u, model: process.env.KB_MODEL || 'claude-sonnet-5-5', maxTokens: 900, cache: cached.retry ? false : 12, ref: 'kb_ask', used: spent,
-          system: `Ты отвечаешь сотрудникам по базе знаний компании. Отвечай ТОЛЬКО по фрагментам ниже, без догадок. После каждого утверждения ставь ссылку [n] на фрагмент. Если во фрагментах ответа нет — верни grounded=false.\nЯзык ответа: ${lang === 'uz' ? 'узбекский (латиница)' : 'русский'}. Коротко и по шагам.${schema ? `\nПравила базы знаний:\n${schema.slice(0, 2000)}` : ''}\nОтветь JSON: {"answer": "...", "reply": "вежливый текст клиенту до 300 знаков теми же фактами и без ссылок [n], только если вопрос касается клиента, иначе пусто", "citations": [номера], "grounded": true|false}`,
-          messages: [{ role: 'user', content: `Вопрос: ${question}\n\nФрагменты:\n${hits.map((h, i) => `[${i + 1}] (${h.title})\n${h.text.slice(0, 1800)}`).join('\n\n')}` }],
+        type Reply = { answer?: string; reply?: string; citations?: number[]; grounded?: boolean };
+        const ask = (again: boolean) => aiCall({
+          role: 'search', user: u, model: process.env.KB_MODEL || 'claude-sonnet-5-5', maxTokens: 1300, cache: cached.retry || again ? false : 12, keep: (t) => !!parseJson(t), ref: 'kb_ask', used: spent,
+          system: `Ты отвечаешь сотрудникам по базе знаний компании. Отвечай ТОЛЬКО по фрагментам ниже, без догадок. После каждого утверждения ставь ссылку [n] на фрагмент. Если во фрагментах ответа нет — верни grounded=false.\n${ASK_RULES}\nЯзык ответа: ${lang === 'uz' ? 'узбекский, только латиницей, даже если вопрос написан кириллицей или по-русски; грамотно и просто, без русских слов, кроме названий полей CRM и кнопок' : 'русский'}. Без приветствия, вопрос не пересказывай. Коротко и по шагам.${schema ? `\nПравила базы знаний:\n${schema.slice(0, 2000)}` : ''}\nОтветь JSON: {"answer": "...", "reply": "вежливый текст клиенту до 300 знаков теми же фактами и без ссылок [n], только если вопрос касается клиента, иначе пусто", "citations": [номера], "grounded": true|false}`,
+          messages: [{ role: 'user', content: `Вопрос: ${question}${find ? `\nТот же вопрос без опечаток (подсказка поиску, может быть неточной): ${find}` : ''}${guide.missing ? `\nКода ${guide.missing} для этой техники в таблицах нет.` : ''}\n\nФрагменты:\n${hits.map((h, i) => `[${i + 1}] (${h.title})\n${h.text.slice(0, 2000)}`).join('\n\n')}\n\nВерни один JSON-объект и ничего больше: первый символ ответа — {.${again ? ' Прошлый ответ был обычным текстом, программа его не прочла.' : ''}` }],
         });
-        const j = parseJson<{ answer?: string; reply?: string; citations?: number[]; grounded?: boolean }>(text);
+        // изредка модель отвечает обычным текстом вместо JSON: просим ещё раз, а если не помогло — берём сам текст, когда в нём есть ссылки на фрагменты
+        let text = await ask(false), j = parseJson<Reply>(text);
+        if (!j) { text = await ask(true); j = parseJson<Reply>(text); }
+        if (!j && !text.trim().startsWith('{')) { const refs = [...new Set([...text.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])))]; if (refs.length) j = { answer: text, citations: refs, grounded: true }; }
         answer = String(j?.answer ?? '').trim(); reply = safeReply(answer, String(j?.reply ?? '')); used = (j?.citations ?? []).map(Number).filter((n) => n >= 1 && n <= hits.length);
-        grounded = !!j?.grounded && !!answer && used.length > 0; mode = 'ai';
+        grounded = !!j?.grounded && !!answer && used.length > 0; if (j) mode = 'ai';      // не прочли и со второго раза — ответ соберём из самой базы
       } catch (e) { if (!(e instanceof AiUnavailable)) console.error('[kb_ask]', e); }
     }
-    if (mode !== 'ai') { answer = hits[0].text.slice(0, 900); used = [1]; grounded = hits[0].score >= 0.5; mode = 'extract'; }
+    // без ИИ: код ошибки отвечаем строками таблицы, вопрос по статье — её фрагментом; дерево вопросов само по себе не ответ
+    if (mode !== 'ai' && coded) { const top = own.slice(0, 5); answer = top.map((h, i) => `${h.text} [${i + 1}]`).join('\n\n').slice(0, 2400); used = top.map((_, i) => i + 1); grounded = true; mode = 'extract'; }
+    else if (mode !== 'ai' && arts.length) { answer = hits[0].text.slice(0, 900); used = [1]; grounded = hits[0].score >= 0.5; mode = 'extract'; }
     // вторая проверка обоснованности (Jev): ответ подтверждается фрагментами?
     if (mode === 'ai' && grounded && (await decideAvailable('ground'))) {
       const d = await decide('ground', `Вопрос: ${question}\nОтвет: ${answer}${reply ? `\nТекст клиенту: ${reply}` : ''}\nФрагменты:\n${hits.map((h, i) => `[${i + 1}] ${h.text.slice(0, 600)}`).join('\n')}`, { ok: { type: 'noul', instructions: 'Ответ полностью подтверждается приведёнными фрагментами, без выдуманных фактов?' } });
@@ -196,7 +219,7 @@ export async function askKb(u: { id: number; dept_id: number | null; lang: strin
     }
   }
   if (!grounded && mode === 'ai') answer = `${NO_ANSWER[lang]}${answer ? `\n\n${answer}` : ''}`;
-  if (!hits.length) answer = NO_ANSWER[lang];
+  if (!hits.length || mode === 'none') answer = NO_ANSWER[lang];
   if (!grounded) reply = '';
   const citations = cites.filter((c) => used.includes(c.n));
   const saved = grounded && mode === 'ai' ? await saveAnswer(cached, lang, question, answer, citations, spent.cost ?? 0, embedQuery, reply) : null;
@@ -204,7 +227,7 @@ export async function askKb(u: { id: number; dept_id: number | null; lang: strin
 }
 async function logAnswer(userId: number, question: string, answer: string, citations: Answer['citations'], grounded: boolean, mode: Answer['mode'], aiAnswerId: number | null) {
   const id = Number((await q(`INSERT INTO kb_answers(user_id,question,answer,citations,grounded,mode,ai_answer_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-    [userId, question.slice(0, 500), answer.slice(0, 8000), citations.map((c) => c.article_id), grounded, mode, aiAnswerId])).rows[0].id);
+    [userId, question.slice(0, 500), answer.slice(0, 8000), citations.map((c) => c.article_id).filter((x) => x != null), grounded, mode, aiAnswerId])).rows[0].id);
   await q(`INSERT INTO kb_log(op,ref,summary,by_user) VALUES('query',$1,$2,$3)`, [String(id), `${grounded ? 'ответ' : 'нет ответа'}: ${question.slice(0, 120)}`, userId]);
   return id;
 }

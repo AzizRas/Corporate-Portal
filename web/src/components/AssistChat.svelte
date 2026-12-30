@@ -117,6 +117,10 @@
             <div class="bot">
               {#if m.aiBusy}{@render steps(m.kbBusy ? 0 : 1)}{/if}
               <!-- быстрый список статей — пока ИИ готовит ответ; когда ответ пришёл из базы, его источники стоят под ответом -->
+              {#if kb?.guide?.length && ai?.mode !== 'kb'}
+                <span class="from">{wt('ac_from_as')}</span>
+                {#each kb.guide as g}<a class="art" href={g.href}><Icon inline name="kb" /><span><b>{g.title}</b><small>{g.sub}</small></span><Icon inline name="chev" /></a>{/each}
+              {/if}
               {#if kb?.articles?.length && ai?.mode !== 'kb'}
                 <span class="from">{wt('ac_from_kb')}</span>
                 {#each kb.articles.slice(0, 3) as a}<a class="art" href="#/kb/{a.id}"><Icon inline name="kb" /><span><b>{a.title}</b><small>{a.snippet}</small></span><Icon inline name="chev" /></a>{/each}
@@ -143,7 +147,7 @@
                     {#if ai.mode !== 'kb'}<span class="from" class:warn={ai.mode === 'general'} class:data={ai.mode === 'data'}>{wt(ai.mode === 'data' ? 'ac_from_data' : 'ac_general')}</span>{/if}
                     {#if head}<p class="lead">{head}</p>{/if}<p>{rest}</p>
                   </div>
-                  {#each ai.sources ?? [] as s}<a class="art" href="#/kb/{s.id}"><Icon inline name="kb" /><span><b>{s.title}</b><small>{wt('ac_art')}</small></span><Icon inline name="chev" /></a>{/each}
+                  {#each ai.sources ?? [] as s}<a class="art" href={s.href ?? `#/kb/${s.id}`}><Icon inline name="kb" /><span><b>{s.title}</b><small>{wt(s.href ? 'ac_from_as' : 'ac_art')}</small></span><Icon inline name="chev" /></a>{/each}
                   {#if ai.reply}
                     <div class="rep"><h3>{wt('ac_reply')}</h3><p>{ai.reply}</p>
                       <button class="btn copy" onclick={() => copy(ai.reply, i)} aria-live="polite"><Icon inline name={copied === i ? 'check' : 'copy'} />{wt(copied === i ? 'ac_copied' : 'ac_copy')}</button></div>

@@ -14,7 +14,8 @@ import { urlAllowed } from '../access.js';
 import { SYSTEM_USER_SQL } from '../org-core.js';
 import { enqueue } from '../jobs.js';
 import { askKb } from '../kb-rag.js';
-import { popularQuestions } from '../ai-answers.js';
+import { searchAssist } from '../assist-search.js';
+import { popularQuestions, type Cite } from '../ai-answers.js';
 import { examRunning } from '../exam-guard.js';
 import { allWords, searchMore, wordsOf } from '../portal-search.js';
 
@@ -120,14 +121,17 @@ export async function searchRoutes(app: FastifyInstance) {
     const raw = Array.isArray(req.body?.messages) ? req.body.messages : [];
     const msgs = raw.slice(-8).map((m: any) => ({ role: m?.role === 'assistant' ? 'assistant' as const : 'user' as const, content: mask(String(m?.content ?? '')).slice(0, 600) })).filter((m: any) => m.content.trim());
     const last = [...msgs].reverse().find((m: any) => m.role === 'user');
-    return { msgs, last: last?.content as string | undefined, users: msgs.filter((m: any) => m.role === 'user').map((m: any) => m.content as string) };
+    return { find: mask(String(req.body?.find ?? '')).slice(0, 200).trim(), msgs, last: last?.content as string | undefined, users: msgs.filter((m: any) => m.role === 'user').map((m: any) => m.content as string) };
   };
+
+  /** «Помощник оператора» открыт этому человеку — значит, и ИИ отвечает по нему. */
+  const guideOpen = (u: AuthUser) => urlAllowed('/api/assist/data', u.sections, u.roles);
 
   // с чего начать: частые вопросы отдела (ответы уже сохранены, модель почти не нужна), а пока их мало — темы из базы знаний
   app.get('/api/search/chat/start', auth, async (req) => {
     const u = req.user!, lang = u.lang === 'uz' ? 'uz' : 'ru';
     if (await examRunning(u.id)) return { kind: 'exam', items: [] };
-    const asked = await popularQuestions(u.dept_id, lang);
+    const asked = await popularQuestions(u.dept_id, lang, guideOpen(u));
     if (asked.length >= 2) return { kind: 'asked', items: asked };
     const r = await q(
       `SELECT a.title_ru, a.title_uz FROM kb_articles a LEFT JOIN kb_answers k ON a.id = ANY(k.citations) AND k.created_at > now() - interval '90 days'
@@ -138,12 +142,13 @@ export async function searchRoutes(app: FastifyInstance) {
   // 1) быстрый ответ: статьи базы знаний и данные платформы (в пределах прав), без обращения к ИИ
   app.post('/api/search/chat/kb', auth, async (req) => {
     const u = req.user!;
-    const { last, users } = readMsgs(req);
+    const { last, users, find } = readMsgs(req);
     if (!last || last.trim().length < 3) return { articles: [], platform: null };
     const lang = u.lang === 'uz' ? 'uz' : 'ru';
-    const [arts, plat] = await Promise.all([searchArticles(last, u.dept_id), buildPlatform(u, users)]);
+    const [arts, plat, guide] = await Promise.all([searchArticles(last, u.dept_id), buildPlatform(u, users), guideOpen(u) ? searchAssist(last, lang, find) : null]);
     if (plat.facts.some((f) => !f.self) || plat.intent === 'denied') await audit(req, plat.intent === 'denied' ? 'access_denied' : 'assist_data', plat.intent, { ids: plat.facts.map((f) => f.id) });
     return {
+      guide: plat.intent === 'kb' ? (guide?.docs ?? []).slice(0, 3).map((d) => ({ title: d.title, sub: d.sub, href: d.href })) : [],
       articles: arts.slice(0, 4).map((a) => ({ id: a.id, title: lang === 'uz' ? a.title_uz || a.title_ru : a.title_ru, snippet: lang === 'uz' ? a.snippet_uz || a.snippet_ru : a.snippet_ru })),
       platform: plat.intent === 'kb' && !plat.directory.length ? null : { intent: plat.intent, facts: plat.facts, directory: plat.directory, summary: plat.summary, library: plat.library },
     };
@@ -152,7 +157,7 @@ export async function searchRoutes(app: FastifyInstance) {
   // 2) ответ ИИ: по базе знаний, по данным платформы или из общих знаний; не нашёл — вопрос руководителю
   app.post('/api/search/chat', auth, async (req) => {
     const u = req.user!;
-    const { msgs, last, users } = readMsgs(req);
+    const { msgs, last, users, find } = readMsgs(req);
     if (!last || last.trim().length < 3) return { mode: 'none', ai: aiEnabled(), queued: false };
     const lang = u.lang === 'uz' ? 'uz' : 'ru';
     const [arts, plat] = await Promise.all([searchArticles(last, u.dept_id), buildPlatform(u, users)]);
@@ -161,13 +166,13 @@ export async function searchRoutes(app: FastifyInstance) {
     // ТЗ №4, E5: ответ по базе знаний берём из RAG (askKb): поиск по словам и по смыслу, ответ только по найденным фрагментам, со ссылками. Вызов стоит ДО проверки, подключён ли ИИ:
     // без ключа askKb сам отвечает фрагментом статьи (режим extract), а ранний plain() оставил бы без ответа тех, у кого нет помощника оператора, но есть база знаний (HR).
     // Обоснованный ответ возвращается сразу; необоснованный (grounded=false) идёт дальше как раньше: общий совет ИИ с пометкой «не из базы» и вопрос руководителю в очередь.
-    let kb: { id: number; answer: string; grounded: boolean; citations: { n: number; article_id: number; title: string }[] } | null = null;
+    let kb: { id: number; answer: string; grounded: boolean; citations: Cite[] } | null = null;
     if (kbIntent) {
-      const a = await askKb({ id: u.id, dept_id: u.dept_id, lang: u.lang }, last);
+      const a = await askKb({ id: u.id, dept_id: u.dept_id, lang: u.lang }, last, { assist: guideOpen(u), find });
       kb = { id: a.id, answer: a.answer, grounded: a.grounded, citations: a.citations };
       if (a.grounded) {
         await audit(req, 'ai_search', `chat_kb_${a.mode}`);
-        return { mode: 'kb', ai: a.mode === 'ai', answer: plainMd(a.answer).slice(0, 900), reply: a.reply, sources: a.citations.map((c) => ({ id: c.article_id, title: c.title })), kb, queued: false };
+        return { mode: 'kb', ai: a.mode === 'ai', answer: plainMd(a.answer).slice(0, 2400), reply: a.reply, sources: a.citations.map((c) => ({ id: c.article_id, title: c.title, href: c.href })), kb, queued: false };
       }
     }
     const withKb = <T extends object>(v: T) => (kb ? { ...v, kb } : v);

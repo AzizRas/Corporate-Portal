@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { q, tx } from '../db.js';
 import { audit, hasRole, requireAuth, requireRole } from '../auth.js';
+import { canonTokens, canonWord, stemRu, stemUz } from '../assist-core/text.js';
 
 const CYR: Record<string, string> = {
   а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'yo', ж: 'j', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm',
@@ -15,16 +16,21 @@ const ARTICLE_FIELDS = 'id,section_id,title_ru,title_uz,body_ru,body_uz,tags,dep
 // ---- поиск: индекс слов в памяти (статей сотни, обновление по updated_at), терпим опечатки и RU/UZ
 interface Idx { id: number; section_id: number; title_ru: string; title_uz: string; updated_at: Date; status: string; dept_ids: number[];
   body_ru: string; body_uz: string; words: Set<string>; title: Set<string> }
-let index: { stamp: string; items: Idx[] } | null = null;
+let index: { stamp: string; items: Idx[]; vocab: string[] } | null = null;
 
-const words = (s: string) => new Set(tokens(s).flatMap((w) => [w, toLatin(w)]));
+const words = (s: string) => new Set(tokens(s).flatMap((w) => [w, toLatin(w), canonWord(w)]));
+/** Слова, которые есть почти в каждом вопросе («чо делать», «nima qilay»): поиску они только мешают. Из одних таких слов вопрос остаётся как есть. */
+const FILLER = new Set(('что чо че чё шо как каг где когда почему зачем какой какая какие делать сделать делат надо нужно можно подскажите подскажи скажите пожалуйста если это или для при про мне меня нам '
+  + 'nima nma nimaga qanday qanaqa qande qilish qilay qilaman qilsa qilsam kerak kere bolsa boladi mumkin iltimos ayting aytchi menga agar uchun haqida bormi нима қандай қилиш қилай керак бўлса').split(' ').flatMap((w) => [w, toLatin(w), canonWord(w)]));
+export const meaningful = (list: string[]) => { const r = list.filter((w) => !FILLER.has(w)); return r.length ? r : list; };
 
 async function loadIndex(): Promise<Idx[]> {
   // в отпечаток входит и число опубликованных: снятие с публикации не меняет updated_at, но поиск должен это увидеть
   const st = (await q(`SELECT count(*)::text||'/'||count(*) FILTER (WHERE status='published')::text||'/'||COALESCE(max(updated_at)::text,'') AS s FROM kb_articles`)).rows[0].s;
   if (index && index.stamp === st) return index.items;
   const rows = (await q('SELECT id,section_id,title_ru,title_uz,tags,body_ru,body_uz,updated_at,status,dept_ids FROM kb_articles')).rows;
-  const built = { stamp: st, items: rows.map((r) => ({ ...r, words: words(`${r.title_ru} ${r.title_uz} ${r.tags} ${r.body_ru} ${r.body_uz}`), title: words(`${r.title_ru} ${r.title_uz}`) })) };
+  const built = { stamp: st, items: rows.map((r) => ({ ...r, words: words(`${r.title_ru} ${r.title_uz} ${r.tags} ${r.body_ru} ${r.body_uz}`), title: words(`${r.title_ru} ${r.title_uz}`) })), vocab: [] as string[] };
+  built.vocab = [...new Set(built.items.flatMap((i: Idx) => [...i.words]))];
   index = built;
   return built.items;
 }
@@ -53,8 +59,22 @@ function tokenScore(t: string, set: Set<string>): number {
   return best;
 }
 
+/** Слова вопроса для поиска по фрагментам: без окончаний, а слово с опечаткой — ещё и ближайшими словами из самих статей. */
+export async function expandWords(query: string): Promise<string[]> {
+  await loadIndex();
+  const out = new Set<string>(), vocab = index?.vocab ?? [];
+  for (const w of meaningful(tokens(query)).slice(0, 12)) {
+    const stem = /[а-яё]/.test(w) ? stemRu(w) : stemUz(w);
+    for (const x of [w, toLatin(w), stem, toLatin(stem)]) if (x.length > 1) out.add(x);
+    if (w.length < 4 || /\d/.test(w) || vocab.some((v) => v.startsWith(stem))) continue;
+    const max = w.length >= 8 ? 2 : 1;
+    vocab.filter((v) => v.length >= 4 && [w, toLatin(w)].some((x) => dist(x, v, max) <= max)).slice(0, 4).forEach((v) => out.add(v));
+  }
+  return [...out].filter((t) => /^[\p{L}\p{N}]+$/u.test(t)).slice(0, 48);
+}
+
 export async function searchArticles(query: string, deptId: number | null, includeAll = false, sectionId?: number) {
-  const variants = [tokens(query), tokens(toLatin(query.toLowerCase()))].filter((t) => t.length);
+  const variants = [tokens(query), tokens(toLatin(query.toLowerCase())), canonTokens(query)].map(meaningful).filter((t) => t.length);
   if (!variants.length) return [];
   const out: (Idx & { score: number })[] = [];
   for (const a of await loadIndex()) {
