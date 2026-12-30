@@ -1,12 +1,11 @@
 <script lang="ts">
-  // Полоска над страницами портала: пока идёт перерыв — таймер; на главной — вход на перерыв в одно нажатие.
+  // Полоска над страницами портала: таймер, пока идёт перерыв. Выйти на перерыв — кнопкой в верхней панели (Quick).
   import { api } from '../lib/api';
   import { useLive } from '../lib/live.svelte';
   import { bt, btErr } from './b18n';
-  import { canBreak, clock, elapsed, leftOf, onBonus, openOf } from './core';
+  import { clock, elapsed, leftOf, onBonus, openOf } from './core';
   import { serverNow, ticking, timed } from './server-clock';
   import { sync, type LiveBreaks } from './sync';
-  let { home = false }: { home?: boolean } = $props();
   const live = sync<any>((x) => [x], true);
   let d: any = $state(null), now = $state(serverNow());
   const load = () => timed(() => api.get('/api/breaks/me')).then((r) => { d = live.fresh(r, d); now = serverNow(); }).catch(() => {});
@@ -26,14 +25,12 @@
   const left = $derived(cur ? leftOf(d, d.limits, now) : null);
 </script>
 
-{#if d?.member && (cur || (home && canBreak(d)))}
+{#if d?.member && cur}
   <div class="card bb" class:over={left !== null && left < 0}>
-    {#if cur}
-      <span class="t"><b>{bt('onBreak')}</b> · {bt(cur.kind)}</span>
-      <b class="n">{clock(left ?? elapsed(cur, now))}</b><span class="muted small">{left === null ? '' : left < 0 ? bt('wasOver') : bt(onBonus(d, d.limits, now) ? 'wasBonus' : 'wasLeft')}</span>
-      <button class="btn sm grad go" disabled={busy} onclick={back}>{bt('atDesk')}</button>
-      {#if msg}<span class="err small" role="alert">{msg}</span>{/if}
-    {:else}<span class="t">{bt('mine')}</span><a class="btn sm" href="#/breaks">{bt('goBreak')}</a>{/if}
+    <span class="t"><b>{bt('onBreak')}</b> · {bt(cur.kind)}</span>
+    <b class="n">{clock(left ?? elapsed(cur, now))}</b><span class="muted small">{left === null ? '' : left < 0 ? bt('wasOver') : bt(onBonus(d, d.limits, now) ? 'wasBonus' : 'wasLeft')}</span>
+    <button class="btn sm grad go" disabled={busy} onclick={back}>{bt('atDesk')}</button>
+    {#if msg}<span class="err small" role="alert">{msg}</span>{/if}
   </div>
 {/if}
 
