@@ -3,7 +3,7 @@ import { aiMark, aiSent } from '../ai-via.js';
 import type { FastifyInstance } from 'fastify';
 import { q } from '../db.js';
 import { audit, hasRole, requireAuth, teamIds, isLead } from '../auth.js';
-import { notify } from '../notify.js';
+import { ddmmyyyy, notify } from '../notify.js';
 import { tzDate } from '../settings.js';
 import { dropPanelCache } from '../panel-cache.js';
 
@@ -16,7 +16,7 @@ export async function createTasks(by: number, userIds: number[], t: { title: str
     ids.push(r.rows[0].id);
   }
   dropPanelCache();
-  await notify(userIds, 'task', `✅ ${t.title.slice(0, 80)}`, t.due ? `до ${t.due}` : '', '#/tasks');
+  await notify(userIds, 'task', `✅ ${t.title.slice(0, 80)}`, t.due ? `до ${ddmmyyyy(t.due)}` : '', '#/tasks');
   return ids;
 }
 

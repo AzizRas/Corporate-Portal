@@ -6,7 +6,7 @@ import { inOfficeNet, officeReady } from '../presence.js';
 import { q } from '../db.js';
 import { SYSTEM_USER_SQL, branchNodes, isOnLeave } from '../org-core.js';
 import { audit, hasRole, isLead, requireAuth, type AuthUser } from '../auth.js';
-import { notify } from '../notify.js';
+import { ddmmyyyy, notify } from '../notify.js';
 import { getSetting, setSetting, tzDate, tzMinutes } from '../settings.js';
 import { settingsFor } from './attendance.js';
 import { patternOn, patternsFor } from '../work-pattern.js';
@@ -129,7 +129,7 @@ export async function scheduleRoutes(app: FastifyInstance) {
     const approvers: number[] = [];
     for (const x of all.filter((x) => x.id !== u.id))
       if (canDecide({ ...(x as any), roles: x.roles, branch_nodes: await branchNodes([x.id]), acting_for: [] } as AuthUser, p)) approvers.push(x.id);
-    await notify(approvers, 'dayoff', `📅 ${u.name}`, `${day}${b.note ? ` — ${String(b.note).slice(0, 100)}` : ''}`, '#/schedule/team');
+    await notify(approvers, 'dayoff', `📅 ${u.name}`, `${ddmmyyyy(day)}${b.note ? ` — ${String(b.note).slice(0, 100)}` : ''}`, '#/schedule/team');
     await aiMark(req, 'dayoff', b);
     return { ok: true };
   });
@@ -178,7 +178,7 @@ export async function scheduleRoutes(app: FastifyInstance) {
       `UPDATE schedule_days SET status=$3, decided_by=$4, decided_at=now() WHERE user_id=$1 AND day=$2 AND status='pending' RETURNING note`,
       [t.id, b.day, b.approve ? 'approved' : 'rejected', u.id]);
     if (!r.rowCount) return reply.code(404).send({ error: 'not_found' });
-    await notify([t.id], 'dayoff', b.approve ? `✅ ${b.day}` : `✖ ${b.day}`, b.approve ? '#approved' : '#rejected', '#/schedule');
+    await notify([t.id], 'dayoff', b.approve ? `✅ ${ddmmyyyy(b.day!)}` : `✖ ${ddmmyyyy(b.day!)}`, b.approve ? '#approved' : '#rejected', '#/schedule');
     await audit(req, 'dayoff_decide', `${t.id}:${b.day}`, { approve: !!b.approve });
     return { ok: true };
   });
@@ -209,7 +209,7 @@ export async function scheduleRoutes(app: FastifyInstance) {
       await q(
         `INSERT INTO schedule_days(user_id,day,kind,status,requested_by,decided_by,decided_at) VALUES($1,$2,$3,'approved',$4,$4,now())
          ON CONFLICT (user_id,day) DO UPDATE SET kind=$3,status='approved',decided_by=$4,decided_at=now(),shift_start=NULL,shift_end=NULL`, [t.id, b.day, kind, req.user!.id]);
-      await notify([t.id], 'dayoff', `📅 ${b.day}`, kind === 'off' ? '#off' : '#work', '#/schedule');
+      await notify([t.id], 'dayoff', `📅 ${ddmmyyyy(b.day!)}`, kind === 'off' ? '#off' : '#work', '#/schedule');
     }
     return { ok: true };
   });
@@ -434,7 +434,7 @@ export async function scheduleRoutes(app: FastifyInstance) {
       const t = await getP(Number(it.user_id));
       if (!t || !dayOk(it.day) || !canDecide(u, t)) { skipped++; continue; }
       const r = await q(`UPDATE schedule_days SET status=$3, decided_by=$4, decided_at=now() WHERE user_id=$1 AND day=$2 AND status='pending'`, [t.id, it.day, b.approve ? 'approved' : 'rejected', u.id]);
-      if (r.rowCount) { done++; await notify([t.id], 'dayoff', b.approve ? `✅ ${it.day}` : `✖ ${it.day}`, b.approve ? '#approved' : '#rejected', '#/schedule'); } else skipped++;
+      if (r.rowCount) { done++; await notify([t.id], 'dayoff', b.approve ? `✅ ${ddmmyyyy(it.day!)}` : `✖ ${ddmmyyyy(it.day!)}`, b.approve ? '#approved' : '#rejected', '#/schedule'); } else skipped++;
     }
     await audit(req, 'dayoff_decide_bulk', null as any, { approve: !!b.approve, done, skipped });
     return { done, skipped };

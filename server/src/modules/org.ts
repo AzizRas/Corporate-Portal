@@ -11,7 +11,7 @@ import { chatUserGone } from '../chat-gone.js';
 import { chatBus } from './chat.js';
 import { ALL_ROLES, audit, hasRole, requireAuth, requireRole, teamIds, type AuthUser, isLead } from '../auth.js';
 import { hashPasswordAsync } from '../security.js';
-import { notify } from '../notify.js';
+import { ddmmyyyy, notify } from '../notify.js';
 import { tzDate } from '../settings.js';
 import {
   CHILD_KINDS, DEFAULT_EXTERNAL, EXTERNAL_SECTIONS, applyDueTransfers, chainOf, dismissCleanup, invalidateOrg, logEmployment, membershipChanged,
@@ -293,7 +293,7 @@ export async function orgRoutes(app: FastifyInstance) {
     const applied = date <= tzDate() ? await applyDueTransfers() : 0;
     await logEmployment(id, 'transfer', { to: node.id, date }, req.user!.id);
     await audit(req, 'emp_transfer', String(id), { to: node.id, date, immediate: date <= tzDate() });
-    if (date > tzDate()) await notify([id], 'org', 'Запланирован перевод', `${pathName(all, node.id) || node.name_ru}, с ${date}`, '#/profile');
+    if (date > tzDate()) await notify([id], 'org', 'Запланирован перевод', `${pathName(all, node.id) || node.name_ru}, с ${ddmmyyyy(date)}`, '#/profile');
     return { ok: true, applied: applied > 0 };
   });
 
@@ -311,7 +311,7 @@ export async function orgRoutes(app: FastifyInstance) {
       await logEmployment(id, 'transfer', { to: node.id, date }, req.user!.id);
       await audit(req, 'emp_transfer', String(id), { to: node.id, date, immediate: now, bulk: moved.length });
     }
-    if (!now && moved.length) await notify(moved, 'org', 'Запланирован перевод', `${pathName(all, node.id) || node.name_ru}, с ${date}`, '#/profile');
+    if (!now && moved.length) await notify(moved, 'org', 'Запланирован перевод', `${pathName(all, node.id) || node.name_ru}, с ${ddmmyyyy(date)}`, '#/profile');
     return { changed: moved.length, skipped: ids.length - moved.length, applied: now, date };
   });
 
@@ -341,7 +341,7 @@ export async function orgRoutes(app: FastifyInstance) {
     if (b.deputy_id && (dep === undefined || dep === id)) return reply.code(400).send({ error: 'bad_deputy' });
     if (dep) {
       await q('INSERT INTO delegations(from_user_id,to_user_id,from_date,to_date,created_by) VALUES($1,$2,$3,$4,$5)', [id, dep, from, to, me.id]);
-      await notify([dep], 'org', 'Вам делегированы права', `${(await uRow(id)).name}: ${from} — ${to}`, '#/team');
+      await notify([dep], 'org', 'Вам делегированы права', `${(await uRow(id)).name}: ${ddmmyyyy(from)} — ${ddmmyyyy(to)}`, '#/team');
     }
     await logEmployment(id, kind === 'sick' ? 'sick' : 'vacation', { from, to, deputy: dep }, me.id);
     await audit(req, 'emp_leave', String(id), { kind, from, to, deputy: dep });

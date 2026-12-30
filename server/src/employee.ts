@@ -14,14 +14,13 @@ import { dropPanelCache } from './panel-cache.js';
 import { logEmployment, membershipChanged, placeUser, syncManager, syncUserDept } from './org-core.js';
 import { savePassport, type Passport } from './passport.js';
 import { startInternship, type InternshipResult } from './internship.js';
-import { notify } from './notify.js';
+import { ddmmyyyy, notify } from './notify.js';
 
 const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 /** Дата рождения: существующий день с 1900 года по сегодня — год 2222 или 31 февраля не принимаем. */
 export const isBirthday = (s: unknown): s is string => isDay(s) && new Date(s).toISOString().slice(0, 10) === s && s >= '1900-01-01' && s <= tzDate();
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 export const addMonths = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCMonth(x.getUTCMonth() + n); return x.toISOString().slice(0, 10); };
-const ddmmyyyy = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
 
 export type NewEmployee = {
   login: string;

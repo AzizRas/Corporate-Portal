@@ -10,7 +10,7 @@ import { ALL_ROLES, audit, hasRole, isLead, requireAuth, requireRole, teamIds, t
 import { adminIds, approversOf, logEmployment, mayDecideFor, orgNodes, pathName } from '../org-core.js';
 import { getSetting, tzDate } from '../settings.js';
 import { transition } from '../hire-flow.js';
-import { notify } from '../notify.js';
+import { ddmmyyyy, notify } from '../notify.js';
 import { POSITIONS } from '../model.js';
 import { positionNames, tidyPosition } from '../positions.js';
 import { loginFrom, positionInfo, simplePassword } from './users.js';
@@ -26,7 +26,6 @@ const fontDir = () => require.resolve('dejavu-fonts-ttf/package.json').replace(/
 const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const addMonths = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCMonth(x.getUTCMonth() + n); return x.toISOString().slice(0, 10); };
-const ddmmyyyy = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
 const sum = (n: number) => new Intl.NumberFormat('ru').format(Math.round(n)).replace(/ | /g, ' ');
 const esc = (s: string) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const baseUrl = (req: any) => process.env.PUBLIC_URL?.replace(/\/+$/, '') || `${req.protocol}://${req.hostname}`;
