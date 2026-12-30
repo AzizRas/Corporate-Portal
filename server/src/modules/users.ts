@@ -182,6 +182,7 @@ export async function usersRoutes(app: FastifyInstance) {
     }
     if ('manager_id' in b) delete b.manager_id;   // прямой руководитель вычисляется из структуры (syncManager), вручную не задаётся
     if ('birthday' in b && b.birthday && !isBirthday(b.birthday)) return reply.code(400).send({ error: 'invalid_date' });
+    if ('hired_at' in b && b.hired_at && !isDay(b.hired_at)) return reply.code(400).send({ error: 'invalid_date' });
     const fields = ['name', 'position', 'position_code', 'dept_id', 'node_id', 'is_system', 'lang', 'phone', 'tab_number',
       'active', 'hired_at', 'birthday', 'shift_start', 'shift_end'];
     const sets: string[] = []; const vals: unknown[] = [id];

@@ -8,6 +8,7 @@
   import ErrorState from '../components/ErrorState.svelte';
   import Retraining from './Retraining.svelte';
   import AttMonth from '../components/AttMonth.svelte';
+  import WorkFields from '../components/WorkFields.svelte';
   import Breaks from '../breaks/Person.svelte';
   import './team.css';
 
@@ -21,6 +22,13 @@
   let data: any = $state(null), err: unknown = $state(null);
   // нет прав на рабочий вид (человек не из вашей ветки) — открываем карточку роста: она сама скажет, что доступа нет, или покажет то, что вам разрешено (ТЗ №4, A4: /people/:id)
   const forbidden = $derived(err instanceof ApiError && err.status === 403);
+  let work: ReturnType<typeof WorkFields> | undefined = $state(), workMsg = $state(''), workOk = $state(false), saving = $state(false);
+  async function saveWork() {
+    saving = true; workMsg = ''; workOk = false;
+    const r = await work!.save();
+    saving = false;
+    if (r) workMsg = r; else if (r === '') { workOk = true; load(); }
+  }
   const load = () => { err = null; api.get(`/api/team/member/${id}`).then((r) => (data = r)).catch((e) => (err = e)); };
   $effect(() => { id; load(); });
 </script>
@@ -57,6 +65,11 @@
       {/if}
       <h4 class="tm-sub">{L.schedule}</h4>
       {#each data.schedule as d}<div class="tm-row"><span>{fmtDate(d.day)}</span><span>{d.kind === 'off' ? L.off : L.work}{#if d.status !== 'approved'} · {L.pending}{/if}</span></div>{:else}<p class="muted small">{L.noChanges}</p>{/each}
+    </section>
+    <section class="card">
+      <WorkFields {id} bind:this={work} />
+      {#if workMsg}<div class="alert">{workMsg}</div>{/if}
+      <div class="row tm-save">{#if workOk}<span class="ok-ink small">{uz ? 'Saqlandi' : 'Сохранено'}</span>{/if}<span class="sp"></span><button class="btn grad" disabled={saving} onclick={saveWork}>{uz ? 'Saqlash' : 'Сохранить'}</button></div>
     </section>
     <AttMonth user={id} />
     <Breaks {id} name={p.name} />

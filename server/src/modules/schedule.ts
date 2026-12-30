@@ -8,6 +8,7 @@ import { audit, hasRole, isLead, requireAuth, type AuthUser } from '../auth.js';
 import { notify } from '../notify.js';
 import { getSetting, setSetting, tzDate, tzMinutes } from '../settings.js';
 import { settingsFor } from './attendance.js';
+import { patternOn, patternsFor } from '../work-pattern.js';
 
 interface P { id: number; name: string; position: string; position_code: string; dept_id: number | null; node_id: number | null; manager_id: number | null; days_off: number[]; shift_start: string; shift_end: string; avatar_v: number; roles: string[] }
 
@@ -15,7 +16,7 @@ const PEOPLE = `SELECT u.id,u.name,u.position,u.position_code,u.dept_id,u.node_i
     to_char(u.shift_start,'HH24:MI') AS shift_start, to_char(u.shift_end,'HH24:MI') AS shift_end,
     COALESCE((SELECT array_agg(role) FROM user_roles WHERE user_id=u.id),'{}') AS roles
   FROM users u WHERE u.active AND NOT ${SYSTEM_USER_SQL}`;
-const getP = async (id: number): Promise<P | undefined> =>
+export const getP = async (id: number): Promise<P | undefined> =>
   (await q(`${PEOPLE} AND u.id=$1`, [id])).rows[0] ??
   (await q(
     `SELECT u.id,u.name,u.position,u.position_code,u.dept_id,u.node_id,u.manager_id,u.days_off,u.avatar_v,
@@ -61,7 +62,7 @@ function canDecide(v: AuthUser, t: P) {
   if (hasRole(v, 'admin') || isLead(v)) return true;
   return isSenior(v) && !t.roles.some((r) => ['senior', 'manager', 'head'].includes(r));
 }
-const canEditSchedule = (v: AuthUser, t: P) => (hasRole(v, 'admin') || isLead(v)) && inScope(v, t);
+export const canEditSchedule = (v: AuthUser, t: P) => (hasRole(v, 'admin') || isLead(v)) && inScope(v, t);
 
 export interface DayInfo { day: string; kind: 'work' | 'off'; source: 'pattern' | 'approved' | 'pending' | 'rejected' | 'leave'; shift_start: string | null; shift_end: string | null; note?: string }
 
@@ -101,7 +102,8 @@ export async function scheduleRoutes(app: FastifyInstance) {
     const ovs = (await q(`SELECT ${OV_COLS} FROM schedule_days WHERE user_id=$1 AND to_char(day,'YYYY-MM')=$2`, [u.id, ym])).rows;
     const byDay = Object.fromEntries(ovs.map((o) => [o.day, o]));
     const lv = await leavesFor([u.id], ym);
-    const days = monthDays(ym).map((d) => withLeave(dayInfo(p, d, byDay[d]), lv.get(u.id), d));
+    const hist = (await patternsFor([u.id])).get(u.id);
+    const days = monthDays(ym).map((d) => withLeave(dayInfo({ ...p, ...patternOn(hist, d, p) }, d, byDay[d]), lv.get(u.id), d));
     const upcoming = (await q(`SELECT ${OV_COLS} FROM schedule_days WHERE user_id=$1 AND day>=$2 ORDER BY day LIMIT 20`, [u.id, tzDate()])).rows;
     return { month: ym, today: tzDate(), days, pattern: { days_off: p.days_off, shift_start: p.shift_start, shift_end: p.shift_end }, upcoming, can_team: canSeeTeam(u) };
   });
@@ -144,13 +146,13 @@ export async function scheduleRoutes(app: FastifyInstance) {
     const ids = team.map((t) => t.id);
     const ovs = (await q(`SELECT ${OV_COLS} FROM schedule_days WHERE user_id = ANY($1::int[]) AND to_char(day,'YYYY-MM')=$2`, [ids, ym])).rows;
     const days = monthDays(ym);
-    const lv = await leavesFor(ids, ym);
+    const [lv, hist] = await Promise.all([leavesFor(ids, ym), patternsFor(ids)]);
     const rows = team.map((t) => {
       const mine = Object.fromEntries(ovs.filter((o) => o.user_id === t.id).map((o) => [o.day, o]));
       return {
         id: t.id, name: t.name, position: t.position, avatar_v: t.avatar_v, can_edit: canEditSchedule(u, t), can_decide: canDecide(u, t),
         pattern: { days_off: t.days_off, shift_start: t.shift_start, shift_end: t.shift_end },
-        days: days.map((d) => { const i = withLeave(dayInfo(t, d, mine[d]), lv.get(t.id), d); return { k: i.kind === 'off' ? 'o' : 'w', s: i.source }; }),
+        days: days.map((d) => { const i = withLeave(dayInfo({ ...t, ...patternOn(hist.get(t.id), d, t) }, d, mine[d]), lv.get(t.id), d); return { k: i.kind === 'off' ? 'o' : 'w', s: i.source }; }),
       };
     });
     const pending = (await q(

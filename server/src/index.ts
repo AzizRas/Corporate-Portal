@@ -9,6 +9,8 @@ import { seedHireTemplates } from './hire-templates.js';
 import { cleanupPhotos } from './modules/attendance.js';
 import { attendanceReminders } from './attendance-days.js';
 import { davomatReminder } from './davomat.js';
+import { applyDuePatterns } from './work-pattern.js';
+import { contractReminders } from './modules/employee-work.js';
 import { applyDueTransfers, syncAllManagers } from './org-core.js';
 import { hireDigest } from './modules/hire.js';
 import { probationReminders } from './modules/hire-onboard.js';
@@ -50,6 +52,9 @@ async function main() {
   every('cleanup', 3600_000, () => cleanupPhotos().then(log('удалено фото')), 10_000);
   // переводы с датой вступают в силу в свой день; руководитель пересчитывается по структуре
   every('transfers', 3600_000, () => applyDueTransfers().then(log('применено переводов')).then(() => syncAllManagers()).then(log('руководитель пересчитан по структуре')), 15_000);
+  // график, назначенный «с даты», вступает в силу в свой день; за 30 дней до конца договора — напоминание
+  every('schedule_patterns', 300_000, () => applyDuePatterns().then(log('вступило в силу графиков')), 6_000);
+  every('contract_reminders', 3600_000, () => contractReminders().then(log('напоминаний об окончании договора')), 65_000);
   // просроченные этапы найма (раз в сутки — повтор ничего не делает) и напоминания об испытательном сроке
   every('interview_reminders', 60_000, () => interviewReminders().then(log('suhbat eslatmalari')), 5_000);
   // «База кандидатов»: the trash keeps a candidate 30 days, then they go for good

@@ -13,6 +13,7 @@
   import UserCard from './UserCard.svelte';
   import { roleLabel, wt } from '../lib/w18n';
   import Onboard from '../hire/Onboard.svelte';
+  import WorkFields from '../components/WorkFields.svelte';
   import PassportFields from '../components/PassportFields.svelte';
   import { passportError } from '../lib/passport';
   import ArizaFields from './ArizaFields.svelte';
@@ -81,6 +82,7 @@
     { ru: 'Дополнительно', uz: 'Qo‘shimcha', roles: ['mentor', 'senior'] },
     { ru: 'Доступ к разделам', uz: 'Bo‘limlarga kirish', roles: ['hr', 'recruiter', 'accountant', 'editor', 'break_control', 'admin'] },
   ];
+  let work: ReturnType<typeof WorkFields> | undefined = $state();
   let positions: { code: string; ru: string; uz: string }[] = $state([]);
   const names = $derived(countNames(users.filter((u) => u.active)));
   const posIndex = $derived(positionIndex(names, positions));
@@ -116,10 +118,12 @@
     try {
       const { manager_id, ...rest } = edit;   // прямой руководитель вычисляется из структуры
       const body: any = svc ? { name: edit.name, lang: edit.lang, roles: edit.roles, ...(isNew ? { login: edit.login, is_system: true } : { active: edit.active }) }
-        : Object.fromEntries(['name', 'phone', 'birthday', 'tab_number', 'position', 'position_code', 'lang', 'shift_start', 'shift_end', 'roles'].map((k) => [k, rest[k] ?? null]).filter(([k, v]) => v !== null || !k.startsWith('shift')));
+        : Object.fromEntries(['name', 'phone', 'birthday', 'tab_number', 'position', 'position_code', 'lang', 'roles'].map((k) => [k, rest[k] ?? null]));
       if (!amAdmin) delete body.is_system;
       if (isNew) { const r = await api.post('/api/admin/users', body); tempPw = r.password; isNew = false; edit.id = r.id; edit.active = true; }
       else {
+        // график, дата выхода и договор — своим запросом (у них свои права и проверки)
+        if (!svc && work) { const bad = await work.save(); if (bad !== '') { msg = bad ?? ''; return; } }
         // паспорт первым: при ошибке в нём карточка остаётся открытой и ничего не сохранено наполовину
         if (!svc && passport && JSON.stringify(passport) !== passportWas) { await api.put(`/api/admin/users/${edit.id}/passport`, passport); passportWas = JSON.stringify(passport); }
         if (!svc && ariza && JSON.stringify(ariza) !== arizaWas) { const a = ariza; await withTakeover(uz, (takeover) => api.put(`/api/admin/users/${edit.id}/arizalar`, { ...a, takeover })); arizaWas = JSON.stringify(a); }
@@ -228,9 +232,9 @@
         <label class="f">{t('Табельный №', 'Tabel raqami')}<input bind:value={edit.tab_number} /></label>
         <PositionField bind:name={edit.position} bind:code={edit.position_code} {names} catalog={positions} />
         <label class="f">{t('Язык', 'Til')}<select bind:value={edit.lang}><option value="ru">RU</option><option value="uz">UZ</option></select></label>
-        <label class="f">{t('Смена с', 'Smena boshi')}<input type="time" bind:value={edit.shift_start} /></label>
-        <label class="f">{t('Смена до', 'Smena oxiri')}<input type="time" bind:value={edit.shift_end} /></label>
       </div>
+
+      <WorkFields id={edit.id} bind:this={work} />
 
       {#if passport}
         <h3 class="uc-h">{t('Паспорт', 'Pasport')}</h3>
@@ -241,7 +245,6 @@
       <dl class="uc-dl">
         <dt>{t('Подразделение', 'Bo‘linma')}</dt><dd>{nodePath(edit.node_id) || deptName(edit.dept_id) || '—'}{#if edit.active} <button class="btn xs" onclick={() => act('transfer')}>{t('Перевести', 'Ko‘chirish')}</button>{/if}</dd>
         <dt>{t('Руководитель', 'Rahbar')}</dt><dd>{mgrName(edit.manager_id)} <span class="muted xs">({t('по структуре', 'tuzilma bo‘yicha')})</span></dd>
-        <dt>{t('Принят', 'Qabul qilingan')}</dt><dd>{edit.hired_at ? fmtDate(edit.hired_at) : '—'}</dd>
         <dt>{t('Статус', 'Holat')}</dt><dd>{#if edit.employment === 'intern'}{t('Стажёр', 'Stajyor')}{#if edit.mentor_name}&nbsp;· {t('наставник', 'murabbiy')} {edit.mentor_name}{:else}&nbsp;· <span class="bad">{t('без наставника', 'murabbiysiz')}</span>{/if}
             {#if edit.active} <button class="btn xs" onclick={() => act('staff')}>{t('Перевести в штат', 'Shtatga o‘tkazish')}</button>{/if}{:else if edit.employment === 'retraining'}{t('На повторном обучении (вне штата)', 'Qayta o‘qishda (shtatdan tashqari)')} <a class="btn xs" href="#/team/{edit.id}">{t('Открыть', 'Ochish')}</a>{:else if edit.active}{t('Штат', 'Shtat')}{:else}{t('Уволен', 'Bo‘shatilgan')}{#if edit.dismiss_reason}&nbsp;· {edit.dismiss_reason}{/if}{/if}</dd>
         {#if edit.probation}<dt>{t('Испытательный срок', 'Sinov muddati')}</dt><dd>{t('до', 'gacha')} {fmtDate(edit.probation.ends_on)} · {({ active: t('идёт', 'davom etmoqda'), extended: t('продлён', 'uzaytirilgan'), passed: t('пройден', 'o‘tdi'), failed: t('не пройден', 'o‘tmadi') } as any)[edit.probation.status] ?? edit.probation.status}</dd>{/if}
