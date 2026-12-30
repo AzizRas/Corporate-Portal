@@ -228,9 +228,13 @@
       </div>
     {:else if err}<p class="bad" role="alert">{err}</p>{:else}<p class="mut" role="status">{wt('ac_day_l')}</p>{/if}
 
+  {:else if act.kind === 'say'}
+    {#if act.ai}<span class="mut">{wt('ac_general')}</span>{/if}
+    <p class="say">{act.text}</p>{@render pages()}
+
   {:else if act.kind === 'open'}
     {#if act.state === 'done'}{@render ok(wt('ac_open_h'), act.pages?.[0]?.title ?? '')}{@render pages()}
-    {:else if act.pages?.length}<p>{wt('ac_open_s')}</p>{@render pages()}
+    {:else if act.pages?.length}<p>{wt(act.pages.length > 1 ? 'ac_open_s' : 'ac_open_1')}</p>{@render pages()}
     {:else}<p>{wt('ac_open_no')}</p><div class="row">{@render asq()}</div>{/if}
 
   {:else}
@@ -265,6 +269,7 @@
   .gi { flex: none !important; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; background: var(--nav-on); color: var(--accent-ink); }
   .seg { display: flex; gap: 6px; } .seg button { flex: 1; min-height: 44px; padding: 0 6px; border: 1px solid var(--border); border-radius: 12px; background: none; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
   .seg button[aria-pressed='true'] { background: var(--nav-on); border-color: var(--accent); }
+  .say { white-space: pre-line; }
   .two { display: flex; gap: 8px; } .two label { flex: 1; min-width: 0; }
   input[type='date'] { width: 100%; min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card-2); color: var(--text); font: inherit; font-size: 15px; }
   .chk { flex-direction: row; align-items: center; gap: 10px; min-height: 44px; color: var(--text); cursor: pointer; } .chk input { width: 20px; height: 20px; accent-color: var(--accent); }

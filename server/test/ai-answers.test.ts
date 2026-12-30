@@ -228,3 +228,33 @@ test('команды 3–4: выходной, задача, вопрос рук�
   intent = { action: 'off', from: '2020-01-01' }; assert.equal((await act('iltimos menga keyingi haftaga ruxsat kerak')).from, '', 'прошедшая дата не подставляется');
   void lead;
 });
+
+test('понимание фраз: простое — без модели, остальное разбирает модель с предысторией', async () => {
+  const op = await login('op1'), act = async (text: string, before: any[] = [], extra = {}) => { const r = await app.inject({ method: 'POST', url: '/api/search/chat/act', payload: { text, before, ...extra }, ...op }); assert.equal(r.statusCode, 200, r.body); return r.json(); };
+  const sent = () => JSON.stringify(calls.at(-1)!.body);
+  calls.length = 0;
+  const day = await act('bugun sana nechi?'); assert.equal(day.act.kind, 'say'); assert.ok(day.act.text.includes(String(new Date().getFullYear())));
+  for (const s of ['salom', 'soat nechi', 'nima qila olasan', 'rahbarim kim']) assert.equal((await act(s)).act.kind, 'say', s);
+  assert.match((await act('ertaga ishlaymanmi')).act.text, /ish kuni|dam olish|рабочий|выходной/);
+  assert.equal(calls.length, 0, 'без модели');
+  const me = (await pool.query(`SELECT id FROM users WHERE login='op1'`)).rows[0].id;
+  const mate = (await pool.query(`INSERT INTO users(login,name,pass_hash,node_id,dept_id) SELECT 'zafar1','QODIROV ZAFAR',pass_hash,node_id,dept_id FROM users WHERE id=$1 RETURNING id`, [me])).rows[0].id;
+  // «unga» — человек из прошлой карточки; имя остаётся на сервере
+  intent = { action: 'write', to: '[P1]', body: 'Ertaga yuboraman' };
+  let r = await act('unga yana yoz ertaga yuboraman', [{ q: 'Zafarga yoz: hisobot tayyor', card: { kind: 'write', to: mate, state: 'done', body: 'Hisobot tayyor' } }]);
+  assert.deepEqual([r.act.kind, r.act.people.map((p: any) => p.id), r.act.body, r.act.fix], ['write', [mate], 'Ertaga yuboraman', undefined]); assert.ok(!/zafar|qodirov/i.test(sent()), 'имя скрыто и в предыстории'); assert.ok(sent().includes('[P1]'));
+  intent = { action: 'off', mode: 'day', from: '2020-01-01', fix: true };
+  r = await act('yo‘q, 5.02.2030', [{ q: 'dam olmoqchiman', card: { kind: 'off', mode: 'day' } }]); assert.deepEqual([r.act.from, r.act.fix], ['2030-02-05', true], 'дату считают правила');
+  // вопрос к базе: с предысторией — полный вопрос, без неё второй раз модель не спрашиваем
+  intent = { action: 'kb', q: 'Muzlatgich kafolati necha yil?' };
+  assert.deepEqual(await act('muzlatgichnikichi?', [{ q: 'Konditsioner kafolati?', a: '3 yil' }]), { act: null, q: 'Muzlatgich kafolati necha yil?' });
+  let n = calls.length; assert.equal((await act('Yetkazib berish pullikmi')).act, null); assert.equal(calls.length, n + 1); await act('yetkazib berish pullikmi'); assert.equal(calls.length, n + 1);
+  intent = { action: 'text', answer: '1 875' }; r = await act('12500 ning 15 foizi qancha'); assert.deepEqual([r.act.kind, r.act.text, r.act.ai], ['say', '1 875', true]);
+  intent = { action: 'open', page: 'pay_show' }; r = await act('maoshimni qayerdan ko‘raman'); assert.deepEqual([r.act.kind, r.act.stay], ['open', true], 'спросили «где» — сами не уводим');
+  intent = { action: 'open', page: 'drop_all' }; assert.equal((await act('parolim esdan chiqdi nima bo‘ladi')).act, null);
+  n = calls.length; assert.equal((await act('mijoz raqami +998 90 123 45 67 ga nima deyman')).act, null); assert.equal(calls.length, n, 'номер в модель не уходит');
+  intent = { action: 'none' };
+  const { mask } = await import('../src/modules/search.js');
+  for (const s of ['5.02.2030', 'с 05.02.2030 - 10.02.2030', '2030-02-05']) assert.equal(mask(s), s, s);
+  for (const s of ['+998 90 123-45-67', '90.123.45.67', '8600 1234 5678 9012', '5.02.2030 998901234567']) assert.ok(mask(s).includes('[номер]'), s);
+});

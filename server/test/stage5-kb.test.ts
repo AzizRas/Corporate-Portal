@@ -108,8 +108,8 @@ test('ТЗ №4, E5: окно «Спросить ИИ» отвечает по б
   assert.equal((await chat(op, 'За сколько дней возвращаются деньги при возврате?')).json().kb.citations[0].article_id, artId);
   // вне базы: необоснованный ответ → вопрос уходит в очередь руководителя, как и раньше
   const none = (await chat(hr, 'квантовая хромодинамика глюонов')).json();
-  assert.equal(none.kb.grounded, false); assert.equal(none.kb.citations.length, 0); assert.equal(none.mode, 'none'); assert.equal(none.queued, true);
-  assert.ok((await pool.query(`SELECT 1 FROM open_questions WHERE body LIKE 'квантовая хромодинамика%'`)).rows.length, 'необоснованный вопрос попал в очередь');
+  assert.equal(none.kb.grounded, false); assert.equal(none.kb.citations.length, 0); assert.equal(none.mode, 'none'); assert.deepEqual([none.queued, none.can_ask], [false, true]);
+  assert.equal((await pool.query(`SELECT 1 FROM open_questions WHERE body LIKE 'квантовая хромодинамика%'`)).rows.length, 0, 'в очередь — только по кнопке сотрудника');
   // вопросы о людях и данных идут прежним путём: askKb не вызывается, поля kb нет
   const people = (await chat(op, 'Сколько книг прочитал Рустам?')).json();
   assert.equal(people.kb, undefined);

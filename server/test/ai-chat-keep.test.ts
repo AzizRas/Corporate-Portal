@@ -1,7 +1,7 @@
 // Разговор с ИИ переживает переход и перезагрузку (web/src/lib/ai-chat-core.ts). Запуск: npx tsx --test test/ai-chat-keep.test.ts (БД не нужна)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { history, pack, pagesFor, unpack, type Msg } from '../../web/src/lib/ai-chat-core.js';
+import { before, history, pack, pagesFor, unpack, type Msg } from '../../web/src/lib/ai-chat-core.js';
 
 const pair = (n: number, busy = false): Msg[] => [{ role: 'user', content: `вопрос ${n}` }, { role: 'assistant', content: '', aiBusy: busy, ai: busy ? undefined : { mode: 'kb', answer: `ответ ${n}` } }];
 const T = 1_000_000_000_000;
@@ -30,4 +30,16 @@ test('страница по названию: раздел важнее темы
   assert.deepEqual(pagesFor('график', nav, topics, 'ru'), [{ title: 'График', href: '/schedule', topic: topics[0] }]);
   assert.deepEqual(pagesFor('Kirish huquq', nav, topics, 'uz'), [{ title: 'Kirish huquqlari', href: '/admin/access' }]);
   assert.equal(pagesFor('смену', nav, topics, 'ru')[0].href, '/schedule'); assert.deepEqual(pagesFor('холодильник', nav, [], 'ru'), []);
+});
+
+test('«chatni och»: одна страница, а не выбор из одинаковых', () => {
+  const nav = [{ label: 'Chatlar', href: '/chat' }, { label: 'Chat sozlamalari', href: '/admin/chat' }, { label: 'Chatlar', href: '/chat' }], topic = (n: string) => ({ title: { ru: n, uz: n }, route: '/chat' });
+  assert.deepEqual(pagesFor('chat', nav, [topic('Chatga yozish'), topic('Fayl yuborish')], 'uz').map((p) => p.href), ['/chat']);
+  assert.deepEqual(pagesFor('xabar', nav, [topic('Chatga yozish'), topic('Fayl yuborish')], 'uz').map((p) => p.href), ['/chat']);
+});
+test('предыстория для новой фразы: последние три шага, у карточки только нужные поля', () => {
+  const m: Msg[] = [...pair(1), { role: 'user', content: 'Bakirga yoz: salom' }, { role: 'assistant', content: '', act: { kind: 'write', id: 'x', state: 'done', to: { id: 7, name: 'Bakir' }, body: 'Salom' } }, { role: 'user', content: 'soat nechi' }, { role: 'assistant', content: '', act: { kind: 'say', id: 'y', text: 'Hozir 10:00' } }];
+  const b = before(m); assert.equal(b.length, 3); assert.equal(b[0].card, undefined);
+  assert.deepEqual([b[1].card!.kind, b[1].card!.to, b[1].card!.state], ['write', 7, 'done']); assert.ok(!JSON.stringify(b[1].card).includes('Bakir'));
+  assert.deepEqual([b[2].a, b[2].card], ['Hozir 10:00', undefined]);
 });

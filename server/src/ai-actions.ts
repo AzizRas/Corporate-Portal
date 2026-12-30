@@ -13,9 +13,9 @@ export interface Tok { w: string; at: number; end: number }
 export const tokens = (text: string): Tok[] => [...text.matchAll(/[\p{L}\p{N}'’‘ʻʼ`-]+/gu)].map((m) => ({ w: flat(m[0]), at: m.index, end: m.index + m[0].length }));
 
 const ASKS = set('qanday qanaqa qayerda qayerga qachon nega nima nimaga kim qaysi necha nechta qancha kerakmi mumkinmi как что где куда когда почему зачем кто какой какие сколько можно ли');
-const WRITE_UZ = set('yoz yozib yozing yozgin yozvor yozmoqchiman yubor yuboring yuborib jo‘nat jo‘nating ayt aytib ayting aytgin ёз ёзиб айт');
+const WRITE_UZ = set('yoz yozib yozing yozgin yozvor yozmoqchiman yozish yozishim yozaman yozay yubor yuboring yuborib jo‘nat jo‘nating ayt aytib ayting aytgin ёз ёзиб айт');
 const WRITE_RU = set('напиши напишите написать отправь отправьте отправить скажи скажите передай передайте сообщи сообщите');
-const TAIL = set('qo‘y qo‘ying qo‘ygin ber bering bergin yubor yuboring vor iltimos пожалуйста');
+const TAIL = set('kerak lozim edi qo‘y qo‘ying qo‘ygin ber bering bergin yubor yuboring vor iltimos пожалуйста');
 const SKIP = set('xabar xabarni sms lichka lichkasiga shaxsiy сообщение письмо в личку личное пожалуйста iltimos хочу мне нужно');
 const LEADER = /^(?:rahbar|boshlig|nachalnik|rukovoditel|shef)/;
 const MANY = /^(?:hama(?:ga)?$|guruh|grup|kanal|jamoa|vsem$|komand|kolektiv|otdel|bolim|chat)/;
@@ -55,13 +55,6 @@ export function askBody(text: string): string {
   s = s.replace(/^[\s,:;.–—-]+/, '').trim();
   return s ? s[0].toUpperCase() + s.slice(1) : '';
 }
-/** Похоже на просьбу что-то сделать, но правила её не разобрали: стоит показать модели. Обычные вопросы сюда не попадают. */
-const HINT = set('qo‘y qo‘ying ber bering yubor xohlayman kerak moqchiman iltimos хочу нужно надо пожалуйста сделай сделайте помоги оформи попроси предупреди позови eslat eslatib bildir bildirib ogohlantir');
-export function maybeCommand(text: string): boolean {
-  const t = tokens(text);
-  return t.length > 2 && t.length <= 40 && !t.some((x) => CLIENT.test(x.w)) && !t.slice(0, 3).some((x) => ASKS.has(x.w)) && !/\?\s*$/.test(text) && t.some((x) => HINT.has(x.w) || /mokchi(?:man)?$/.test(x.w));
-}
-
 const BREAKS: [BreakCmd['pick'], RegExp][] = [
   ['lunch', /^(?:tushlik|abed|obed)(?:ga|ka|im|imni|ni|a|e)?$/], ['tea', /^(?:choy|chay|chai|kofe|kofega)(?:ga|ni|ku)?$/], ['prayer', /^(?:nomoz|namoz|namaz)(?:ga|ka|ni)?$/],
   ['wc', /^(?:hojathona|tualet|wc)(?:ga|ka|ni)?$/], [null, /^(?:tanafus|pereriv|dam)(?:ga|ka|ni|im|imni|a|i|ov)?$/],

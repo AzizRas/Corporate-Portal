@@ -42,7 +42,8 @@ export const plainMd = (s: string) => s.replace(/\r/g, '').replace(/^#{1,6}\s+/g
   .replace(/^\s*[-*]\s+(?:\[[ x]\]\s+)?/gm, '• ').replace(/^>\s?/gm, '').replace(/\n{3,}/g, '\n\n').trim();
 
 /** Телефоны, карты и длинные номера клиента в модель не уходят. */
-export const mask = (s: string) => s.replace(/\+?\d[\d\s().-]{7,}\d/g, '[номер]');
+const DATES = /(?<!\d)(?:(?:0?[1-9]|[12]\d|3[01])\.(?:0?[1-9]|1[0-2])\.20\d\d|20\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))(?!\d)/g;
+export const mask = (s: string) => s.replace(/\+?\d[\d\s().-]{7,}\d/g, (m) => (/\d/.test(m.replace(DATES, '')) ? '[номер]' : m));      // «5.02.2030» — дата, а не номер
 
 const cache = new Map<string, { at: number; v: any }>();
 
@@ -156,7 +157,7 @@ export async function searchRoutes(app: FastifyInstance) {
     const lang = u.lang === 'uz' ? 'uz' : 'ru';
     const [arts, plat] = await Promise.all([searchArticles(last, u.dept_id), buildPlatform(u, users)]);
     const kbIntent = plat.intent === 'kb';            // вопросы о людях и данных — не пробел в базе знаний, в очередь они не идут
-    const queue = async () => (kbIntent ? { queued: true, ...(await queueQuestion(u, last, { source: 'search' })) } : { queued: false });
+    const queue = async () => ({ queued: false, can_ask: kbIntent });      // руководителю вопрос отправляет сам сотрудник кнопкой: случайные фразы очередь не засоряют
     // ТЗ №4, E5: ответ по базе знаний берём из RAG (askKb): поиск по словам и по смыслу, ответ только по найденным фрагментам, со ссылками. Вызов стоит ДО проверки, подключён ли ИИ:
     // без ключа askKb сам отвечает фрагментом статьи (режим extract), а ранний plain() оставил бы без ответа тех, у кого нет помощника оператора, но есть база знаний (HR).
     // Обоснованный ответ возвращается сразу; необоснованный (grounded=false) идёт дальше как раньше: общий совет ИИ с пометкой «не из базы» и вопрос руководителю в очередь.
@@ -171,7 +172,7 @@ export async function searchRoutes(app: FastifyInstance) {
     }
     const withKb = <T extends object>(v: T) => (kb ? { ...v, kb } : v);
     const role: AiRole = plat.intent === 'team' || plat.intent === 'person' ? 'analyst' : plat.intent === 'self' ? 'mentor' : 'search';
-    const plain = async () => withKb({ mode: 'none', ai: false, ...(arts.length ? { queued: false } : await queue()) });   // ИИ недоступен: статьи и данные клиент уже показал
+    const plain = async () => withKb({ mode: 'none', ai: false, ...(await queue()) });   // ИИ недоступен: статьи и данные клиент уже показал
     if (!(await aiStatus(role)).available) return plain();
     const g = await takeAi(u.id, role);
     if (g !== 'ok') return { ...(await plain()), limit: g === 'limit' };
@@ -192,7 +193,7 @@ export async function searchRoutes(app: FastifyInstance) {
       await audit(req, 'ai_search', `chat_${plat.intent}_${mode}`);
       if (mode === 'none') return withKb({ mode, ai: true, ...(await queue()) });
       const v: Record<string, unknown> = { mode, ai: true, answer: String(out!.answer).slice(0, 900), reply: String(out!.reply ?? '').slice(0, 600), sources: rows.filter((r) => sources.includes(Number(r.id))).map((r) => ({ id: r.id, title: lang === 'uz' ? r.title_uz || r.title_ru : r.title_ru })) };
-      // ответ не из базы — вопрос всё равно фиксируем, чтобы руководитель дополнил базу
+      // ответ не из базы — предлагаем спросить руководителя, чтобы он дополнил базу
       return withKb(mode === 'general' ? { ...v, ...(await queue()) } : { ...v, queued: false });
     } catch (e: any) {
       if (!(e instanceof AiUnavailable)) { req.log.error(e); await audit(req, 'ai_search', 'chat_error', { error: String(e?.message ?? e).slice(0, 200) }); }
@@ -202,9 +203,9 @@ export async function searchRoutes(app: FastifyInstance) {
 
   // вопрос или предложение руководству (можно анонимно) — в общую очередь
   app.post('/api/questions', auth, async (req, reply) => {
-    const b = (req.body ?? {}) as { body?: string; anonymous?: boolean; kind?: string; via?: string };
+    const b = (req.body ?? {}) as { body?: string; anonymous?: boolean; kind?: string; via?: string; source?: string };
     if (!b.body?.trim() || b.body.trim().length < 3) return reply.code(400).send({ error: 'invalid' });
-    const r = await queueQuestion(req.user!, b.body, { anonymous: !!b.anonymous, kind: b.kind === 'suggestion' ? 'suggestion' : 'question', source: 'manual' });
+    const r = await queueQuestion(req.user!, b.source === 'search' ? mask(b.body) : b.body, { anonymous: !!b.anonymous, kind: b.kind === 'suggestion' ? 'suggestion' : 'question', source: b.source === 'search' ? 'search' : 'manual' });
     if (!b.anonymous) await aiMark(req, 'question', b);      // анонимный вопрос в журнале выдал бы автора
     return { ok: true, ...r };
   });
