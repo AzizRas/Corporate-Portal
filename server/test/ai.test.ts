@@ -479,15 +479,17 @@ test('Несколько моделей: если первая не отвеча
   } finally { delete process.env.OPENROUTER_API_KEY; delete process.env.OPENROUTER_MODEL; orFail.clear(); }
 });
 
-test('Окно помощника оператора: база → общий совет с пометкой → вопрос руководителю; телефон клиента в ИИ не уходит', async () => {
+test('Окно помощника оператора: база → общий совет с пометкой → вопрос руководителю по кнопке; телефон клиента в ИИ не уходит', async () => {
   const op = await login('op1'), sv = await login('rustam');
   const art = (await pool.query(`SELECT id,title_ru FROM kb_articles WHERE status='published' ORDER BY id LIMIT 1`)).rows[0];
   const chat = (who: any, content: string) => send(who, 'POST', '/api/search/chat', { messages: [{ role: 'user', content }] }).then((r) => r.json());
   // без ИИ: нет статьи — вопрос в очередь; есть статья — показываем её как есть
   aiOff();
   const none = await chat(op, 'Расскажите про квантовую бухгалтерию на Луне');
-  assert.deepEqual([none.mode, none.queued], ['none', true]);
-  assert.ok((await get(sv, '/api/questions/queue')).json().items.some((i: any) => i.id === none.id), 'руководитель видит вопрос');
+  assert.deepEqual([none.mode, none.queued, none.can_ask], ['none', false, true], 'сам вопрос руководителю не уходит');
+  const sent = (await send(op, 'POST', '/api/questions', { body: 'Расскажите про квантовую бухгалтерию на Луне, клиент +998 90 123 45 67', source: 'search' })).json();
+  const seen = (await get(sv, '/api/questions/queue')).json().items.find((i: any) => i.id === sent.id);
+  assert.ok(seen, 'после кнопки руководитель видит вопрос'); assert.ok(!/123 45/.test(seen.body), 'номер клиента скрыт');
   assert.deepEqual([(await chat(op, art.title_ru)).queued], [false], 'есть статья — вопрос не в очередь');
   assert.ok((await send(op, 'POST', '/api/search/chat/kb', { messages: [{ role: 'user', content: art.title_ru }] })).json().articles.length, 'быстрый поиск по базе работает без ИИ');
   // ИИ нашёл ответ в базе — вопрос не сохраняется
@@ -499,13 +501,13 @@ test('Окно помощника оператора: база → общий с
   // ответа в базе нет, модель советует из общих знаний — пометка «не из базы» и вопрос всё равно у руководителя
   respond = () => JSON.stringify({ source: 'general', answer: 'Общий совет', reply: 'Готовый текст', sources: [] });
   const gen = await chat(op, 'Как вежливо попросить клиента повторить номер заказа?');
-  assert.deepEqual([gen.mode, gen.queued, gen.reply], ['general', true, 'Готовый текст']);
+  assert.deepEqual([gen.mode, gen.queued, gen.can_ask, gen.reply], ['general', false, true, 'Готовый текст']);
   // модель не уверена — вопрос руководителю без выдумок; сбой ИИ не роняет окно
   respond = () => JSON.stringify({ source: 'none', answer: '', sources: [] });
   assert.deepEqual([(await chat(op, 'Какая скидка у корпоративных клиентов?')).mode], ['none']);
   failWith = 'boom';
   const err = await chat(op, 'Что-нибудь совсем непонятное xyz');
-  assert.equal(err.queued, true); failWith = null;
+  assert.deepEqual([err.queued, err.can_ask], [false, true]); failWith = null;
   assert.equal((await send({ cookies: {} }, 'POST', '/api/search/chat', { messages: [] })).statusCode, 401);
 });
 

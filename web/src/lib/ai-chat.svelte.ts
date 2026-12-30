@@ -2,7 +2,7 @@
 import { ApiError, api } from './api';
 import { app, go } from './state.svelte';
 import { routeOpen, visibleItems } from './nav';
-import { KEY, history, pack, pagesFor, unpack, type Act, type Msg } from './ai-chat-core';
+import { KEY, before, history, pack, pagesFor, unpack, type Act, type Msg } from './ai-chat-core';
 
 export const chat = $state({
   msgs: [] as Msg[], busy: false,
@@ -40,18 +40,27 @@ export function goPage(p: { href: string; title: string; topic?: any }) {
   if (t?.target) setTimeout(() => void import('./tour.svelte').then(({ pointAt }) => pointAt([t.target, 'tab-' + t.target.replace(/^nav-/, ''), 'tab-more'], p.title, '', t.group)), 450);
 }
 
-/** Команда? Тогда готовим карточку. null — обычный вопрос. */
-async function command(text: string): Promise<Act | null> {
-  const { act } = await api.post('/api/search/chat/act', { text });
-  if (!act) return null;
+/** Чего хочет человек: карточка действия или готовый ответ. null — вопрос к базе знаний; q — он же, понятный без прошлых фраз. */
+async function command(text: string, past: ReturnType<typeof before>, norule = false): Promise<{ act: Act | null; q?: string }> {
+  const { act, q } = await api.post('/api/search/chat/act', { text, before: past, norule });
+  if (!act) return { act: null, q };
   const id = `ai-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;      // повторное нажатие не отправит сообщение дважды
-  if (act.kind === 'write' || act.kind === 'task') return { ...act, id, to: act.people.length === 1 && !act.guess ? act.people[0] : undefined };
-  if (act.kind === 'ask') return { ...act, id, anon: false };
-  if (act.kind !== 'open' && act.kind !== 'no') return { ...act, id };
+  if (act.kind === 'write' || act.kind === 'task') return { act: { ...act, id, to: act.people.length === 1 && !act.guess ? act.people[0] : undefined } };
+  if (act.kind === 'ask') return { act: { ...act, id, anon: false } };
+  if (act.kind !== 'open' && act.kind !== 'no' && act.kind !== 'say') return { act: { ...act, id } };
   const nav = act.kind === 'open' ? visibleItems().map((i) => ({ label: i.label(), href: i.href })) : [];
   const pages = pagesFor(act.query ?? '', nav, act.pages, app.lang === 'uz' ? 'uz' : 'ru').filter((p) => routeOpen(p.href.split('?')[0]));
-  if (act.kind === 'open' && !pages.length && !act.sure) return null;                          // «покажи…» без такой страницы — это вопрос
-  return { ...act, id, pages };
+  if (act.kind === 'open' && !pages.length && !norule) return command(text, past, true);      // правила не нашли такую страницу — пусть фразу поймёт модель
+  if (act.kind === 'open' && !pages.length && !act.sure) return { act: null };
+  return { act: { ...act, id, pages } };
+}
+
+/** Ответа в базе нет — вопрос руководителю, только по кнопке. */
+export async function toLeader(m: Msg) {
+  if (m.asking || m.ai?.queued || !m.q) return;
+  m.asking = true; m.askErr = false;
+  try { const r = await api.post('/api/questions', { body: m.q, source: 'search', via: 'ai' }); m.ai = { ...m.ai, queued: true, dup: r.dup }; } catch { m.askErr = true; }
+  m.asking = false; save(); chat.rev++;
 }
 
 /** Сохранить изменение карточки: выбран человек, отправлено, отменено. */
@@ -61,6 +70,7 @@ export const saveChat = () => save();
 export async function ask(t: string, plain = false) {
   if (chat.busy) return;
   chat.busy = true;
+  const past = before(chat.msgs);
   chat.msgs.push({ role: 'user', content: t });
   const messages = history(chat.msgs);
   chat.msgs.push({ role: 'assistant', content: '', kbBusy: true, aiBusy: true });
@@ -68,10 +78,14 @@ export async function ask(t: string, plain = false) {
   save(); chat.rev++;
   let cut = false;    // связь оборвалась (в том числе перезагрузкой страницы), а не сервер отказал
   const fail = (e: unknown) => { cut = !(e instanceof ApiError); if (!cut && (e as ApiError).code === 'exam_running') chat.exam = true; m.ai = { mode: 'err' }; };
-  const act = plain ? null : await command(t).catch((e) => { if (!(e instanceof ApiError) || e.code === 'exam_running') fail(e); return null; });
+  const { act, q }: { act: Act | null; q?: string } = plain ? { act: null } : await command(t, past).catch((e) => { if (!(e instanceof ApiError) || e.code === 'exam_running') fail(e); return { act: null }; });
+  if (q) messages[messages.length - 1].content = q;
+  m.q = q || t;
   if (act) {
+    const old = chat.msgs[chat.msgs.length - 3]?.act;
+    if (act.fix && old && old.kind === act.kind && !old.state) old.state = 'off';      // исправленная карточка заменяет прежнюю: отправить обе нельзя
     m.act = act; m.kbBusy = m.aiBusy = false; chat.rev++;
-    if (act.kind === 'open' && act.pages?.length === 1) { act.state = 'done'; goPage(act.pages[0]); }
+    if (act.kind === 'open' && act.pages?.length === 1 && !act.stay) { act.state = 'done'; goPage(act.pages[0]); }
   } else if (chat.exam || cut) m.kbBusy = m.aiBusy = false;
   else await Promise.all([
     api.post('/api/search/chat/kb', { messages }).then((r) => { m.kb = r; }).catch(() => { m.kb = null; }).finally(() => { m.kbBusy = false; chat.rev++; }),

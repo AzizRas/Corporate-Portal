@@ -93,18 +93,21 @@ function withLeave(i: DayInfo, lv: Lv[] | undefined, day: string): DayInfo & { l
 const OV_COLS = `user_id,to_char(day,'YYYY-MM-DD') AS day,kind,to_char(shift_start,'HH24:MI') AS shift_start,to_char(shift_end,'HH24:MI') AS shift_end,status,note`;
 const OV_COLS_Q = `schedule_days.user_id,to_char(schedule_days.day,'YYYY-MM-DD') AS day,schedule_days.kind,to_char(schedule_days.shift_start,'HH24:MI') AS shift_start,to_char(schedule_days.shift_end,'HH24:MI') AS shift_end,schedule_days.status,schedule_days.note`;
 
+/** Мои дни за месяц: график, замены и отпуска вместе. */
+export async function myDays(id: number, ym: string) {
+  const p = (await getP(id))!;
+  const ovs = (await q(`SELECT ${OV_COLS} FROM schedule_days WHERE user_id=$1 AND to_char(day,'YYYY-MM')=$2`, [id, ym])).rows;
+  const byDay = Object.fromEntries(ovs.map((o) => [o.day, o])), lv = await leavesFor([id], ym), hist = (await patternsFor([id])).get(id);
+  return { p, days: monthDays(ym).map((d) => withLeave(dayInfo({ ...p, ...patternOn(hist, d, p) }, d, byDay[d]), lv.get(id), d)) };
+}
+
 export async function scheduleRoutes(app: FastifyInstance) {
   const auth = { preHandler: requireAuth };
 
   // мой график на месяц
   app.get('/api/schedule/me', auth, async (req) => {
     const u = req.user!, ym = validMonth((req.query as any).month);
-    const p = (await getP(u.id))!;
-    const ovs = (await q(`SELECT ${OV_COLS} FROM schedule_days WHERE user_id=$1 AND to_char(day,'YYYY-MM')=$2`, [u.id, ym])).rows;
-    const byDay = Object.fromEntries(ovs.map((o) => [o.day, o]));
-    const lv = await leavesFor([u.id], ym);
-    const hist = (await patternsFor([u.id])).get(u.id);
-    const days = monthDays(ym).map((d) => withLeave(dayInfo({ ...p, ...patternOn(hist, d, p) }, d, byDay[d]), lv.get(u.id), d));
+    const { p, days } = await myDays(u.id, ym);
     const upcoming = (await q(`SELECT ${OV_COLS} FROM schedule_days WHERE user_id=$1 AND day>=$2 ORDER BY day LIMIT 20`, [u.id, tzDate()])).rows;
     return { month: ym, today: tzDate(), days, pattern: { days_off: p.days_off, shift_start: p.shift_start, shift_end: p.shift_end }, upcoming, can_team: canSeeTeam(u) };
   });

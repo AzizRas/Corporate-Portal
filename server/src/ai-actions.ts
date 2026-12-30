@@ -13,9 +13,9 @@ export interface Tok { w: string; at: number; end: number }
 export const tokens = (text: string): Tok[] => [...text.matchAll(/[\p{L}\p{N}'’‘ʻʼ`-]+/gu)].map((m) => ({ w: flat(m[0]), at: m.index, end: m.index + m[0].length }));
 
 const ASKS = set('qanday qanaqa qayerda qayerga qachon nega nima nimaga kim qaysi necha nechta qancha kerakmi mumkinmi как что где куда когда почему зачем кто какой какие сколько можно ли');
-const WRITE_UZ = set('yoz yozib yozing yozgin yozvor yozmoqchiman yubor yuboring yuborib jo‘nat jo‘nating ayt aytib ayting aytgin ёз ёзиб айт');
+const WRITE_UZ = set('yoz yozib yozing yozgin yozvor yozmoqchiman yozish yozishim yozaman yozay yubor yuboring yuborib jo‘nat jo‘nating ayt aytib ayting aytgin ёз ёзиб айт');
 const WRITE_RU = set('напиши напишите написать отправь отправьте отправить скажи скажите передай передайте сообщи сообщите');
-const TAIL = set('qo‘y qo‘ying qo‘ygin ber bering bergin yubor yuboring vor iltimos пожалуйста');
+const TAIL = set('kerak lozim edi qo‘y qo‘ying qo‘ygin ber bering bergin yubor yuboring vor iltimos пожалуйста');
 const SKIP = set('xabar xabarni sms lichka lichkasiga shaxsiy сообщение письмо в личку личное пожалуйста iltimos хочу мне нужно');
 const LEADER = /^(?:rahbar|boshlig|nachalnik|rukovoditel|shef)/;
 const MANY = /^(?:hama(?:ga)?$|guruh|grup|kanal|jamoa|vsem$|komand|kolektiv|otdel|bolim|chat)/;
@@ -53,15 +53,9 @@ export function askBody(text: string): string {
   if (!head) return text.trim();
   let s = sep && sep.index >= head.end - 1 && sep.index < head.end + 14 ? text.slice(sep.index + 1) : text.slice(head.end).replace(/^\s*(?:bor|yubor|ber|yoz)(?=[\s,.:]|$)/iu, '');
   s = s.replace(/^[\s,:;.–—-]+/, '').trim();
+  if (tokens(s).length < 2 && head.at > 0 && t.indexOf(head) > 2) s = text.slice(0, head.at).replace(/\s+(?:degan|deb)\s*$/iu, '').trim();      // «… qo‘yishsin degan taklif bor edi»: мысль стоит впереди
   return s ? s[0].toUpperCase() + s.slice(1) : '';
 }
-/** Похоже на просьбу что-то сделать, но правила её не разобрали: стоит показать модели. Обычные вопросы сюда не попадают. */
-const HINT = set('qo‘y qo‘ying ber bering yubor xohlayman kerak moqchiman iltimos хочу нужно надо пожалуйста сделай сделайте помоги оформи попроси предупреди позови eslat eslatib bildir bildirib ogohlantir');
-export function maybeCommand(text: string): boolean {
-  const t = tokens(text);
-  return t.length > 2 && t.length <= 40 && !t.some((x) => CLIENT.test(x.w)) && !t.slice(0, 3).some((x) => ASKS.has(x.w)) && !/\?\s*$/.test(text) && t.some((x) => HINT.has(x.w) || /mokchi(?:man)?$/.test(x.w));
-}
-
 const BREAKS: [BreakCmd['pick'], RegExp][] = [
   ['lunch', /^(?:tushlik|abed|obed)(?:ga|ka|im|imni|ni|a|e)?$/], ['tea', /^(?:choy|chay|chai|kofe|kofega)(?:ga|ni|ku)?$/], ['prayer', /^(?:nomoz|namoz|namaz)(?:ga|ka|ni)?$/],
   ['wc', /^(?:hojathona|tualet|wc)(?:ga|ka|ni)?$/], [null, /^(?:tanafus|pereriv|dam)(?:ga|ka|ni|im|imni|a|i|ov)?$/],
@@ -168,6 +162,12 @@ export function findPerson<P extends { name: string }>(people: P[], text: string
     if (m.hits.length && !ru) guess ??= m;
   }
   return guess ? { ...guess, named } : { hits: [], used: [], guess: false, named };
+}
+/** «Bakirga emas, Abubakirga», «не Бакиру, а Абубакиру» → часть фразы с верным получателем. */
+export function insteadOf(text: string): string {
+  const t = tokens(text), uz = t.findIndex((x) => x.w === 'emas'), ne = t.findIndex((x) => x.w === 'ne'), a = ne < 0 ? -1 : t.findIndex((x, i) => i > ne + 1 && i < ne + 5 && x.w === 'a');
+  const i = uz > 0 ? uz : a;
+  return i > 0 && t[i + 1] ? text.slice(t[i + 1].at) : '';
 }
 /** Имена коллег заменяем метками: в ИИ уходит «[X1]ga aytib qo‘y», а не имя. */
 export function hideNames(text: string, people: { name: string }[]): { text: string; words: string[] } {

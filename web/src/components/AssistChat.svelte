@@ -9,7 +9,7 @@
   import { app, can } from '../lib/state.svelte';
   import { wt } from '../lib/w18n';
   import { firstName } from '../lib/person-name';
-  import { ask, chat, reset, restore } from '../lib/ai-chat.svelte';
+  import { ask, chat, reset, restore, toLeader } from '../lib/ai-chat.svelte';
 
   let open = $state(false), text = $state(''), copied = $state(-1);
   let start: { kind: 'asked' | 'topics'; items: string[] } | null = $state(null), fab: HTMLButtonElement | undefined = $state();
@@ -151,7 +151,7 @@
                   {#if ai.mode === 'kb' && ai.ai && ai.kb?.grounded}<div class="fb"><AiFeedback role="search" refId={'kb:' + ai.kb.id} /></div>{/if}
                 {:else if ai.mode === 'err'}
                   <p>{wt('ac_err')}</p>
-                {:else if ai.queued}
+                {:else if ai.queued || (ai.can_ask && !kb?.articles?.length)}
                   <div><p class="lead">{wt('ac_none_h')}</p><p class="note">{wt('ac_none_p')}</p></div>
                 {:else if !kb?.articles?.length && !pf?.facts?.length && !pf?.directory?.length && pf?.intent !== 'denied'}
                   <p>{wt('ac_none')}</p>
@@ -162,6 +162,9 @@
                     <li><i class="now"></i><span><b>{wt('ac_q2')}</b><small>{wt('ac_q2s')}</small></span></li>
                     <li class="off"><i></i><span>{wt('ac_q3')}</span></li>
                   </ol>
+                {/if}
+                {#if ai.can_ask && !ai.queued}
+                  <div class="toboss"><button class="btn" disabled={m.asking} onclick={() => toLeader(m)}><Icon inline name="send" />{wt('ac_boss')}</button><p class="note">{wt(m.askErr ? 'ac_err' : 'ac_boss_s')}</p></div>
                 {/if}
                 {#if ai.limit}<p class="note">{wt('ac_limit')}</p>{/if}
                 {#if ai.error}<p class="small u-83ef854">{ai.error}</p>{/if}
@@ -228,6 +231,7 @@
   .rep { padding: 16px; border-radius: 16px; background: var(--card-2); } .rep h3 { margin-bottom: 6px; color: var(--text); font-size: 14px; }
   .copy { width: 100%; min-height: 44px; margin-top: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; background: var(--grad); color: var(--grad-ink); font-size: 15px; font-weight: 700; }
   .fb :global(.aif button) { min-height: 44px; padding: 0 14px; border-radius: 12px; font-size: 14px; font-weight: 600; color: var(--text); background: none; display: inline-flex; align-items: center; gap: 8px; }
+  .toboss { display: flex; flex-direction: column; gap: 8px; } .toboss .btn { width: 100%; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; } .toboss p { margin: 0; }
   .way { margin: 0; padding: 16px; list-style: none; display: flex; flex-direction: column; gap: 14px; border-radius: 16px; background: var(--card-2); line-height: 1.4; }
   .way li { display: flex; gap: 12px; } .way li > :global(svg) { color: var(--good); }
   .way i { flex: none; width: 12px; height: 12px; margin: 4px; border-radius: 50%; border: 2px solid var(--muted); } .way i.now { border-color: var(--sun); background: var(--sun); }

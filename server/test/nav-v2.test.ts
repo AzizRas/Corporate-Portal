@@ -1378,7 +1378,7 @@ test('E5 «Спросить ИИ»: подпись и значок вместо 
   assert.ok(!d.ru.sr_queued && !d.uz.sr_queued && !d.ru.sr_queued_dup, 'ключи старого конвейера удалены');
 });
 
-test('E5 «Спросить ИИ» (сервер): askKb вызывается для вопросов по базе знаний до проверки ИИ; ответ — поле kb { answer, grounded, citations }; необоснованный идёт в очередь', () => {
+test('E5 «Спросить ИИ» (сервер): askKb вызывается для вопросов по базе знаний до проверки ИИ; ответ — поле kb { answer, grounded, citations }; необоснованный можно отправить руководителю кнопкой', () => {
   const srv = fs.readFileSync(serverUrl('modules/search.ts'), 'utf8');
   const chat = srv.slice(srv.indexOf("app.post('/api/search/chat'"));
   assert.match(srv, /import \{ askKb \} from '\.\.\/kb-rag\.js'/);
@@ -1387,7 +1387,7 @@ test('E5 «Спросить ИИ» (сервер): askKb вызывается д
   assert.ok(chat.indexOf('await askKb(') > 0 && chat.indexOf('await askKb(') < chat.indexOf('if (!(await aiStatus(role)).available) return plain();'), 'askKb — до строки «ИИ недоступен → plain()»');
   assert.ok(chat.indexOf('await askKb(') < chat.indexOf('await takeAi(u.id, role)'));
   assert.match(chat, /if \(a\.grounded\) \{/); assert.match(chat, /sources: a\.citations\.map\(\(c\) => \(\{ id: c\.article_id, title: c\.title \}\)\)/);
-  assert.match(chat, /const withKb = /, 'поле kb приходит и в необоснованных ответах'); assert.match(chat, /queueQuestion\(u, last, \{ source: 'search' \}\)/, 'очередь вопросов осталась');
+  assert.match(chat, /const withKb = /, 'поле kb приходит и в необоснованных ответах'); assert.match(chat, /can_ask: kbIntent/, 'вопрос руководителю предлагаем кнопкой');
   // вопросы о людях и данных (team, person, self) askKb не трогают: он вызывается только при intent === 'kb'
   assert.match(chat, /const kbIntent = plat\.intent === 'kb'/); assert.equal((chat.match(/await askKb\(/g) ?? []).length, 1);
 });

@@ -1,7 +1,8 @@
 // Команды в окне «Спросить ИИ»: что узнаём, кого находим, что готовим. Запуск: npx tsx --test test/ai-actions.test.ts (БД не нужна)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { askBody, bodyOf, findPerson, hideNames, looksLikeName, matchPeople, maybeCommand, taskTitle, pageQuery, parseCommand, type WriteCmd } from '../src/ai-actions.js';
+import { readBefore, smallTalk } from '../src/ai-talk.js';
+import { askBody, bodyOf, findPerson, hideNames, insteadOf, looksLikeName, matchPeople, taskTitle, pageQuery, parseCommand, type WriteCmd } from '../src/ai-actions.js';
 import { findDates } from '../src/ai-dates.js';
 import { HELP_TOPICS, scoreTopics } from '../src/help-topics.js';
 
@@ -85,6 +86,22 @@ test('сообщение важнее слов внутри него', () => {
   for (const s of ['Bakirga yoz: vazifani bajardim', 'Rahbarimga yoz, ertaga dam olmoqchiman', 'Напиши Азизу, что заболел']) assert.equal(parseCommand(s)?.kind, 'write', s);
 });
 test('модели показываем только просьбы, имена скрыты', () => {
-  assert.ok(maybeCommand('Ertaga kela olmayman, Bakirni ogohlantirib qo‘y')); assert.ok(!maybeCommand('Kafolat muddati qancha?')); assert.ok(!maybeCommand('Клиент хочет вернуть товар, нужно оформить')); assert.ok(!maybeCommand('Нужно ли брать чек при возврате?'));
   assert.deepEqual(hideNames('Bakirga va Мадине Каримовой aytib qo‘y', TEAM), { text: '[X1] va [X2] [X3] aytib qo‘y', words: ['Bakirga', 'Мадине', 'Каримовой'] });
 });
+
+test('простые вопросы узнаём без модели, похожие рабочие вопросы — нет', () => {
+  const is = (k: string, l: string[]) => l.forEach((s) => assert.equal(smallTalk(s), k, s));
+  is('date', ['bugun sana nechi?', 'bugun qaysi kun', 'Bugun nechanchi sana', 'ertaga qaysi kun', 'бугун сана нечи', 'Какое сегодня число?', 'какой сегодня день недели', 'bugungi sana']);
+  is('time', ['soat nechi', 'soat necha bo‘ldi?', 'hozir soat nechi', 'который час', 'сколько времени?']);
+  is('hi', ['salom', 'Assalomu alaykum', 'Ассалому алайкум', 'привет', 'Добрый день', 'salom yaxshimisiz']);
+  is('thanks', ['rahmat', 'Katta rahmat!', 'спасибо большое']); is('help', ['nima qila olasan?', 'Что ты умеешь?', 'sen kimsan']);
+  is('manager', ['rahbarim kim', 'Mening rahbarim kim?', 'кто мой руководитель']); is('shift', ['ertaga ishlaymanmi', 'juma kuni ishlaymanmi?', 'завтра я работаю?']); is('next_off', ['qachon dam olaman']);
+  for (const s of ['soat nechida ochiladi', 'necha kun ta’til beriladi', 'chegirma necha foiz', 'kafolat necha yil', 'E4 xatosi nima', 'rahbar kim', 'kim mening mijozim', 'какой день доставки', 'yaxshi mahsulot qaysi', 'сколько стоит доставка']) assert.equal(smallTalk(s), null, s);
+});
+test('предыстория: чужие поля и мусор отбрасываются', () => {
+  assert.deepEqual(readBefore('x'), []); assert.deepEqual(readBefore([{}, null, 5]), []);
+  const [b] = readBefore([{ q: 'a'.repeat(900), card: { kind: 'write', to: '7', state: 'x', evil: 1 } }]);
+  assert.equal(b.q.length, 300); assert.deepEqual([b.card!.to, b.card!.state, (b.card as any).evil], [7, 'ждёт кнопки', undefined]);
+});
+test('мысль стоит раньше слова «taklif»', () => { assert.equal(askBody('ishxonaga konditsioner qo‘yishsin degan taklif bor edi'), 'Ishxonaga konditsioner qo‘yishsin'); });
+test('замена получателя', () => { assert.equal(insteadOf('Bakirga emas, Abubakirga'), 'Abubakirga'); assert.equal(insteadOf('не Бакиру, а Абубакиру'), 'Абубакиру'); assert.equal(insteadOf('Bakirga yoz'), ''); assert.equal(insteadOf('kerak emas'), ''); });
