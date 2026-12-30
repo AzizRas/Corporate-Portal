@@ -88,8 +88,8 @@ export async function ask(t: string, plain = false) {
     if (act.kind === 'open' && act.pages?.length === 1 && !act.stay) { act.state = 'done'; goPage(act.pages[0]); }
   } else if (chat.exam || cut) m.kbBusy = m.aiBusy = false;
   else await Promise.all([
-    api.post('/api/search/chat/kb', { messages, find }).then((r) => { m.kb = r; }).catch(() => { m.kb = null; }).finally(() => { m.kbBusy = false; chat.rev++; }),
-    api.post('/api/search/chat', { messages, find }).then((r) => { m.ai = r; }).catch(fail).finally(() => { m.aiBusy = false; chat.rev++; }),
+    api.post('/api/search/chat/kb', { messages, find, said: t }).then((r) => { m.kb = r; }).catch(() => { m.kb = null; }).finally(() => { m.kbBusy = false; chat.rev++; }),
+    api.post('/api/search/chat', { messages, find, said: t }).then((r) => { m.ai = r; }).catch(fail).finally(() => { m.aiBusy = false; chat.rev++; }),
   ]);
   if (chat.exam) chat.msgs.splice(-2);   // вопрос не ушёл: убираем его, вместо разговора — объяснение
   else if (!chat.seen && act?.state !== 'done') chat.fresh = true;

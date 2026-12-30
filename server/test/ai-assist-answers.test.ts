@@ -109,3 +109,16 @@ test('ИИ получает строки таблиц и подсказку по
     await ask(); assert.equal(asked(), 2, 'после нового выпуска модель отвечает заново');
   } finally { globalThis.fetch = real; delete process.env.OPENROUTER_API_KEY; delete process.env.OPENROUTER_MODEL; }
 });
+
+test('отвечает на языке вопроса, каким бы ни был интерфейс', async () => {
+  const say = async (text: string, before: any[] = []) => (await post('/api/search/chat/act', { text, before })).act?.text as string;
+  for (const ui of ['ru', 'uz']) {
+    await pool.query(`UPDATE users SET lang=$1 WHERE login='op1'`, [ui]);
+    assert.match(await say('Sen kimsan?'), /^Men Dariana/, ui);
+    assert.match(await say('Кто ты?'), /^Я Dariana/, ui); assert.match(await say('bugun nechanchi sana'), /^Bugun/, ui); assert.match(await say('какой сегодня день'), /^Сегодня/, ui);
+    // «said» — исходная фраза: переписанный моделью вопрос язык ответа не меняет
+    const ask = async (said: string, content: string) => (await post('/api/search/chat', { said, messages: [{ role: 'user', content }] })).kb.answer as string;
+    assert.match(await ask('f99 xatosi nima', 'ошибка f99 что это'), /^Bilimlar bazasida/, ui); assert.match(await ask('чо за ошибка f99', 'f99 xatosi nima'), /^Точного ответа/, ui);
+  }
+  await pool.query(`UPDATE users SET lang='ru' WHERE login='op1'`);
+});

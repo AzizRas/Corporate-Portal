@@ -2,6 +2,7 @@
 // Слои по Karpathy: источники (kb_sources, неизменяемые) → вики (kb_articles; ИИ предлагает страницы через черновики ai_drafts, публикует редактор) → схема (настройка kb_schema).
 // Поиск по образцу qmd: лексический (Postgres FTS по фрагментам + нечёткий поиск статей) и, если настроен провайдер эмбеддингов, векторный;
 // слияние RRF (k = 60, бонус за первые места), переранжирование (Jev) с учётом позиции, ответ ИИ только по найденному и со ссылками, проверка обоснованности.
+import { replyLang, type Lang } from './ai-lang.js';
 import { q } from './db.js';
 import { AiUnavailable, aiCall, aiStatus, logHelperCost, parseJson } from './ai.js';
 import { findAnswer, saveAnswer, safeReply, type Cite } from './ai-answers.js';
@@ -174,10 +175,9 @@ const ASK_RULES = `Как понимать вопрос: сотрудники к
 Неисправность: сначала безопасность, затем что спросить и проверить с клиентом по телефону, затем когда нужен мастер. Служебные метки вида (a), (b1) в ответ не переноси.
 Вопрос слишком общий — дай то полезное, что есть, и задай один уточняющий вопрос. Фрагменты только похожи по словам, но не об этом (другая техника, другой код, другое правило) — grounded=false.
 Длина ответа — до 900 знаков.`;
-export async function askKb(u: { id: number; dept_id: number | null; lang: string }, question: string, o: { /** искать и в «Помощнике оператора» */ assist?: boolean; find?: string } = {}): Promise<Answer> {
+export async function askKb(u: { id: number; dept_id: number | null; lang: string }, question: string, o: { /** искать и в «Помощнике оператора» */ assist?: boolean; find?: string; /** язык ответа; по умолчанию — язык вопроса */ lang?: Lang } = {}): Promise<Answer> {
   const find = trustFind(question, o.find ?? '');
-  const bare = question.replace(/(?<!\p{L})[a-z]{1,3}[\s-]?\d+[a-z]?(?!\p{L})/giu, '');      // «E03» — код, а не узбекское слово
-  const lang = /[a-z]/i.test(bare) && !/[а-яё]/i.test(bare) ? 'uz' : (u.lang === 'uz' ? 'uz' : 'ru');
+  const lang = o.lang ?? replyLang([question], u.lang);
   // сначала готовые ответы: тот же или похожий вопрос уже задавали → сохранённый ответ другими словами, без дорогой модели
   const cached = await findAnswer({ ...u, assist: o.assist }, lang, question, embedQuery);
   if (cached.hit) return { id: await logAnswer(u.id, question, cached.hit.answer, cached.hit.citations, true, 'ai', cached.hit.id), answer: cached.hit.answer, reply: cached.hit.reply, grounded: true, mode: 'ai', citations: cached.hit.citations };
