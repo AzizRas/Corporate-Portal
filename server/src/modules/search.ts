@@ -14,6 +14,7 @@ import { urlAllowed } from '../access.js';
 import { SYSTEM_USER_SQL } from '../org-core.js';
 import { enqueue } from '../jobs.js';
 import { askKb } from '../kb-rag.js';
+import { replyLang } from '../ai-lang.js';
 import { searchAssist } from '../assist-search.js';
 import { popularQuestions, type Cite } from '../ai-answers.js';
 import { examRunning } from '../exam-guard.js';
@@ -85,7 +86,7 @@ export async function searchRoutes(app: FastifyInstance) {
     const u = req.user!;
     const query = String((req.body as any)?.query ?? '').trim().slice(0, 400);
     if (query.length < 3) return { found: false, ai: aiEnabled(), queued: false };
-    const lang = u.lang === 'uz' ? 'uz' : 'ru';
+    const lang = replyLang([query], u.lang);
     const queue = async (extra: Record<string, unknown> = {}) => ({ found: false, ai: aiEnabled(), queued: true, ...(await queueQuestion(u, query, { source: 'search' })), ...extra });
     if (!(await aiStatus('search')).available) return queue();
     const key = `${lang}:${normText(query)}`;
@@ -121,7 +122,10 @@ export async function searchRoutes(app: FastifyInstance) {
     const raw = Array.isArray(req.body?.messages) ? req.body.messages : [];
     const msgs = raw.slice(-8).map((m: any) => ({ role: m?.role === 'assistant' ? 'assistant' as const : 'user' as const, content: mask(String(m?.content ?? '')).slice(0, 600) })).filter((m: any) => m.content.trim());
     const last = [...msgs].reverse().find((m: any) => m.role === 'user');
-    return { find: mask(String(req.body?.find ?? '')).slice(0, 200).trim(), msgs, last: last?.content as string | undefined, users: msgs.filter((m: any) => m.role === 'user').map((m: any) => m.content as string) };
+    const users = msgs.filter((m: any) => m.role === 'user').map((m: any) => m.content as string);
+    // said — фраза, как её написал человек: в last она может быть уже переписана моделью на другом языке
+    const lang = replyLang([String(req.body?.said ?? '').slice(0, 600), ...[...users].reverse()], req.user.lang);
+    return { find: mask(String(req.body?.find ?? '')).slice(0, 200).trim(), msgs, last: last?.content as string | undefined, users, lang };
   };
 
   /** «Помощник оператора» открыт этому человеку — значит, и ИИ отвечает по нему. */
@@ -142,9 +146,8 @@ export async function searchRoutes(app: FastifyInstance) {
   // 1) быстрый ответ: статьи базы знаний и данные платформы (в пределах прав), без обращения к ИИ
   app.post('/api/search/chat/kb', auth, async (req) => {
     const u = req.user!;
-    const { last, users, find } = readMsgs(req);
+    const { last, users, find, lang } = readMsgs(req);
     if (!last || last.trim().length < 3) return { articles: [], platform: null };
-    const lang = u.lang === 'uz' ? 'uz' : 'ru';
     const [arts, plat, guide] = await Promise.all([searchArticles(last, u.dept_id), buildPlatform(u, users), guideOpen(u) ? searchAssist(last, lang, find) : null]);
     if (plat.facts.some((f) => !f.self) || plat.intent === 'denied') await audit(req, plat.intent === 'denied' ? 'access_denied' : 'assist_data', plat.intent, { ids: plat.facts.map((f) => f.id) });
     return {
@@ -157,9 +160,8 @@ export async function searchRoutes(app: FastifyInstance) {
   // 2) ответ ИИ: по базе знаний, по данным платформы или из общих знаний; не нашёл — вопрос руководителю
   app.post('/api/search/chat', auth, async (req) => {
     const u = req.user!;
-    const { msgs, last, users, find } = readMsgs(req);
+    const { msgs, last, users, find, lang } = readMsgs(req);
     if (!last || last.trim().length < 3) return { mode: 'none', ai: aiEnabled(), queued: false };
-    const lang = u.lang === 'uz' ? 'uz' : 'ru';
     const [arts, plat] = await Promise.all([searchArticles(last, u.dept_id), buildPlatform(u, users)]);
     const kbIntent = plat.intent === 'kb';            // вопросы о людях и данных — не пробел в базе знаний, в очередь они не идут
     const queue = async () => ({ queued: false, can_ask: kbIntent });      // руководителю вопрос отправляет сам сотрудник кнопкой: случайные фразы очередь не засоряют
@@ -168,7 +170,7 @@ export async function searchRoutes(app: FastifyInstance) {
     // Обоснованный ответ возвращается сразу; необоснованный (grounded=false) идёт дальше как раньше: общий совет ИИ с пометкой «не из базы» и вопрос руководителю в очередь.
     let kb: { id: number; answer: string; grounded: boolean; citations: Cite[] } | null = null;
     if (kbIntent) {
-      const a = await askKb({ id: u.id, dept_id: u.dept_id, lang: u.lang }, last, { assist: guideOpen(u), find });
+      const a = await askKb({ id: u.id, dept_id: u.dept_id, lang: u.lang }, last, { assist: guideOpen(u), find, lang });
       kb = { id: a.id, answer: a.answer, grounded: a.grounded, citations: a.citations };
       if (a.grounded) {
         await audit(req, 'ai_search', `chat_kb_${a.mode}`);
