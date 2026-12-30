@@ -28,6 +28,7 @@ export const app = $state({
   lang: (localStorage.getItem('lang') as 'ru' | 'uz') || 'ru',
   theme: (localStorage.getItem('theme') as 'system' | 'light' | 'dark') || 'system',
   route: location.hash.slice(1) || '/',
+  noAi: false,                               // идёт тест из «Тестов» или библиотеки: окно «Спросить ИИ» скрыто
 });
 
 /** Доступен ли раздел по подразделению и роли (список приходит с сервера в /api/me). */

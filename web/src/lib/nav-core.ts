@@ -29,7 +29,7 @@ export const HUBS: HubDef[] = [
   { id: 'home', icon: 'home', items: ['today', 'inbox'] },
   { id: 'chat', icon: 'chat', items: ['chat'] },
   { id: 'ariza', icon: 'tool', items: ['z_day', 'z_list', 'z_drafts', 'z_eta', 'z_map', 'z_akt', 'z_report', 'z_stats', 'z_rating', 'z_import', 'z_managers', 'z_settings', 'z_audit'] },
-  { id: 'team', icon: 'team', items: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire'] },
+  { id: 'team', icon: 'team', items: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire', 'team_ai'] },
   { id: 'work', icon: 'briefcase', items: ['schedule', 'breaks', 'davomat', 'requests', 'pay'] },
   { id: 'learn', icon: 'training', items: ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school', 'dept_courses'] },
   { id: 'grow', icon: 'growth', items: ['path', 'talks', 'reviews', 'self', 'advisor'] },
@@ -76,7 +76,7 @@ export const TAB_ITEMS: Record<string, string[]> = {
   home: ['today', 'inbox'], chat: ['chat'], schedule: ['schedule'], start: ['start'], inbox: ['inbox'], people: ['people'],
   news: ['news'], kb: ['kb'], help: ['help'], ariza: ['z_day', 'z_list', 'z_drafts', 'z_eta', 'z_map', 'z_akt', 'z_report', 'z_stats', 'z_rating', 'z_import', 'z_managers', 'z_settings', 'z_audit'],
   learn: ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school', 'dept_courses'],
-  team: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire'],
+  team: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire', 'team_ai'],
   manage: ADMIN_HUBS.flatMap((h) => h.items),
 };
 /** Основные вкладки персоны в порядке показа (§3.6). */
@@ -219,6 +219,7 @@ const RULES: Record<string, (c: VisCtx) => boolean> = {
   team_growth: (c) => inner(c) && c.hasTeam,
   team_tasks: (c) => inner(c) && c.hasTeam,
   team_hire: (c) => inner(c) && c.own('hr', 'head', 'admin'),
+  team_ai: (c) => inner(c) && c.own('head') && !c.own('admin'),     // у администратора тот же отчёт в «Управление → ИИ»
   schedule: (c) => c.can('schedule') && c.staff && ext(c, 'schedule'),
   breaks: (c) => inner(c) && !!c.breaks,
   davomat: (c) => inner(c) && (!!c.control || c.hasTeam),   // контролёр вносит, руководитель смотрит свою ветку

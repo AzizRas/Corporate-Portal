@@ -46,7 +46,9 @@ test('A2: рассуждение модели включается только 
   assert.deepEqual(ai.AI_ROLES.filter(ai.thinksByDefault), ['analyst']);
   const sys = { shared: 'СТИЛЬ', specific: 'ЗАДАЧА' };
   const plain = ai.openrouterBody('anthropic/claude-sonnet-5.5', sys, msg('привет'), 700, false) as any;
-  assert.equal(plain.max_tokens, 700); assert.equal(plain.reasoning, undefined);
+  assert.equal(plain.max_tokens, 2200); assert.deepEqual(plain.reasoning, { effort: 'low' }, 'у Sonnet 5.5 рассуждение обязательно: просим минимальное и даём запас токенов');
+  const other = ai.openrouterBody('google/gemini-3.5-flash', sys, msg('привет'), 700, false) as any;
+  assert.equal(other.max_tokens, 700); assert.equal(other.reasoning, undefined);
   const think = ai.openrouterBody('anthropic/claude-sonnet-5.5', sys, msg('привет'), 700, true) as any;
   assert.equal(think.max_tokens, 3200); assert.deepEqual(think.reasoning, { effort: 'low' });
   // через aiCall: наставник без рассуждения, аналитик и оценка кандидата — с рассуждением
@@ -57,8 +59,8 @@ test('A2: рассуждение модели включается только 
     await ai.aiCall({ role: 'analyst', model: 'claude-sonnet-5-5', system: 'S', messages: msg('a2-2') });
     await ai.aiCall({ role: 'recruiter', model: 'claude-sonnet-5-5', system: 'S', messages: msg('a2-3'), think: true });
     await ai.aiCall({ role: 'recruiter', model: 'claude-sonnet-5-5', system: 'S', messages: msg('a2-4') });
-    assert.deepEqual(sent.map((b) => b.reasoning !== undefined), [false, true, true, false]);
-    assert.deepEqual(sent.map((b) => b.max_tokens), [700, 3200, 3200, 700]);
+    assert.ok(sent.every((b) => b.reasoning.effort === 'low'));
+    assert.deepEqual(sent.map((b) => b.max_tokens), [2200, 3200, 3200, 2200]);
   } finally { delete process.env.OPENROUTER_API_KEY; }
 });
 

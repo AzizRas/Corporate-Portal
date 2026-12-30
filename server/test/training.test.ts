@@ -533,9 +533,14 @@ test('ИИ (подмена fetch): оценка свободного ответ�
     assert.equal(f2.session.detail.ai_summary, 'Итог от ИИ');
     assert.equal(f2.session.verdict, 'not_ready');
 
-    // лимит: после 60 запросов — встроенный режим, но ответ не ломается
+    // своего суточного лимита нет; его может задать только администратор — тогда встроенный режим, но ответ не ломается
     await pool.query(`UPDATE training_ai_usage SET n=60 WHERE user_id=$1`, [await uid('op2')]);
+    const free = (await send(op2, 'POST', `/api/training/trainer/${sc.id}/answer`, { text: 'Здравствуйте, я всё понял и передам заявку мастеру сегодня.' })).json();
+    assert.equal(free.ai_limit, false, '60 запросов за день — не предел');
+    const { setSetting } = await import('../src/settings.js');
+    await setSetting('ai_config', { user_daily: 1 });
     const lim = (await send(op2, 'POST', `/api/training/trainer/${sc.id}/answer`, { text: 'Здравствуйте, я всё понял и передам заявку мастеру сегодня.' })).json();
+    await setSetting('ai_config', {});
     assert.equal(lim.ai, false);
     assert.equal(lim.ai_limit, true);
     assert.ok(['best', 'ok', 'bad'].includes(lim.rating));
@@ -612,4 +617,35 @@ test('банк v2: 96 вопросов, «сколько в попытке» и 
   assert.deepEqual(now.quiz.slice(0, 5).map((x: any) => x.q_ru), old.map((x: any) => x.q_ru), 'номера прежних вопросов не сдвинулись');
   assert.ok(now.quiz[0].review, 'старым вопросам добавлен урок «что повторить»');
   assert.equal(await upgradeSeedBank(), 0, 'один раз');
+});
+
+test('идёт тест урока или проверка готовности: ИИ не отвечает ни в одном окне; закончен или брошен — отвечает; читать урок с ИИ можно', async () => {
+  const op1 = await login('op1'), id = await uid('op1'), ask = [{ messages: [{ role: 'user', content: 'как оформить возврат' }] }, { question: 'как оформить возврат' }, { message: 'как оформить возврат' }];
+  const urls: [string, unknown][] = [['/api/search/chat', ask[0]], ['/api/search/chat/kb', ask[0]], ['/api/search/ask', { query: 'как оформить возврат' }], ['/api/kb/ask', ask[1]], ['/api/growth/mentor', ask[2]], ['/api/growth/mentor/stream', ask[2]]];
+  const blocked = async () => { const r = []; for (const [u, b] of urls) { const x = await send(op1, 'POST', u, b); r.push(x.statusCode === 409 && x.json().error === 'exam_running'); } return r; };
+  const all = (v: boolean) => urls.map(() => v), start = async () => (await get(op1, '/api/search/chat/start')).json().kind;
+  await pool.query('UPDATE quiz_attempts SET finished_at=now() WHERE user_id=$1 AND finished_at IS NULL', [id]);
+  await pool.query('UPDATE readiness_sessions SET finished_at=now() WHERE user_id=$1 AND finished_at IS NULL', [id]);
+  assert.deepEqual(await blocked(), all(false)); assert.notEqual(await start(), 'exam');
+
+  // проверка готовности: 6 часов с начала
+  const st = (await send(op1, 'POST', '/api/training/ready/start', {})).json();
+  assert.deepEqual(await blocked(), all(true)); assert.equal(await start(), 'exam');
+  assert.equal((await send(await login('op2'), 'POST', '/api/kb/ask', ask[1])).statusCode, 200, 'других не касается');
+  assert.equal((await get(op1, '/api/kb')).statusCode === 409, false, 'статьи открыты');
+  await pool.query(`UPDATE readiness_sessions SET started_at=now()-interval '7 hours' WHERE id=$1`, [st.id]);
+  assert.deepEqual(await blocked(), all(false));
+
+  // тест урока: час с последнего действия; снова открыл — снова закрыто
+  const les = (await pool.query(`SELECT l.id FROM lessons l JOIN enrollments e ON e.course_id=l.course_id AND e.user_id=$1 WHERE l.kind='quiz' AND l.active ORDER BY l.day,l.sort LIMIT 1`, [id])).rows[0].id;
+  await pool.query('DELETE FROM quiz_attempts WHERE user_id=$1 AND lesson_id=$2', [id, les]);
+  await pool.query('DELETE FROM lesson_progress WHERE user_id=$1 AND lesson_id=$2', [id, les]);
+  assert.ok((await get(op1, `/api/training/lessons/${les}`)).json().quiz_state.attempt);
+  assert.deepEqual(await blocked(), all(true));
+  await pool.query(`UPDATE quiz_attempts SET started_at=now()-interval '1 day', seen_at=now()-interval '2 hours' WHERE user_id=$1 AND lesson_id=$2`, [id, les]);
+  assert.deepEqual(await blocked(), all(false));
+  await get(op1, `/api/training/lessons/${les}`);
+  assert.deepEqual(await blocked(), all(true), 'вернулся к старой попытке');
+  await pool.query('UPDATE quiz_attempts SET finished_at=now(), passed=true, score=100 WHERE user_id=$1 AND lesson_id=$2', [id, les]);
+  assert.deepEqual(await blocked(), all(false));
 });

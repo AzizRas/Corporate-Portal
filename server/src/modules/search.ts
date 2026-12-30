@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { q } from '../db.js';
 import { DELETED_SQL } from '../chat-core.js';
 import { audit, hasRole, requireAuth, type AuthUser } from '../auth.js';
-import { AiUnavailable, aiCall, aiEnabled, aiStatus, parseJson } from '../ai.js';
+import { AiUnavailable, aiCall, aiEnabled, aiStatus, parseJson, type AiRole } from '../ai.js';
 import { searchArticles } from './kb.js';
 import { channelsFor } from './social.js';
 import { takeAi } from './training.js';
@@ -13,6 +13,8 @@ import { urlAllowed } from '../access.js';
 import { SYSTEM_USER_SQL } from '../org-core.js';
 import { enqueue } from '../jobs.js';
 import { askKb } from '../kb-rag.js';
+import { popularQuestions } from '../ai-answers.js';
+import { examRunning } from '../exam-guard.js';
 import { allWords, searchMore, wordsOf } from '../portal-search.js';
 
 const like = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -119,6 +121,18 @@ export async function searchRoutes(app: FastifyInstance) {
     return { msgs, last: last?.content as string | undefined, users: msgs.filter((m: any) => m.role === 'user').map((m: any) => m.content as string) };
   };
 
+  // с чего начать: частые вопросы отдела (ответы уже сохранены, модель почти не нужна), а пока их мало — темы из базы знаний
+  app.get('/api/search/chat/start', auth, async (req) => {
+    const u = req.user!, lang = u.lang === 'uz' ? 'uz' : 'ru';
+    if (await examRunning(u.id)) return { kind: 'exam', items: [] };
+    const asked = await popularQuestions(u.dept_id, lang);
+    if (asked.length >= 2) return { kind: 'asked', items: asked };
+    const r = await q(
+      `SELECT a.title_ru, a.title_uz FROM kb_articles a LEFT JOIN kb_answers k ON a.id = ANY(k.citations) AND k.created_at > now() - interval '90 days'
+        WHERE a.status='published' AND (cardinality(a.dept_ids)=0 OR $1::int = ANY(a.dept_ids)) GROUP BY a.id ORDER BY count(k.id) DESC, a.updated_at DESC, a.id LIMIT 4`, [u.dept_id]);
+    return { kind: 'topics', items: r.rows.map((a) => (lang === 'uz' ? a.title_uz || a.title_ru : a.title_ru)) };
+  });
+
   // 1) быстрый ответ: статьи базы знаний и данные платформы (в пределах прав), без обращения к ИИ
   app.post('/api/search/chat/kb', auth, async (req) => {
     const u = req.user!;
@@ -145,20 +159,20 @@ export async function searchRoutes(app: FastifyInstance) {
     // ТЗ №4, E5: ответ по базе знаний берём из RAG (askKb): поиск по словам и по смыслу, ответ только по найденным фрагментам, со ссылками. Вызов стоит ДО проверки, подключён ли ИИ:
     // без ключа askKb сам отвечает фрагментом статьи (режим extract), а ранний plain() оставил бы без ответа тех, у кого нет помощника оператора, но есть база знаний (HR).
     // Обоснованный ответ возвращается сразу; необоснованный (grounded=false) идёт дальше как раньше: общий совет ИИ с пометкой «не из базы» и вопрос руководителю в очередь.
-    let kb: { answer: string; grounded: boolean; citations: { n: number; article_id: number; title: string }[] } | null = null;
+    let kb: { id: number; answer: string; grounded: boolean; citations: { n: number; article_id: number; title: string }[] } | null = null;
     if (kbIntent) {
       const a = await askKb({ id: u.id, dept_id: u.dept_id, lang: u.lang }, last);
-      kb = { answer: a.answer, grounded: a.grounded, citations: a.citations };
+      kb = { id: a.id, answer: a.answer, grounded: a.grounded, citations: a.citations };
       if (a.grounded) {
         await audit(req, 'ai_search', `chat_kb_${a.mode}`);
-        return { mode: 'kb', ai: a.mode === 'ai', answer: plainMd(a.answer).slice(0, 900), reply: '', sources: a.citations.map((c) => ({ id: c.article_id, title: c.title })), kb, queued: false };
+        return { mode: 'kb', ai: a.mode === 'ai', answer: plainMd(a.answer).slice(0, 900), reply: a.reply, sources: a.citations.map((c) => ({ id: c.article_id, title: c.title })), kb, queued: false };
       }
     }
     const withKb = <T extends object>(v: T) => (kb ? { ...v, kb } : v);
-    const role = plat.intent === 'team' || plat.intent === 'person' ? 'analyst' : plat.intent === 'self' ? 'mentor' : 'search';
+    const role: AiRole = plat.intent === 'team' || plat.intent === 'person' ? 'analyst' : plat.intent === 'self' ? 'mentor' : 'search';
     const plain = async () => withKb({ mode: 'none', ai: false, ...(arts.length ? { queued: false } : await queue()) });   // ИИ недоступен: статьи и данные клиент уже показал
     if (!(await aiStatus(role)).available) return plain();
-    const g = await takeAi(u.id);
+    const g = await takeAi(u.id, role);
     if (g !== 'ok') return { ...(await plain()), limit: g === 'limit' };
     const rows = arts.length ? (await q(`SELECT id,title_ru,title_uz,body_ru,body_uz FROM kb_articles WHERE id = ANY($1::int[])`, [arts.slice(0, 4).map((a) => a.id)])).rows : [];
     const ctx = rows.map((a) => `[#${a.id}] ${lang === 'uz' ? a.title_uz || a.title_ru : a.title_ru}\n${(lang === 'uz' ? a.body_uz || a.body_ru : a.body_ru).slice(0, 1500)}`).join('\n\n') || '(в базе знаний ничего не найдено)';

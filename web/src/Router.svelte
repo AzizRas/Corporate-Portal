@@ -62,6 +62,7 @@
   const reviewAdminLoader = () => import('./pages/ReviewAdmin.svelte');
   const requestsLoader = () => import('./pages/HrRequests.svelte');
   const inboxLoader = () => import('./pages/Inbox.svelte');
+  const aiSpendLoader = () => import('./ai/AiSpend.svelte');
   const tasksLoader = () => import('./team/Tasks.svelte');
   const pathLoader = () => import('./pages/Path.svelte');
   const davomatLoader = () => import('./davomat/Davomat.svelte');
@@ -132,6 +133,7 @@
         {#if query.get('user')}<Lazy load={talkLoader} who={num(query.get('user'))} />{:else}<Lazy load={reserveLoader} />{/if}
       {:else if parts[1] === 'tasks'}<Lazy load={tasksLoader} title="team_tasks" />
       {:else if parts[1] === 'hire'}<Lazy load={hireLoader} parts={['guided']} />
+      {:else if parts[1] === 'ai'}<Lazy load={aiSpendLoader} />
       {:else}<div class="card"><p class="muted">404</p><a href="#/">{t('nav_home')}</a></div>{/if}
     {:else if head === 'admin'}
       <!-- режим «Управление»: новые адреса показывают существующие страницы на нужной вкладке (J1 разнесёт их по отдельным страницам), остальное — Admin.svelte -->

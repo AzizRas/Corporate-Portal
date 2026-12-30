@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { wt } from '../lib/w18n';
   import { tick } from 'svelte';
   import { api, ApiError } from '../lib/api';
   import { gt } from './g18n';
@@ -45,7 +46,7 @@
     msgs.push({ id: -1, role: 'user', body: m, created_at: new Date().toISOString() });
     await scroll();
     try { await stream(m); }
-    catch (e) { err = gt(e instanceof ApiError && e.code === 'ai_off' ? 'ai_off_msg' : e instanceof ApiError && e.code === 'ai_limit' ? 'ai_limit_msg' : 'ai_error_msg') + (e instanceof ApiError && e.body?.detail ? ` [${e.body.detail}]` : ''); }
+    catch (e) { err = e instanceof ApiError && e.code === 'exam_running' ? `${wt('ac_exam')}. ${wt('ac_exam_s')}` : gt(e instanceof ApiError && e.code === 'ai_off' ? 'ai_off_msg' : 'ai_error_msg') + (e instanceof ApiError && e.body?.detail ? ` [${e.body.detail}]` : ''); }
     finally { busy = false; await scroll(); }
   }
 </script>

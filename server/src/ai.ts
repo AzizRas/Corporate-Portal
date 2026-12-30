@@ -56,16 +56,25 @@ export const attemptTimeoutMs = (maxTokens: number) => envMs('AI_ATTEMPT_MS', Ma
 export const thinksByDefault = (role: AiRole) => role === 'analyst';
 
 const CACHE = { type: 'ephemeral' } as const;
+/** Модели Claude последних поколений рассуждают, даже если об этом не просили (Sonnet 5.5 — с усилием high): лишние деньги и ответ, обрезанный лимитом токенов.
+ *  Поэтому усилие задаём явно: где рассуждение отключается — отключаем, где обязательно — минимальное и с запасом токенов. Остальным моделям ничего не шлём. */
+export function quietReasoning(model: string): { effort: 'none' | 'low'; extra: number } | null {
+  const m = /^~?anthropic\/claude-(opus|sonnet|haiku|fable)-(\d+)(?:\.(\d+))?/.exec(model);
+  if (!m || Number(m[2]) < 5) return null;
+  if (m[1] === 'fable' || (m[1] !== 'haiku' && Number(m[3] ?? 0) >= 5)) return { effort: 'low', extra: 1500 };
+  return { effort: 'none', extra: 0 };
+}
 /** Тело запроса к OpenRouter. Для моделей Anthropic общая и своя части подсказки помечаются для кэша: повторные запросы берут их по сниженной цене. */
 export function openrouterBody(model: string, sys: SysParts, messages: Msg[], maxTokens: number, think: boolean) {
   const system = model.startsWith('anthropic/') && sys.shared
     ? { role: 'system', content: [{ type: 'text', text: sys.shared, cache_control: CACHE }, { type: 'text', text: sys.specific, cache_control: CACHE }] }
     : { role: 'system', content: joinSys(sys) };
+  const quiet = think ? null : quietReasoning(model);
   return {
     model,
     // у reasoning-моделей «размышления» тоже считаются в лимит, поэтому при рассуждении даём запас
-    max_tokens: think ? maxTokens + 2500 : maxTokens,
-    ...(think ? { reasoning: { effort: 'low' } } : {}),
+    max_tokens: maxTokens + (think ? 2500 : quiet?.extra ?? 0),
+    ...(think ? { reasoning: { effort: 'low' } } : quiet ? { reasoning: { effort: quiet.effort } } : {}),
     usage: { include: true },
     messages: [system, ...messages],
   };
@@ -151,7 +160,34 @@ const monthStart = () => `${tzMonth()}-01`;
 let spentCache: { month: string; value: number } | null = null;
 let reserved = 0;
 export const dropSpentCache = () => { spentCache = null; reserved = 0; };
-async function addSpent(cost: number) { if (spentCache && spentCache.month === tzMonth()) spentCache.value += cost; }
+async function addSpent(cost: number) {
+  if (spentCache && spentCache.month === tzMonth()) spentCache.value += cost;
+  await budgetAlert().catch((e) => console.error('[ai_budget_alert]', e));      // сбой уведомления не должен ронять готовый ответ
+}
+/** Предупреждение о бюджете: 80% и 100% месячного лимита, по одному разу за месяц — администраторам и руководителям отделов. */
+let alerted = '';
+async function budgetAlert() {
+  const { budget_month: limit } = await aiConfig();
+  if (!limit) return;
+  const spent = await aiSpent(), level = spent >= limit ? 100 : spent >= limit * 0.8 ? 80 : 0, month = tzMonth(), mark = `${month}:${limit}:${level}`;
+  if (!level || alerted === mark) return;
+  alerted = mark;
+  // строка в settings меняется одним запросом: при нескольких процессах уведомление всё равно уйдёт один раз
+  const first = await q(`INSERT INTO settings(key,value) VALUES('ai_budget_alert',$1::jsonb) ON CONFLICT (key) DO UPDATE SET value=$1::jsonb
+                          WHERE settings.value->>'month' IS DISTINCT FROM $2 OR (settings.value->>'limit')::numeric IS DISTINCT FROM $3::numeric OR (settings.value->>'level')::int < $4 RETURNING key`,
+    [JSON.stringify({ month, limit, level }), month, limit, level]);
+  if (!first.rowCount) return;
+  const to = (await q(`SELECT u.id, bool_or(r.role='admin') AS adm FROM users u JOIN user_roles r ON r.user_id=u.id WHERE u.active AND r.role IN ('admin','head') GROUP BY u.id`)).rows;
+  const { notify } = await import('./notify.js');
+  const title = level === 100 ? 'Месячный лимит ИИ исчерпан' : 'ИИ: израсходовано 80% месячного лимита', body = `Потрачено $${spent.toFixed(2)} из $${limit.toFixed(2)}.${level === 100 ? ' Готовые ответы из кэша продолжают работать.' : ''}`;
+  await notify(to.filter((u) => u.adm).map((u) => u.id), 'ai', title, body, '#/admin/ai');
+  await notify(to.filter((u) => !u.adm).map((u) => u.id), 'ai', title, body, '#/team/ai');
+}
+/** Записать расход, который прошёл мимо aiCall (эмбеддинги). */
+export async function logHelperCost(model: string, tokens: number, cost: number) {
+  await q(`INSERT INTO ai_usage(role,model,tokens_in,cost,helper) VALUES('search',$1,$2,$3,true)`, [model, tokens, cost]);
+  await addSpent(cost);
+}
 export async function aiSpent(): Promise<number> {
   const month = tzMonth();
   if (!spentCache || spentCache.month !== month) spentCache = { month, value: Number((await q(`SELECT COALESCE(sum(cost),0) AS s FROM ai_usage WHERE at >= $1::date`, [monthStart()])).rows[0].s) };
@@ -162,7 +198,7 @@ export const estimateCost = (chars: number, maxTokens: number, p: { in: number; 
 const todayStart = () => tzDate();
 /** Сколько запросов к ИИ человек уже сделал сегодня (по часовому поясу компании). */
 export async function aiUserToday(userId: number): Promise<number> {
-  return (await q(`SELECT count(*)::int AS n FROM ai_usage WHERE user_id=$1 AND ok AND NOT cached AND at >= $2::date`, [userId, todayStart()])).rows[0].n;
+  return (await q(`SELECT count(*)::int AS n FROM ai_usage WHERE user_id=$1 AND ok AND NOT cached AND NOT helper AND at >= $2::date`, [userId, todayStart()])).rows[0].n;
 }
 /** Доступен ли ИИ сейчас для роли: ключ задан, роль включена, месячный лимит не исчерпан. */
 export async function aiStatus(role?: AiRole, userId?: number | null, availability = { enabled: aiEnabled(), localOnBudget: false }): Promise<{ available: boolean; reason: null | 'no_key' | 'budget' | 'role_off' | 'user_limit'; spent: number; budget: number | null }> {
@@ -189,24 +225,26 @@ export interface AiCallOpts {
   /** Рассуждение модели: по умолчанию только у аналитика (см. thinksByDefault). */
   think?: boolean;
   /** Сюда записывается модель, которая реально ответила (при сбое первой это запасная). */
-  used?: { model?: string };
+  used?: { model?: string; cost?: number };
+  /** Служебный запрос (сравнить вопросы, пересказать готовый ответ): без «стиля общения» и вне дневного лимита человека. */
+  helper?: boolean;
   /** Кэшировать одинаковые запросы: число часов хранения (true = 24 ч). */
   cache?: boolean | number; ref?: string;
   custom?: { provider: AiProvider; enabled: boolean; localOnBudget: boolean; jsonSchema?: object; validate?: (text: string) => boolean };
 }
 export async function aiCall(o: AiCallOpts): Promise<string> {
-  const st = await aiStatus(o.role, o.user?.id, o.custom);
+  const st = await aiStatus(o.role, o.helper ? null : o.user?.id, o.custom);
   if (!st.available) throw new AiUnavailable(st.reason!);
-  const parts: SysParts = { shared: await aiStyle(), specific: o.system };
+  const parts: SysParts = { shared: o.helper ? '' : await aiStyle(), specific: o.system };
   const system = joinSys(parts);
   guardPrompt(system + o.messages.map((m) => m.content).join('\n'));
   const key = o.cache ? sha(`${o.role}|${o.model}|${system}|${JSON.stringify(o.messages)}`) : null;
   if (key) {
     const ttl = typeof o.cache === 'number' ? o.cache : 24;
-    const hit = (await q(`SELECT response FROM ai_cache WHERE key=$1 AND created_at > now() - make_interval(hours => $2)`, [key, ttl])).rows[0];
+    const hit = (await q(`SELECT response, cost FROM ai_cache WHERE key=$1 AND created_at > now() - make_interval(hours => $2)`, [key, ttl])).rows[0];
     if (hit) {
-      await q(`INSERT INTO ai_usage(user_id,role,model,cached) VALUES($1,$2,$3,true)`, [o.user?.id ?? null, o.role, o.model]);
-      if (o.used) o.used.model = o.model;
+      await q(`INSERT INTO ai_usage(user_id,role,model,cached,saved,helper) VALUES($1,$2,$3,true,$4,$5)`, [o.user?.id ?? null, o.role, o.model, hit.cost, !!o.helper]);
+      if (o.used) { o.used.model = o.model; o.used.cost = Number(hit.cost); }
       return hit.response as string;
     }
   }
@@ -223,11 +261,11 @@ export async function aiCall(o: AiCallOpts): Promise<string> {
     });
     const tin = r.tokens_in || Math.round((system.length + o.messages.reduce((n, m) => n + m.content.length, 0)) / 4), tout = r.tokens_out || Math.round(r.text.length / 4);
     const cost = r.cost ?? (tin * cfg.prices.in + tout * cfg.prices.out) / 1e6;
-    if (o.used) o.used.model = r.model || o.model;
-    await q(`INSERT INTO ai_usage(user_id,role,model,tokens_in,tokens_out,cost) VALUES($1,$2,$3,$4,$5,$6)`, [o.user?.id ?? null, o.role, r.model || o.model, tin, tout, cost]);
+    if (o.used) { o.used.model = r.model || o.model; o.used.cost = cost; }
+    await q(`INSERT INTO ai_usage(user_id,role,model,tokens_in,tokens_out,cost,helper) VALUES($1,$2,$3,$4,$5,$6,$7)`, [o.user?.id ?? null, o.role, r.model || o.model, tin, tout, cost, !!o.helper]);
     await addSpent(cost);
     await q(`INSERT INTO audit_log(user_id,action,target,meta) VALUES($1,$2,$3,$4)`, [o.user?.id ?? null, `ai_${o.role}`, o.ref ?? null, JSON.stringify({ tokens: tin + tout, cost: Number(cost.toFixed(5)) })]);
-    if (key) await q(`INSERT INTO ai_cache(key,role,response) VALUES($1,$2,$3) ON CONFLICT (key) DO UPDATE SET response=$3, created_at=now()`, [key, o.role, r.text]);
+    if (key) await q(`INSERT INTO ai_cache(key,role,response,cost) VALUES($1,$2,$3,$4) ON CONFLICT (key) DO UPDATE SET response=$3, cost=$4, created_at=now()`, [key, o.role, r.text, cost]);
     return r.text;
   } catch (e: any) {
     if (e instanceof AiUnavailable) throw e;

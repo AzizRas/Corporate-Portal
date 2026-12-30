@@ -3,7 +3,8 @@
 // Поиск по образцу qmd: лексический (Postgres FTS по фрагментам + нечёткий поиск статей) и, если настроен провайдер эмбеддингов, векторный;
 // слияние RRF (k = 60, бонус за первые места), переранжирование (Jev) с учётом позиции, ответ ИИ только по найденному и со ссылками, проверка обоснованности.
 import { q } from './db.js';
-import { AiUnavailable, aiCall, aiStatus, parseJson } from './ai.js';
+import { AiUnavailable, aiCall, aiStatus, logHelperCost, parseJson } from './ai.js';
+import { findAnswer, saveAnswer, safeReply } from './ai-answers.js';
 import { decide, decideAvailable } from './ai-decide.js';
 import { getSetting, setSetting } from './settings.js';
 import { searchArticles } from './modules/kb.js';
@@ -39,12 +40,24 @@ const embedReal: Embedder = async (texts) => {
     body: JSON.stringify({ model: process.env.EMBED_MODEL, input: texts }), signal: AbortSignal.timeout(30_000),
   });
   if (!r.ok) throw new Error(`embed_${r.status}`);
-  const j = await r.json();
+  const j: any = await r.json();
+  await logHelperCost(process.env.EMBED_MODEL!, Number(j.usage?.prompt_tokens ?? 0), Number(j.usage?.cost ?? 0));
   return (j.data as any[]).sort((a, b) => a.index - b.index).map((d) => d.embedding as number[]);
 };
 let embedder: Embedder = embedReal;
-export const setEmbedder = (fn: Embedder | null) => { embedder = fn ?? embedReal; vecCache = null; };
+export const setEmbedder = (fn: Embedder | null) => { embedder = fn ?? embedReal; vecCache = null; queryVecs.clear(); };
 const useEmbed = () => embedConfigured() || embedder !== embedReal;
+/** Вектор вопроса: один и тот же вопрос нужен и кэшу ответов, и поиску — считаем (и платим) один раз. */
+const queryVecs = new Map<string, number[]>();
+async function embedQuery(text: string): Promise<number[] | null> {
+  if (!useEmbed()) return null;
+  const had = queryVecs.get(text);
+  if (had) return had;
+  const v = (await embedder([text]))[0] ?? null;
+  if (queryVecs.size > 200) queryVecs.clear();
+  if (v) queryVecs.set(text, v);
+  return v;
+}
 const cosine = (a: ArrayLike<number>, b: ArrayLike<number>) => { let d = 0, x = 0, y = 0; for (let i = 0; i < a.length; i++) { d += a[i] * b[i]; x += a[i] * a[i]; y += b[i] * b[i]; } return x && y ? d / Math.sqrt(x * y) : 0; };
 let vecCache: { stamp: string; rows: { id: number; article_id: number; v: Float32Array }[] } | null = null;
 async function vectors() {
@@ -113,7 +126,7 @@ export async function hybridSearch(query: string, deptId: number | null, limit =
   const fuzzy = fuzzyArticles.map((id) => firstChunk.get(id)).filter((x): x is number => !!x);
   const lists = [fts, fuzzy];
   if (useEmbed()) {
-    const qv = (await embedder([query]).catch(() => null))?.[0];
+    const qv = await embedQuery(query).catch(() => null);
     if (qv) {
       const allowed = new Set((await q(`SELECT a.id FROM kb_articles a WHERE ${allowedSql.replace('$2', '$1')}`, [deptId])).rows.map((r) => r.id));
       lists.push((await vectors()).filter((r) => allowed.has(r.article_id)).map((r) => ({ id: r.id, s: cosine(qv, r.v) })).sort((a, b) => b.s - a.s).slice(0, 30).map((x) => x.id));
@@ -149,42 +162,51 @@ export async function hybridSearch(query: string, deptId: number | null, limit =
 }
 
 /* ---------------- ответ со ссылками ---------------- */
-export interface Answer { id: number; answer: string; grounded: boolean; mode: 'ai' | 'extract' | 'none'; citations: { n: number; article_id: number; title: string }[] }
+export interface Answer { id: number; answer: string; /** готовый текст клиенту; пусто, если вопрос не о клиенте */ reply: string; grounded: boolean; mode: 'ai' | 'extract' | 'none'; citations: { n: number; article_id: number; title: string }[] }
 const NO_ANSWER = { ru: 'Точного ответа в базе знаний нет. Можно отправить вопрос эксперту — ответ добавят в базу.', uz: 'Bilimlar bazasida aniq javob yo‘q. Savolni ekspertga yuborish mumkin — javob bazaga qo‘shiladi.' };
 export async function askKb(u: { id: number; dept_id: number | null; lang: string }, question: string): Promise<Answer> {
   const lang = /[a-z]/i.test(question) && !/[а-яё]/i.test(question) ? 'uz' : (u.lang === 'uz' ? 'uz' : 'ru');
+  // сначала готовые ответы: тот же или похожий вопрос уже задавали → сохранённый ответ другими словами, без дорогой модели
+  const cached = await findAnswer(u, lang, question, embedQuery);
+  if (cached.hit) return { id: await logAnswer(u.id, question, cached.hit.answer, cached.hit.citations, true, 'ai', cached.hit.id), answer: cached.hit.answer, reply: cached.hit.reply, grounded: true, mode: 'ai', citations: cached.hit.citations };
   const hits = await hybridSearch(question, u.dept_id, 6);
+  const spent: { cost?: number } = {};
   const cites = hits.map((h, i) => ({ n: i + 1, article_id: h.article_id, title: h.title }));
-  let answer = '', grounded = false, mode: Answer['mode'] = 'none', used: number[] = [];
+  let answer = '', reply = '', grounded = false, mode: Answer['mode'] = 'none', used: number[] = [];
   if (hits.length) {
     const st = await aiStatus('search', u.id);
     if (st.available) {
       try {
         const schema = await getSetting<string>('kb_schema', '');
         const text = await aiCall({
-          role: 'search', user: u, model: process.env.KB_MODEL || 'claude-sonnet-5-5', maxTokens: 900, cache: 12, ref: 'kb_ask',
-          system: `Ты отвечаешь сотрудникам по базе знаний компании. Отвечай ТОЛЬКО по фрагментам ниже, без догадок. После каждого утверждения ставь ссылку [n] на фрагмент. Если во фрагментах ответа нет — верни grounded=false.\nЯзык ответа: ${lang === 'uz' ? 'узбекский (латиница)' : 'русский'}. Коротко и по шагам.${schema ? `\nПравила базы знаний:\n${schema.slice(0, 2000)}` : ''}\nОтветь JSON: {"answer": "...", "citations": [номера], "grounded": true|false}`,
+          role: 'search', user: u, model: process.env.KB_MODEL || 'claude-sonnet-5-5', maxTokens: 900, cache: cached.retry ? false : 12, ref: 'kb_ask', used: spent,
+          system: `Ты отвечаешь сотрудникам по базе знаний компании. Отвечай ТОЛЬКО по фрагментам ниже, без догадок. После каждого утверждения ставь ссылку [n] на фрагмент. Если во фрагментах ответа нет — верни grounded=false.\nЯзык ответа: ${lang === 'uz' ? 'узбекский (латиница)' : 'русский'}. Коротко и по шагам.${schema ? `\nПравила базы знаний:\n${schema.slice(0, 2000)}` : ''}\nОтветь JSON: {"answer": "...", "reply": "вежливый текст клиенту до 300 знаков теми же фактами и без ссылок [n], только если вопрос касается клиента, иначе пусто", "citations": [номера], "grounded": true|false}`,
           messages: [{ role: 'user', content: `Вопрос: ${question}\n\nФрагменты:\n${hits.map((h, i) => `[${i + 1}] (${h.title})\n${h.text.slice(0, 1800)}`).join('\n\n')}` }],
         });
-        const j = parseJson<{ answer?: string; citations?: number[]; grounded?: boolean }>(text);
-        answer = String(j?.answer ?? '').trim(); used = (j?.citations ?? []).map(Number).filter((n) => n >= 1 && n <= hits.length);
+        const j = parseJson<{ answer?: string; reply?: string; citations?: number[]; grounded?: boolean }>(text);
+        answer = String(j?.answer ?? '').trim(); reply = safeReply(answer, String(j?.reply ?? '')); used = (j?.citations ?? []).map(Number).filter((n) => n >= 1 && n <= hits.length);
         grounded = !!j?.grounded && !!answer && used.length > 0; mode = 'ai';
       } catch (e) { if (!(e instanceof AiUnavailable)) console.error('[kb_ask]', e); }
     }
     if (mode !== 'ai') { answer = hits[0].text.slice(0, 900); used = [1]; grounded = hits[0].score >= 0.5; mode = 'extract'; }
     // вторая проверка обоснованности (Jev): ответ подтверждается фрагментами?
     if (mode === 'ai' && grounded && (await decideAvailable('ground'))) {
-      const d = await decide('ground', `Вопрос: ${question}\nОтвет: ${answer}\nФрагменты:\n${hits.map((h, i) => `[${i + 1}] ${h.text.slice(0, 600)}`).join('\n')}`, { ok: { type: 'noul', instructions: 'Ответ полностью подтверждается приведёнными фрагментами, без выдуманных фактов?' } });
+      const d = await decide('ground', `Вопрос: ${question}\nОтвет: ${answer}${reply ? `\nТекст клиенту: ${reply}` : ''}\nФрагменты:\n${hits.map((h, i) => `[${i + 1}] ${h.text.slice(0, 600)}`).join('\n')}`, { ok: { type: 'noul', instructions: 'Ответ полностью подтверждается приведёнными фрагментами, без выдуманных фактов?' } });
       if (d?.ok && d.ok.yes === false && d.ok.confidence >= 0.6) grounded = false;
     }
   }
   if (!grounded && mode === 'ai') answer = `${NO_ANSWER[lang]}${answer ? `\n\n${answer}` : ''}`;
   if (!hits.length) answer = NO_ANSWER[lang];
+  if (!grounded) reply = '';
   const citations = cites.filter((c) => used.includes(c.n));
-  const id = (await q(`INSERT INTO kb_answers(user_id,question,answer,citations,grounded,mode) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
-    [u.id, question.slice(0, 500), answer.slice(0, 8000), citations.map((c) => c.article_id), grounded, mode])).rows[0].id;
-  await q(`INSERT INTO kb_log(op,ref,summary,by_user) VALUES('query',$1,$2,$3)`, [String(id), `${grounded ? 'ответ' : 'нет ответа'}: ${question.slice(0, 120)}`, u.id]);
-  return { id: Number(id), answer, grounded, mode, citations };
+  const saved = grounded && mode === 'ai' ? await saveAnswer(cached, lang, question, answer, citations, spent.cost ?? 0, embedQuery, reply) : null;
+  return { id: await logAnswer(u.id, question, answer, citations, grounded, mode, saved), answer, reply, grounded, mode, citations };
+}
+async function logAnswer(userId: number, question: string, answer: string, citations: Answer['citations'], grounded: boolean, mode: Answer['mode'], aiAnswerId: number | null) {
+  const id = Number((await q(`INSERT INTO kb_answers(user_id,question,answer,citations,grounded,mode,ai_answer_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+    [userId, question.slice(0, 500), answer.slice(0, 8000), citations.map((c) => c.article_id), grounded, mode, aiAnswerId])).rows[0].id);
+  await q(`INSERT INTO kb_log(op,ref,summary,by_user) VALUES('query',$1,$2,$3)`, [String(id), `${grounded ? 'ответ' : 'нет ответа'}: ${question.slice(0, 120)}`, userId]);
+  return id;
 }
 
 /* ---------------- Ingest: источник → черновики страниц вики ---------------- */

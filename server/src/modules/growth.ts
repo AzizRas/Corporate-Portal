@@ -420,8 +420,6 @@ export async function growthRoutes(app: FastifyInstance) {
     const body = String((req.body as any)?.message ?? '').trim().slice(0, 1500);
     if (!body) return reply.code(400).send({ error: 'empty' });
     if (!(await aiStatus('mentor')).available) return reply.code(503).send({ error: 'ai_off' });
-    const today = (await q(`SELECT count(*)::int AS n FROM mentor_messages WHERE user_id=$1 AND role='user' AND created_at > now() - interval '24 hours'`, [req.user!.id])).rows[0].n;
-    if (today >= 40) return reply.code(429).send({ error: 'ai_limit' });
     await q(`INSERT INTO mentor_messages(user_id,role,body) VALUES($1,'user',$2)`, [req.user!.id, body]);
     const hist = (await q('SELECT role,body FROM mentor_messages WHERE user_id=$1 ORDER BY id DESC LIMIT 12', [req.user!.id])).rows.reverse()
       .map((m) => ({ role: (m.role === 'user' ? 'user' : 'assistant') as 'user' | 'assistant', content: m.body }));
@@ -440,8 +438,6 @@ export async function growthRoutes(app: FastifyInstance) {
     const body = String((req.body as any)?.message ?? '').trim().slice(0, 1500);
     if (!body) return reply.code(400).send({ error: 'empty' });
     if (!(await aiStatus('mentor')).available) return reply.code(503).send({ error: 'ai_off' });
-    const today = (await q(`SELECT count(*)::int AS n FROM mentor_messages WHERE user_id=$1 AND role='user' AND created_at > now() - interval '24 hours'`, [req.user!.id])).rows[0].n;
-    if (today >= 40) return reply.code(429).send({ error: 'ai_limit' });
     await q(`INSERT INTO mentor_messages(user_id,role,body) VALUES($1,'user',$2)`, [req.user!.id, body]);
     const hist = (await q('SELECT role,body FROM mentor_messages WHERE user_id=$1 ORDER BY id DESC LIMIT 12', [req.user!.id])).rows.reverse()
       .map((m) => ({ role: (m.role === 'user' ? 'user' : 'assistant') as 'user' | 'assistant', content: m.body }));

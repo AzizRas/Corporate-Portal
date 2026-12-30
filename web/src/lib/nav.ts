@@ -42,6 +42,7 @@ export const ITEMS: NavItemDef[] = [
   { id: 'team_growth', hub: 'team', href: '/team/growth', icon: 'growth', label: () => wt('i2_team_growth'), visible: vis('team_growth') },
   { id: 'team_tasks', hub: 'team', href: '/team/tasks', icon: 'tasks', label: () => wt('i2_team_tasks'), visible: vis('team_tasks') },
   { id: 'team_hire', hub: 'team', href: '/team/hire', icon: 'user-plus', label: () => wt('i2_team_hire'), visible: vis('team_hire') },
+  { id: 'team_ai', hub: 'team', href: '/team/ai', icon: 'bot', label: () => wt('i2_team_ai'), visible: vis('team_ai') },
   // Моя работа
   { id: 'schedule', hub: 'work', href: '/schedule', icon: 'schedule', label: () => wt('i2_schedule'), visible: vis('schedule') },
   { id: 'breaks', hub: 'work', href: '/breaks', icon: 'att', label: () => wt('i2_breaks'), visible: vis('breaks') },
