@@ -1382,11 +1382,11 @@ test('E5 «Спросить ИИ» (сервер): askKb вызывается д
   const srv = fs.readFileSync(serverUrl('modules/search.ts'), 'utf8');
   const chat = srv.slice(srv.indexOf("app.post('/api/search/chat'"));
   assert.match(srv, /import \{ askKb \} from '\.\.\/kb-rag\.js'/);
-  assert.match(chat, /if \(kbIntent\) \{\s*const a = await askKb\(\{ id: u\.id, dept_id: u\.dept_id, lang: u\.lang \}, last\);/);
+  assert.match(chat, /if \(kbIntent\) \{\s*const a = await askKb\(\{ id: u\.id, dept_id: u\.dept_id, lang: u\.lang \}, last, \{ assist: guideOpen\(u\), find \}\);/);
   assert.match(chat, /kb = \{ id: a\.id, answer: a\.answer, grounded: a\.grounded, citations: a\.citations \};/);
   assert.ok(chat.indexOf('await askKb(') > 0 && chat.indexOf('await askKb(') < chat.indexOf('if (!(await aiStatus(role)).available) return plain();'), 'askKb — до строки «ИИ недоступен → plain()»');
   assert.ok(chat.indexOf('await askKb(') < chat.indexOf('await takeAi(u.id, role)'));
-  assert.match(chat, /if \(a\.grounded\) \{/); assert.match(chat, /sources: a\.citations\.map\(\(c\) => \(\{ id: c\.article_id, title: c\.title \}\)\)/);
+  assert.match(chat, /if \(a\.grounded\) \{/); assert.match(chat, /sources: a\.citations\.map\(\(c\) => \(\{ id: c\.article_id, title: c\.title, href: c\.href \}\)\)/);
   assert.match(chat, /const withKb = /, 'поле kb приходит и в необоснованных ответах'); assert.match(chat, /can_ask: kbIntent/, 'вопрос руководителю предлагаем кнопкой');
   // вопросы о людях и данных (team, person, self) askKb не трогают: он вызывается только при intent === 'kb'
   assert.match(chat, /const kbIntent = plat\.intent === 'kb'/); assert.equal((chat.match(/await askKb\(/g) ?? []).length, 1);

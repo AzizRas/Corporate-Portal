@@ -230,6 +230,8 @@ export interface AiCallOpts {
   helper?: boolean;
   /** Кэшировать одинаковые запросы: число часов хранения (true = 24 ч). */
   cache?: boolean | number; ref?: string;
+  /** Ответ годен для кэша. Непонятный (не JSON) не сохраняем: иначе один сбой повторялся бы, пока кэш не истечёт. */
+  keep?: (text: string) => boolean;
   custom?: { provider: AiProvider; enabled: boolean; localOnBudget: boolean; jsonSchema?: object; validate?: (text: string) => boolean };
 }
 export async function aiCall(o: AiCallOpts): Promise<string> {
@@ -265,7 +267,7 @@ export async function aiCall(o: AiCallOpts): Promise<string> {
     await q(`INSERT INTO ai_usage(user_id,role,model,tokens_in,tokens_out,cost,helper) VALUES($1,$2,$3,$4,$5,$6,$7)`, [o.user?.id ?? null, o.role, r.model || o.model, tin, tout, cost, !!o.helper]);
     await addSpent(cost);
     await q(`INSERT INTO audit_log(user_id,action,target,meta) VALUES($1,$2,$3,$4)`, [o.user?.id ?? null, `ai_${o.role}`, o.ref ?? null, JSON.stringify({ tokens: tin + tout, cost: Number(cost.toFixed(5)) })]);
-    if (key) await q(`INSERT INTO ai_cache(key,role,response,cost) VALUES($1,$2,$3,$4) ON CONFLICT (key) DO UPDATE SET response=$3, cost=$4, created_at=now()`, [key, o.role, r.text, cost]);
+    if (key && (!o.keep || o.keep(r.text))) await q(`INSERT INTO ai_cache(key,role,response,cost) VALUES($1,$2,$3,$4) ON CONFLICT (key) DO UPDATE SET response=$3, cost=$4, created_at=now()`, [key, o.role, r.text, cost]);
     return r.text;
   } catch (e: any) {
     if (e instanceof AiUnavailable) throw e;

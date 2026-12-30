@@ -14,6 +14,9 @@ import { tzDate, tzMinutes } from '../settings.js';
 import { myDays } from './schedule.js';
 import { mask } from './search.js';
 import { takeAi } from './training.js';
+import { conceptsIn } from '../assist-core/search.js';
+import { canonTokens } from '../assist-core/text.js';
+import { mend } from '../assist-search.js';
 
 interface P { id: number; name: string; position: string | null; avatar_v: number }
 type Card = Record<string, unknown> & { kind: string };
@@ -139,12 +142,15 @@ const askedDay = (text: string, today: string) => (tokens(text).some((x) => x.w 
 
 const isDay = (x: unknown): x is string => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x) && !Number.isNaN(Date.parse(x));
 /** Вопросы к базе, которые уже разбирали: второй раз модель не спрашиваем. Только фразы без предыстории. */
-const asked = new Map<string, number>();
-export interface Routed { act: Card | null; q?: string; ai?: false }
+const asked = new Map<string, { at: number; find?: string }>();
+/** find — вопрос без опечаток, словами для поиска (русскими и узбекскими). */
+export interface Routed { act: Card | null; q?: string; find?: string; ai?: false }
 /** Правила фразу не узнали — её понимает модель: действие, данные портала, разговор или вопрос к базе. Имена заменены метками, номера не передаются; ответ проверяется, действие всё равно ждёт кнопку. */
 async function route(u: AuthUser, text: string, before: Before[]): Promise<Routed> {
   const none: Routed = { act: null }, key = flat(text).replace(/\s+/g, ' ');
-  if (mask(text) !== text || (!before.length && Date.now() - (asked.get(key) ?? 0) < 6 * 3600_000)) return none;
+  if (mask(text) !== text) return none;
+  const was = before.length ? undefined : asked.get(key);
+  if (was && Date.now() - was.at < 6 * 3600_000) return was.find ? { act: null, find: was.find } : none;
   const all = await colleagues(u), today = tzDate(), topics = topicsFor(u.roles, u.external, u.sections, u.branch_nodes.length > 0);
   const known: P[] = [];      // люди из прошлых карточек: «unga yana yoz»
   const past = before.map((b) => {
@@ -173,7 +179,7 @@ async function route(u: AuthUser, text: string, before: Before[]): Promise<Route
         `deny — просит утвердить или отклонить заявку, удалить, уволить, дать права, поднять зарплату\n` +
         `chat — приветствие, благодарность, эмоции, разговор ни о чём: answer = одна-две тёплые фразы на его языке, без советов, правил и обещаний\n` +
         `text — посчитать, перевести, составить или поправить текст, общеизвестный факт не о компании: answer = готовый ответ на его языке, до 700 знаков\n` +
-        `kb — всё остальное: вопрос о товарах, ценах, скидках, ошибках техники, клиентах, правилах и порядке в компании («что будет, если…», «можно ли…», «сколько положено…»), других сотрудниках и команде: q = вопрос целиком, понятный без прошлых фраз\n` +
+        `kb — всё остальное: вопрос о товарах, ценах, скидках, ошибках и поломках техники, адресах сервисных центров и магазинов, клиентах, правилах и порядке в компании («что будет, если…», «можно ли…», «сколько положено…»), других сотрудниках и команде: q = вопрос целиком, понятный без прошлых фраз; find = слова для поиска, до 12: та же фраза без опечаток и жаргона, сначала по-русски, потом по-узбекски («пылисос шумит сильна» → «пылесос сильно шумит changyutgich shovqin qilyapti»). Технику, модель или код, которых во фразе нет, не добавляй\n` +
         `Важно: клиент (mijoz, xaridor) — не коллега: что ему сказать — kb, составить для него текст — text, но не write. maosh, oylik, ish haqi — зарплата; tanaffus, chiqib kelish — перерыв; javob so‘rash — отпроситься. «[X1] emas [X2]ga», «не [X1], а [X2]» после карточки — та же карточка с новым получателем и прежним текстом, "fix":true. Факты о компании, товарах и людях в answer не пиши никогда: нужны они — kb. Сомневаешься — kb. Не придумывай имён, дат и того, чего сотрудник не сказал.` }));
   } catch { return { act: null, ai: false }; }
   const str = (x: unknown, n: number) => (typeof x === 'string' ? x.replace(/\[X(\d+)\]/g, (_, i) => hid.words[+i - 1] ?? '').replace(/\[P(\d+)\]/g, (_, i) => known[+i - 1]?.name ?? '').replace(/[^\S\n]+/g, ' ').trim().slice(0, n) : '');
@@ -220,11 +226,13 @@ async function route(u: AuthUser, text: string, before: Before[]): Promise<Route
   };
   if (topics.some((t) => t.id === o?.action)) o = { action: 'open', page: o.action };      // модель назвала страницу действием
   if (o?.action === 'info' && tokens(text).some((x) => /^(?:oylik|maosh|kpi|zarplat)/.test(x.w))) o = { action: 'open', page: 'pay_show' };      // о зарплате — только её страница
+  if (o?.action === 'chat' && conceptsIn(canonTokens(mend(text))).length) o = { action: 'kb' };      // «shourum qatta»: о технике, магазинах, гарантии — вопрос, а не болтовня
   const act = await out();
   if (act) return { act: o.fix === true && before.at(-1)?.card ? { ...act, fix: true } : act };
-  if (o?.action === 'kb' && !before.length) { if (asked.size > 2000) asked.clear(); asked.set(key, Date.now()); }
+  const find = o?.action === 'kb' ? str(String(o.find ?? '').replace(/\[[XP]\d+\]/g, ''), 200) : '';      // имён в подсказке поиску нет
+  if (o?.action === 'kb' && !before.length) { if (asked.size > 2000) asked.clear(); asked.set(key, { at: Date.now(), find }); }
   const full = before.length && o?.action === 'kb' ? str(o.q, 400) : '';
-  return full.length > 2 ? { act: null, q: full } : none;
+  return { act: null, ...(full.length > 2 ? { q: full } : {}), ...(find ? { find } : {}) };
 }
 
 export async function aiActRoutes(app: FastifyInstance) {

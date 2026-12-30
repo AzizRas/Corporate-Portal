@@ -2,7 +2,8 @@
 // Всё, что попадает в amoCRM (значения полей, текст описания и примечания), остаётся на русском, как в самой CRM.
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export type D = Record<string, any>;
+import { decodeModel, scByPhone, type D } from '../../../server/src/assist-core/base.js';
+export { decodeModel, scByPhone, type D };
 
 export interface Extras { model: string; pdate: string; code: string; sc: string }
 export interface Step { q: string; a: string; node: string }
@@ -43,27 +44,11 @@ export function fmtTel(t: string) {
 
 /* ---------- сервисные центры ---------- */
 export const scById = (D: D, id: string) => (D.SC as any[]).find((s) => s.id === id);
-export function scByPhone(D: D, raw: string) {
-  const d = String(raw || '').replace(/\D/g, '').slice(-9);
-  if (d.length < 7) return null;
-  for (const s of D.SC as any[]) { const p = s.people.find((x: any) => x.tel.endsWith(d) || d.endsWith(x.tel)); if (p) return { s, p }; }
-  const e = (D.SC_EXTRA as any[]).find((x) => x.tel.endsWith(d) || d.endsWith(x.tel));
-  return e ? { s: null, p: e } : null;
-}
 export function scClientText(s: any) {
   const a = s.addrs[0];
   const p = s.people.find((x: any) => !x.blocked && !x.parts);
   const named = p && !/^(Ургенч|Нукус|Колл-центр)$/.test(p.n);
   return `Сервисный центр 7TECH, ${s.reg}${a ? `: ${a.a}${a.m ? `, ориентир — ${a.m}` : ''}` : ''}${p ? `. Телефон: ${fmtTel(p.tel)}${named ? ` (${p.n})` : ''}` : ''}.`;
-}
-
-/* ---------- модель ---------- */
-export function decodeModel(D: D, raw: string) {
-  const m = String(raw || '').toUpperCase().replace(/[\s\-_.]/g, '').replace(/^SEVEN/, '7');
-  if (!/^7[A-Z]/.test(m)) return null;
-  const hit = (D.MODELS as any[]).find((x) => m.startsWith(x[0]));
-  if (!hit) return { model: m, prefix: null as string | null };
-  return { model: m, prefix: hit[0] as string, crm: hit[1] as string, app: hit[2] as string, note: (hit[3] || '') as string };
 }
 
 /* ---------- гарантия ---------- */

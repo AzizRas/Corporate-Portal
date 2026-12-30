@@ -6,8 +6,10 @@ import crypto from 'node:crypto';
 import { q } from './db.js';
 import { aiCall, aiStatus, parseJson } from './ai.js';
 import { toLatin, tokensOf } from './kb-rag.js';
+import { activeRelease } from './assist-search.js';
 
-export interface Cite { n: number; article_id: number; title: string }
+/** article_id пуст, если источник — «Помощник оператора»: тогда есть href. */
+export interface Cite { n: number; article_id: number | null; title: string; href?: string }
 export interface CachedAnswer { id: number; answer: string; reply: string; citations: Cite[] }
 export interface Lookup { hit: CachedAnswer | null; /** недавно ответ на этот вопрос забраковали: просим модель заново, а не берём прежний текст */ retry: boolean; scope: string; at: string }
 type Embed = (text: string) => Promise<ArrayLike<number> | null>;
@@ -42,22 +44,25 @@ export const safeReply = (answer: string, reply: string) => {
   return (text.match(/\d+/g) ?? []).every((n) => known.has(n)) ? text.slice(0, 600) : '';
 };
 /** Что чаще спрашивают в отделе: только вопросы, которые задали хотя бы двое, — чужой единичный вопрос коллегам не показываем. */
-export async function popularQuestions(deptId: number | null, lang: string, limit = 4): Promise<string[]> {
-  return (await q(
+export async function popularQuestions(deptId: number | null, lang: string, assist = false, limit = 4): Promise<string[]> {
+  const scopes = [...new Set([await scopeOf(deptId, assist), await scopeOf(deptId)])];      // вопросы из окна и со страницы базы знаний
+  const rows = (await q(
     `SELECT a.question FROM kb_answers k JOIN ai_answers a ON a.id=k.ai_answer_id JOIN users x ON x.id=k.user_id
-      WHERE a.active AND a.lang=$1 AND a.scope=$2 AND x.dept_id IS NOT DISTINCT FROM $3 AND length(a.question) <= 100
+      WHERE a.active AND a.lang=$1 AND a.scope = ANY($2::text[]) AND x.dept_id IS NOT DISTINCT FROM $3 AND length(a.question) <= 100
         AND k.created_at > now() - interval '30 days' AND a.created_at > now() - make_interval(days => $4)
       GROUP BY a.id HAVING count(DISTINCT k.user_id) >= 2 ORDER BY count(DISTINCT k.user_id) DESC, count(*) DESC, a.id DESC LIMIT $5`,
-    [lang, await scopeOf(deptId), deptId, TTL_DAYS, limit])).rows.map((r) => r.question);
+    [lang, scopes, deptId, TTL_DAYS, limit])).rows;
+  return [...new Set(rows.map((r) => r.question as string))];
 }
 /** Телефон, карта, номер заявки: такой вопрос о конкретном человеке, в общий кэш он не попадает. */
 export const isPersonal = (s: string) => /\d(?:[\s().-]*\d){6,}/.test(s) || /\S+@\S+\.\S+/.test(s);
 
 /* ---------------- поиск ---------------- */
 /** Закрытые статьи, доступные отделу. У отделов с одинаковым набором кэш общий. */
-async function scopeOf(deptId: number | null) {
+async function scopeOf(deptId: number | null, assist = false) {
+  const rel = assist ? await activeRelease() : null;                      // новый выпуск помощника — новые ответы
   const ids = (await q(`SELECT id FROM kb_articles WHERE status='published' AND cardinality(dept_ids)>0 AND $1::int = ANY(dept_ids) ORDER BY id`, [deptId])).rows.map((r) => r.id);
-  return ids.length ? crypto.createHash('sha256').update(ids.join(',')).digest('hex').slice(0, 24) : 'all';
+  return (ids.length ? crypto.createHash('sha256').update(ids.join(',')).digest('hex').slice(0, 24) : 'all') + (rel ? `:a${rel}` : '');
 }
 
 /** Ответ ещё верен: все его статьи опубликованы, и после ответа не появилось и не изменилось ничего по теме вопроса. */
@@ -145,8 +150,8 @@ async function serve(id: number, userId: number, canCall: boolean): Promise<Cach
 }
 
 /** Ищет готовый ответ. Когда лимит (месячный или личный) исчерпан, отдаёт только точные совпадения: они бесплатны. */
-export async function findAnswer(u: { id: number; dept_id: number | null }, lang: string, question: string, embed: Embed): Promise<Lookup> {
-  const norm = normQuestion(question), at = (await q('SELECT now()::text AS t')).rows[0].t as string, scope = await scopeOf(u.dept_id);
+export async function findAnswer(u: { id: number; dept_id: number | null; assist?: boolean }, lang: string, question: string, embed: Embed): Promise<Lookup> {
+  const norm = normQuestion(question), at = (await q('SELECT now()::text AS t')).rows[0].t as string, scope = await scopeOf(u.dept_id, u.assist);
   const miss = (retry = false): Lookup => ({ hit: null, retry, scope, at });
   if (!norm || isPersonal(question)) return miss();
   const st = await aiStatus('search', u.id);
@@ -173,7 +178,7 @@ export async function saveAnswer(l: Lookup, lang: string, question: string, answ
   if (!norm || isPersonal(question)) return null;
   // created_at — момент начала поиска: статья, изменённая, пока модель писала ответ, тоже сделает его устаревшим
   const id = Number((await q(`INSERT INTO ai_answers(lang,scope,question,answer,citations,article_ids,cost,created_at,reply) VALUES($1,$2,$3,$4,$5,$6,$7,$8::timestamptz,$9) RETURNING id`,
-    [lang, l.scope, question, answer, JSON.stringify(citations), [...new Set(citations.map((c) => c.article_id))], cost, l.at, reply])).rows[0].id);
+    [lang, l.scope, question, answer, JSON.stringify(citations), [...new Set(citations.map((c) => c.article_id).filter((x) => x != null))], cost, l.at, reply])).rows[0].id);
   await addPhrase(id, norm, question, embed);
   return id;
 }
