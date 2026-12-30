@@ -60,6 +60,7 @@ export const ITEMS: NavItemDef[] = [
   { id: 'dept_courses', hub: 'learn', href: '/training/dept', icon: 'pencil', label: () => wt('i2_dept_courses'), visible: vis('dept_courses') },
   // Рост
   { id: 'path', hub: 'grow', href: '/path', icon: 'path', label: () => wt('i2_path'), visible: vis('path') },
+  { id: 'goals', hub: 'grow', href: '/growth/goals', icon: 'flag', label: () => wt('i2_goals'), visible: vis('goals') },
   { id: 'talks', hub: 'grow', href: '/growth/talk', icon: 'calendar-check', label: () => wt('i2_talks'), visible: vis('talks') },
   { id: 'reviews', hub: 'grow', href: '/growth/reviews', icon: 'target', label: () => wt('i2_reviews'), visible: vis('reviews') },
   { id: 'self', hub: 'grow', href: '/growth/self', icon: 'idea', label: () => wt('i2_self'), visible: vis('self') },
@@ -200,7 +201,7 @@ export const landing = (): string => pickLanding((s) => {
 export function routeSection(parts: string[]): string | null {
   const h = parts[0] || landing();
   if (h === 'training') return parts[1] === 'trainer' ? 'trainer' : parts[1] === 'ready' ? 'ready' : parts[1] === 'lead' ? null : 'plan';
-  if (h === 'growth') return parts[1] === 'self' ? null : 'growth';
+  if (h === 'growth') return parts[1] === 'self' || parts[1] === 'goals' ? null : 'growth';
   if (h === 'path') return can('path') || !can('growth') ? 'path' : 'growth';          // «Карьера» открыта, если открыт любой из разделов «path» и «growth» (у HR только второй)
   if (h === 'pay') return 'pay';
   return ['home', 'news', 'tests', 'library', 'kb', 'assist', 'help', 'chat', 'schedule'].includes(h) ? h : null;

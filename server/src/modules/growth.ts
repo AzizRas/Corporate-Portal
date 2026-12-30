@@ -488,7 +488,7 @@ export async function growthRoutes(app: FastifyInstance) {
     return all.some((n) => n.head_user_id === v.id && !n.archived && (n.kind === 'dept' || n.kind === 'root') && subtreeIds(all, n.id).includes(t.node_id!));
   };
   app.get('/api/growth/personal', auth, async (req) => ({
-    items: (await q('SELECT id,text,done,created_at FROM personal_goals WHERE user_id=$1 ORDER BY done, id DESC', [req.user!.id])).rows,
+    items: (await q('SELECT id,text,done,created_at FROM personal_goals WHERE user_id=$1 AND year IS NULL ORDER BY done, id DESC', [req.user!.id])).rows,   // цели на год — отдельная страница (goals.ts)
   }));
   app.post('/api/growth/personal', auth, async (req, reply) => {
     const text = String((req.body as any)?.text ?? '').trim().slice(0, 300);
@@ -510,6 +510,6 @@ export async function growthRoutes(app: FastifyInstance) {
     const t = await getUser(Number((req.params as any).id));
     if (!t) return reply.code(404).send({ error: 'not_found' });
     if (!(await headOf(req.user!, t))) return reply.code(403).send({ error: 'forbidden' });
-    return { items: (await q('SELECT id,text,done,created_at FROM personal_goals WHERE user_id=$1 ORDER BY done, id DESC', [t.id])).rows };
+    return { items: (await q('SELECT id,text,done,created_at,year,measure,quarter FROM personal_goals WHERE user_id=$1 AND shared ORDER BY done, year NULLS LAST, quarter, id DESC', [t.id])).rows };
   });
 }

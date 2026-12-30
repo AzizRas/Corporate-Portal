@@ -22,7 +22,7 @@ const ru: Record<string, string> = {
   pf_photo: 'Фото', pf_photo_change: 'Изменить фото', pf_photo_add: 'Добавить фото', pf_photo_del: 'Убрать фото', pf_status: 'Статус', pf_status_ph: 'Короткая подпись, её видят коллеги (до 80 знаков)', pf_birthday: 'День рождения', pf_saved: 'Сохранено', pf_photo_err: 'Не удалось загрузить фото', pf_crop: 'Фото обрежется до квадрата',
   // радар и цель
   rd_title: 'Профиль компетенций', rd_now: 'Сейчас', rd_prev: 'Прошлый месяц', rd_req: 'Нужно для цели', rd_empty: 'Оценок пока нет — пройдите опрос, и колесо заполнится.',
-  pg_title: 'Личная цель', pg_hint: 'Что-то важное лично для вас: привычка, мечта, навык вне работы. Видите вы и руководитель отдела — супервайзеры и коллеги не видят.', pg_ph: 'Например: выучить английский до B1', pg_add: 'Добавить', pg_done: 'выполнено', pg_none: 'Пока нет личных целей', pg_head_view: 'Личные цели (видите только вы как руководитель отдела)',
+  pg_title: 'Личная цель', pg_hint: 'Что-то важное лично для вас: привычка, мечта, навык вне работы. Видите вы и руководитель отдела — супервайзеры и коллеги не видят.', pg_ph: 'Например: выучить английский до B1', pg_add: 'Добавить', pg_done: 'выполнено', pg_quarter: 'квартал', pg_none: 'Пока нет личных целей', pg_head_view: 'Личные цели (видите только вы как руководитель отдела)',
   // зоны роста
   gz_title: 'Зоны роста', gz_hidden: 'Зоны роста видят сам сотрудник, его супервайзер, руководитель отдела и администратор.',
 };
@@ -39,7 +39,7 @@ const uz: Record<string, string> = {
   s_month_prev: 'Oldingi oy', s_month_next: 'Keyingi oy', s_today: 'Bugun', s_legend: 'Belgilar', s_set_off: 'Dam olish kuni qilish', s_set_work: 'Ish kuni qilish', s_clear: 'Bekor qilish', s_no_team: 'Zonangizda hozircha xodim yo‘q.', s_who: 'Xodim',
   pf_photo: 'Rasm', pf_photo_change: 'Rasmni o‘zgartirish', pf_photo_add: 'Rasm qo‘shish', pf_photo_del: 'Rasmni olib tashlash', pf_status: 'Holat', pf_status_ph: 'Qisqa yozuv, hamkasblar ko‘radi (80 belgigacha)', pf_birthday: 'Tug‘ilgan kun', pf_saved: 'Saqlandi', pf_photo_err: 'Rasmni yuklab bo‘lmadi', pf_crop: 'Rasm kvadratga kesiladi',
   rd_title: 'Kompetensiyalar profili', rd_now: 'Hozir', rd_prev: 'O‘tgan oy', rd_req: 'Maqsad uchun kerak', rd_empty: 'Hozircha baholar yo‘q — so‘rovnomadan o‘ting, g‘ildirak to‘ladi.',
-  pg_title: 'Shaxsiy maqsad', pg_hint: 'O‘zingiz uchun muhim narsa: odat, orzu, ishdan tashqari ko‘nikma. Siz va bo‘lim rahbari ko‘radi — supervayzerlar va hamkasblar ko‘rmaydi.', pg_ph: 'Masalan: B1 darajasigacha ingliz tilini o‘rganish', pg_add: 'Qo‘shish', pg_done: 'bajarildi', pg_none: 'Hozircha shaxsiy maqsad yo‘q', pg_head_view: 'Shaxsiy maqsadlar (faqat siz — bo‘lim rahbari ko‘radi)',
+  pg_title: 'Shaxsiy maqsad', pg_hint: 'O‘zingiz uchun muhim narsa: odat, orzu, ishdan tashqari ko‘nikma. Siz va bo‘lim rahbari ko‘radi — supervayzerlar va hamkasblar ko‘rmaydi.', pg_ph: 'Masalan: B1 darajasigacha ingliz tilini o‘rganish', pg_add: 'Qo‘shish', pg_done: 'bajarildi', pg_quarter: 'chorak', pg_none: 'Hozircha shaxsiy maqsad yo‘q', pg_head_view: 'Shaxsiy maqsadlar (faqat siz — bo‘lim rahbari ko‘radi)',
   gz_title: 'O‘sish zonalari', gz_hidden: 'O‘sish zonalarini xodimning o‘zi, supervayzeri, bo‘lim rahbari va administrator ko‘radi.',
 };
 addSt(ru, uz);

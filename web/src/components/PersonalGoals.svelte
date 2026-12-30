@@ -27,7 +27,7 @@
       <div class="row u-1593348">
         {#if own}<input class="u-6f57ccc" type="checkbox" checked={g.done} onchange={() => toggle(g)} aria-label={st('pg_done')} />
         {:else}<span>{g.done ? '' : '◻︎'}</span>{/if}
-        <span class="pg-text" class:pg-done={g.done}>{g.text}</span>
+        <span class="pg-text" class:pg-done={g.done}>{g.text}{#if g.year}<small class="muted pg-year">{g.year}, {st('pg_quarter')} {g.quarter}{g.measure ? `. ${g.measure}` : ''}</small>{/if}</span>
         {#if own}<button class="g-act" onclick={() => del(g)} aria-label="×">✕</button>{/if}
       </div>
     {:else}<p class="muted small">{st('pg_none')}</p>{/each}

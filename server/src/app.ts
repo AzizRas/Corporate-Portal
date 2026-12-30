@@ -36,6 +36,7 @@ import { pathRoutes } from './modules/path.js';
 import { settingsRoutes } from './modules/settings.js';
 import { hireBus } from './live.js';
 import { growthRoutes } from './modules/growth.js';
+import { goalsRoutes } from './modules/goals.js';
 import { communityRoutes } from './modules/community.js';
 import { socialRoutes } from './modules/social.js';
 import { aiActRoutes } from './modules/ai-act.js';
@@ -130,6 +131,7 @@ export async function buildApp() {
   await app.register(pathRoutes);
   await app.register(settingsRoutes);
   await app.register(growthRoutes);
+  await app.register(goalsRoutes);
   await app.register(communityRoutes);
   await app.register(socialRoutes);
   await app.register(searchRoutes);

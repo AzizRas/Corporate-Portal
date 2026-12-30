@@ -47,7 +47,7 @@ const adminTabsOf = (u: U, can: (s: string) => boolean = yes): Record<string, st
   Object.fromEntries(nav.buildHubs(asItems(visibleIds(u, can)), nav.ADMIN_HUBS).map((h: any) => [h.id, h.items.map((i: any) => i.id)]));
 const ctx = (u: U) => nav.navCtxOf(u);
 const COMPANY = ['news', 'people', 'kb', 'assist', 'surveys'];
-const GROW = ['path', 'talks', 'reviews', 'self', 'advisor'];
+const GROW = ['path', 'goals', 'talks', 'reviews', 'self', 'advisor'];
 
 /* ---------- источник реестра: nav.ts (его нельзя импортировать — он тянет состояние приложения и window) ---------- */
 const navSrc = web('lib/nav.ts');
@@ -138,7 +138,7 @@ test('A1 «Меню по персонам»: оператор — 6 раздел
   assert.ok(!tabsOf(FIX.operator, (s) => s !== 'assist').company.includes('assist'), 'раздел закрыт админом — пункта нет вовсе');
   // закрытый раздел матрицы убирает вкладку, а пустой раздел исчезает
   assert.deepEqual(tabsOf(FIX.operator, (s) => s !== 'schedule').work, ['requests', 'pay']);
-  assert.deepEqual(tabsOf(FIX.operator, (s) => !['growth', 'path'].includes(s)).grow, ['self'], '«Самопознание» не требует раздела матрицы');
+  assert.deepEqual(tabsOf(FIX.operator, (s) => !['growth', 'path'].includes(s)).grow, ['goals', 'self'], '«Мои цели» и «Самопознание» не требуют раздела матрицы');
 });
 
 test('A1 «Меню по персонам»: новичок — 5 разделов, «Мой старт» первым, «Рост» открывается после допуска; стажёр без зарплаты', () => {
@@ -739,7 +739,7 @@ test('A9 «Значки»: у разделов свои значки, внутр
   // пункты, которые ТЗ называет в таблице §3.4, получили назначенные значки
   const spec: Record<string, string> = { today: 'home', inbox: 'inbox', chat: 'chat', team: 'team', team_schedule: 'schedule', team_newbies: 'sprout', team_learning: 'training', team_growth: 'growth', team_tasks: 'tasks',
     team_hire: 'user-plus', schedule: 'schedule', requests: 'request', pay: 'pay', start: 'flag', courses: 'training', trainer: 'chat-bubbles', tests: 'tests', library: 'library', lead_school: 'compass',
-    path: 'path', talks: 'calendar-check', reviews: 'target', self: 'idea', advisor: 'bot', news: 'news', people: 'users', kb: 'kb', assist: 'assist', surveys: 'heart', profile: 'user', settings: 'gear', help: 'help' };
+    path: 'path', goals: 'flag', talks: 'calendar-check', reviews: 'target', self: 'idea', advisor: 'bot', news: 'news', people: 'users', kb: 'kb', assist: 'assist', surveys: 'heart', profile: 'user', settings: 'gear', help: 'help' };
   for (const [id, n] of Object.entries(spec)) assert.equal(iconOf[id], n, `значок пункта ${id}`);
 });
 
@@ -985,7 +985,7 @@ test('E1 «Словари»: у каждого раздела, вкладки, �
   for (const u of nav.UTIL) keys.push(`i2_${u}`);
   for (const t of [...Object.keys(nav.TAB_ITEMS), 'more']) keys.push(`mt_${t}`);
   keys.push('am_enter', 'am_back', 'ut_profile_settings', 'ut_help', 'ut_logout', 'na_title', 'na_text', 'na_home', 'no_node');
-  assert.equal(keys.length, 129, 'разделы (8 × 2) + вкладки (47) + группы «Управления» (7) + их вкладки (33) + утилиты (3) + панель телефона (14) + 9 общих ключей');
+  assert.equal(keys.length, 130, 'разделы (8 × 2) + вкладки (48) + группы «Управления» (7) + их вкладки (33) + утилиты (3) + панель телефона (14) + 9 общих ключей');
   assert.deepEqual(keys.filter((k) => !d.ru[k] || !d.uz[k]), [], 'нет ключа в блоке ru или uz');
   assert.deepEqual(keys.filter((k) => /[А-Яа-яЁё]/.test(d.uz[k])), [], 'узбекский — латиница, без кириллицы');
   assert.deepEqual(keys.filter((k) => /[A-Za-z]/.test(d.ru[k].replace(/KPI|9-box|Jev|HR/g, ''))), [], 'русские подписи без латиницы (кроме KPI, 9-box, Jev, HR)');
@@ -1009,7 +1009,7 @@ test('E1 «Словари»: у каждого раздела, вкладки, �
 test('E1 «Словари»: запрещённые слова не называют ни раздел, ни вкладку, ни группу, ни вкладку нижней панели; «O‘qitish» нигде в словарях меню', () => {
   const src = web('lib/w18n.ts'), d = dictOf(src);
   const family = (blk: Record<string, string>) => Object.keys(blk).filter(menuKey);
-  assert.equal(family(d.ru).length, 120, 'n2_ 8 + hs_ 8 + i2_ 50 + ai_ 33 + m_ 7 + mt_ 14'); assert.equal(family(d.uz).length, 120);
+  assert.equal(family(d.ru).length, 121, 'n2_ 8 + hs_ 8 + i2_ 51 + ai_ 33 + m_ 7 + mt_ 14'); assert.equal(family(d.uz).length, 121);
   assert.deepEqual(family(d.ru).filter((k) => RETIRED_RU.includes(d.ru[k])), [], 'ru: старое название среди подписей меню');
   assert.deepEqual(family(d.uz).filter((k) => RETIRED_UZ.includes(d.uz[k])), [], 'uz: старое название среди подписей меню');
   assert.deepEqual(family(d.ru).filter((k) => /ЧАВО|Админк|ИИ-наставник|Очередь вопросов|Помощник руководителя|Развити|Сводк/.test(d.ru[k])), [], 'ru: старое название внутри подписи');
@@ -1438,11 +1438,11 @@ test('E6 «Роли»: в Профиле роли словами в «Мои д�
   assert.deepEqual(bad, []);
 });
 
-test('региональный менеджер (роль в заявках): без курсов, «Роста» и помощника; «Моя команда» — только с подчинёнными, «Оценка» — только в цикле', async () => {
+test('региональный менеджер (роль в заявках): без курсов и помощника, из «Роста» только «Мои цели»; «Моя команда» — только с подчинёнными, «Оценка» — только в цикле', async () => {
   const { DEFAULT_MATRIX } = await import('../src/access.js');
   const can = (x: string) => (DEFAULT_MATRIX.region as string[]).includes(x);
   const rm = (o: object = {}) => visibleIds({ ...user(['employee']), arizalar_role: 'manager', ...o } as U, can).sort();
-  const base = ['chat', 'help', 'inbox', 'kb', 'library', 'news', 'pay', 'people', 'profile', 'requests', 'schedule', 'settings', 'surveys', 'tests', 'today', 'z_akt', 'z_eta', 'z_list', 'z_map', 'z_rating', 'z_stats'];
+  const base = ['chat', 'goals', 'help', 'inbox', 'kb', 'library', 'news', 'pay', 'people', 'profile', 'requests', 'schedule', 'settings', 'surveys', 'tests', 'today', 'z_akt', 'z_eta', 'z_list', 'z_map', 'z_rating', 'z_stats'];
   assert.deepEqual(rm(), base);
   assert.deepEqual(rm({ in_review: true }), [...base, 'reviews'].sort());
   assert.ok(rm({ team_nodes: 1 }).includes('team'));
