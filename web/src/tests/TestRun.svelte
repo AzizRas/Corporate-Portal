@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fmtDate } from '../lib/format';
   import Icon from '../components/Icon.svelte';
   import { confirmBox } from '../lib/dialog.svelte';
   import { api } from '../lib/api';
@@ -43,7 +44,7 @@
 </script>
 
 <div class="t-run">
-  {#if soon}<div class="alert">{tt('too_soon')}{soon ? ` ${new Date(soon).toLocaleDateString()}` : ''}</div>{/if}
+  {#if soon}<div class="alert">{tt('too_soon')}{soon ? ` ${fmtDate(soon)}` : ''}</div>{/if}
   {#if err}<div class="alert">{tt('err')}</div><p class="u-d6f2af6"><a class="btn" href="#/tests">{tt('r_catalog')}</a></p>
   {:else if !test}<span class="spin"></span>
   {:else if !started}

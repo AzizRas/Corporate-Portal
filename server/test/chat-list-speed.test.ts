@@ -36,3 +36,10 @@ test('Форматтеры дат и чисел берутся из памяти
     .filter((f) => /new Intl\.(DateTimeFormat|NumberFormat)\(/.test(fs.readFileSync(path.join(root, f), 'utf8')));
   assert.deepEqual(bad, [], 'используйте dtf() / nf() из web/src/lib/dtf.ts');
 });
+
+test('Узбекские даты не отдаём браузеру: названий месяцев там нет, выходит «M01 1»', () => {
+  const root = fileURLToPath(new URL('../../web/src', import.meta.url));
+  const bad = (fs.readdirSync(root, { recursive: true }) as string[]).filter((f) => /\.(ts|svelte)$/.test(f) && path.basename(f) !== 'speech.ts') // там uz-UZ — язык распознавания речи
+    .filter((f) => /['"`]uz-(UZ|Latn|Cyrl)|dtf\([^;{]*['"]uz['"]\s*[,:)]|toLocale(Date|Time)String\(\)/.test(fs.readFileSync(path.join(root, f), 'utf8')));
+  assert.deepEqual(bad, [], 'используйте fmtDay / fmtDate / fmtDayLong / monthLong из web/src/lib/format.ts');
+});

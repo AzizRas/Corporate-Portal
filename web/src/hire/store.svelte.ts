@@ -36,9 +36,9 @@ export const dismiss = (id: number) => { hs.toasts = hs.toasts.filter((t) => t.i
 /** Сообщение об ошибке запроса на языке пользователя. */
 export const errText = (e: unknown) => (e instanceof ApiError ? hg('hErr', e.code) : hg('hErr', 'x'));
 
-const loc = () => (app.lang === 'uz' ? 'uz-UZ' : 'ru-RU');
-export const fmtDT = (d: string | Date) => new Date(d).toLocaleString(loc(), { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-export const fmtD = (d: string | Date) => new Date(d).toLocaleDateString(loc(), { timeZone: 'Asia/Tashkent' });
+// числовая дата одинакова в обоих языках: 30.12.2026 (узбекская запись браузера — 30/12/2026)
+export const fmtDT = (d: string | Date) => new Date(d).toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+export const fmtD = (d: string | Date) => new Date(d).toLocaleDateString('ru-RU', { timeZone: 'Asia/Tashkent' });
 export const fullName = (a: { first_name?: string; last_name?: string }) => [a.last_name, a.first_name].filter(Boolean).join(' ') || '—';
 export const posName = (code: string | null | undefined) => {
   const p = hs.meta?.positions.find((x) => x.code === code);

@@ -223,7 +223,7 @@
       <h3 class="card-title u-cafd282">{pt('p_recent_tasks')}</h3>
       <div class="list">
         {#each det.d.tasks as t}
-          <div><span>{t.title}{#if t.due}<br /><span class="muted xs">{t.due}</span>{/if}</span>
+          <div><span>{t.title}{#if t.due}<br /><span class="muted xs">{fmtDate(t.due)}</span>{/if}</span>
             <span class="small {t.done_at ? 'pill-ok' : t.due && t.due < today ? 'pill-bad' : 'muted'}">{t.done_at ? pt('p_done') : t.due && t.due < today ? pt('p_overdue_l') : pt('p_open_state')}</span></div>
         {:else}<p class="muted small">{pt('p_no_tasks')}</p>{/each}
       </div>

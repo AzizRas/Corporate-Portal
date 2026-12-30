@@ -1,4 +1,5 @@
 // Кадровое самообслуживание: справка с места работы (PDF с QR-кодом проверки) и заявки на отпуск с согласованием руководителем/HR.
+import { aiMark } from '../ai-via.js';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import type { FastifyInstance } from 'fastify';
@@ -140,6 +141,7 @@ ${ok ? `<h1 style="margin:0 0 8px;color:#15803d;font-size:22px">✔ Справк
     const ap = await approversOf(u.id);
     const to_ = ap.length ? [ap[0]] : await adminIds(u.id);
     await notify(to_, 'org', 'Заявка на отпуск', `${u.name}: ${ddmmyyyy(from)} — ${ddmmyyyy(to)}`, '#/team/schedule?view=leaves');
+    await aiMark(req, 'leave', b);
     return { id: r.id };
   });
   app.get('/api/leaves/mine', auth, async (req) => ({

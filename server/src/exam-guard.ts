@@ -2,7 +2,7 @@
 import { q } from './db.js';
 
 /** Адреса, по которым можно получить ответ ИИ на свой вопрос. Проверка ответов в самом тесте и тренажёре сюда не входит. */
-const ASK = ['/api/search/chat', '/api/search/chat/kb', '/api/search/ask', '/api/kb/ask', '/api/growth/mentor', '/api/growth/mentor/stream'];
+const ASK = ['/api/search/chat', '/api/search/chat/kb', '/api/search/chat/act', '/api/search/chat/rewrite', '/api/search/ask', '/api/kb/ask', '/api/growth/mentor', '/api/growth/mentor/stream'];
 export const asksAi = (method: string, url: string) => method === 'POST' && ASK.includes(url.split('?')[0].replace(/\/+$/, ''));
 
 /** Идёт ли тест: попытка теста урока с действием за последний час или открытая проверка готовности (она живёт 6 часов). */

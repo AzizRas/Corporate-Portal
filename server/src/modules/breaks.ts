@@ -1,4 +1,5 @@
 // Перерывы: кнопки сотрудника, доска контролёра с местами в залах, настройки администратора.
+import { aiMark } from '../ai-via.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { audit, requireAuth, requireRole, teamIds, isLead } from '../auth.js';
 import { q, tx } from '../db.js';
@@ -105,6 +106,7 @@ export async function breakRoutes(app: FastifyInstance) {
     if (!isMember(req.user!)) throw new Bad(403, 'forbidden');
     const b = (req.body ?? {}) as any, kind = kindOf(b.kind);
     const r = await start(req.user!.id, kind, noteOf(kind, b.note), new Date(), null);
+    await aiMark(req, 'break', b, { kind });
     void breakAlert(r.id, 'out');
     return r;
   }));

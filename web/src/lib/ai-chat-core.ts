@@ -1,5 +1,12 @@
 // Разговор с ИИ между страницами и перезагрузками: чистые функции (их проверяет тест). Хранится во вкладке (sessionStorage), только для своего человека и не дольше рабочего дня.
-export interface Msg { role: 'user' | 'assistant'; content: string; kb?: any; kbBusy?: boolean; ai?: any; aiBusy?: boolean }
+export interface Msg { role: 'user' | 'assistant'; content: string; kb?: any; kbBusy?: boolean; ai?: any; aiBusy?: boolean; act?: Act }
+/** Команда вместо вопроса: карточка, которую сотрудник подтверждает кнопкой. done — уже сделано, off — отменено. */
+export interface Act {
+  kind: 'write' | 'group' | 'break' | 'open' | 'no' | 'off' | 'task' | 'done' | 'ask' | 'day'; id: string; state?: 'done' | 'off';
+  to?: any; channel?: string; people?: any[]; more?: boolean; guess?: boolean; body?: string; pick?: string | null; why?: 'many' | 'deny' | 'lead'; pages?: { title: string; href: string; topic?: any }[]; query?: string;
+  groups?: { id: string; name_ru: string; name_uz: string; n: number }[]; mode?: 'day' | 'vacation' | 'sick'; from?: string; to_day?: string; note?: string; title?: string; due?: string;
+  tasks?: { id: number; title: string; due: string | null; ok?: boolean }[]; ask?: 'question' | 'suggestion'; anon?: boolean;
+}
 export const KEY = 'ai-chat';
 const KEEP = 30, TTL = 12 * 3600_000;
 
@@ -8,6 +15,20 @@ export const pack = (user: number, msgs: Msg[], now: number): string => {
   if (list[0]?.role === 'assistant') list = list.slice(1);      // ответ без своего вопроса не нужен
   return JSON.stringify({ user, at: now, msgs: list });
 };
+
+/** Что из разговора уходит ИИ: команды и имена коллег ему не нужны. */
+export const history = (msgs: Msg[]) => msgs.filter((m, i) => !m.act && !msgs[i + 1]?.act).map((m) => ({ role: m.role, content: m.role === 'user' ? m.content : (m.ai?.answer || '') })).filter((m) => m.content).slice(-8);
+
+/** Куда вести по «открой…»: точное название раздела важнее темы справки, но тема того же раздела ещё и подсветит кнопку. */
+export function pagesFor(query: string, nav: { label: string; href: string }[], topics: any[], lang: 'ru' | 'uz') {
+  const fold = (s: string) => s.toLowerCase().replace(/ё/g, 'е').replace(/['’‘ʻʼ`]/g, ''), words = fold(query).split(/\s+/).filter(Boolean);
+  const stem = (w: string) => (w.length > 5 ? w.slice(0, -1) : w);
+  const byTopic = topics.map((t) => ({ title: t.title[lang] as string, href: t.route as string, topic: t }));
+  const hit = nav.filter((n) => { const l = fold(n.label).split(/[^\p{L}\p{N}]+/u); return words.some((w) => w.length > 2) && words.every((w) => l.some((x) => x.startsWith(stem(w)))); });
+  const exact = hit.filter((n) => fold(n.label) === fold(query)), best = exact.length ? exact : hit;
+  if (!best.length) return byTopic;
+  return best.slice(0, 4).map((n) => { const same = byTopic.filter((t) => t.href === n.href); return same.length === 1 ? { ...same[0], title: n.label } : { title: n.label, href: n.href }; });
+}
 
 /** Разговор из хранилища. retry — вопрос, ответ на который перезагрузка оборвала: его задаём заново. */
 export function unpack(raw: string | null, user: number, now: number): { msgs: Msg[]; retry: string } {

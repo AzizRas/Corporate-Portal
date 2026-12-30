@@ -1,5 +1,6 @@
 // Чат: общий канал, отделы и внешние подразделения (состав по дереву), личные чаты и группы с ролями, файлы, ответы, @упоминания,
 // прочитано, закреплённое, поиск по истории. Личные чаты и группы читают только их участники — админ тоже нет.
+import { aiMark, aiSent } from '../ai-via.js';
 import { deleteFile, getFile, putFile, storageKind } from '../storage.js';
 import { deleteChatFile, photoMeta, thumb } from '../thumbs.js';
 import { REACTION_SET } from '../chat-reactions.js';
@@ -401,14 +402,18 @@ export async function chatRoutes(app: FastifyInstance) {
     return { ok: true, id };
   }
   app.post('/api/chat/:ch', auth, async (req, reply) => {
-    const b = (req.body ?? {}) as { body?: string; reply_to?: number; reply_quote?: string; mentions?: number[]; sticker?: any; client_id?: string; thread_id?: number; silent?: boolean; send_at?: string; ariza?: string };
+    const b = (req.body ?? {}) as { body?: string; reply_to?: number; reply_quote?: string; mentions?: number[]; sticker?: any; client_id?: string; thread_id?: number; silent?: boolean; send_at?: string; ariza?: string; via?: string };
     const ch = (req.params as any).ch;
     // делиться заявкой могут те, кто видит её в «Заявках»; дальше карточку можно переслать, но в ней только короткие сведения
     if (b.ariza != null) {
       if (!ARIZA_VIEW.includes(req.user!.arizalar_role ?? '')) return err(reply, 403, 'forbidden');
       if (!/^\d{1,15}$/.test(String(b.ariza)) || !(await shortCard(arizaPool(), String(b.ariza)))) return err(reply, 404, 'not_found');
     } else if (b.send_at) return schedule(req, reply, ch, b);
-    return post(req, reply, ch, { ariza: b.ariza != null ? String(b.ariza) : undefined, body: String(b.body ?? ''), reply_to: b.reply_to, reply_quote: b.reply_quote, mentions: b.mentions, sticker: b.sticker, client_id: b.client_id, thread_id: b.thread_id, silent: !!b.silent });
+    // из карточки ИИ: связь могла оборваться после отправки, и человек нажмёт ещё раз — второе такое же сообщение не создаём
+    if (await aiSent(req, 'message', b)) return { ok: true, dup: true };
+    const sent = await post(req, reply, ch, { ariza: b.ariza != null ? String(b.ariza) : undefined, body: String(b.body ?? ''), reply_to: b.reply_to, reply_quote: b.reply_quote, mentions: b.mentions, sticker: b.sticker, client_id: b.client_id, thread_id: b.thread_id, silent: !!b.silent });
+    if (reply.statusCode < 400) await aiMark(req, 'message', b, { channel: ch });
+    return sent;
   });
 
   /* ----- отложенные сообщения: проверяются при постановке, уходят в назначенное время (проверка раз в 15 с) ----- */

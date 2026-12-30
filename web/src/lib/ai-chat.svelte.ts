@@ -1,13 +1,15 @@
 // Разговор «Спросить ИИ» живёт здесь, а не в окне: окно закрывается в чатах и на уроке, а вопрос и ответ должны остаться.
 import { ApiError, api } from './api';
-import { app } from './state.svelte';
-import { KEY, pack, unpack, type Msg } from './ai-chat-core';
+import { app, go } from './state.svelte';
+import { routeOpen, visibleItems } from './nav';
+import { KEY, history, pack, pagesFor, unpack, type Act, type Msg } from './ai-chat-core';
 
 export const chat = $state({
   msgs: [] as Msg[], busy: false,
   exam: false,        // идёт тест: сервер на вопросы не отвечает
   fresh: false,       // ответ пришёл, пока окно было закрыто
   seen: false,        // окно сейчас открыто
+  leave: 0,           // растёт, когда окно пора закрыть: открыли страницу
   rev: 0,             // растёт с каждым новым куском ответа: окно прокручивается к вопросу
 });
 let loadedFor = 0;
@@ -30,23 +32,53 @@ export function restore() {
 
 export function reset() { if (chat.busy) return; chat.msgs = []; chat.fresh = false; save(); }
 
-// два запроса сразу: быстрый (база знаний + данные портала) показывается тут же, ИИ подключается, когда ответит
-export async function ask(t: string) {
+/** Открыть страницу и подсветить нужную кнопку; окно закрывается, чтобы её не загораживать. */
+export function goPage(p: { href: string; title: string; topic?: any }) {
+  chat.leave++;
+  go(p.href);
+  const t = p.topic;
+  if (t?.target) setTimeout(() => void import('./tour.svelte').then(({ pointAt }) => pointAt([t.target, 'tab-' + t.target.replace(/^nav-/, ''), 'tab-more'], p.title, '', t.group)), 450);
+}
+
+/** Команда? Тогда готовим карточку. null — обычный вопрос. */
+async function command(text: string): Promise<Act | null> {
+  const { act } = await api.post('/api/search/chat/act', { text });
+  if (!act) return null;
+  const id = `ai-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;      // повторное нажатие не отправит сообщение дважды
+  if (act.kind === 'write' || act.kind === 'task') return { ...act, id, to: act.people.length === 1 && !act.guess ? act.people[0] : undefined };
+  if (act.kind === 'ask') return { ...act, id, anon: false };
+  if (act.kind !== 'open' && act.kind !== 'no') return { ...act, id };
+  const nav = act.kind === 'open' ? visibleItems().map((i) => ({ label: i.label(), href: i.href })) : [];
+  const pages = pagesFor(act.query ?? '', nav, act.pages, app.lang === 'uz' ? 'uz' : 'ru').filter((p) => routeOpen(p.href.split('?')[0]));
+  if (act.kind === 'open' && !pages.length && !act.sure) return null;                          // «покажи…» без такой страницы — это вопрос
+  return { ...act, id, pages };
+}
+
+/** Сохранить изменение карточки: выбран человек, отправлено, отменено. */
+export const saveChat = () => save();
+
+// два запроса сразу: быстрый (база знаний + данные портала) показывается тут же, ИИ подключается, когда ответит. plain — точно вопрос, команду не ищем
+export async function ask(t: string, plain = false) {
   if (chat.busy) return;
   chat.busy = true;
   chat.msgs.push({ role: 'user', content: t });
-  const messages = chat.msgs.map((m) => ({ role: m.role, content: m.role === 'user' ? m.content : (m.ai?.answer || '') })).filter((m) => m.content).slice(-8);
+  const messages = history(chat.msgs);
   chat.msgs.push({ role: 'assistant', content: '', kbBusy: true, aiBusy: true });
   const m = chat.msgs[chat.msgs.length - 1];
   save(); chat.rev++;
   let cut = false;    // связь оборвалась (в том числе перезагрузкой страницы), а не сервер отказал
-  await Promise.all([
+  const fail = (e: unknown) => { cut = !(e instanceof ApiError); if (!cut && (e as ApiError).code === 'exam_running') chat.exam = true; m.ai = { mode: 'err' }; };
+  const act = plain ? null : await command(t).catch((e) => { if (!(e instanceof ApiError) || e.code === 'exam_running') fail(e); return null; });
+  if (act) {
+    m.act = act; m.kbBusy = m.aiBusy = false; chat.rev++;
+    if (act.kind === 'open' && act.pages?.length === 1) { act.state = 'done'; goPage(act.pages[0]); }
+  } else if (chat.exam || cut) m.kbBusy = m.aiBusy = false;
+  else await Promise.all([
     api.post('/api/search/chat/kb', { messages }).then((r) => { m.kb = r; }).catch(() => { m.kb = null; }).finally(() => { m.kbBusy = false; chat.rev++; }),
-    api.post('/api/search/chat', { messages }).then((r) => { m.ai = r; })
-      .catch((e) => { cut = !(e instanceof ApiError); if (!cut && e.code === 'exam_running') chat.exam = true; m.ai = { mode: 'err' }; }).finally(() => { m.aiBusy = false; chat.rev++; }),
+    api.post('/api/search/chat', { messages }).then((r) => { m.ai = r; }).catch(fail).finally(() => { m.aiBusy = false; chat.rev++; }),
   ]);
   if (chat.exam) chat.msgs.splice(-2);   // вопрос не ушёл: убираем его, вместо разговора — объяснение
-  else if (!chat.seen) chat.fresh = true;
+  else if (!chat.seen && act?.state !== 'done') chat.fresh = true;
   chat.busy = false;
   if (!cut) save();   // при обрыве в хранилище остаётся вопрос без ответа: после перезагрузки он уйдёт снова
 }

@@ -9,11 +9,10 @@
   const open = $derived(pipelines.filter((p) => p.vacancy_state !== 'closed'));
   const cur = $derived(pipelines.find((p) => p.id === (pid || open[0]?.id)) ?? pipelines[0] ?? null);
   const itv = $derived(cur ? interviews.filter((i) => i.pipeline_id === cur.id).sort((a, b) => +new Date(a.starts_at) - +new Date(b.starts_at))[0] ?? null : null);
-  const loc = () => (app.lang === 'uz' ? 'uz-UZ' : 'ru-RU');
   const vars = $derived<Record<string, string>>({
     name: applicant.first_name ?? '', sender: app.user?.name ?? '', vacancy: cur?.vacancy_title ?? '',
-    date: itv ? new Date(itv.starts_at).toLocaleDateString(loc(), { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', year: 'numeric' }) : '',
-    time: itv ? new Date(itv.starts_at).toLocaleTimeString(loc(), { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit', hour12: false }) : '',
+    date: itv ? new Date(itv.starts_at).toLocaleDateString('ru-RU', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', year: 'numeric' }) : '',
+    time: itv ? new Date(itv.starts_at).toLocaleTimeString('ru-RU', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit', hour12: false }) : '',
     place: itv?.place ?? '', link: itv?.link ?? '',
   });
   const fill = (s: string) => s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? (vars[k] || m) : m)).replace(/ {2,}/g, ' ').replace(/ +\n/g, '\n');

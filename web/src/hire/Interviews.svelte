@@ -1,5 +1,6 @@
 <script lang="ts">
   import { dtf } from '../lib/dtf';
+  import { fmtDate, fmtDay, fmtDayLong, fmtWeekday, monthLong } from '../lib/format';
   import WideScroll from '../components/WideScroll.svelte';
   import { esc } from '../lib/esc';
   import { api } from '../lib/api';
@@ -24,8 +25,6 @@
   const today = wall(new Date()).day;
   const dow = (day: string) => (new Date(ms(day)).getUTCDay() + 6) % 7; // понедельник = 0
   const weekStart = (day: string) => addDays(day, -dow(day));
-  const loc = () => (app.lang === 'uz' ? 'uz-UZ' : 'ru-RU');
-  const fmtDay = (day: string, o: Intl.DateTimeFormatOptions) => new Date(ms(day)).toLocaleDateString(loc(), { timeZone: 'UTC', ...o });
   const hhmm = (e: Ev) => { const w = wall(e.starts_at); return `${pad(w.h)}:${pad(w.m)}`; };
   const endAt = (e: Ev) => { const w = wall(new Date(new Date(e.starts_at).getTime() + e.duration_min * 60000)); return `${pad(w.h)}:${pad(w.m)}`; };
 
@@ -55,8 +54,8 @@
   const byDay = $derived.by(() => { const m: Record<string, Ev[]> = {}; for (const e of items) (m[wall(e.starts_at).day] ??= []).push(e); return m; });
   const monthDays = $derived.by(() => { const out: string[] = []; for (let d = range.from; d <= range.to; d = addDays(d, 1)) out.push(d); return out; });
   const weekDays = $derived(Array.from({ length: 7 }, (_, i) => addDays(weekStart(anchor), i)));
-  const title = $derived(mode === 'month' ? fmtDay(anchor, { month: 'long', year: 'numeric' }) : mode === 'week' ? `${fmtDay(range.from, { day: 'numeric', month: 'short' })} — ${fmtDay(range.to, { day: 'numeric', month: 'short', year: 'numeric' })}` : ht('hUpcoming'));
-  const dayHead = (d: string) => fmtDay(d, { weekday: 'short', day: 'numeric' });
+  const title = $derived(mode === 'month' ? monthLong(anchor) : mode === 'week' ? `${fmtDay(range.from)} — ${fmtDate(range.to)}` : ht('hUpcoming'));
+  const dayHead = (d: string) => `${fmtWeekday(d)}, ${Number(d.slice(8))}`;
   const listDays = $derived(Object.keys(byDay).sort());
 
   const nm = (e: Ev) => [e.last_name, e.first_name].filter(Boolean).join(' ');
@@ -106,7 +105,7 @@
 
 {#if mode === 'month'}
   <div class="mgrid">
-    {#each weekDays as d}<div class="mh">{fmtDay(d, { weekday: 'short' })}</div>{/each}
+    {#each weekDays as d}<div class="mh">{fmtWeekday(d)}</div>{/each}
     {#each monthDays as d}
       {@const list = byDay[d] ?? []}
       <button type="button" class="cell" class:out={d.slice(0, 7) !== anchor.slice(0, 7)} class:today={d === today} class:sel={d === openDay} onclick={() => (openDay = d)}>
@@ -117,7 +116,7 @@
     {/each}
   </div>
   <section class="card day">
-    <h3 class="card-title">{fmtDay(openDay, { weekday: 'long', day: 'numeric', month: 'long' })}</h3>
+    <h3 class="card-title">{fmtDayLong(openDay)}</h3>
     {#each dayList as e (e.id)}
       <button type="button" class="ev" class:cancelled={e.status === 'cancelled'} onclick={() => (openEv = e)}>
         <span class="tm">{hhmm(e)}<small>{endAt(e)}</small></span>
@@ -145,7 +144,7 @@
 {:else}
   {#each listDays as d}
     <section class="card u-da12f28">
-      <h3 class="card-title u-4e420af">{fmtDay(d, { weekday: 'long', day: 'numeric', month: 'long' })}{d === today ? ` · ${ht('cToday')}` : ''}</h3>
+      <h3 class="card-title u-4e420af">{fmtDayLong(d)}{d === today ? ` · ${ht('cToday')}` : ''}</h3>
       {#each byDay[d].slice().sort((a, b) => +new Date(a.starts_at) - +new Date(b.starts_at)) as e (e.id)}
         <button type="button" class="ev" class:cancelled={e.status === 'cancelled'} onclick={() => (openEv = e)}>
           <span class="tm">{hhmm(e)}<small>{endAt(e)}</small></span>

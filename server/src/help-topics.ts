@@ -75,14 +75,14 @@ const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L
 const STOP = new Set(['как', 'что', 'где', 'мне', 'можно', 'нужно', 'надо', 'чтобы', 'или', 'для', 'это', 'при', 'его', 'еще', 'вот', 'так', 'там', 'тут', 'хочу', 'хотел', 'могу', 'qanday', 'qayerda', 'nima', 'kerak', 'mumkin', 'uchun', 'men', 'bu']);
 const stem = (w: string) => (w.length > 5 ? w.slice(0, w.length - 2) : w.length > 3 ? w.slice(0, w.length - 1) : w);
 /** Подбор темы по словам вопроса: без ИИ. Возвращает до 3 лучших. */
-export function matchTopics(query: string, topics: HelpTopic[]): HelpTopic[] {
+export const matchTopics = (query: string, topics: HelpTopic[]): HelpTopic[] => scoreTopics(query, topics).slice(0, 3).map((x) => x.t);
+export function scoreTopics(query: string, topics: HelpTopic[]): { t: HelpTopic; s: number }[] {
   const words = norm(query).split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w)).map(stem);
   if (!words.length) return [];
-  const scored = topics.map((t) => {
+  return topics.map((t) => {
     const hay = norm(`${t.title.ru} ${t.title.uz} ${t.kw.ru} ${t.kw.uz}`);
     let s = 0;
     for (const w of words) if (hay.includes(w)) s += norm(t.title.ru + ' ' + t.title.uz).includes(w) ? 2 : 1;
     return { t, s };
   }).filter((x) => x.s > 0).sort((a, b) => b.s - a.s);
-  return scored.slice(0, 3).map((x) => x.t);
 }

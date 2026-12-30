@@ -1,7 +1,6 @@
 <script lang="ts">
-  import { dtf } from '../lib/dtf';
   import { api } from '../lib/api';
-  import { fmtTime } from '../lib/format';
+  import { fmtTime, monthLong } from '../lib/format';
   import { st } from '../lib/s18n';
   import Skeleton from './Skeleton.svelte';
   import ErrorState from './ErrorState.svelte';
@@ -18,7 +17,7 @@
   };
   $effect(() => { month; user; load(); });
   const shift = (n: number) => { const d = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + n, 1)); month = iso(d).slice(0, 7); };
-  const title = $derived(dtf(st('d1') === 'Du' ? 'uz' : 'ru', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`)));
+  const title = $derived(monthLong(month));
   const lead = $derived(data ? ((new Date(`${data.days[0].day}T00:00:00Z`).getUTCDay() || 7) - 1) : 0);
   const today = iso(new Date());
   const label = (d: any) => d.kind === 'present' && d.first && d.last ? `${fmtTime(d.first)}–${fmtTime(d.last)}` : d.kind === 'present' && d.first ? fmtTime(d.first) : d.kind === 'working' ? `${fmtTime(d.first)} →` : d.kind === 'none' ? '' : at(d.kind === 'pending' ? 'pendingCell' : d.kind);
