@@ -53,6 +53,7 @@ export function askBody(text: string): string {
   if (!head) return text.trim();
   let s = sep && sep.index >= head.end - 1 && sep.index < head.end + 14 ? text.slice(sep.index + 1) : text.slice(head.end).replace(/^\s*(?:bor|yubor|ber|yoz)(?=[\s,.:]|$)/iu, '');
   s = s.replace(/^[\s,:;.–—-]+/, '').trim();
+  if (tokens(s).length < 2 && head.at > 0 && t.indexOf(head) > 2) s = text.slice(0, head.at).replace(/\s+(?:degan|deb)\s*$/iu, '').trim();      // «… qo‘yishsin degan taklif bor edi»: мысль стоит впереди
   return s ? s[0].toUpperCase() + s.slice(1) : '';
 }
 const BREAKS: [BreakCmd['pick'], RegExp][] = [
@@ -161,6 +162,12 @@ export function findPerson<P extends { name: string }>(people: P[], text: string
     if (m.hits.length && !ru) guess ??= m;
   }
   return guess ? { ...guess, named } : { hits: [], used: [], guess: false, named };
+}
+/** «Bakirga emas, Abubakirga», «не Бакиру, а Абубакиру» → часть фразы с верным получателем. */
+export function insteadOf(text: string): string {
+  const t = tokens(text), uz = t.findIndex((x) => x.w === 'emas'), ne = t.findIndex((x) => x.w === 'ne'), a = ne < 0 ? -1 : t.findIndex((x, i) => i > ne + 1 && i < ne + 5 && x.w === 'a');
+  const i = uz > 0 ? uz : a;
+  return i > 0 && t[i + 1] ? text.slice(t[i + 1].at) : '';
 }
 /** Имена коллег заменяем метками: в ИИ уходит «[X1]ga aytib qo‘y», а не имя. */
 export function hideNames(text: string, people: { name: string }[]): { text: string; words: string[] } {

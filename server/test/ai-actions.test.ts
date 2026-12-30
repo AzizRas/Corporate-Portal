@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readBefore, smallTalk } from '../src/ai-talk.js';
-import { askBody, bodyOf, findPerson, hideNames, looksLikeName, matchPeople, taskTitle, pageQuery, parseCommand, type WriteCmd } from '../src/ai-actions.js';
+import { askBody, bodyOf, findPerson, hideNames, insteadOf, looksLikeName, matchPeople, taskTitle, pageQuery, parseCommand, type WriteCmd } from '../src/ai-actions.js';
 import { findDates } from '../src/ai-dates.js';
 import { HELP_TOPICS, scoreTopics } from '../src/help-topics.js';
 
@@ -103,3 +103,5 @@ test('предыстория: чужие поля и мусор отбрасыв
   const [b] = readBefore([{ q: 'a'.repeat(900), card: { kind: 'write', to: '7', state: 'x', evil: 1 } }]);
   assert.equal(b.q.length, 300); assert.deepEqual([b.card!.to, b.card!.state, (b.card as any).evil], [7, 'ждёт кнопки', undefined]);
 });
+test('мысль стоит раньше слова «taklif»', () => { assert.equal(askBody('ishxonaga konditsioner qo‘yishsin degan taklif bor edi'), 'Ishxonaga konditsioner qo‘yishsin'); });
+test('замена получателя', () => { assert.equal(insteadOf('Bakirga emas, Abubakirga'), 'Abubakirga'); assert.equal(insteadOf('не Бакиру, а Абубакиру'), 'Абубакиру'); assert.equal(insteadOf('Bakirga yoz'), ''); assert.equal(insteadOf('kerak emas'), ''); });

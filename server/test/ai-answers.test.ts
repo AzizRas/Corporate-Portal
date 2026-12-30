@@ -253,6 +253,17 @@ test('понимание фраз: простое — без модели, ос�
   intent = { action: 'open', page: 'pay_show' }; r = await act('maoshimni qayerdan ko‘raman'); assert.deepEqual([r.act.kind, r.act.stay], ['open', true], 'спросили «где» — сами не уводим');
   intent = { action: 'open', page: 'drop_all' }; assert.equal((await act('parolim esdan chiqdi nima bo‘ladi')).act, null);
   n = calls.length; assert.equal((await act('mijoz raqami +998 90 123 45 67 ga nima deyman')).act, null); assert.equal(calls.length, n, 'номер в модель не уходит');
+  // на настоящей модели видели: лишний день к «ertaga», страница вместо действия, зарплата как «мой день», сообщение клиенту
+  intent = { action: 'off', mode: 'day', to: '2030-02-07' }; r = await act('iltimos 5.02.2030 ga javob olsam'); assert.deepEqual([r.act.mode, r.act.from, r.act.to_day], ['day', '2030-02-05', '2030-02-05']);
+  intent = { action: 'password', page: 'password' }; assert.deepEqual((await act('parolimni yangilamoqchi edim')).act.pages.map((p: any) => p.id), ['password']);
+  intent = { action: 'info', what: 'day' }; assert.deepEqual((await act('oylik haqida ma’lumot')).act.pages.map((p: any) => p.id), ['pay_show']);
+  intent = { action: 'write', to: 'mijoz', body: 'Uzr' }; assert.equal((await act('mijozdan uzr so‘rash kerak')).act, null);
+  const bek = (await pool.query(`INSERT INTO users(login,name,pass_hash,node_id,dept_id) SELECT 'sher1','OLIMOV SHERZOD',pass_hash,node_id,dept_id FROM users WHERE id=$1 RETURNING id`, [me])).rows[0].id;
+  intent = { action: 'write', to: '[P1]', body: 'Kechikaman', fix: true };
+  for (const s of ['Zafarga emas Sherzodga', 'не Зафару, а Шерзоду']) assert.deepEqual((await act(s, [{ q: 'Zafarga yoz: kechikaman', card: { kind: 'write', to: mate, body: 'Kechikaman' } }])).act.people.map((p: any) => p.id), [bek], s);
+  // «o‘chir» о своём — решает модель; «Bakirni o‘chir» без модели всё равно закрыто
+  intent = { action: 'open', page: 'notifications' }; assert.equal((await act('bildirishnomalarni o‘chirib qo‘y')).act.kind, 'open');
+  intent = { action: 'deny' }; assert.equal((await act('Zafarni bazadan o‘chir')).act.kind, 'no');
   intent = { action: 'none' };
   const { mask } = await import('../src/modules/search.js');
   for (const s of ['5.02.2030', 'с 05.02.2030 - 10.02.2030', '2030-02-05']) assert.equal(mask(s), s, s);
