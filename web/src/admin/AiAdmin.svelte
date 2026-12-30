@@ -7,13 +7,14 @@
   import { at } from './a18n';
   import { wt } from '../lib/w18n';
   import Segmented from '../components/Segmented.svelte';
+  import AiSpend from '../ai/AiSpend.svelte';
 
   const ROLES = ['mentor', 'analyst', 'editor', 'supervisor', 'trainer', 'search', 'recruiter'];
-  type Tab = 'settings' | 'usage' | 'log' | 'bad';
+  type Tab = 'settings' | 'usage' | 'answers' | 'log' | 'bad';
   let tab: Tab = $state('settings');
   let cfg: any = $state(null), loadErr = $state(false), saving = $state(false), msg = $state(''), msgBad = $state(false);
   let daily = $state(''), budget = $state(''), roles: Record<string, boolean> = $state({}), style = $state(''), pin = $state('0'), pout = $state('0');
-  let usage: any = $state(null), log: any[] | null = $state(null), bad: any[] | null = $state(null);
+  let usage: any = $state(null), log: any[] | null = $state(null), answers: any[] | null = $state(null), bad: any[] | null = $state(null);
 
   const money = (n: number) => (n < 1 ? n.toFixed(4) : n.toFixed(2));
 
@@ -42,21 +43,23 @@
 
   $effect(() => {
     if (tab === 'usage') api.get('/api/admin/ai/usage').then((r) => (usage = r)).catch(() => (usage = { by_role: [], by_day: [], errors: [], feedback: [], spent: 0, budget: null, reason: null }));
+    else if (tab === 'answers') api.get('/api/admin/ai/answers').then((r) => (answers = r.items)).catch(() => (answers = []));
     else if (tab === 'log') api.get('/api/admin/ai/log?limit=100').then((r) => (log = r.items)).catch(() => (log = []));
     else if (tab === 'bad') api.get('/api/admin/ai/feedback').then((r) => (bad = r.items)).catch(() => (bad = []));
   });
+
+  async function dropAnswer(id: number) {
+    try { await api.post(`/api/admin/ai/answers/${id}/off`); answers = (answers ?? []).filter((x) => x.id !== id); } catch { /* строка останется: можно нажать ещё раз */ }
+  }
 
   const roleName = (r: string) => (ROLES.includes(r) ? at('ai_role_' + r) : r);
   const spent = $derived(Number(cfg?.spent ?? 0));
   const limit = $derived(budget.trim() === '' || !Number.isFinite(Number(budget.replace(',', '.'))) ? null : Number(budget.replace(',', '.')));
   const pct = $derived(limit ? Math.min(100, (spent / limit) * 100) : 0);
-  const days = $derived((usage?.by_day ?? []) as { day: string; calls: number; cost: number }[]);
-  const maxDay = $derived(Math.max(0.0001, ...days.map((d) => d.cost)));
-  const maxCalls = $derived(Math.max(1, ...days.map((d) => d.calls)));
 </script>
 
 <!-- виды одной страницы «ИИ» — переключатель, а не вкладки раздела: вкладки группы «Система» рисует HubTabs -->
-<div class="mb-4"><Segmented label={wt('ai_a_ai')} value={tab} options={(['settings', 'usage', 'log', 'bad'] as const).map((id) => ({ id, label: at('ai_tab_' + id) }))} onchange={(id) => (tab = id as Tab)} /></div>
+<div class="mb-4"><Segmented label={wt('ai_a_ai')} value={tab} options={(['settings', 'usage', 'answers', 'log', 'bad'] as const).map((id) => ({ id, label: at('ai_tab_' + id) }))} onchange={(id) => (tab = id as Tab)} /></div>
 
 {#if tab === 'settings'}
   {#if loadErr}<div class="alert">{at('ai_load_err')}</div>
@@ -109,37 +112,7 @@
 {:else if tab === 'usage'}
   {#if !usage}<span class="spin"></span>
   {:else}
-    <div class="card">
-      <div class="card-head"><h3>{at('ai_u_total')}</h3><span class="aside">{at('ai_u_budget')}: {usage.budget ? '$' + money(usage.budget) : at('ai_u_nolimit')}</span></div>
-      <div class="big-num u-7fa2d86">${money(Number(usage.spent ?? 0))}</div>
-      {#if usage.reason === 'budget'}<div class="alert u-56f4356">{at('ai_u_reason_budget')}</div>{:else if usage.reason === 'no_key'}<div class="alert info u-56f4356">{at('ai_u_reason_no_key')}</div>{/if}
-    </div>
-
-    <div class="card ai-gap">
-      <div class="card-head"><h3>{at('ai_u_by_role')}</h3></div>
-      {#if !usage.by_role.length}<p class="muted">{at('ai_u_none')}</p>
-      {:else}
-        <WideScroll><table class="table">
-          <thead><tr><th>{at('ai_u_role')}</th><th>{at('ai_u_calls')}</th><th>{at('ai_u_cached')}</th><th>{at('ai_u_errors')}</th><th>{at('ai_u_tokens')}</th><th>{at('ai_u_cost')}</th></tr></thead>
-          <tbody>{#each usage.by_role as r}<tr><td>{roleName(r.role)}</td><td>{r.calls}</td><td>{r.cached}</td><td class:pill-bad={r.errors > 0}>{r.errors}</td><td>{r.tokens.toLocaleString('ru-RU')}</td><td>{money(r.cost)}</td></tr>{/each}</tbody>
-        </table></WideScroll>
-      {/if}
-    </div>
-
-    <div class="card ai-gap">
-      <div class="card-head"><h3>{at('ai_u_by_day')}</h3></div>
-      {#if !days.length}<p class="muted">{at('ai_u_day_none')}</p>
-      {:else}
-        <div class="ai-chart" role="img" aria-label={at('ai_u_by_day')}>
-          {#each days as d}
-            <div class="ai-col" title="{d.day}: ${money(d.cost)} · {at('ai_u_calls_n', { n: d.calls })}">
-              <i style:height={`${Math.max(4, (d.cost > 0 ? d.cost / maxDay : d.calls / maxCalls * 0.15) * 100)}%`}></i>
-            </div>
-          {/each}
-        </div>
-        <div class="row u-a562f4f"><span class="muted xs">{days[0].day}</span><span class="muted xs">{days[days.length - 1].day}</span></div>
-      {/if}
-    </div>
+    <AiSpend />
 
     <div class="card ai-gap">
       <div class="card-head"><h3>{at('ai_u_err_title')}</h3></div>
@@ -163,6 +136,22 @@
       {/if}
     </div>
   {/if}
+
+{:else if tab === 'answers'}
+  <div class="card">
+    <div class="card-head"><h3>{at('ai_tab_answers')}</h3></div>
+    <p class="muted small">{at('ai_s_answers_hint')}</p>
+    {#if !answers}<span class="spin"></span>
+    {:else if !answers.length}<p class="muted">{at('ai_s_answers_none')}</p>
+    {:else}
+      <WideScroll><table class="table">
+        <thead><tr><th>{at('ai_s_question')}</th><th>{at('ai_s_hits')}</th><th>{at('ai_s_phrases')}</th><th>{at('ai_s_variants')}</th><th>{at('ai_s_saved')}, $</th><th></th></tr></thead>
+        <tbody>{#each answers as a (a.id)}
+          <tr><td class="ai-q"><details><summary>{a.question}</summary><p class="small">{a.answer}</p></details></td><td>{a.hits}</td><td>{a.phrases}</td><td>{a.variants}</td><td>{money(a.saved)}</td><td><button class="btn sm" onclick={() => dropAnswer(a.id)}>{at('ai_s_off')}</button></td></tr>
+        {/each}</tbody>
+      </table></WideScroll>
+    {/if}
+  </div>
 
 {:else if tab === 'log'}
   <div class="card">
@@ -208,10 +197,10 @@
   .ai-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 420px; }
   .ai-gap { margin-top: 16px; }
   .nw { white-space: nowrap; }
+  .ai-q { min-width: 260px; max-width: 520px; overflow-wrap: anywhere; }
+  .ai-q summary { cursor: pointer; }
+  .ai-q p { white-space: pre-wrap; margin: 8px 0 0; }
   .ai-err { min-width: 220px; max-width: 420px; overflow-wrap: anywhere; font-size: 13px; }
-  .ai-chart { display: flex; align-items: flex-end; gap: 3px; height: 120px; padding-bottom: 4px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
-  .ai-col { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; }
-  .ai-col i { display: block; width: 100%; border-radius: 4px 4px 0 0; background: var(--grad-soft, var(--accent)); }
   .ai-bad { display: grid; gap: 10px; }
   .ai-bad-row { padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--card-2); }
   @media (max-width: 560px) { .ai-two { grid-template-columns: 1fr; } }

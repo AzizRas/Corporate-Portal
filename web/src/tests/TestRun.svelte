@@ -17,6 +17,9 @@
     return () => clearTimeout(timer);
   });
 
+  // в профессиональном тесте есть верные ответы: пока он идёт, окно «Спросить ИИ» скрыто
+  $effect(() => { if (!started || test?.kind !== 'prof') return; app.noAi = true; return () => { app.noAi = false; }; });
+
   const total = $derived(test?.questions.length ?? 0);
   const q = $derived(test?.questions[i]);
   const likert = $derived(test?.scoring === 'scale' || test?.scoring === 'profile');

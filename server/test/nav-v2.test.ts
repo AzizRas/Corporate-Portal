@@ -59,7 +59,7 @@ test('A1 «Реестр»: 8 разделов в фиксированном по
   assert.deepEqual(nav.ADMIN_HUBS.map((h: any) => h.id), ['m_staff', 'm_hire', 'm_talent', 'm_learn', 'm_content', 'm_pay', 'm_system']);
   assert.deepEqual(nav.UTIL, ['profile', 'settings', 'help']);
   assert.deepEqual(nav.HUBS.find((h: any) => h.id === 'learn').items, ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school', 'dept_courses']);
-  assert.deepEqual(nav.HUBS.find((h: any) => h.id === 'team').items, ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire']);
+  assert.deepEqual(nav.HUBS.find((h: any) => h.id === 'team').items, ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire', 'team_ai']);
   const bad: string[] = [];
   for (const f of walk(dirOf(webUrl('src/'))).filter((x) => /\.(svelte|ts)$/.test(x))) {
     const s = fs.readFileSync(f, 'utf8');
@@ -159,7 +159,7 @@ test('A1 «Меню по персонам»: руководитель — 7 ра
   const lead = tabsOf(FIX.lead);
   assert.deepEqual(Object.keys(lead), ['home', 'chat', 'team', 'work', 'learn', 'grow', 'company']);
   assert.deepEqual(lead.team, ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks']);
-  assert.deepEqual(tabsOf(user(['employee','head'])).team,['team_hire']);
+  assert.deepEqual(tabsOf(user(['employee','head'])).team,['team_hire','team_ai'], 'расходы на ИИ видит руководитель отдела; у администратора они в «Управлении»');
   assert.ok(tabsOf(user(['employee', 'manager', 'head'], { team_nodes: 2 })).learn.includes('dept_courses'), 'руководитель отдела (роль head) — «Курсы отдела» в «Обучении»');
   assert.ok(tabsOf(user(['employee', 'manager'], { team_nodes: 2, dept_head: true })).learn.includes('dept_courses'), 'руководитель отдела по структуре, без роли head');
   assert.ok(!tabsOf(FIX.lead).learn.includes('dept_courses'), 'супервайзер курсы не создаёт');
@@ -472,7 +472,7 @@ test('A4 «Роутер»: каждый новый адрес из §3.8.В им
     ['/growth/self', /head === 'growth' && parts\[1\] === 'self'/], ['/surveys', /head === 'surveys'/],
     ['/people, /people/:id', /head === 'people'/], ['/chat/:id/info', /parts\[2\] === 'info'/],
     ['/team/schedule', /parts\[1\] === 'schedule'/], ['/team/newbies', /parts\[1\] === 'newbies'/], ['/team/learning', /parts\[1\] === 'learning'/],
-    ['/team/growth', /parts\[1\] === 'growth'/], ['/team/tasks', /parts\[1\] === 'tasks'/], ['/team/hire', /parts\[1\] === 'hire'/],
+    ['/team/growth', /parts\[1\] === 'growth'/], ['/team/tasks', /parts\[1\] === 'tasks'/], ['/team/hire', /parts\[1\] === 'hire'/], ['/team/ai', /parts\[1\] === 'ai'/],
     ['/admin/org', /parts\[1\] === 'org'/], ['/admin/onboarding', /parts\[1\] === 'onboarding'/], ['/admin/offboarding', /parts\[1\] === 'offboarding'/],
     ['/admin/analytics', /parts\[1\] === 'analytics'/], ['/admin/leaves', /parts\[1\] === 'leaves'/], ['/admin/reviews', /parts\[1\] === 'reviews'/],
     ['/admin/reserve', /parts\[1\] === 'reserve'/], ['/admin/questions', /parts\[1\] === 'questions'/], ['/admin/editor', /parts\[1\] === 'editor'/],
@@ -985,7 +985,7 @@ test('E1 «Словари»: у каждого раздела, вкладки, �
   for (const u of nav.UTIL) keys.push(`i2_${u}`);
   for (const t of [...Object.keys(nav.TAB_ITEMS), 'more']) keys.push(`mt_${t}`);
   keys.push('am_enter', 'am_back', 'ut_profile_settings', 'ut_help', 'ut_logout', 'na_title', 'na_text', 'na_home', 'no_node');
-  assert.equal(keys.length, 128, 'разделы (8 × 2) + вкладки (46) + группы «Управления» (7) + их вкладки (33) + утилиты (3) + панель телефона (14) + 9 общих ключей');
+  assert.equal(keys.length, 129, 'разделы (8 × 2) + вкладки (47) + группы «Управления» (7) + их вкладки (33) + утилиты (3) + панель телефона (14) + 9 общих ключей');
   assert.deepEqual(keys.filter((k) => !d.ru[k] || !d.uz[k]), [], 'нет ключа в блоке ru или uz');
   assert.deepEqual(keys.filter((k) => /[А-Яа-яЁё]/.test(d.uz[k])), [], 'узбекский — латиница, без кириллицы');
   assert.deepEqual(keys.filter((k) => /[A-Za-z]/.test(d.ru[k].replace(/KPI|9-box|Jev|HR/g, ''))), [], 'русские подписи без латиницы (кроме KPI, 9-box, Jev, HR)');
@@ -1009,7 +1009,7 @@ test('E1 «Словари»: у каждого раздела, вкладки, �
 test('E1 «Словари»: запрещённые слова не называют ни раздел, ни вкладку, ни группу, ни вкладку нижней панели; «O‘qitish» нигде в словарях меню', () => {
   const src = web('lib/w18n.ts'), d = dictOf(src);
   const family = (blk: Record<string, string>) => Object.keys(blk).filter(menuKey);
-  assert.equal(family(d.ru).length, 119, 'n2_ 8 + hs_ 8 + i2_ 49 + ai_ 33 + m_ 7 + mt_ 14'); assert.equal(family(d.uz).length, 119);
+  assert.equal(family(d.ru).length, 120, 'n2_ 8 + hs_ 8 + i2_ 50 + ai_ 33 + m_ 7 + mt_ 14'); assert.equal(family(d.uz).length, 120);
   assert.deepEqual(family(d.ru).filter((k) => RETIRED_RU.includes(d.ru[k])), [], 'ru: старое название среди подписей меню');
   assert.deepEqual(family(d.uz).filter((k) => RETIRED_UZ.includes(d.uz[k])), [], 'uz: старое название среди подписей меню');
   assert.deepEqual(family(d.ru).filter((k) => /ЧАВО|Админк|ИИ-наставник|Очередь вопросов|Помощник руководителя|Развити|Сводк/.test(d.ru[k])), [], 'ru: старое название внутри подписи');
@@ -1363,7 +1363,7 @@ test('E5 «Спросить ИИ»: подпись и значок вместо 
   // условия показа: не внешнему, раздел assist ИЛИ kb (HR видит кнопку), не на /chat — и в оболочке, и в самом компоненте;
   // в уроке обучения кнопки нет: внизу своя панель «Изучил — дальше», и в тесте ответ не подсказывают
   assert.match(shell, /\{#if !app\.user!\.external && \(can\('assist'\) \|\| can\('kb'\)\) && head !== 'chat' && !app\.route\.startsWith\('\/training\/lesson\/'\)\}<AssistChat \/>\{\/if\}/);
-  assert.match(ac, /app\.route\.split\('\?'\)\[0\]\.split\('\/'\)\.filter\(Boolean\)\[0\] === 'chat'/); assert.match(ac, /\{#if app\.user && !app\.user\.external && !onChat\}/);
+  assert.match(ac, /app\.route\.split\('\?'\)\[0\]\.split\('\/'\)\.filter\(Boolean\)\[0\] === 'chat'/); assert.match(ac, /\{#if app\.user && !app\.user\.external && !onChat && !app\.noAi\}/);
   const { PAIRS } = await import('../../web/scripts/contrast.mjs');
   assert.ok((PAIRS as unknown[][]).some((p) => p[0] === 'grad-ink' && p[1] === 'grad' && p[2] === 4.5));
   // Ctrl+K: после темы справки — ответ по базе знаний (RAG), без ответа — кнопка «Задать вопрос руководителю» → POST /api/questions
@@ -1383,9 +1383,9 @@ test('E5 «Спросить ИИ» (сервер): askKb вызывается д
   const chat = srv.slice(srv.indexOf("app.post('/api/search/chat'"));
   assert.match(srv, /import \{ askKb \} from '\.\.\/kb-rag\.js'/);
   assert.match(chat, /if \(kbIntent\) \{\s*const a = await askKb\(\{ id: u\.id, dept_id: u\.dept_id, lang: u\.lang \}, last\);/);
-  assert.match(chat, /kb = \{ answer: a\.answer, grounded: a\.grounded, citations: a\.citations \};/);
+  assert.match(chat, /kb = \{ id: a\.id, answer: a\.answer, grounded: a\.grounded, citations: a\.citations \};/);
   assert.ok(chat.indexOf('await askKb(') > 0 && chat.indexOf('await askKb(') < chat.indexOf('if (!(await aiStatus(role)).available) return plain();'), 'askKb — до строки «ИИ недоступен → plain()»');
-  assert.ok(chat.indexOf('await askKb(') < chat.indexOf('await takeAi(u.id)'));
+  assert.ok(chat.indexOf('await askKb(') < chat.indexOf('await takeAi(u.id, role)'));
   assert.match(chat, /if \(a\.grounded\) \{/); assert.match(chat, /sources: a\.citations\.map\(\(c\) => \(\{ id: c\.article_id, title: c\.title \}\)\)/);
   assert.match(chat, /const withKb = /, 'поле kb приходит и в необоснованных ответах'); assert.match(chat, /queueQuestion\(u, last, \{ source: 'search' \}\)/, 'очередь вопросов осталась');
   // вопросы о людях и данных (team, person, self) askKb не трогают: он вызывается только при intent === 'kb'

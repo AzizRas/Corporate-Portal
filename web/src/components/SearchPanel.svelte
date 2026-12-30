@@ -134,7 +134,6 @@
     else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(sel - 1, 0); }
     else if (e.key === 'Enter') { e.preventDefault(); if (rows[sel]) pick(rows[sel]); else if (!busy) ask(); }
   }
-  const qhash = (s: string) => { try { return btoa(unescape(encodeURIComponent(s.trim().toLowerCase()))).replace(/[^A-Za-z0-9]/g, '').slice(0, 24); } catch { return 'q'; } };
   const empty = $derived(q.trim().length >= 2 && !busy && res && rows.length === 0);
 </script>
 
@@ -194,7 +193,7 @@
                 <div class="row wrap u-c231079">{#each k.citations as c}<a class="chip" href="#/kb/{c.article_id}" onclick={hide}>{c.title}</a>{/each}</div>
               {/if}
               {#if k.grounded}
-                <div class="u-d2c171b"><AiFeedback role="search" refId={'search:' + qhash(q)} /></div>
+                <div class="u-d2c171b"><AiFeedback role="search" refId={'kb:' + k.id} /></div>
               {:else if sent}
                 <p class="small">{wt('sr_sent')}</p>
               {:else}
@@ -202,7 +201,7 @@
               {/if}
             {:else}
               <p class="small">{wt('sr_none')}</p>
-              {#if ans.error}<p class="xs u-ae5afff">{wt('sr_err')}: {ans.error}</p>{/if}
+              {#if ans.error}<p class="xs u-ae5afff">{ans.error === 'exam_running' ? `${wt('ac_exam')}. ${wt('ac_exam_s')}` : `${wt('sr_err')}: ${ans.error}`}</p>{/if}
             {/if}
           </div>
         {/if}

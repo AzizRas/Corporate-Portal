@@ -3,7 +3,8 @@ import type { FastifyInstance } from 'fastify';
 import { q } from '../db.js';
 import { AI_ROLES, AI_VOICE, DEFAULT_AI_CONFIG, aiConfig, aiStatus, dropSpentCache, type AiRole } from '../ai.js';
 import { audit, hasRole, requireAuth, requireRole } from '../auth.js';
-import { setSetting } from '../settings.js';
+import { rejectAnswer } from '../ai-answers.js';
+import { setSetting, tzDate, tzMonth } from '../settings.js';
 
 export async function aiAdminRoutes(app: FastifyInstance) {
   const auth = { preHandler: requireAuth };
@@ -21,6 +22,12 @@ export async function aiAdminRoutes(app: FastifyInstance) {
     if (!AI_ROLES.includes(b.role as AiRole) || !b.ref || typeof b.helpful !== 'boolean') return reply.code(400).send({ error: 'invalid' });
     await q(`INSERT INTO ai_feedback(user_id,role,ref,helpful,comment) VALUES($1,$2,$3,$4,$5)
              ON CONFLICT (user_id,ref) DO UPDATE SET helpful=$4, comment=$5, at=now()`, [req.user!.id, b.role, String(b.ref).slice(0, 120), b.helpful, String(b.comment ?? '').slice(0, 500)]);
+    // ответ базы знаний (kb:<id>): «не помогло» убирает его из кэша, чтобы ошибку не получали остальные. Оценить так можно только свой ответ
+    const kb = /^kb:(\d{1,15})$/.exec(b.ref);
+    if (kb) {
+      const own = (await q('UPDATE kb_answers SET feedback=$3 WHERE id=$1 AND user_id=$2 RETURNING id', [kb[1], req.user!.id, b.helpful ? 1 : -1])).rowCount;
+      if (own && !b.helpful) await rejectAnswer(Number(kb[1]));
+    }
     return { ok: true };
   });
 
@@ -60,6 +67,38 @@ export async function aiAdminRoutes(app: FastifyInstance) {
     const errors = (await q(`SELECT at,role,model,error FROM ai_usage WHERE NOT ok ORDER BY id DESC LIMIT 10`)).rows;
     const fb = (await q(`SELECT role, count(*) FILTER (WHERE helpful)::int AS yes, count(*) FILTER (WHERE NOT helpful)::int AS no FROM ai_feedback GROUP BY role ORDER BY role`)).rows;
     return { spent: st.spent, budget: st.budget, reason: st.reason, by_role: byRole, by_day: byDay, errors, feedback: fb };
+  });
+
+  // расходы на ИИ по всей компании: администратору и руководителям отделов (только просмотр; лимиты меняет администратор)
+  app.get('/api/ai/spend', { preHandler: requireRole('head') }, async (req, reply) => {
+    const now = tzMonth(), month = String((req.query as any).month ?? now);
+    if (!/^20\d\d-(0[1-9]|1[0-2])$/.test(month)) return reply.code(400).send({ error: 'invalid' });
+    const W = `a.at >= ($1::date)::timestamp AT TIME ZONE 'Asia/Tashkent' AND a.at < ($1::date + interval '1 month') AT TIME ZONE 'Asia/Tashkent'`;
+    const P = [`${month}-01`], SUM = `COALESCE(sum(a.cost),0)::float AS cost, COALESCE(sum(a.saved),0)::float AS saved, count(*) FILTER (WHERE a.ok AND NOT a.helper)::int AS calls, count(*) FILTER (WHERE a.cached AND NOT a.helper)::int AS cached`;
+    const rows = async (sql: string) => (await q(sql, P)).rows;
+    const [total] = await rows(`SELECT ${SUM}, COALESCE(sum(a.tokens_in),0)::float AS tokens_in, COALESCE(sum(a.tokens_out),0)::float AS tokens_out FROM ai_usage a WHERE ${W}`);
+    const by_role = await rows(`SELECT a.role, ${SUM} FROM ai_usage a WHERE ${W} GROUP BY 1 ORDER BY cost DESC, calls DESC`);
+    const by_model = await rows(`SELECT a.model, ${SUM}, COALESCE(sum(a.tokens_in+a.tokens_out),0)::float AS tokens FROM ai_usage a WHERE ${W} AND a.cost > 0 GROUP BY 1 ORDER BY cost DESC LIMIT 15`);
+    const by_unit = await rows(`SELECT n.id, n.name_ru, n.name_uz, ${SUM} FROM ai_usage a LEFT JOIN users u ON u.id=a.user_id LEFT JOIN org_nodes n ON n.id=u.node_id WHERE ${W} GROUP BY 1,2,3 ORDER BY cost DESC, calls DESC LIMIT 50`);
+    const by_user = await rows(`SELECT u.id, u.name, u.position, ${SUM} FROM ai_usage a JOIN users u ON u.id=a.user_id WHERE ${W} GROUP BY 1,2,3 ORDER BY cost DESC, calls DESC LIMIT 20`);
+    const by_day = await rows(`SELECT to_char(a.at AT TIME ZONE 'Asia/Tashkent','YYYY-MM-DD') AS day, ${SUM} FROM ai_usage a WHERE ${W} GROUP BY 1 ORDER BY 1`);
+    const { budget } = await aiStatus();
+    // прогноз на конец месяца — по среднему дню; в первые два дня он ничего не говорит
+    const [y, m] = month.split('-').map(Number), days = new Date(Date.UTC(y, m, 0)).getUTCDate(), today = Number(tzDate().slice(8));
+    return { month, current: month === now, budget, forecast: month === now && today >= 3 ? (total.cost / today) * days : null, total, by_role, by_model, by_unit, by_user, by_day };
+  });
+
+  // сохранённые ответы: что чаще спрашивают и что отдаётся из кэша; неудачный ответ можно убрать
+  app.get('/api/admin/ai/answers', adm, async () => ({
+    items: (await q(`SELECT a.id, a.lang, a.question, a.answer, cardinality(a.variants) AS variants, a.hits, (a.hits*a.cost)::float AS saved, a.created_at, a.last_hit_at,
+                            (SELECT count(*)::int FROM ai_answer_phrases p WHERE p.answer_id=a.id) AS phrases
+                       FROM ai_answers a WHERE a.active AND a.created_at > now() - interval '30 days' ORDER BY a.hits DESC, a.id DESC LIMIT 200`)).rows,
+  }));
+  app.post('/api/admin/ai/answers/:id/off', adm, async (req, reply) => {
+    const id = Number((req.params as any).id);
+    if (!Number.isSafeInteger(id) || !(await q('UPDATE ai_answers SET active=false WHERE id=$1 AND active', [id])).rowCount) return reply.code(404).send({ error: 'not_found' });
+    await audit(req, 'ai_answer_off', String(id));
+    return { ok: true };
   });
 
   app.get('/api/admin/ai/log', adm, async (req) => {

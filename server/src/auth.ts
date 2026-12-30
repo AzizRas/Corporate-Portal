@@ -6,6 +6,7 @@ import { config } from './config.js';
 import { randomToken, sha256 } from './security.js';
 import { orgContext } from './org-core.js';
 import { REGION_MANAGER, sectionsFor, urlAllowed } from './access.js';
+import { asksAi, examRunning } from './exam-guard.js';
 import type { ArizaRole } from './arizalar-access.js';
 
 // Иерархия операторов: employee (оператор) → senior (старший оператор) → manager (супервайзер) → head (руководитель отдела)
@@ -162,6 +163,7 @@ export function registerAuth(app: FastifyInstance) {
     if (req.user?.external && !externalAllowed(req.url, req.user.external)) return reply.code(403).send({ error: 'external_forbidden' });
     // разделы, закрытые для подразделения: данные закрыты на сервере, а не только убраны из меню (см. GATES в access.ts)
     if (req.user && !urlAllowed(req.url, req.user.sections, req.user.arizalar_role === 'manager' ? [...req.user.roles, REGION_MANAGER] : req.user.roles)) { await audit(req, 'access_denied', req.url); return reply.code(403).send({ error: 'section_forbidden' }); }
+    if (req.user && asksAi(req.method, req.url) && await examRunning(req.user.id)) return reply.code(409).send({ error: 'exam_running' });
   });
 }
 

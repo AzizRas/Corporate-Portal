@@ -5,7 +5,7 @@ import { dayOffTask } from '../employee.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { q, tx } from '../db.js';
 import { audit, hasRole, requireAuth, requireRole, teamIds, type AuthUser, isLead } from '../auth.js';
-import { AiUnavailable, aiCall, aiEnabled, aiStatus, parseJson } from '../ai.js';
+import { AiUnavailable, aiCall, aiEnabled, aiStatus, parseJson, type AiRole } from '../ai.js';
 import { notify } from '../notify.js';
 import { getSetting, setSetting, tzDate } from '../settings.js';
 import { planDate, planDayOn, startInternship } from '../internship.js';
@@ -19,7 +19,6 @@ import crypto from 'node:crypto';
 import { courseEvents, pulseDaysOf } from '../training-stages.js';
 import { chainOf, orgNodes } from '../org-core.js';
 
-export const AI_DAILY_LIMIT = 60;
 const trainModel = () => process.env.TRAIN_MODEL || 'claude-sonnet-5-5';
 const READY_PICK: Record<Area, number> = { product: 3, crm: 3, safety: 2, situation: 2, uz: 2 };
 const VERDICT = { ready: 85, almost: 70 };
@@ -152,15 +151,13 @@ const ratingOf = (r: CritResult, textLen: number): 'best' | 'ok' | 'bad' => {
 const SCORE = { best: 100, ok: 60, bad: 20 } as const;
 const loc = (o: { ru: string; uz: string }, l: 'ru' | 'uz') => (l === 'uz' && o.uz) || o.ru;
 
-/* ============================== ИИ с лимитом ============================== */
-/** Один ИИ-запрос на пользователя: false — ключа нет или суточный лимит исчерпан. */
-export async function takeAi(userId: number): Promise<'ok' | 'off' | 'limit'> {
-  if (!(await aiStatus('trainer')).available) return 'off';
-  const r = await q(
-    `INSERT INTO training_ai_usage(user_id,day,n) VALUES($1,$2,1)
-     ON CONFLICT (user_id,day) DO UPDATE SET n=training_ai_usage.n+1 WHERE training_ai_usage.n < $3 RETURNING n`,
-    [userId, tzDate(), AI_DAILY_LIMIT]);
-  return r.rows.length ? 'ok' : 'limit';
+/* ============================== ИИ ============================== */
+/** Можно ли сделать запрос к ИИ. Своего суточного лимита здесь нет: 'limit' бывает, только если администратор сам задал его в настройках ИИ (user_daily). */
+export async function takeAi(userId: number, role: AiRole = 'trainer'): Promise<'ok' | 'off' | 'limit'> {
+  const st = await aiStatus(role, userId);
+  if (!st.available) return st.reason === 'user_limit' ? 'limit' : 'off';
+  await q(`INSERT INTO training_ai_usage(user_id,day,n) VALUES($1,$2,1) ON CONFLICT (user_id,day) DO UPDATE SET n=training_ai_usage.n+1`, [userId, tzDate()]);
+  return 'ok';
 }
 interface AiOut<T> { ai: boolean; limit: boolean; data: T | null }
 async function askJson<T>(userId: number, system: string, user: string, maxTokens = 900): Promise<AiOut<T>> {
@@ -672,6 +669,7 @@ export async function trainingRoutes(app: FastifyInstance) {
       if (!st.at.length && !st.passed) { await newAttempt(u.id, l, st); st = await quizState(u.id, l); }   // первая попытка — сразу
       const last = st.done[st.done.length - 1];
       if (st.open) {   // идёт попытка: только вопросы и свой выбор, без правильных ответов
+        await q('UPDATE quiz_attempts SET seen_at=now() WHERE id=$1', [st.open.id]);   // пока тест открыт, ИИ не отвечает (exam-guard.ts)
         const it = itemsOf(st.open, pool);
         quiz = (st.open.qs as number[]).map((_qi, pos) => {
           const v: any = quizView(it[pos]!, seedOf(u.id, id, st.open.n, pos));
@@ -760,7 +758,7 @@ export async function trainingRoutes(app: FastifyInstance) {
       if (!okK(choice)) return reply.code(400).send({ error: 'invalid' });
     }
     if (st.open.answers?.[i] === undefined) {
-      await q(`UPDATE quiz_attempts SET answers=answers || jsonb_build_object($2::text, $3::jsonb) WHERE id=$1`, [st.open.id, String(i), JSON.stringify(choice)]);
+      await q(`UPDATE quiz_attempts SET answers=answers || jsonb_build_object($2::text, $3::jsonb), seen_at=now() WHERE id=$1`, [st.open.id, String(i), JSON.stringify(choice)]);
       await q(`INSERT INTO lesson_progress(user_id,lesson_id,status,updated_at) VALUES($1,$2,'in_progress',now())
                ON CONFLICT (user_id,lesson_id) DO UPDATE SET updated_at=now()`, [u.id, l.id]);
     }
@@ -1286,7 +1284,7 @@ export async function trainingRoutes(app: FastifyInstance) {
   const goodVideo = (s: string) => !s || /^https?:\/\//i.test(s);
 
   app.get(A, adm, async (req) => ({
-    ai: aiEnabled(), ai_limit: AI_DAILY_LIMIT, model: trainModel(), can_author: canAuthor(req.user!), is_admin: req.user!.roles.includes('admin'), me: req.user!.id,
+    ai: aiEnabled(), model: trainModel(), can_author: canAuthor(req.user!), is_admin: req.user!.roles.includes('admin'), me: req.user!.id,
     courses: (await q(`SELECT c.*,(SELECT count(*) FROM lessons l WHERE l.course_id=c.id)::int AS lessons,(SELECT count(*) FROM enrollments e WHERE e.course_id=c.id)::int AS enrolled FROM courses c ORDER BY c.id`)).rows,
   }));
 

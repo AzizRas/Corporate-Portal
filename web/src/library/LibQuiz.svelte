@@ -12,6 +12,9 @@
 
   api.get(`/api/library/${item.id}/quiz`).then((r: any) => { qz = r; ans = r.questions.map(() => -1); }).catch(() => (err = lt('err')));
 
+  // пока тест не сдан, окно «Спросить ИИ» скрыто
+  $effect(() => { if (res?.passed) return; app.noAi = true; return () => { app.noAi = false; }; });
+
   const ready = $derived(qz && ans.every((x) => x >= 0));
   async function submit() {
     busy = true; err = '';
