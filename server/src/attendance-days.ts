@@ -3,6 +3,7 @@
 import { q } from './db.js';
 import { getSetting, setSetting, tzDate, tzMinutes } from './settings.js';
 import { notify } from './notify.js';
+import { patternOn, patternsFor } from './work-pattern.js';
 
 export type DayKind =
   | 'present'      // пришёл и ушёл
@@ -66,14 +67,16 @@ export async function dayTable(ids: number[], from: string, to: string): Promise
   const mkBy = new Map<string, any[]>();
   for (const r of mk.rows) { const k = `${r.user_id}|${r.day}`; mkBy.set(k, [...(mkBy.get(k) ?? []), r]); }
 
+  const hist = await patternsFor(ids);
   for (const u of us.rows) {
     const days: Day[] = [];
     for (const day of dates) {
       const frozen = frBy.get(`${u.id}|${day}`);
       if (frozen) { days.push(frozen); continue; }
-      // план дня: постоянный график, поверх него — одобренная особая смена или выходной, поверх всего — отпуск
-      let plan: 'work' | 'off' | 'vacation' | 'sick' = (u.days_off ?? []).includes(isoDow(day)) ? 'off' : 'work';
-      let s = u.s, e = u.e;
+      const pt = patternOn(hist.get(u.id), day, { days_off: u.days_off ?? [], shift_start: u.s, shift_end: u.e });
+      // план дня: постоянный график на эту дату, поверх него — одобренная особая смена или выходной, поверх всего — отпуск
+      let plan: 'work' | 'off' | 'vacation' | 'sick' = pt.days_off.includes(isoDow(day)) ? 'off' : 'work';
+      let s = pt.shift_start, e = pt.shift_end;
       const o = sdBy.get(`${u.id}|${day}`);
       if (o) { plan = o.kind; if (o.kind === 'work') { s = o.s ?? s; e = o.e ?? e; } }
       const leave = (lvBy.get(u.id) ?? []).find((l) => day >= l.f && day <= l.t);

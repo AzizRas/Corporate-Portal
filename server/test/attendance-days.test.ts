@@ -50,6 +50,8 @@ test('Подготовка: руководитель узла, сотрудни�
   const node = (await pool.query(`INSERT INTO org_nodes(parent_id,kind,name_ru,name_uz,head_user_id) VALUES((SELECT id FROM org_nodes WHERE kind='root'),'dept','Отдел Табеля','Tabel',$1) RETURNING id`, [boss])).rows[0].id;
   worker = await seed.createUser({ login: 'adw', name: 'Табельный Работник', roles: ['employee'], dept: 'call', password: 'demo12345' });
   other = await seed.createUser({ login: 'ado', name: 'Чужой Сотрудник', roles: ['employee'], dept: 'call', password: 'demo12345' });
+  // график здесь ставится напрямую и «был таким всегда»; история графика по датам проверяется в employee-work.test.ts
+  await pool.query('ALTER TABLE users DISABLE TRIGGER users_schedule_pattern');
   await pool.query(`UPDATE users SET node_id=$2, hired_at='2020-01-01', days_off='{6,7}', shift_start='09:00', shift_end='18:00' WHERE id=$1`, [worker, node]);
   core.invalidateOrg();
   await core.syncManager(worker);

@@ -27,6 +27,8 @@ before(async () => {
   app = await (await import('../src/app.js')).buildApp(); pool = (await import('../src/db.js')).pool;
   await pool.query(`INSERT INTO user_roles VALUES($1,'break_control')`, [id.dctl]);
   const node = (await pool.query(`INSERT INTO org_nodes(parent_id,kind,name_ru,name_uz,head_user_id) VALUES((SELECT id FROM org_nodes WHERE kind='root'),'dept','Отдел','Bolim',$1) RETURNING id`, [id.dboss])).rows[0].id;
+  // график здесь ставится напрямую и «был таким всегда»; история графика по датам проверяется в employee-work.test.ts
+  await pool.query('ALTER TABLE users DISABLE TRIGGER users_schedule_pattern');
   await pool.query(`UPDATE users SET hired_at='2020-01-01', days_off='{}', shift_start='00:00', shift_end='23:59' WHERE id=ANY($1)`, [Object.values(id)]);
   await pool.query('UPDATE users SET node_id=$2 WHERE id=$1', [id.da, node]); core.invalidateOrg();
   for (const [l, p] of [['admin', 'admin-test-1'], ['dctl'], ['dboss'], ['da'], ['db']]) { const r = await app.inject({ method: 'POST', url: '/api/login', payload: { login: l, password: p ?? 'demo12345' } }); w[l!] = { cookies: { [r.cookies[0].name]: r.cookies[0].value } }; }
