@@ -1,5 +1,6 @@
 // График работы и выходные. Постоянный график — рабочие часы и недельные выходные сотрудника; точечные дни — в schedule_days.
 // Сотрудник просит выходной → подтверждает старший оператор (для операторов своего отдела), супервайзер, руководитель отдела, HR, админ.
+import { aiMark } from '../ai-via.js';
 import type { FastifyInstance } from 'fastify';
 import { inOfficeNet, officeReady } from '../presence.js';
 import { q } from '../db.js';
@@ -111,7 +112,7 @@ export async function scheduleRoutes(app: FastifyInstance) {
   // заявка на выходной
   app.post('/api/schedule/off', auth, async (req, reply) => {
     const u = req.user!;
-    const b = (req.body ?? {}) as { day?: string; note?: string };
+    const b = (req.body ?? {}) as { day?: string; note?: string; via?: string };
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.day))) return reply.code(400).send({ error: 'invalid' });
     const day = String(b.day);
     if (day < tzDate()) return reply.code(400).send({ error: 'past' });
@@ -129,6 +130,7 @@ export async function scheduleRoutes(app: FastifyInstance) {
     for (const x of all.filter((x) => x.id !== u.id))
       if (canDecide({ ...(x as any), roles: x.roles, branch_nodes: await branchNodes([x.id]), acting_for: [] } as AuthUser, p)) approvers.push(x.id);
     await notify(approvers, 'dayoff', `📅 ${u.name}`, `${day}${b.note ? ` — ${String(b.note).slice(0, 100)}` : ''}`, '#/schedule/team');
+    await aiMark(req, 'dayoff', b);
     return { ok: true };
   });
   app.delete('/api/schedule/off/:day', auth, async (req) => {

@@ -1,5 +1,6 @@
 // Общий поиск по порталу, ответ ИИ по базе знаний и очередь нерешённых вопросов.
 // В ИИ уходят только тексты опубликованных статей и сам вопрос: ни зарплаты, ни фото, ни личных данных.
+import { aiMark } from '../ai-via.js';
 import type { FastifyInstance } from 'fastify';
 import { q } from '../db.js';
 import { DELETED_SQL } from '../chat-core.js';
@@ -41,7 +42,7 @@ export const plainMd = (s: string) => s.replace(/\r/g, '').replace(/^#{1,6}\s+/g
   .replace(/^\s*[-*]\s+(?:\[[ x]\]\s+)?/gm, '• ').replace(/^>\s?/gm, '').replace(/\n{3,}/g, '\n\n').trim();
 
 /** Телефоны, карты и длинные номера клиента в модель не уходят. */
-const mask = (s: string) => s.replace(/\+?\d[\d\s().-]{7,}\d/g, '[номер]');
+export const mask = (s: string) => s.replace(/\+?\d[\d\s().-]{7,}\d/g, '[номер]');
 
 const cache = new Map<string, { at: number; v: any }>();
 
@@ -201,9 +202,10 @@ export async function searchRoutes(app: FastifyInstance) {
 
   // вопрос или предложение руководству (можно анонимно) — в общую очередь
   app.post('/api/questions', auth, async (req, reply) => {
-    const b = (req.body ?? {}) as { body?: string; anonymous?: boolean; kind?: string };
+    const b = (req.body ?? {}) as { body?: string; anonymous?: boolean; kind?: string; via?: string };
     if (!b.body?.trim() || b.body.trim().length < 3) return reply.code(400).send({ error: 'invalid' });
     const r = await queueQuestion(req.user!, b.body, { anonymous: !!b.anonymous, kind: b.kind === 'suggestion' ? 'suggestion' : 'question', source: 'manual' });
+    if (!b.anonymous) await aiMark(req, 'question', b);      // анонимный вопрос в журнале выдал бы автора
     return { ok: true, ...r };
   });
 }

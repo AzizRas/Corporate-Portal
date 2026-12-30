@@ -38,6 +38,7 @@ import { hireBus } from './live.js';
 import { growthRoutes } from './modules/growth.js';
 import { communityRoutes } from './modules/community.js';
 import { socialRoutes } from './modules/social.js';
+import { aiActRoutes } from './modules/ai-act.js';
 import { searchRoutes } from './modules/search.js';
 import { orgRoutes } from './modules/org.js';
 import { chatRoutes } from './modules/chat.js';
@@ -132,6 +133,7 @@ export async function buildApp() {
   await app.register(communityRoutes);
   await app.register(socialRoutes);
   await app.register(searchRoutes);
+  await app.register(aiActRoutes);
   await app.register(orgRoutes);
   await app.register(chatRoutes);
   await app.register(liveRoutes);

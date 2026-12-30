@@ -1,6 +1,6 @@
 // Обед под видом «Другого»: узнаём его в пояснении, как бы его ни написали — «abed», «0beddd», «o b e d», «обет», «tushlk», «щиув» (не та раскладка).
 // Строка сводится к латинице без повторов, цифр и знаков; дальше сверяем слова. Имена (Obid, Abid), OLED и «объединение» обедом не считаются.
-const CYR: Record<string, string> = {
+export const CYR: Record<string, string> = {
   а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ж: 'j', з: 'z', и: 'i', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 's', ч: 'ch', ш: 'sh', щ: 'sh',
   ъ: '', ы: 'i', ь: '', э: 'e', ю: 'yu', я: 'ya', қ: 'q', ғ: 'g', ҳ: 'h',
 };
@@ -22,7 +22,7 @@ const MEAL = [
   /^(?:biznes)?l[aue]nch/, /^(?:po|s)?kusha/, /^poe(?:st|m|l|la|dim|dat)$/, /^eda$|^edoi$/, /^stolov/, /^perekus/, /^(?:pro)?golod/, /^(?:eish|egani$|emak)/,
 ];
 /** Отличается не больше чем на одну букву: пропуск, лишняя, другая или две соседние местами. */
-function near(a: string, b: string): boolean {
+export function near(a: string, b: string): boolean {
   if (Math.abs(a.length - b.length) > 1) return false;
   let i = 0; while (i < a.length && a[i] === b[i]) i++;
   const x = a.slice(i), y = b.slice(i);

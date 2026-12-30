@@ -5,7 +5,8 @@
   // Плавающее окно помощника оператора: ищет в базе знаний, иначе даёт готовый ответ ИИ, а нерешённое передаёт руководителю.
   import { tick, untrack } from 'svelte';
   import { api } from '../lib/api';
-  import { app } from '../lib/state.svelte';
+  import { visibleItems } from '../lib/nav';
+  import { app, can } from '../lib/state.svelte';
   import { wt } from '../lib/w18n';
   import { firstName } from '../lib/person-name';
   import { ask, chat, reset, restore } from '../lib/ai-chat.svelte';
@@ -27,6 +28,12 @@
   const shown = $derived(open && !onChat && !app.noAi);
   $effect(() => { chat.seen = shown; if (shown) { chat.fresh = false; untrack(down); } return () => { chat.seen = false; }; });
   $effect(() => { if (chat.rev) untrack(down); });
+  let left = chat.leave;
+  $effect(() => { if (chat.leave !== left) { left = chat.leave; open = false; } });
+  // карточки команд грузятся, когда понадобились: стартовый файл не растёт
+  let Card: typeof import('./AiAct.svelte').default | undefined = $state.raw();
+  $effect(() => { if (!Card && msgs.some((m) => m.act)) import('./AiAct.svelte').then((x) => (Card = x.default)).catch(() => { /* нет сети — появится при следующем открытии */ }); });
+  const tries = $derived(['ac_try4', visibleItems().some((i) => i.id === 'breaks') && 'ac_try1', can('chat') && 'ac_try2', can('schedule') && 'ac_try3'].filter(Boolean) as string[]);
 
   function show() {
     open = true;
@@ -54,6 +61,16 @@
     text = '';
     ask(t);
   }
+  // голос: распознанный текст ложится в поле, отправляет его сам человек
+  let stop: (() => void) | null = $state(null), micErr = $state('');
+  async function mic() {
+    if (stop) { stop(); return; }
+    micErr = '';
+    const { listen } = await import('../lib/speech');
+    stop = listen(app.lang === 'uz' ? 'uz' : 'ru', { text: (s) => { text = s.slice(0, 600); }, end: (e) => { stop = null; if (e && e !== 'aborted') micErr = wt(e === 'not-allowed' || e === 'service-not-allowed' ? 'ac_mic_no' : e === 'no-speech' ? 'ac_mic_q' : 'ac_mic_err'); else inp?.focus(); } });
+  }
+  const canMic = typeof window !== 'undefined' && ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window);
+  $effect(() => { if (!open && stop) stop(); });
   async function copy(s: string, i: number) {
     try { await navigator.clipboard.writeText(s); copied = i; setTimeout(() => (copied = -1), 1500); } catch { /* буфер недоступен */ }
   }
@@ -86,10 +103,13 @@
             <div><h3>{wt(start.kind === 'asked' ? 'ac_asked' : 'ac_topics')}</h3>
               {#each start.items as t}<button class="ask" onclick={() => pick(t)}><span>{t}</span><Icon inline name="chev" /></button>{/each}</div>
           {/if}
+          <div><h3>{wt('ac_try')}</h3>{#each tries as k}<button class="ask" onclick={() => pick(wt(k))}><span>{wt(k)}</span><Icon inline name="chev" /></button>{/each}</div>
         {/if}
         {#each list as m, i}
           {#if m.role === 'user'}
             <div class="me">{m.content}</div>
+          {:else if m.act}
+            {#if Card}<Card bind:act={m.act} question={msgs[i - 1]?.content ?? ''} />{/if}
           {:else}
             {@const kb = m.kb}
             {@const ai = m.ai}
@@ -153,9 +173,10 @@
       <footer>
         <div class="box">
           <textarea bind:this={inp} bind:value={text} onkeydown={key} rows="1" placeholder={wt(msgs.length ? 'ac_ph2' : 'ac_ph')} aria-label={wt('ac_ph')} maxlength="600" disabled={exam}></textarea>
+          {#if canMic}<button class="ib mic" class:on={stop} onclick={mic} disabled={exam || busy} aria-pressed={!!stop} title={wt(stop ? 'ac_mic_s' : 'ac_mic')} aria-label={wt(stop ? 'ac_mic_s' : 'ac_mic')}><Icon inline name="mic" /></button>{/if}
           <button class="go" onclick={send} disabled={busy || exam || text.trim().length < 3} aria-label={wt('ac_send')}><Icon inline name="send" /></button>
         </div>
-        <p class="priv">{wt('ac_priv')}</p>
+        <p class="priv" class:bad={micErr} role={micErr || stop ? 'status' : undefined}>{micErr || wt(stop ? 'ac_mic_on' : 'ac_priv')}</p>
       </footer>
     </section>
   {:else}
@@ -221,6 +242,7 @@
   @supports (field-sizing: content) { .box textarea { height: auto; } }
   .go { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 12px; background: var(--grad); color: var(--grad-ink); cursor: pointer; }
   .go:disabled { opacity: .4; }
+  .mic { flex: none; } .mic.on { background: var(--sun); color: #2a1a00; animation: pulse 1.4s ease-in-out infinite; } .priv.bad { color: var(--danger); }
   .priv { margin: 8px 4px 0; font-size: 13px; color: var(--muted); }
   @media (max-width: 760px) {
     .ac-fab { right: 14px; bottom: calc(96px + env(safe-area-inset-bottom)); width: 52px; height: 52px; padding: 0; }

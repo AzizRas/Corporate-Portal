@@ -1,7 +1,7 @@
 // Разговор с ИИ переживает переход и перезагрузку (web/src/lib/ai-chat-core.ts). Запуск: npx tsx --test test/ai-chat-keep.test.ts (БД не нужна)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pack, unpack, type Msg } from '../../web/src/lib/ai-chat-core.js';
+import { history, pack, pagesFor, unpack, type Msg } from '../../web/src/lib/ai-chat-core.js';
 
 const pair = (n: number, busy = false): Msg[] => [{ role: 'user', content: `вопрос ${n}` }, { role: 'assistant', content: '', aiBusy: busy, ai: busy ? undefined : { mode: 'kb', answer: `ответ ${n}` } }];
 const T = 1_000_000_000_000;
@@ -19,4 +19,15 @@ test('перезагрузка оборвала ответ: прошлое на 
 test('длинный разговор: хранятся последние сообщения, начиная с вопроса', () => {
   const all = Array.from({ length: 40 }, (_, i) => pair(i)).flat();
   for (const list of [all, all.slice(1)]) { const m = unpack(pack(7, list, T), 7, T).msgs; assert.ok(m.length <= 30); assert.equal(m[0].role, 'user'); assert.equal(m[m.length - 1].ai.answer, 'ответ 39'); }
+});
+test('команды и имена коллег в ИИ не уходят', () => {
+  const act: Msg[] = [{ role: 'user', content: 'Напиши Азизу' }, { role: 'assistant', content: '', act: { kind: 'write', id: 'x' } }];
+  assert.deepEqual(history([...pair(1), ...act, { role: 'user', content: 'вопрос 2' }]).map((m) => m.content), ['вопрос 1', 'ответ 1', 'вопрос 2']);
+});
+test('страница по названию: раздел важнее темы справки, тема добавляет подсветку', () => {
+  const nav = [{ label: 'График', href: '/schedule' }, { label: 'Доступы', href: '/admin/access' }, { label: 'Kirish huquqlari', href: '/admin/access' }];
+  const topics = [{ title: { ru: 'Посмотреть свой график', uz: '' }, route: '/schedule', target: 'nav-schedule' }];
+  assert.deepEqual(pagesFor('график', nav, topics, 'ru'), [{ title: 'График', href: '/schedule', topic: topics[0] }]);
+  assert.deepEqual(pagesFor('Kirish huquq', nav, topics, 'uz'), [{ title: 'Kirish huquqlari', href: '/admin/access' }]);
+  assert.equal(pagesFor('смену', nav, topics, 'ru')[0].href, '/schedule'); assert.deepEqual(pagesFor('холодильник', nav, [], 'ru'), []);
 });

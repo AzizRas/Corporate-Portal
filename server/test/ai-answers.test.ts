@@ -18,6 +18,7 @@ const calls: { kind: 'answer' | 'match' | 'variants'; body: any }[] = [];
 let reply = 'Здравствуйте! Вернуть товар можно в течение 14 дней.', same = 1, variants = ['Срок возврата — 14 дней, возьмите чек [1].', 'Вернуть можно: на это есть 14 дней и нужен чек [1].', 'Возврат за 30 дней [1].'];
 const kinds = () => calls.map((c) => c.kind);
 
+let intent: any = { action: 'none' };
 before(async () => {
   const admin = new pg.Client({ connectionString: `${base}/postgres` });
   await admin.connect();
@@ -35,9 +36,9 @@ before(async () => {
   globalThis.fetch = (async (url: any, init: any) => {
     if (!String(url).includes('openrouter.ai')) return realFetch(url, init);
     const body = JSON.parse(init.body), sys = JSON.stringify(body.messages[0]);
-    const kind = sys.includes('сравниваешь вопросы') ? 'match' : sys.includes('Перескажи ответ') ? 'variants' : 'answer';
+    const kind = sys.includes('Ты определяешь') ? 'intent' : sys.includes('сравниваешь вопросы') ? 'match' : sys.includes('Перескажи ответ') ? 'variants' : 'answer';
     calls.push({ kind, body });
-    const content = kind === 'match' ? { same } : kind === 'variants' ? { variants } : { answer: 'Возврат оформляется 14 дней по чеку [1].', reply, citations: [1], grounded: true };
+    const content = kind === 'intent' ? intent : kind === 'match' ? { same } : kind === 'variants' ? { variants } : { answer: 'Возврат оформляется 14 дней по чеку [1].', reply, citations: [1], grounded: true };
     return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(content) } }], usage: { prompt_tokens: 100, completion_tokens: 50, cost: kind === 'answer' ? 0.01 : 0.0001 } }) } as any;
   }) as any;
 });
@@ -173,4 +174,56 @@ test('с чего начать: сначала темы базы, вопрос �
   await add('Первый общий вопрос', [u.id, w.id]); await add('Личный вопрос одного', [u.id, u.id, u.id]); await add('Второй общий вопрос', [w.id, u.id, u.id]);
   assert.deepEqual(await get('op1'), { kind: 'asked', items: ['Второй общий вопрос', 'Первый общий вопрос'] });
   assert.deepEqual(await ans.popularQuestions(null, 'ru'), []); assert.deepEqual(await ans.popularQuestions(u.dept_id, 'uz'), []);
+});
+
+test('команды: карточка без ИИ, имя в ИИ не уходит, вопрос руководителю не создаётся, право и тест проверяет сервер', async () => {
+  const op = await login('op1'), post = (url: string, payload: any, who: any = op) => app.inject({ method: 'POST', url, payload, ...who });
+  const me = (await pool.query(`SELECT id FROM users WHERE login='op1'`)).rows[0].id, mate = (await pool.query(`INSERT INTO users(login,name,pass_hash,node_id,dept_id) SELECT 'bakir1','TOSHEV BAKIR',pass_hash,node_id,dept_id FROM users WHERE id=$1 RETURNING id`, [me])).rows[0].id;
+  const open = async () => Number((await pool.query('SELECT count(*) n FROM open_questions')).rows[0].n), was = await open();
+  calls.length = 0;
+  let r = (await post('/api/search/chat/act', { text: 'bakirga yoz' })).json().act;
+  assert.deepEqual([r.kind, r.people.map((p: any) => p.id), r.body, r.guess], ['write', [mate], '', false]); assert.equal(calls.length, 0, 'модель не нужна'); assert.equal(await open(), was);
+  r = (await post('/api/search/chat/act', { text: 'Bakirga ertaga kelmasligimni ayt' })).json().act;
+  assert.equal(calls.length, 1); assert.ok(!/bakir/i.test(JSON.stringify(calls[0].body)), 'имя в ИИ не уходит'); assert.equal(r.body, 'Ertaga kelmasligimni', 'ИИ не дал текст — остаются слова сотрудника');
+  assert.equal((await post('/api/search/chat/act', { text: 'Как оформить возврат товара?' })).json().act, null);
+  assert.deepEqual((await post('/api/search/chat/act', { text: 'choyga chiqaman' })).json().act, { kind: 'break', pick: 'tea' });
+  assert.equal((await pool.query('SELECT count(*)::int n FROM breaks WHERE user_id=$1', [me])).rows[0].n, 0, 'карточка сама ничего не делает');
+  assert.equal((await post('/api/search/chat/rewrite', { text: 'Позвоните +998 90 123-45-67', style: 'polite' })).json().error, 'has_number');
+  assert.equal((await post('/api/search/chat/rewrite', { text: 'x', style: 'drop' })).statusCode, 400);
+  const ch = (await post('/api/chat/dm', { user_id: mate })).json().channel;
+  for (let i = 0; i < 2; i++) assert.equal((await post(`/api/chat/${encodeURIComponent(ch)}`, { body: 'Salom', client_id: 'ai-test-1', via: 'ai' })).statusCode, 200);
+  assert.equal((await pool.query('SELECT count(*)::int n FROM chat_messages WHERE channel=$1 AND system IS NULL', [ch])).rows[0].n, 1, 'двойное нажатие — одно сообщение');
+  assert.ok((await pool.query(`SELECT 1 FROM audit_log WHERE user_id=$1 AND action='ai_action' AND target='message'`, [me])).rowCount);
+  const { asksAi } = await import('../src/exam-guard.js'); assert.ok(asksAi('POST', '/api/search/chat/act') && asksAi('POST', '/api/search/chat/rewrite'));
+});
+
+test('команды 3–4: выходной, задача, вопрос руководству, группа, свободная просьба', async () => {
+  const op = await login('op1'), boss = await login('rustam'), post = (url: string, payload: any, who: any = op) => app.inject({ method: 'POST', url, payload, ...who });
+  const act = async (text: string, who: any = op) => { const r = await post('/api/search/chat/act', { text }, who); assert.equal(r.statusCode, 200, r.body); return r.json().act; };
+  const count = async (sql: string) => Number((await pool.query(sql)).rows[0].n);
+  calls.length = 0;
+  let c = await act('5.02.2030 dam olmoqchiman'); assert.deepEqual([c.kind, c.mode, c.from, c.to_day], ['off', 'day', '2030-02-05', '2030-02-05']);
+  c = await act('хочу отпуск с 05.02.2030 по 10.02.2030'); assert.deepEqual([c.mode, c.from, c.to_day], ['vacation', '2030-02-05', '2030-02-10']);
+  assert.equal((await act('Madinaga vazifa ber: hisobot')).why, 'lead', 'не руководитель');
+  const lead = (await pool.query(`SELECT id FROM users WHERE login='rustam'`)).rows[0].id;
+  const { teamIds } = await import('../src/auth.js'), nodes = (await pool.query('SELECT id FROM users WHERE login=$1', ['op1'])).rows[0].id;
+  await pool.query(`UPDATE users SET name='SOBIROV ELDOR' WHERE id=$1`, [nodes]);
+  c = await act('Eldorga vazifa ber: hisobot tayyorla, 5.02.2030 gacha', boss); assert.equal(c.kind, 'task'); assert.equal(typeof teamIds, 'function');
+  assert.deepEqual([c.people.map((p: any) => p.id), c.title, c.due], [[nodes], 'Hisobot tayyorla', '2030-02-05']);
+  const was = await count('SELECT count(*) n FROM tasks');
+  for (let i = 0; i < 2; i++) assert.equal((await post('/api/tasks', { user_ids: [nodes], title: c.title, due: c.due, via: 'ai', client_id: 'ai-t1' }, boss)).statusCode, 200);
+  assert.equal(await count('SELECT count(*) n FROM tasks'), was + 1, 'повторное нажатие не создаёт вторую задачу');
+  c = await act('hisobot vazifasini bajardim'); assert.deepEqual(c.tasks.map((t: any) => t.title), ['Hisobot tayyorla']);
+  c = await act('Rahbariyatga taklif: choyxona ochaylik'); assert.deepEqual([c.kind, c.ask, c.body], ['ask', 'suggestion', 'Choyxona ochaylik']);
+  await post('/api/questions', { body: c.body, kind: c.ask, anonymous: true, via: 'ai' }); assert.equal(await count(`SELECT count(*) n FROM audit_log WHERE action='ai_action' AND target='question'`), 0, 'аноним не выдан журналом');
+  c = await act('Umumiy guruhga yoz: yig‘ilish 10 da'); assert.equal(c.kind, 'group'); assert.deepEqual([c.groups.map((g: any) => g.id), c.body], [['general'], 'Yig‘ilish 10 da']); assert.ok(c.groups[0].n > 1);
+  assert.equal(calls.length, 0, 'всё это без модели');
+  intent = { action: 'write', to: '[X1]', body: 'Ertaga kela olmayman' };
+  const other = (await pool.query(`UPDATE users SET name='NAZAROV DILSHOD' WHERE login='op2' RETURNING id`)).rows[0].id;
+  c = await act('Ertaga kela olmayman, iltimos Dilshodni ogohlantirib qo‘y'); assert.deepEqual([c.kind, c.people.map((p: any) => p.id), c.body], ['write', [other], 'Ertaga kela olmayman']);
+  assert.equal(calls.length, 1); assert.ok(!/dilshod/i.test(JSON.stringify(calls[0].body)), 'имя скрыто');
+  intent = { action: 'delete_user', to: '[X1]' }; assert.equal(await act('iltimos Dilshodni ishdan ketkazib qo‘y'), null, 'неизвестное действие отброшено');
+  intent = { action: 'task', to: '[X1]', title: 'x' }; assert.equal((await act('iltimos Dilshodga ishni topshirib qo‘y')).why, 'lead', 'право проверяет сервер, а не модель');
+  intent = { action: 'off', from: '2020-01-01' }; assert.equal((await act('iltimos menga keyingi haftaga ruxsat kerak')).from, '', 'прошедшая дата не подставляется');
+  void lead;
 });

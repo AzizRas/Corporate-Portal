@@ -1,4 +1,5 @@
 // Задачи сотрудникам: ставит руководитель (или подтверждённый черновик ИИ), выполняет сотрудник. Просрочка учитывается в панели супервайзера.
+import { aiMark, aiSent } from '../ai-via.js';
 import type { FastifyInstance } from 'fastify';
 import { q } from '../db.js';
 import { audit, hasRole, requireAuth, teamIds, isLead } from '../auth.js';
@@ -51,14 +52,16 @@ export async function taskRoutes(app: FastifyInstance) {
 
   // поставить задачу своим сотрудникам: супервайзер и руководитель отдела — в своей ветке, HR и админ — любым
   app.post('/api/tasks', auth, async (req, reply) => {
-    const u = req.user!, b = (req.body ?? {}) as { user_ids?: number[]; title?: string; note?: string; due?: string };
+    const u = req.user!, b = (req.body ?? {}) as { user_ids?: number[]; title?: string; note?: string; due?: string; via?: string; client_id?: string };
     if (!isLead(u) && !hasRole(u, 'admin')) return reply.code(403).send({ error: 'forbidden' });
     const title = String(b.title ?? '').trim();
     if (!title || !Array.isArray(b.user_ids) || !b.user_ids.length) return reply.code(400).send({ error: 'invalid' });
     const scope = hasRole(u, 'admin') ? null : new Set(await teamIds(u));
     const ids = [...new Set(b.user_ids.map(Number))].filter((id) => id !== u.id && (!scope || scope.has(id)));
     if (!ids.length) return reply.code(403).send({ error: 'forbidden' });
+    if (await aiSent(req, 'task', b)) return { ok: true, dup: true };
     const created = await createTasks(u.id, ids, { title, note: b.note, due: isoDate(b.due) });
+    await aiMark(req, 'task', b);
     await audit(req, 'task_create', created.join(','), { users: ids.length });
     return { ok: true, created: created.length };
   });
