@@ -1,7 +1,7 @@
 // Команды в окне «Спросить ИИ»: что узнаём, кого находим, что готовим. Запуск: npx tsx --test test/ai-actions.test.ts (БД не нужна)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readBefore, smallTalk } from '../src/ai-talk.js';
+import { readBefore, smallTalk, unname } from '../src/ai-talk.js';
 import { askBody, bodyOf, findPerson, hideNames, insteadOf, looksLikeName, matchPeople, taskTitle, pageQuery, parseCommand, type WriteCmd } from '../src/ai-actions.js';
 import { findDates } from '../src/ai-dates.js';
 import { HELP_TOPICS, scoreTopics } from '../src/help-topics.js';
@@ -89,12 +89,17 @@ test('модели показываем только просьбы, имена 
   assert.deepEqual(hideNames('Bakirga va Мадине Каримовой aytib qo‘y', TEAM), { text: '[X1] va [X2] [X3] aytib qo‘y', words: ['Bakirga', 'Мадине', 'Каримовой'] });
 });
 
+test('обращение к помощнице по имени убирается, остальной текст не меняется', () => {
+  for (const [a, b] of [['Dariana, Azizga yoz: kechikaman', 'Azizga yoz: kechikaman'], ['Дариана напиши Азизу', 'напиши Азизу'], ['choyga chiqaman, Dariana!', 'choyga chiqaman'], ['Dariana', 'salom'], ['Darianaga yoz', 'Darianaga yoz'], ['напиши Dariana', 'напиши Dariana'], ['Dariana kim?', 'Dariana kim?']]) assert.equal(unname(a), b, a);
+  assert.equal(smallTalk(unname('Salom, Dariana!')), 'hi'); assert.equal(smallTalk(unname('спасибо, Dariana')), 'thanks');
+});
+
 test('простые вопросы узнаём без модели, похожие рабочие вопросы — нет', () => {
   const is = (k: string, l: string[]) => l.forEach((s) => assert.equal(smallTalk(s), k, s));
   is('date', ['bugun sana nechi?', 'bugun qaysi kun', 'Bugun nechanchi sana', 'ertaga qaysi kun', 'бугун сана нечи', 'Какое сегодня число?', 'какой сегодня день недели', 'bugungi sana']);
   is('time', ['soat nechi', 'soat necha bo‘ldi?', 'hozir soat nechi', 'который час', 'сколько времени?']);
   is('hi', ['salom', 'Assalomu alaykum', 'Ассалому алайкум', 'привет', 'Добрый день', 'salom yaxshimisiz']);
-  is('thanks', ['rahmat', 'Katta rahmat!', 'спасибо большое']); is('help', ['nima qila olasan?', 'Что ты умеешь?', 'sen kimsan']);
+  is('thanks', ['rahmat', 'Katta rahmat!', 'спасибо большое']); is('help', ['nima qila olasan?', 'Что ты умеешь?']); is('who', ['sen kimsan', 'Isming nima?', 'кто ты', 'Как тебя зовут?', 'Dariana kim?']);
   is('manager', ['rahbarim kim', 'Mening rahbarim kim?', 'кто мой руководитель']); is('shift', ['ertaga ishlaymanmi', 'juma kuni ishlaymanmi?', 'завтра я работаю?']); is('next_off', ['qachon dam olaman']);
   for (const s of ['soat nechida ochiladi', 'necha kun ta’til beriladi', 'chegirma necha foiz', 'kafolat necha yil', 'E4 xatosi nima', 'rahbar kim', 'kim mening mijozim', 'какой день доставки', 'yaxshi mahsulot qaysi', 'сколько стоит доставка']) assert.equal(smallTalk(s), null, s);
 });
