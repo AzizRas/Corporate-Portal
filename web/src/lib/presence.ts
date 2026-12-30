@@ -6,8 +6,7 @@ export function presenceText(at: string | null | undefined, hidden: boolean, lan
   if (!at) return lang === 'uz' ? 'Ancha oldin faol edi' : 'Был(а) давно';
 
   const date = new Date(at);
-  const locale = lang === 'uz' ? 'uz-UZ' : 'ru-RU';
-  const time = dtf(locale, { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' }).format(date);
+  const time = dtf('ru-RU', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' }).format(date);
   const dateKey = (value: Date) => dtf('en-CA', { timeZone: 'Asia/Tashkent', year: 'numeric', month: '2-digit', day: '2-digit' }).format(value);
   const todayKey = dateKey(new Date(now));
   const seenKey = dateKey(date);

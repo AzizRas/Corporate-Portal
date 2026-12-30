@@ -4,7 +4,7 @@
   import { api } from '../lib/api';
   import { onHireChange } from './live.svelte';
   import { app } from '../lib/state.svelte';
-  const fmtDT=(d:string)=>new Date(d).toLocaleString(app.lang==='uz'?'uz-UZ':'ru-RU',{timeZone:'Asia/Tashkent',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+  const fmtDT=(d:string)=>new Date(d).toLocaleString('ru-RU',{timeZone:'Asia/Tashkent',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
   let items:any[]=$state([]),failed=$state(false);
   const tr=(a:string,b:string)=>app.lang==='uz'?a:b;
   async function load(){try{const d=await api.get('/api/hire/workflow');items=d.interviews.filter((i:any)=>i.status==='planned'&&(i.created_by===app.user?.id||app.user?.roles.includes('head'))&&dtf('en-CA',{timeZone:'Asia/Tashkent'}).format(new Date(i.starts_at))<=d.today);failed=false;}catch{failed=true;}}

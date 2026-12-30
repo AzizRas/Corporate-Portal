@@ -1536,7 +1536,7 @@
   // щелчок по просмотревшему — его карточка прямо в чате
   function openReader(id: number) { closeContext(); readInfoId = null; infoUser = id; showInfo = true; }
   const contextMessage = $derived(msgs.find((m) => m.id === contextMessageId));
-  const readDateTime = (iso: string) => dtf(app.lang === 'uz' ? 'uz-UZ' : 'ru-RU', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+  const readDateTime = (iso: string) => dtf('ru-RU', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
   // «сегодня в 14:27», «вчера в 07:51», «21 дек. в 20:57» — по Ташкенту
   const readWhen = (iso: string) => {
     const t = fmtTime(iso), d = fmtDate(iso);

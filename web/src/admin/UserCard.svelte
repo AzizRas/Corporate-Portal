@@ -54,7 +54,7 @@
     {#if dept}<div class="uc-row"><Icon name="building" /><span><b>{dept}</b><small>{T('Подразделение', 'Bo‘lim')}</small></span></div>{/if}
     {#if manager && manager !== '—'}<div class="uc-row"><Icon name="team" /><span><b>{manager}</b><small>{T('Руководитель', 'Rahbar')}</small></span></div>{/if}
     {#if info?.status}<div class="uc-row"><Icon name="info" /><span><b>{info.status}</b><small>{T('Статус', 'Holat')}</small></span></div>{/if}
-    {#if info?.birthday}<div class="uc-row"><Icon name="cake" /><span><b>{info.birthday}</b><small>{T('День рождения', 'Tug‘ilgan kun')}</small></span></div>{/if}
+    {#if info?.birthday}<div class="uc-row"><Icon name="cake" /><span><b>{fmtDate(info.birthday)}</b><small>{T('День рождения', 'Tug‘ilgan kun')}</small></span></div>{/if}
   </div>
 
   <h4>{T('Учётная запись', 'Hisob')}</h4>

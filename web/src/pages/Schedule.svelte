@@ -10,7 +10,7 @@
   import { st } from '../lib/s18n';
   import { wt } from '../lib/w18n';
   import { sc } from './sch18n';
-  import { monthLong, fmtTime } from '../lib/format';
+  import { monthLong, fmtDay as shortDate, fmtTime } from '../lib/format';
   import { at, hm } from '../team/att18n';
   import { useLive } from '../lib/live.svelte';
   import DayMark from '../components/DayMark.svelte';
@@ -38,7 +38,6 @@
   const isoWeek = (day: string) => { const t = new Date(`${day}T00:00:00Z`); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7) + 3); const f = new Date(Date.UTC(t.getUTCFullYear(), 0, 4)); return 1 + Math.round(((t.getTime() - f.getTime()) / 864e5 - 3 + ((f.getUTCDay() + 6) % 7)) / 7); };
   const weekStart = (day: string) => addDays(day, -(dow(day) - 1));
   const lang = $derived(app.lang);
-  const shortDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(lang === 'uz' ? 'uz-UZ' : 'ru-RU', { timeZone: 'UTC', day: 'numeric', month: 'short' });
   const dayWord = (d: string) => st('d' + dow(d));
 
   const shift = (d: number) => { const [y, m] = ym.split('-').map(Number); const x = new Date(Date.UTC(y, m - 1 + d, 1)); ym = `${x.getUTCFullYear()}-${String(x.getUTCMonth() + 1).padStart(2, '0')}`; sel.clear(); };

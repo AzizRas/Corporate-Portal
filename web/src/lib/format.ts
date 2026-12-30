@@ -29,6 +29,13 @@ export const fmtWeekday = (iso: string) => {
   if (app.lang !== 'uz') return dtf('ru', { timeZone: 'Asia/Tashkent', weekday: 'short' }).format(new Date(iso));
   return WD_UZ[dtf('en-US', { timeZone: 'Asia/Tashkent', weekday: 'short' }).format(new Date(iso))];
 };
+/** День недели и дата: «пятница, 1 января» / «Juma, 1-yanvar». */
+const WD_UZ_FULL: Record<string, string> = { Sun: 'Yakshanba', Mon: 'Dushanba', Tue: 'Seshanba', Wed: 'Chorshanba', Thu: 'Payshanba', Fri: 'Juma', Sat: 'Shanba' };
+export const fmtDayLong = (iso: string) => {
+  if (app.lang !== 'uz') return dtf('ru', { timeZone: 'Asia/Tashkent', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(iso));
+  const [, m, d] = tkYmd(iso);
+  return `${WD_UZ_FULL[dtf('en-US', { timeZone: 'Asia/Tashkent', weekday: 'short' }).format(new Date(iso))]}, ${d}-${MONTHS_UZ_FULL[m - 1].toLowerCase()}`;
+};
 /** «7 дек., 10:28» / «7 dek, 10:28». */
 export const fmtDayTime = (iso: string) => `${fmtDay(iso)}, ${fmtTime(iso)}`;
 export const fmtDateTime = (iso: string) => `${fmtDate(iso)} ${fmtTime(iso)}`;
