@@ -46,3 +46,4 @@
 .g-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); }
 .g-grid .row { flex-wrap: wrap; }
 .g-grid .row input { flex: 1 1 160px; min-width: 0; }
+.pg-year { display: block; margin-top: 2px; }

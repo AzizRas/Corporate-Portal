@@ -21,6 +21,7 @@ const P: Record<string, Load> = {
   att: () => import('../pages/Attendance.svelte'),
   kb: () => import('../pages/Kb.svelte'),
   growth: () => import('../growth/Growth.svelte'),
+  'growth/goals': () => import('../growth/Goals.svelte'),
   'growth/self': () => import('../tests/Tests.svelte'),
   hire: () => import('../hire/Hire.svelte'),
   assist: () => import('../assist/Assist.svelte'),

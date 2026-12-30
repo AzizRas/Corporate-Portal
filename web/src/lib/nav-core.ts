@@ -32,7 +32,7 @@ export const HUBS: HubDef[] = [
   { id: 'team', icon: 'team', items: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire', 'team_ai'] },
   { id: 'work', icon: 'briefcase', items: ['schedule', 'breaks', 'davomat', 'requests', 'pay'] },
   { id: 'learn', icon: 'training', items: ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school', 'dept_courses'] },
-  { id: 'grow', icon: 'growth', items: ['path', 'talks', 'reviews', 'self', 'advisor'] },
+  { id: 'grow', icon: 'growth', items: ['path', 'goals', 'talks', 'reviews', 'self', 'advisor'] },
   { id: 'company', icon: 'building', items: ['news', 'people', 'kb', 'assist', 'surveys'] },
 ];
 /** Режим «Управление»: отдельная колонка с группами настройки портала и кадровых процессов. */
@@ -235,6 +235,7 @@ const RULES: Record<string, (c: VisCtx) => boolean> = {
   library: (c) => c.can('library') && c.staff && ext(c, 'library'),
   lead_school: (c) => c.hasTeam && c.staff && inner(c),
   path: (c) => (c.can('path') || c.can('growth')) && grower(c),
+  goals: grower,                                                                                     // план на год пишет каждый сотрудник, раздел матрицы не нужен
   talks: (c) => c.can('growth') && grower(c),
   reviews: (c) => (c.can('growth') || (!!c.region && !!c.inReview)) && grower(c),
   self: (c) => grower(c) && (!c.region || c.can('growth')),

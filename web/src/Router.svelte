@@ -27,6 +27,7 @@
   const adminLoader = () => import('./admin/Admin.svelte');
   const platformLoader = () => import('./admin/PlatformAdmin.svelte');
   const assistLoader = () => import('./assist/Assist.svelte');
+  const goalsLoader = () => import('./growth/Goals.svelte');
   const growthLoader = () => import('./growth/Growth.svelte');
   const hireLoader = () => import('./hire/Hire.svelte');
   // тяжёлые разделы грузятся при первом открытии, а не вместе с первым экраном (код каждого — отдельным файлом)
@@ -117,6 +118,7 @@
     {:else if head === 'att'}<Lazy load={attLoader} />
     {:else if head === 'kb'}<Lazy load={kbLoader} id={parts[1] ? num(parts[1]) : null} />
     {:else if head === 'growth' && parts[1] === 'self'}<Lazy load={testsLoader} filter="psych" heading="self" />
+    {:else if head === 'growth' && parts[1] === 'goals'}<Lazy load={goalsLoader} />
     {:else if head === 'growth'}<Lazy load={growthLoader} />
     {:else if head === 'hire'}<Lazy load={hireLoader} parts={parts.slice(1)} />
     {:else if head === 'assist'}<Lazy load={assistLoader} />
