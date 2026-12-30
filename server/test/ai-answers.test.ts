@@ -213,6 +213,7 @@ test('команды 3–4: выходной, задача, вопрос рук�
   const was = await count('SELECT count(*) n FROM tasks');
   for (let i = 0; i < 2; i++) assert.equal((await post('/api/tasks', { user_ids: [nodes], title: c.title, due: c.due, via: 'ai', client_id: 'ai-t1' }, boss)).statusCode, 200);
   assert.equal(await count('SELECT count(*) n FROM tasks'), was + 1, 'повторное нажатие не создаёт вторую задачу');
+  assert.equal((await pool.query(`SELECT body FROM notifications WHERE kind='task' ORDER BY id DESC LIMIT 1`)).rows[0].body, 'до 05.02.2030');
   c = await act('hisobot vazifasini bajardim'); assert.deepEqual(c.tasks.map((t: any) => t.title), ['Hisobot tayyorla']);
   c = await act('Rahbariyatga taklif: choyxona ochaylik'); assert.deepEqual([c.kind, c.ask, c.body], ['ask', 'suggestion', 'Choyxona ochaylik']);
   await post('/api/questions', { body: c.body, kind: c.ask, anonymous: true, via: 'ai' }); assert.equal(await count(`SELECT count(*) n FROM audit_log WHERE action='ai_action' AND target='question'`), 0, 'аноним не выдан журналом');

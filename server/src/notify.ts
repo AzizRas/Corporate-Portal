@@ -3,6 +3,9 @@ import { tzDate } from './settings.js';
 import { pushTo } from './push.js';
 import { liveBus } from './live.js';
 
+/** Дата для людей: 2026-12-30 → 30.12.2026. */
+export const ddmmyyyy = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
+
 /** Уведомление одному или нескольким сотрудникам (колокольчик + браузерное уведомление на клиенте). */
 export async function notify(userIds: number[], kind: string, title: string, body = '', link: string | null = null, o: { silent?: boolean; sticky?: boolean } = {}) {
   const ids = [...new Set(userIds)].filter((x) => x != null);   // автор заявки мог быть удалён: ссылка на него пустая

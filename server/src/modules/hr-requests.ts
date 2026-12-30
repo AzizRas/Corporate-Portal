@@ -8,13 +8,12 @@ import QRCode from 'qrcode';
 import { q } from '../db.js';
 import { audit, hasRole, requireAuth, teamIds, type AuthUser, isLead, isStaffUser } from '../auth.js';
 import { getSetting, tzDate } from '../settings.js';
-import { notify } from '../notify.js';
+import { ddmmyyyy, notify } from '../notify.js';
 import { adminIds, approversOf, mayDecideFor } from '../org-core.js';
 
 const require = createRequire(import.meta.url);
 const fontDir = () => require.resolve('dejavu-fonts-ttf/package.json').replace(/package\.json$/, 'ttf/');
 const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
-const ddmmyyyy = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
 const sum = (n: number) => new Intl.NumberFormat('ru').format(Math.round(n)).replace(/ | /g, ' ');
 
 export interface CertSnapshot { name: string; position: string; hired_at: string | null; company: string; salary: { month: string; total: number } | null }

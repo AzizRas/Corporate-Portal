@@ -611,7 +611,8 @@ test('График: заявка на выходной подтверждает 
   assert.equal(mine.days.find((d: any) => d.day === day).kind, 'work', 'пока не подтверждено — день рабочий');
   assert.equal(mine.can_team, false);
   // уведомление ушло старшему оператору и супервайзеру
-  assert.ok((await get(dil, '/api/notify')).json().items.some((i: any) => i.kind === 'dayoff'));
+  const human = `${day.slice(8)}.${day.slice(5, 7)}.${day.slice(0, 4)}`;
+  assert.ok((await get(dil, '/api/notify')).json().items.some((i: any) => i.kind === 'dayoff' && i.body === `${human} — к врачу`), 'дата в уведомлении вида 30.12.2026');
   assert.ok((await get(sv, '/api/notify')).json().items.some((i: any) => i.kind === 'dayoff'));
   // оператор и бухгалтерия — не могут
   assert.equal((await get(op2, '/api/schedule/team')).statusCode, 403);
@@ -624,7 +625,7 @@ test('График: заявка на выходной подтверждает 
   assert.equal((await send(dil, 'POST', '/api/schedule/decide', { user_id: id1, day, approve: true })).statusCode, 200);
   const after = (await get(op1, `/api/schedule/me?month=${ym}`)).json().days.find((d: any) => d.day === day);
   assert.equal(after.kind, 'off'); assert.equal(after.source, 'approved');
-  assert.ok((await get(op1, '/api/notify')).json().items.some((i: any) => i.kind === 'dayoff' && i.body === '#approved'), 'сотрудник получил решение');
+  assert.ok((await get(op1, '/api/notify')).json().items.some((i: any) => i.kind === 'dayoff' && i.title === `✅ ${human}` && i.body === '#approved'), 'сотрудник получил решение');
   // старший оператор не решает за себя и не редактирует постоянный график
   assert.equal((await send(dil, 'POST', '/api/schedule/off', { day })).statusCode, 200);
   assert.equal((await send(dil, 'POST', '/api/schedule/decide', { user_id: idDil, day, approve: true })).statusCode, 403, 'за себя решать нельзя');
