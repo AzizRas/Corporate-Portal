@@ -1,7 +1,7 @@
 // Простые вопросы в окне «Спросить ИИ»: какое число, который час, привет, «кто мой руководитель», «работаю ли я завтра». Узнаём без модели — бесплатно и сразу.
 import { flat, tokens } from './ai-actions.js';
 
-export type Talk = 'date' | 'time' | 'hi' | 'thanks' | 'help' | 'manager' | 'shift' | 'next_off';
+export type Talk = 'date' | 'time' | 'hi' | 'thanks' | 'who' | 'help' | 'manager' | 'shift' | 'next_off';
 const set = (s: string) => new Set(s.split(/\s+/).map(flat));
 const DAY_ASK = set('nechi necha nechanchi nechinchi qaysi какое какая какой'), DAY_NOUN = set('sana sanasi число числа дата день');
 const DAY_REST = set('bugun bugungi ertaga ertangi kecha indinga hozir hafta haftaning kun kuni sanani ayt bo‘ladi edi bu сегодня сегодняшняя завтра вчера послезавтра сейчас недели у нас скажи будет было');
@@ -10,13 +10,23 @@ const HI = set('salom assalom assalomu alaykum aleykum привет здравс
 const HI_REST = set('va qalaysiz qalaysan yaxshimisiz yaxshimisan ishlar ahvollar qanday kun tong kech день утро вечер как дела ai');
 const THX = set('rahmat raxmat tashakkur minnatdorman спасибо благодарю спс'), THX_REST = set('katta kattakon sizga senga ok okay yaxshi zo‘r super bo‘pti tushunarli xop большое понятно хорошо отлично ок понял поняла');
 const ME_BOSS = set('mening meni kim kimligi bevosita rahbarim boshlig‘im bo‘ladi o‘zi hozir кто мой у меня непосредственный руководитель начальник'), BOSS = set('rahbarim boshlig‘im руководитель начальник');
-const HELP = ['nima qila olasan', 'nima qila olasiz', 'nimalar qila olasan', 'nimalar qila olasiz', 'sen nima qila olasan', 'siz nima qila olasiz', 'sen nimalar qila olasan', 'nima qo‘lingdan keladi', 'qo‘lingdan nima keladi', 'sen kimsan', 'yordam', 'yordam ber', 'что ты умеешь', 'что умеешь', 'что ты можешь', 'что вы умеете', 'кто ты', 'помощь', 'помоги']
+const HELP = ['nima qila olasan', 'nima qila olasiz', 'nimalar qila olasan', 'nimalar qila olasiz', 'sen nima qila olasan', 'siz nima qila olasiz', 'sen nimalar qila olasan', 'nima qo‘lingdan keladi', 'qo‘lingdan nima keladi', 'yordam', 'yordam ber', 'что ты умеешь', 'что умеешь', 'что ты можешь', 'что вы умеете', 'помощь', 'помоги']
   .map((s) => tokens(s).map((x) => x.w).join(' '));
+
+const WHO = ['kimsan', 'kimsiz', 'sen kimsan', 'siz kimsiz', 'isming nima', 'ismingiz nima', 'sening isming nima', 'sizning ismingiz nima', 'dariana kim', 'кто ты', 'ты кто', 'кто вы', 'как тебя зовут', 'как вас зовут', 'твоё имя', 'кто такая dariana', 'кто такая дариана']
+  .map((s) => tokens(s).map((x) => x.w).join(' '));
+/** Обращение по имени («Dariana, Azizga yoz», «salom Dariana») убираем: иначе имя помощницы ищется среди коллег. «Darianaga» и «кто такая Dariana» не трогаем. */
+export function unname(text: string): string {
+  if (WHO.includes(tokens(text).map((x) => x.w).join(' '))) return text;
+  const rest = text.replace(/^\s*(?:dariana|дариана)(?=$|[\s,.!?:])[\s,.!?:—-]*/i, '').replace(/^(\s*(?:salom|assalomu alaykum|привет|здравствуйте|rahmat|спасибо))[\s,]+(?:dariana|дариана)(?=$|[\s,.!?:])[\s,]*/i, '$1 ').replace(/,\s*(?:dariana|дариана)[\s.!?]*$/i, '').trim();
+  return rest || 'salom';
+}
 
 /** Простой вопрос или null. Узнаём, только когда все слова фразы — об этом: «soat nechida ochiladi» и «necha kun ta’til» сюда не попадают. */
 export function smallTalk(text: string): Talk | null {
   const t = tokens(text).map((x) => x.w), line = t.join(' '), all = (...s: Set<string>[]) => t.every((w) => s.some((x) => x.has(w))), any = (s: Set<string>) => t.some((w) => s.has(w));
   if (!t.length || t.length > 8) return null;
+  if (WHO.includes(line)) return 'who';
   if (HELP.includes(line)) return 'help';
   if (all(HI, HI_REST) && any(HI)) return 'hi';
   if (all(THX, THX_REST)) return 'thanks';

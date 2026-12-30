@@ -89,7 +89,7 @@ export async function aiSupervisorRoutes(app: FastifyInstance) {
     const st = await aiStatus('supervisor');
     if (!st.available || !(await underCap(u.id))) return { ai: false, answer: null };
     const lang = u.lang === 'uz' ? 'uz' : 'ru';
-    const system = `Ты помощник супервайзера колл-центра и сервис-центра Darian: помогаешь с обратной связью, конфликтами, беседами 1:1, планированием смен, отчётами, работой в портале и CRM. Отвечай на ${lang === 'uz' ? 'узбекском (латиница)' : 'русском'}, практично и коротко, с одним следующим шагом. ` +
+    const system = `Ты Dariana, ИИ-помощница супервайзера колл-центра и сервис-центра Darian: помогаешь с обратной связью, конфликтами, беседами 1:1, планированием смен, отчётами, работой в портале и CRM. Отвечай на ${lang === 'uz' ? 'узбекском (латиница)' : 'русском'}, практично и коротко, с одним следующим шагом. ` +
       'Не обсуждай конкретных людей и не проси персональных данных; если вопрос про конкретного сотрудника — подскажи общий приём. Не давай юридических и медицинских советов.';
     try {
       const answer = await aiCall({ role: 'supervisor', user: u, model: model(), system, messages: [{ role: 'user', content: question }], maxTokens: 700, cache: true, ref: 'sv-ask' });

@@ -621,8 +621,8 @@ test('A6 «Segmented»: переключатель-фильтр с ролью ra
   assert.match(w, /tab_catalog: 'Каталог', tab_history: 'Мои результаты'/); assert.match(w, /tab_catalog: 'Katalog', tab_history: 'Mening natijalarim'/);
   const ai = web('ai/Assistant.svelte'), e = web('ai/e18n.ts');
   assert.match(ai, /<Modal onclose=\{\(\) => \(askOpen = false\)\}>/, '«Спросить ИИ» открывается окном');
-  assert.match(e, /a_tab_trainer: 'Разбор ситуаций', a_tab_plan: 'Чек-лист руководителя', a_tab_ask: 'Спросить ИИ'/);
-  assert.match(e, /a_tab_trainer: 'Vaziyatlar tahlili', a_tab_plan: 'Rahbar cheklisti', a_tab_ask: 'AI’dan so‘rash'/);
+  assert.match(e, /a_tab_trainer: 'Разбор ситуаций', a_tab_plan: 'Чек-лист руководителя', a_tab_ask: 'Спросить Dariana'/);
+  assert.match(e, /a_tab_trainer: 'Vaziyatlar tahlili', a_tab_plan: 'Rahbar cheklisti', a_tab_ask: 'Dariana’dan so‘rash'/);
   // обучение, рост, график, найм и кадры получают вкладку пропсом/адресом и не тянут чужие страницы
   assert.doesNotMatch(web('training/Training.svelte'), /import Team from/); assert.doesNotMatch(web('growth/Growth.svelte'), /Reserve|has\(|lead\(/);
   assert.doesNotMatch(web('pages/Profile.svelte'), /HrRequests/); assert.doesNotMatch(web('pages/HrHub.svelte'), /onclick=\{\(\) => \(tab = /);
@@ -1294,7 +1294,7 @@ const GLOSSARY_TERMS = ['Главная', 'Сегодня', 'Входящие', 
   'Моя команда', 'Обзор', 'Обучение команды', 'Тесты команды', 'Рост команды', 'Поручения', 'Подбор', 'Моя работа', 'График', 'Заявки', 'Зарплата и KPI',
   'Обучение', 'Мой старт', 'Курсы', 'Тренажёр', 'Проверка знаний', 'Допуск на линию', 'Библиотека', 'Школа руководителя',
   'Рост', 'Карьера', 'Встречи и цели', 'ИПР', 'Оценка 360°', 'Самопознание', 'ИИ-советник', 'Наставник',
-  'Компания', 'Люди', 'База знаний', 'Помощник оператора', 'Спросить ИИ', 'Опросы', 'Управление', 'Профиль и настройки', 'Помощь'];
+  'Компания', 'Люди', 'База знаний', 'Помощник оператора', 'Dariana', 'Опросы', 'Управление', 'Профиль и настройки', 'Помощь'];
 
 test('E4 «Словарь»: все строки таблицы §3.7 на двух языках (не меньше 45 терминов), у каждой есть название и определение; звёздочка у названий на проверку носителю', async () => {
   const { GLOSSARY } = await import('../../web/src/lib/glossary.ts') as { GLOSSARY: { term: { ru: string; uz: string }; def: { ru: string; uz: string }; hub?: string; href?: string }[] };
@@ -1354,7 +1354,7 @@ test('E4 «Словарь»: «Больше не используются» — 
 /* ================= E5. Кнопка «Спросить ИИ» ================= */
 test('E5 «Спросить ИИ»: подпись и значок вместо ✦, показ по разделам assist или kb и не в мессенджере, на телефоне круг 52 px над нижней панелью', async () => {
   const ac = web('components/AssistChat.svelte'), shell = web('components/Shell.svelte'), d = dictOf(web('lib/w18n.ts'));
-  assert.equal(d.ru.ac_title, 'Спросить ИИ'); assert.equal(d.uz.ac_title, 'AI’dan so‘rash');
+  assert.equal(d.ru.ac_title, 'Dariana'); assert.equal(d.uz.ac_title, 'Dariana');
   assert.doesNotMatch(ac, /✦/, 'символ ✦ без подписи заменён значком'); assert.match(ac, /<Icon name="spark" \/>/);
   assert.match(ac, /<span class="ac-fab-t">\{wt\('ac_title'\)\}<\/span>/, 'на компьютере у кнопки видна подпись');
   assert.match(ac, /class="ac-fab"[^>]*aria-label=\{wt\('ac_title'\)\}/, 'на телефоне подпись — в aria-label');
