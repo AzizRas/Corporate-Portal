@@ -14,8 +14,8 @@ const TZ = 'Asia/Tashkent', PAGE = 50, MAX_DAYS = 93;
 const NEXT_MIN_TALK = 20;
 const isQuality = (u: AuthUser | undefined) => hasRole(u, 'call_quality');
 
-/** Кто говорил: внутренний номер → оператор на день звонка. */
-const OPERATOR = `LEFT JOIN LATERAL (SELECT o.name, o.user_id, coalesce('u' || o.user_id, 'n' || o.name) AS who FROM arizalar.operators o
+/** Кто говорил: внутренний номер → оператор на день звонка. Имя — из карточки сотрудника; подпись номера («Музаффар») только пока номер не привязан к сотруднику. */
+const OPERATOR = `LEFT JOIN LATERAL (SELECT coalesce(u.name, o.name) AS name, o.user_id, coalesce('u' || o.user_id, 'n' || o.name) AS who FROM arizalar.operators o LEFT JOIN users u ON u.id=o.user_id
   WHERE o.brand=c.brand AND o.ext=c.ext AND (c.started AT TIME ZONE '${TZ}')::date BETWEEN o.since AND coalesce(o.till,'infinity') ORDER BY o.id LIMIT 1) o ON true`;
 const IN_RANGE = `c.talk > 0 AND c.started >= ($1::date::timestamp AT TIME ZONE '${TZ}') AND c.started < (($2::date + 1)::timestamp AT TIME ZONE '${TZ}')`;
 

@@ -89,14 +89,14 @@ test('доступ: контролёр и администратор; опера
 test('список: только разговоры этого дня по Ташкенту, оператор по внутреннему номеру, фильтры', async () => {
   const r = (await call('qc', 'GET', `calls?${RANGE}`)).body;
   assert.deepEqual(r.calls.map((c: any) => c.uuid), ['late', 'short', 'n1', 'm1', 's3', 's2', 's1']);
-  assert.equal(r.counts.all, 7); assert.equal(r.calls.at(-1).op, 'Сардор'); assert.equal(r.calls.at(-1).has_text, true); assert.equal(r.types.length, 13);
-  assert.deepEqual(r.operators.map((o: any) => [o.name, o.calls]), [['Без учётки', 1], ['Мадина', 2], ['Сардор', 4]]);
+  assert.equal(r.counts.all, 7); assert.equal(r.calls.at(-1).op, 'Имя sardor'); assert.equal(r.calls.at(-1).has_text, true); assert.equal(r.types.length, 13);
+  assert.deepEqual(r.operators.map((o: any) => [o.name, o.calls]), [['Без учётки', 1], ['Имя madina', 2], ['Имя sardor', 4]]);
   assert.equal((await call('qc', 'GET', `calls?${RANGE}&who=u${id.madina}`)).body.calls.length, 2);
 });
 
 test('звонок целиком: текст, критерии, запись; нет записи в АТС — понятный отказ', async () => {
   const r = (await call('qc', 'GET', 'calls/AAA/s1')).body;
-  assert.equal(r.call.op, 'Сардор'); assert.equal(r.review, null); assert.deepEqual(r.text.words, [['salom', 0.5, 0.9]]); assert.equal(r.criteria.types.length, 13);
+  assert.equal(r.call.op, 'Имя sardor'); assert.equal(r.review, null); assert.deepEqual(r.text.words, [['salom', 0.5, 0.9]]); assert.equal(r.criteria.types.length, 13);
   const a = await call('qc', 'GET', 'calls/AAA/s1/audio');
   assert.equal(a.code, 200); assert.equal(a.raw.headers['content-type'], 'audio/mpeg'); assert.match(a.raw.body, /s1\.mp3/);
   assert.deepEqual([(await call('qc', 'GET', 'calls/AAA/s2/audio')).code, (await call('qc', 'GET', 'calls/AAA/s2/audio')).body.error], [404, 'no_recording']);
@@ -160,7 +160,7 @@ test('новые баллы критериев действуют только �
 
 test('отчёт и Excel: среднее, ошибки, ссылка на секунду записи', async () => {
   const r = (await call('qc', 'GET', `report?${RANGE}`)).body;
-  assert.deepEqual(r.operators[0], { name: 'Сардор', calls: 4, done: 2, faults: 3, avg: 88.75 }); assert.equal(r.operators.length, 3); assert.equal(r.top[0].lost, 10);
+  assert.deepEqual(r.operators[0], { name: 'Имя sardor', calls: 4, done: 2, faults: 3, avg: 88.75 }); assert.equal(r.operators.length, 3); assert.equal(r.top[0].lost, 10);
   const x = await app.inject({ method: 'GET', url: `/api/quality/report.xlsx?${RANGE}&lang=uz`, cookies: ck.qc, headers: { host: 'portal.test' } });
   assert.equal(x.statusCode, 200);
   const { default: ExcelJS } = await import('exceljs'), wb = new ExcelJS.Workbook(); await wb.xlsx.load(x.rawPayload);
