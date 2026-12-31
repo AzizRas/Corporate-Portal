@@ -68,6 +68,7 @@ import { usageRoutes } from './modules/usage.js';
 import { stickersRoutes } from './modules/stickers.js';
 import { jevAiRoutes } from './modules/jev-ai.js';
 import { kbWikiRoutes } from './modules/kb-wiki.js';
+import { greetingRoutes } from './modules/greeting.js';
 
 // index.html ссылается на файлы с хэшем в имени: после выкладки он должен подтягиваться заново, иначе вместо новых файлов будут ссылки на удалённые (белый экран).
 // Файлы в /assets/ неизменны (хэш меняется вместе с содержимым), их можно держать в кэше год.
@@ -164,6 +165,7 @@ export async function buildApp() {
   await app.register(usageRoutes);
   await app.register(stickersRoutes);
   await app.register(jevAiRoutes);
+  await app.register(greetingRoutes);
   await app.register(kbWikiRoutes);
 
   app.setErrorHandler((err: any, req, reply) => {
