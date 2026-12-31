@@ -1,5 +1,6 @@
 <script lang="ts">
   // Отправка вложений, как в Telegram: превью, «Группировать», «Отправить как файлы», подпись, «Добавить» / «Отмена» / «Отправить»;
+  // сверху — на какое сообщение отвечаем; фото стоят так же, как встанут в ленте (album.ts);
   // у каждого вложения меню ⋮ — заменить, редактировать фото, скрыть под спойлер
   import { esc } from '../lib/esc';
   import { sand } from './spoiler-fx';
@@ -9,12 +10,15 @@
   import { menuLock } from '../lib/menu-lock';
   import { MI } from './media-icons';
   import Icon from '../components/Icon.svelte';
+  import { albumRows } from './album';
+  import ReplyBar from './ReplyBar.svelte';
   import EmojiPanel from './EmojiPanel.svelte';
   import ImageEditor from './ImageEditor.svelte';
   import { canEdit, isMedia, MAX_FILES, type Pending as P, type SendOpts } from './send-media';
 
-  let { items, caption = '', busy = false, pct = 0, error = '', onremove, onpatch, onpaste, onadd, oncancel, onsend }: {
+  let { items, caption = '', busy = false, pct = 0, error = '', reply = null, onunreply, onremove, onpatch, onpaste, onadd, oncancel, onsend }: {
     items: P[]; caption?: string; busy?: boolean; pct?: number; error?: string;
+    /** сообщение, на которое отвечаем */ reply?: any; onunreply?: () => void;
     onremove: (i: number) => void; onpatch: (i: number, p: Partial<P>) => void; onpaste?: (e: ClipboardEvent) => void; onadd: () => void; oncancel: () => void;
     onsend: (o: SendOpts) => void;
   } = $props();
@@ -32,6 +36,12 @@
   const vUrl = new Map<File, string>();
   const urlOf = (x: P) => x.url ?? (isVid(x) ? (vUrl.get(x.file) ?? (vUrl.set(x.file, URL.createObjectURL(x.file)), vUrl.get(x.file)!)) : null);
   $effect(() => () => { for (const u of vUrl.values()) URL.revokeObjectURL(u); });
+  // размеры снимков узнаём при загрузке превью: по ним строится сетка
+  let dims: Map<File, { w: number; h: number }> = $state.raw(new Map());
+  const measure = (x: P, w: number, h: number) => { if (w && h) dims = new Map(dims).set(x.file, { w, h }); };
+  const tiles = $derived(items.flatMap((x, i) => (isMedia(x) ? [{ x, i }] : [])));
+  const rows = $derived(group ? albumRows(tiles.map((p) => dims.get(p.x.file) ?? {})) : tiles.flatMap((p, k) => albumRows([dims.get(p.x.file) ?? {}]).map((r) => ({ ...r, from: k }))));
+  function unreply() { onunreply?.(); capEl?.focus(); }
   const size = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
   /* меню ⋮: i — вложение, -1 — всё окно */
   let menu: { i: number; x: number; y: number } | null = $state(null), editing: number | null = $state(null), emoji = $state(false);
@@ -77,19 +87,20 @@
     <div class="sm-head"><h3>{title}</h3>
       {#if media.length && !asDoc}<button type="button" class="sm-dots" aria-label={wt('ch_more')} aria-haspopup="menu" disabled={busy} onclick={(e) => openMenu(e, -1)}><Icon name="dots-v" inline /></button>{/if}
     </div>
+    {#if reply}<div class="sm-reply"><ReplyBar msg={reply} disabled={busy} onclose={unreply} /></div>{/if}
     <div class="sm-list">
       {#if !asDoc && media.length}
         <div class="sm-grid" class:one={media.length === 1} class:sep={!group}>
-          {#each items as x, i (x)}
-            {#if isMedia(x)}
-              <div class="sm-tile">
-                <div class="sm-pic" class:spoil={x.spoiler} use:sand={!!x.spoiler}>{#if isVid(x)}<video src={urlOf(x)} muted preload="metadata"></video>{:else}<img src={urlOf(x)} alt={x.file.name} />{/if}</div>
+          {#each rows as row (row.from)}<div class="sm-row" style:aspect-ratio={media.length > 1 ? row.ratio : undefined}>
+            {#each tiles.slice(row.from, row.from + row.ratios.length) as { x, i }, k (x)}
+              <div class="sm-tile" style:flex="{row.ratios[k]} 1 0">
+                <div class="sm-pic" class:spoil={x.spoiler} use:sand={!!x.spoiler}>{#if isVid(x)}<video src={urlOf(x)} muted preload="metadata" onloadedmetadata={(e) => measure(x, e.currentTarget.videoWidth, e.currentTarget.videoHeight)}></video>{:else}<img src={urlOf(x)} alt={x.file.name} onload={(e) => { const im = e.currentTarget as HTMLImageElement; measure(x, im.naturalWidth, im.naturalHeight); }} />{/if}</div>
                 {#if isVid(x)}<span class="sm-play">▶</span>{/if}
                 {#if canEdit(x)}<button type="button" class="sm-open" title={wt('ch_sm_edit')} aria-label={wt('ch_sm_edit')} disabled={busy} onclick={() => (editing = i)}></button>{/if}
                 {@render acts(x, i, false)}
               </div>
-            {/if}
-          {/each}
+            {/each}
+          </div>{/each}
         </div>
       {/if}
       {#each items as x, i (x)}
@@ -141,7 +152,7 @@
 </div>
 
 <style>
-  .sm-wrap { position: fixed; inset: 0; z-index: 205; background: rgba(0,0,0,.5); display: grid; place-items: center; padding: 16px; }
+  .sm-wrap { position: fixed; inset: 0; z-index: 205; background: rgba(0,0,0,.5); display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 16px; }
   .sm-box { width: min(440px, 100%); max-height: 92vh; display: flex; flex-direction: column; background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 20px 50px rgba(0,0,0,.45); }
   .sm-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 10px 8px 18px; }
   h3 { margin: 0; font-size: 16px; line-height: 34px; }
@@ -164,13 +175,13 @@
   .sm-caprow .sm-cap { flex: 1; min-width: 0; }
   .sm-err { margin: 8px 18px 0; color: var(--bad); font-size: 13px; }
   .sm-list { overflow-y: auto; padding: 0 16px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
-  .sm-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px; border-radius: 10px; overflow: hidden; }
-  .sm-grid > :first-child:nth-last-child(odd) { grid-column: 1 / -1; }
-  .sm-grid.one { grid-template-columns: 1fr; }
+  .sm-reply { margin: 0 16px 8px; border-radius: 10px; background: var(--card-2); }
+  .sm-grid { flex: none; display: flex; flex-direction: column; gap: 3px; border-radius: 10px; overflow: hidden; }
+  .sm-row { display: flex; gap: 3px; width: 100%; }
   .sm-grid.sep { gap: 8px; border-radius: 0; }
   .sm-grid.sep .sm-tile { border-radius: 10px; }
-  .sm-tile { position: relative; aspect-ratio: 4 / 3; background: #000; overflow: hidden; }
-  .sm-grid.one .sm-tile { aspect-ratio: auto; max-height: 360px; display: grid; place-items: center; }
+  .sm-tile { position: relative; min-width: 0; height: 100%; background: #000; overflow: hidden; }
+  .sm-grid.one .sm-tile { height: auto; max-height: 360px; display: grid; place-items: center; }
   .sm-tile img, .sm-tile video { width: 100%; height: 100%; object-fit: cover; display: block; }
   .sm-grid.one .sm-tile img, .sm-grid.one .sm-tile video { object-fit: contain; max-height: 360px; }
   .sm-play { position: absolute; inset: 0; margin: auto; width: 40px; height: 40px; border-radius: 50%; background: rgba(0,0,0,.5); color: #fff; display: grid; place-items: center; font-size: 15px; pointer-events: none; }

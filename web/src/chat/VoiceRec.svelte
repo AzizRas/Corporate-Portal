@@ -10,8 +10,8 @@
   import { toggle, vp } from './voice.svelte';
 
   type Result = NonNullable<Awaited<ReturnType<Recording['stop']>>>;
-  let { active = $bindable(false), disabled = false, small = false, onsend, onerror }: {
-    active?: boolean; disabled?: boolean; small?: boolean; onsend: (r: Result) => void; onerror: (text: string) => void;
+  let { active = $bindable(false), disabled = false, onsend, onerror }: {
+    active?: boolean; disabled?: boolean; onsend: (r: Result) => void; onerror: (text: string) => void;
   } = $props();
 
   const TAP = 350, LOCK_UP = 70;   // мс короткого нажатия; на сколько пикселей поднять до замка
@@ -77,14 +77,14 @@
 </script>
 
 {#if mode !== 'off'}
-  <div class="vr" class:small use:esc={cancel}>
+  <div class="vr" use:esc={cancel}>
     <span class="vr-dot"></span><span class="vr-time" role="timer">{time}</span>
     {#if mode === 'hold'}<span class="vr-hint" class:out>{wt(out ? 'ch_rec_out' : 'ch_rec_hold')}</span>
     {:else}<button type="button" class="vr-cancel" onclick={cancel}>{wt('ch_cancel_rec')}</button>{/if}
   </div>
-  {#if mode === 'hold'}<span class="vr-lock" class:small style:--up={up} aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2" /><path d={up > 0.6 ? 'M8 11V8a4 4 0 0 1 8 0v3' : 'M8 11V6a4 4 0 0 1 7.5-2'} /></svg><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6" /></svg></span>{/if}
+  {#if mode === 'hold'}<span class="vr-lock" style:--up={up} aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2" /><path d={up > 0.6 ? 'M8 11V8a4 4 0 0 1 8 0v3' : 'M8 11V6a4 4 0 0 1 7.5-2'} /></svg><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6" /></svg></span>{/if}
 {/if}
-<button bind:this={btn} type="button" class="vr-mic" class:small class:on={mode !== 'off'} class:out style:--lv={Math.min(1, level * 6)} {disabled}
+<button bind:this={btn} type="button" class="vr-mic" class:on={mode !== 'off'} class:out style:--lv={Math.min(1, level * 6)} {disabled}
   title={mode === 'off' ? wt('ch_rec_tip') : undefined} aria-label={mode === 'lock' ? wt('ch_send') : wt('ch_voice')}
   onmousedown={(e) => e.preventDefault()} onpointerdown={down} onpointermove={move} onpointerup={release} onpointercancel={release} onclick={click} oncontextmenu={(e) => e.preventDefault()}>
   {#if mode === 'lock'}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
@@ -93,7 +93,7 @@
 
 <style>
   /* с запасом сверху и снизу: под полосой осталось поле ввода с рамкой фокуса */
-  .vr { position: absolute; inset: -5px 0; z-index: 7; display: flex; align-items: center; gap: 12px; padding: 0 62px 0 10px; background: var(--card); }
+  .vr { position: absolute; inset: 0; z-index: 7; display: flex; align-items: center; gap: 12px; padding: 0 62px 0 10px; background: var(--card); }
   .vr-dot { flex: none; width: 11px; height: 11px; border-radius: 50%; background: #e5353b; animation: vr-blink 1s ease-in-out infinite; }
   @keyframes vr-blink { 50% { opacity: .1; } }
   .vr-time { flex: none; min-width: 66px; font-size: 15px; font-variant-numeric: tabular-nums; }
@@ -103,13 +103,13 @@
   .vr-cancel:hover { background: var(--card-2); }
   .vr-mic { position: relative; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: var(--grad, var(--accent)); color: var(--grad-ink); display: grid; place-items: center; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .vr-mic:disabled { opacity: .5; cursor: default; }
-  .vr-mic.small:not(.on) { width: 42px; height: 42px; background: none; color: var(--muted); }
-  .vr-mic.small:not(.on):hover { color: var(--accent); }
+  .vr-mic:not(.on) { background: none; color: var(--muted); }
+  .vr-mic:not(.on) svg { width: 24px; height: 24px; stroke-width: 1.7; }
+  .vr-mic:not(.on):hover { color: var(--accent); }
   .vr-mic.on { z-index: 9; scale: 1.12; box-shadow: 0 0 0 calc(3px + var(--lv) * 12px) color-mix(in srgb, var(--accent) 28%, transparent); transition: box-shadow .1s, scale .15s; }
   .vr-mic.on.out { background: var(--bad); color: #fff; box-shadow: none; }
   svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
   /* замок над кнопкой: поднимается вместе с пальцем */
-  .vr-lock { position: absolute; right: 4px; bottom: calc(100% + 16px); z-index: 8; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 7px; border-radius: 18px; background: var(--card); border: 1px solid var(--border); color: var(--muted); box-shadow: 0 6px 20px rgba(0,0,0,.3); translate: 0 calc(var(--up) * -10px); pointer-events: none; }
-  .vr-lock.small { right: 13px; }
+  .vr-lock { position: absolute; right: 13px; bottom: calc(100% + 16px); z-index: 8; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 7px; border-radius: 18px; background: var(--card); border: 1px solid var(--border); color: var(--muted); box-shadow: 0 6px 20px rgba(0,0,0,.3); translate: 0 calc(var(--up) * -10px); pointer-events: none; }
   @media (max-width: 600px) { .vr { gap: 8px; } .vr-time { min-width: 60px; } .vr-hint { font-size: 12.5px; } }
 </style>

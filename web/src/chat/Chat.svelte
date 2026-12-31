@@ -49,6 +49,7 @@
   import SelectText from './SelectText.svelte';
   import { longPress } from './long-press';
   import ReplyBar from './ReplyBar.svelte';
+  import { MI } from './media-icons';
   import EmojiPanel from './EmojiPanel.svelte';
   import FolderEditor from './FolderEditor.svelte';
   import PollView from './PollView.svelte';
@@ -1018,9 +1019,11 @@
   // окно отправки вложений (как в Telegram): одним альбомом или по одному, фото как файлы, подпись
   async function sendMedia(o: MediaOpts) {
     if (uploading || !pending.length) return;
-    const forms = mediaForms(pending, o, replyTo?.id, replyTo?.quote);
+    text = o.caption;   // подпись окна берётся отсюда: когда первое ушло и text очищен, повтор не подпишет ею остальные
+    const ch = channel, reply = replyTo, forms = mediaForms(pending, o, reply?.id, reply?.quote);
     let sent = 0;
-    for (const fd of forms) { if (!(await doUpload(fd, false))) break; sent++; }
+    // doUpload снимает ответ после каждого файла: пока ушли не все, возвращаем, чтобы повтор после сбоя тоже был ответом
+    for (const fd of forms) { if (!(await doUpload(fd, false))) break; sent++; if (sent < forms.length && ch === channel) replyTo = reply; }
     // по одному: ушедшие убираем из окна, чтобы повтор не отправил их второй раз
     if (sent && sent < forms.length) { dropPending(pending.slice(0, sent)); pending = pending.slice(sent); text = ''; }
     if (sent === forms.length) { clearPending(); text = ''; if (ta) ta.style.height = '44px'; ta?.focus(); }
@@ -1627,14 +1630,13 @@
     {#if dragDepth > 0}<div class="ch-drop"><span><Icon name="file" />{wt('ch_drop')}</span></div>{/if}
     {#if selecting}
       <div class="ch-head ch-selbar">
-        <button class="ch-ib" type="button" title={wt('ch_close')} aria-label={wt('ch_close')} onclick={() => { sel = []; selMode = false; }}><Icon name="close" /></button>
-        <b class="ch-selcount">{wt('ch_selected_n', { n: sel.length })}</b>
-        <span class="sp"></span>
-        {#if toAnswer.length}<button class="btn sm grad" type="button" onclick={() => (bulk = toAnswer)}>{at(`Дать срок: ${toAnswer.length}`, `Muddat berish: ${toAnswer.length}`)}</button>{/if}
-        {#if toRemind.length}<button class="btn sm grad" type="button" disabled={reminding || !fresh.length} title={fresh.length ? undefined : at('Напоминали меньше 3 часов назад', '3 soatdan kam vaqt oldin eslatilgan')} onclick={remindMany}><Icon name="bell" inline /> {at(`Напомнить: ${fresh.length}`, `Eslatish: ${fresh.length}`)}</button>{/if}
-        <button class="btn sm" type="button" onclick={copySelected}>{wt('ch_copy')}</button>
-        <button class="btn sm" type="button" onclick={() => (fwdIds = [...sel].sort((a, b) => a - b))}>{wt('ch_forward')}</button>
-        {#if !sel.some(isEtaKey)}<button class="btn sm ch-danger" type="button" onclick={() => askDelete(sel)}>{wt('ch_delete')}</button>{/if}
+        <span class="sr" role="status">{wt('ch_selected_n', { n: sel.length })}</span>
+        <button class="ch-selb" type="button" disabled={!sel.length} onclick={() => (fwdIds = [...sel].sort((a, b) => a - b))}>{wt('ch_forward')}{#if sel.length}<i>{sel.length}</i>{/if}</button>
+        {#if !sel.some(isEtaKey)}<button class="ch-selb" type="button" disabled={!sel.length} onclick={() => askDelete(sel)}>{wt('ch_delete')}{#if sel.length}<i>{sel.length}</i>{/if}</button>{/if}
+        {#if toAnswer.length}<button class="ch-selb" type="button" onclick={() => (bulk = toAnswer)}>{at('Дать срок', 'Muddat berish')}<i>{toAnswer.length}</i></button>{/if}
+        {#if toRemind.length}<button class="ch-selb" type="button" disabled={reminding || !fresh.length} title={fresh.length ? undefined : at('Напоминали меньше 3 часов назад', '3 soatdan kam vaqt oldin eslatilgan')} onclick={remindMany}>{at('Напомнить', 'Eslatish')}<i>{fresh.length}</i></button>{/if}
+        <button class="ch-ib" type="button" title={wt('ch_copy')} aria-label={wt('ch_copy')} disabled={!sel.length} onclick={copySelected}><Icon name="copy" /></button>
+        <button class="ch-selx" type="button" onclick={() => { sel = []; selMode = false; }}>{wt('ch_cancel')}</button>
       </div>
     {:else}
     <div class="ch-head">
@@ -1883,28 +1885,27 @@
         <button type="button" class="ch-subbar" onclick={() => mute(!cur?.muted)}>{cur?.muted ? wt('ch_unmute') : wt('ch_mute')}</button>
       {:else}
         {#if editingMsg}
-          <div class="rep" style="border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent);">
-            <span>✏️ <b>{wt('ch_editing')}</b>: {editingMsg.body}</span>
-            <button class="g-act" aria-label={app.lang === "uz" ? "Tahrirlashni bekor qilish" : "Отменить редактирование"} onclick={cancelEdit}>✕</button>
+          <div class="ch-replybar">
+            <span class="ch-replybar-ic"><Icon d={MI.edit} /></span>
+            <div class="ch-replybar-t"><b>{wt('ch_editing')}</b><span>{editingMsg.body}</span></div>
+            <button type="button" class="ch-ib" aria-label={app.lang === "uz" ? "Tahrirlashni bekor qilish" : "Отменить редактирование"} onclick={cancelEdit}><Icon name="close" /></button>
           </div>
         {/if}
         {#if replyTo}
           <ReplyBar msg={replyTo} onjump={() => jump(replyTo.id)} onclose={() => (replyTo = null)} />
         {/if}
         {#if fwdHere}
-          <div class="rep ch-fwdbar">
-            <button type="button" class="ch-fwdbar-b" title={wt('ch_fwd_options')} onclick={() => { if (fwdHere.items.length) fwdOpts = true; else { fwdChange = true; fwdIds = []; } }}>
-              <span class="ch-fwdbar-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5l7 7-7 7M21 12H9a6 6 0 0 0-6 6v1" /></svg></span>
-              {#if fwdHere.items[0]?.thumb}<img class="ch-fwdbar-th" src="/api/chat/file/{fwdHere.items[0].thumb}?s=s" alt="" />{/if}
-              <span class="ch-fwdbar-t">
+          <div class="ch-replybar">
+            <span class="ch-replybar-ic"><Icon d={MI.fwd} /></span>
+            {#if fwdHere.items[0]?.thumb}<img class="ch-fwdbar-th" src="/api/chat/file/{fwdHere.items[0].thumb}?s=s" alt="" />{/if}
+            <button type="button" class="ch-replybar-t" title={wt('ch_fwd_options')} onclick={() => { if (fwdHere.items.length) fwdOpts = true; else { fwdChange = true; fwdIds = []; } }}>
                 <b>{!fwdHere.items.length ? fwdHere.cards.map((x) => `${at('Заявка', 'Ariza')} ${x.request}`).join(', ') : fwdHere.hide ? wt('ch_fwd_hidden_name') : [...new Set(fwdHere.items.map((x) => x.author))].join(', ')}</b>
-                <small>{fwdHere.items.length + fwdHere.cards.length === 1 ? (fwdHere.items[0] ?? fwdHere.cards[0]).text : wt('ch_fwd_msgs_n', { n: fwdHere.items.length + fwdHere.cards.length })}</small>
-              </span>
+                <span>{fwdHere.items.length + fwdHere.cards.length === 1 ? (fwdHere.items[0] ?? fwdHere.cards[0]).text : wt('ch_fwd_msgs_n', { n: fwdHere.items.length + fwdHere.cards.length })}</span>
             </button>
-            <button class="g-act" aria-label={wt('ch_fwd_cancel')} onclick={() => (fwdDraft = null)}>✕</button>
+            <button type="button" class="ch-ib" title={wt('ch_fwd_cancel')} aria-label={wt('ch_fwd_cancel')} onclick={() => (fwdDraft = null)}><Icon name="close" /></button>
           </div>
         {/if}
-        {#if pending.length}<SendMedia items={pending} caption={text} busy={uploading} pct={uploadPct} error={err} onremove={removePending} onpatch={(i, p) => (pending = patchPending(pending, i, p))} onpaste={onPaste} onadd={() => fileIn?.click()} oncancel={clearPending} onsend={sendMedia} />{/if}
+        {#if pending.length}<SendMedia items={pending} caption={text} busy={uploading} pct={uploadPct} error={err} reply={replyTo} onunreply={() => (replyTo = null)} onremove={removePending} onpatch={(i, p) => (pending = patchPending(pending, i, p))} onpaste={onPaste} onadd={() => fileIn?.click()} oncancel={clearPending} onsend={sendMedia} />{/if}
         {#if uploading}<div class="ch-progress" role="progressbar" aria-valuenow={uploadPct} aria-valuemin={0} aria-valuemax={100}><i style:width="{uploadPct}%"></i><span>{wt('ch_uploading')} {uploadPct}%</span></div>{/if}
         {#if mentionQ !== null && candidates.length}
           <div class="ch-pop">
@@ -1939,15 +1940,15 @@
             </div>
           {/if}
           {#if scheduled.length}<button class="ch-ib ch-sched-btn" type="button" title={wt('ch_scheduled')} aria-label={wt('ch_scheduled')} onclick={() => (schedMode = 'list')}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4M12 13v3l2 1" /></svg><em>{scheduled.length}</em></button>{/if}
-          <textarea bind:this={ta} bind:value={text} placeholder={cur?.kind === 'channel' ? wt('ch_broadcast_ph') : narrow ? st('c_ph').split(' (')[0] : st('c_ph')} maxlength="4096" rows="1" readonly={recording} oninput={onInput} onkeydown={onKey} onpaste={onPaste}></textarea>
+          <textarea bind:this={ta} bind:value={text} placeholder={cur?.kind === 'channel' ? wt('ch_broadcast_ph') : st('c_ph')} maxlength="4096" rows="1" readonly={recording} oninput={onInput} onkeydown={onKey} onpaste={onPaste}></textarea>
           <button class="ch-ib ch-emoji-btn" class:on={emojiOpen} type="button" title={wt('ch_emoji')} aria-label={wt('ch_emoji')} onclick={() => (emojiOpen = !emojiOpen)}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01" /></svg></button>
           {#if recording || (!editingMsg && !text.trim() && !pending.length && !fwdHere && canRecord())}
             <VoiceRec bind:this={voiceRec} bind:active={recording} disabled={uploading} onsend={(r) => void sendVoice(r)} onerror={(t) => (err = t)} />
           {:else}
-          <button class="btn grad ch-send" onclick={() => send()} oncontextmenu={(e) => { e.preventDefault(); openSendMenu(e); }}
+          <button type="button" class="ch-ib ch-send" class:edit={!!editingMsg} title={st('c_send')} onclick={() => send()} oncontextmenu={(e) => { e.preventDefault(); openSendMenu(e); }}
             ontouchstart={(e) => { sendPressed = false; const t = e.touches[0]; sendPress = setTimeout(() => { sendPressed = true; openSendMenu(t); }, 450); }}
             ontouchend={(e) => { if (sendPress) clearTimeout(sendPress); if (sendPressed) { e.preventDefault(); sendPressed = false; } }} disabled={sending || uploading || (!text.trim() && !pending.length && !fwdHere)} aria-label={st('c_send')}>
-            {#if editingMsg}✓{:else}<span class="ch-send-t">{st('c_send')}</span><span class="ch-send-i"><Icon name="send" /></span>{/if}
+            {#if editingMsg}<Icon name="check" />{:else}<Icon d={MI.plane} />{/if}
           </button>
           {/if}
         </div>

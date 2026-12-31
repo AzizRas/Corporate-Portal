@@ -8,7 +8,7 @@ const ru: Record<string, string> = {
   c_msg_short: 'сообщение', nw_post_short: 'запись', pg_short: 'цель',
   nt_mention: 'Вас отметили', nt_news: 'Новости',
   // чат
-  c_ph: 'Сообщение… (@ — отметить коллегу)', c_empty: 'Здесь пока тихо — напишите первым.', c_err: 'Нет связи с чатом', c_reply: 'Ответить', c_replying: 'Ответ для', c_cancel: 'Отмена', c_mention: 'Отметить', c_del: 'Удалить', c_del_q: 'Удалить сообщение?',
+  c_ph: 'Написать сообщение…', c_empty: 'Здесь пока тихо — напишите первым.', c_err: 'Нет связи с чатом', c_reply: 'Ответить', c_replying: 'Ответ для', c_cancel: 'Отмена', c_mention: 'Отметить', c_del: 'Удалить', c_del_q: 'Удалить сообщение?',
   c_channels: 'Каналы', c_new: 'новых', c_birthday: 'сегодня день рождения', c_status: 'Статус', c_people: 'Участники', c_send: 'Отправить', c_today: 'Сегодня', c_you: 'Вы',
   // новости
   nw_title: 'Новости', nw_sub: 'Объявления компании, победы, благодарности и мысли команды', nw_ph: 'Чем хотите поделиться: объявление, благодарность, победа…', nw_post: 'Опубликовать', nw_comment: 'Комментарий…', nw_comments: 'Комментарии', nw_empty: 'Пока ничего нет — напишите первым.',
@@ -29,7 +29,7 @@ const ru: Record<string, string> = {
 const uz: Record<string, string> = {
   c_msg_short: 'xabar', nw_post_short: 'yozuv', pg_short: 'maqsad',
   nt_mention: 'Sizni belgilashdi', nt_news: 'Yangiliklar',
-  c_ph: 'Xabar… (@ — hamkasbni belgilash)', c_empty: 'Hozircha jim — birinchi bo‘lib yozing.', c_err: 'Chat bilan aloqa yo‘q', c_reply: 'Javob berish', c_replying: 'Javob:', c_cancel: 'Bekor qilish', c_mention: 'Belgilash', c_del: 'O‘chirish', c_del_q: 'Xabar o‘chirilsinmi?',
+  c_ph: 'Xabar yozing…', c_empty: 'Hozircha jim — birinchi bo‘lib yozing.', c_err: 'Chat bilan aloqa yo‘q', c_reply: 'Javob berish', c_replying: 'Javob:', c_cancel: 'Bekor qilish', c_mention: 'Belgilash', c_del: 'O‘chirish', c_del_q: 'Xabar o‘chirilsinmi?',
   c_channels: 'Kanallar', c_new: 'yangi', c_birthday: 'bugun tug‘ilgan kun', c_status: 'Holat', c_people: 'Qatnashchilar', c_send: 'Yuborish', c_today: 'Bugun', c_you: 'Siz',
   nw_title: 'Yangiliklar', nw_sub: 'Kompaniya e’lonlari, g‘alabalar, minnatdorchiliklar va jamoa fikrlari', nw_ph: 'Nima ulashmoqchisiz: e’lon, minnatdorchilik, g‘alaba…', nw_post: 'E’lon qilish', nw_comment: 'Izoh…', nw_comments: 'Izohlar', nw_empty: 'Hozircha hech narsa yo‘q — birinchi bo‘lib yozing.',
   nw_thought: 'Fikr', nw_kudos: 'Rahmat', nw_win: 'G‘alaba', nw_announce: 'E’lon', nw_pin: 'Mahkamlash', nw_unpin: 'Mahkamdan olish', nw_delete: 'O‘chirish', nw_del_q: 'Nashr o‘chirilsinmi?', nw_bday: 'Tug‘ilgan kunlar', nw_bday_today: 'Bugun tug‘ilgan kun', nw_congrats: 'Tabriklang!', nw_all: 'Hammasi',

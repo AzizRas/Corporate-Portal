@@ -40,4 +40,6 @@ test('Альбом: все фото по порядку, до 4 в ряд, вы�
     assert.ok(h > 0.2 && h < 1.7, `${n} фото: высота ${h.toFixed(2)} ширины`); assert.ok(rows.every((r) => r.ratios.length <= 4));
   }
   assert.deepEqual(shape([sq, sq, sq, sq]), [2, 2]); assert.deepEqual(shape([port, port]), [2]); assert.deepEqual(shape([port, port, port]), [3]);
+  const wide = { w: 1920, h: 1000 };
+  assert.deepEqual(shape([wide, wide]), [1, 1], 'два снимка экрана — друг под другом'); assert.deepEqual(shape([wide, port]), [2]); assert.deepEqual(shape([sq, sq]), [2]);
 });
