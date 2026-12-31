@@ -80,7 +80,7 @@
   const ROLE_GROUPS: { ru: string; uz: string; roles: string[]; hint?: [string, string] }[] = [
     { ru: 'Руководство', uz: 'Rahbarlik', roles: ['manager', 'head'], hint: ['обычно — у того, кто возглавляет узел структуры', 'odatda — tuzilma bo‘linmasi rahbarida'] },
     { ru: 'Дополнительно', uz: 'Qo‘shimcha', roles: ['mentor', 'senior'] },
-    { ru: 'Доступ к разделам', uz: 'Bo‘limlarga kirish', roles: ['hr', 'recruiter', 'accountant', 'editor', 'break_control', 'admin'] },
+    { ru: 'Доступ к разделам', uz: 'Bo‘limlarga kirish', roles: ['hr', 'recruiter', 'accountant', 'editor', 'break_control', 'call_quality', 'admin'] },
   ];
   let work: ReturnType<typeof WorkFields> | undefined = $state();
   let positions: { code: string; ru: string; uz: string }[] = $state([]);

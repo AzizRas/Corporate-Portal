@@ -26,7 +26,8 @@ import { recomputeHireDue } from './hire-flow.js';
 import { hireSlaDigest } from './modules/hire-workflow.js';
 import { remind as arizaReminders } from './arizalar/notices.js';
 import { dcrmJob } from './arizalar/dcrm.js';
-import { pbxJob } from './arizalar/pbx-job.js';
+import { pbxClients, pbxJob } from './arizalar/pbx-job.js';
+import { enqueueCalls } from './call-texts.js';
 import { bridgeJob } from './arizalar/bridge.js';
 import { longToLunch } from './breaks.js';
 
@@ -70,6 +71,8 @@ async function main() {
   // звонки операторов (OnlinePBX) — тоже после последней копии
   const pbx = pbxJob();
   if (pbx) every('ariza_pbx', pbx.every, pbx.run, 18_000);
+  // их записи — в очередь распознавания для офисных компьютеров (включается в «Управление → Система»)
+  if (pbx) every('call_texts', 60_000, () => enqueueCalls([...pbxClients().keys()]), 28_000);
   every('hire_trash', 3600_000, () => purgeApplicantTrash().then(log('удалено из корзины кандидатов')), 40_000);
   // утром: HR — просроченные шаги подбора, руководителю — ждущие решения, администратору — ждущие оформления
   every('hire_sla', 900_000, () => hireSlaDigest().then(log('напоминаний о сроках подбора')), 35_000);

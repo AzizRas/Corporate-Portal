@@ -21,7 +21,7 @@
   const ROLE_GROUPS: { ru: string; uz: string; roles: string[] }[] = [
     { ru: 'Руководство', uz: 'Rahbarlik', roles: ['manager', 'head'] },
     { ru: 'Дополнительно', uz: 'Qo‘shimcha', roles: ['mentor', 'senior'] },
-    { ru: 'Доступ к разделам', uz: 'Bo‘limlarga kirish', roles: ['hr', 'recruiter', 'accountant', 'editor', 'break_control', 'admin'] },
+    { ru: 'Доступ к разделам', uz: 'Bo‘limlarga kirish', roles: ['hr', 'recruiter', 'accountant', 'editor', 'break_control', 'call_quality', 'admin'] },
   ];
   let roles: string[] = $state([]), ariza = $state(emptyAccess());
   const toggleRole = (r: string) => (roles = roles.includes(r) ? roles.filter((x) => x !== r) : [...roles, r]);

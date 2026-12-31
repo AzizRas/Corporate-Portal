@@ -1,0 +1,193 @@
+// Распознавание звонков на офисных компьютерах: ключи, выдача звонка, аренда, повтор после сбоя, приём текста, доступ.
+import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import { createDb } from './helpers.js';
+
+const base = process.env.TEST_DATABASE_URL || 'postgres://portal:portal@localhost:5432';
+process.env.DATABASE_URL = `${base}/portal_test_call_workers`;
+process.env.ADMIN_PASSWORD = 'admin-test-1';
+process.env.UPLOAD_DIR = '/tmp/portal-test-uploads-call-workers';
+for (const k of Object.keys(process.env)) if (k.startsWith('ONPBX_')) delete process.env[k];
+Object.assign(process.env, { ONPBX_AAA_KEY: 'secret-a', ONPBX_AAA_DOMAIN: 'a.test', ONPBX_BBB_KEY: 'secret-b', ONPBX_BBB_DOMAIN: 'b.test' });
+
+let app: any, pool: pg.Pool, T: any, adm: any, emp: any;
+/** Ответ АТС на поиск записи: по умолчанию ссылка есть. */
+let ats: (domain: string, uuid: string) => any;
+const realFetch = globalThis.fetch;
+const login = async (l: string, p: string) => { const r = await app.inject({ method: 'POST', url: '/api/login', payload: { login: l, password: p } }); assert.equal(r.statusCode, 200); return Object.fromEntries(r.cookies.map((c: any) => [c.name, c.value])); };
+const admin = async (method: string, path = '', payload?: any, cookies = adm) => { const r = await app.inject({ method, url: `/api/admin/call-workers${path}`, cookies, ...(payload ? { payload } : {}) }); return { code: r.statusCode, body: r.json() }; };
+const pc = async (key: string, path: string, payload: any = {}) => { const r = await app.inject({ method: 'POST', url: `/api/call-worker/${path}`, headers: { authorization: `Bearer ${key}` }, payload }); return { code: r.statusCode, body: r.json() }; };
+const newPc = async (name: string) => (await admin('POST', '', { name })).body as { id: number; key: string };
+const addCall = (uuid: string, minsAgo: number, talk = 60, brand = 'AAA') => pool.query(`INSERT INTO arizalar.calls VALUES($1,$2,'101',now() - make_interval(mins => $3),$4,false)`, [brand, uuid, minsAgo, talk]);
+const row = async (uuid: string) => (await pool.query('SELECT * FROM call_texts WHERE uuid=$1', [uuid])).rows[0];
+const done = (lease: string, words: any = [['salom', 0.5, 0.9]]) => ({ lease, words, lang: 'uz', audio_s: 60, work_s: 2.5 });
+const due = () => pool.query(`UPDATE call_texts SET run_after=now()`);
+
+before(async () => {
+  const c = new pg.Client({ connectionString: `${base}/postgres` });
+  await c.connect(); await c.query('DROP DATABASE IF EXISTS portal_test_call_workers WITH (FORCE)'); await createDb(c, 'portal_test_call_workers'); await c.end();
+  await (await import('../src/migrate.js')).migrate(false);
+  const seed = await import('../src/seed.js');
+  await seed.ensureBase();
+  app = await (await import('../src/app.js')).buildApp();
+  pool = (await import('../src/db.js')).pool;
+  T = await import('../src/call-texts.js');
+  await seed.createUser({ login: 'oper', name: 'Оператор', roles: ['employee'], password: 'demo12345', position: 'Оператор', code: 'op', dept: 'call' } as any);
+  await pool.query('UPDATE users SET must_change_password=false');
+  adm = await login('admin', 'admin-test-1'); emp = await login('oper', 'demo12345');
+  globalThis.fetch = (async (url: string, o: any) => {
+    const [, domain, path] = /onlinepbx\.ru\/([^/]+)\/(.+)$/.exec(String(url))!;
+    if (path === 'auth.json') return Response.json({ status: '1', data: { key: 'k', key_id: 'i' } });
+    const r = ats(domain, new URLSearchParams(o.body).get('uuid')!);
+    return r instanceof Response ? r : Response.json(r);
+  }) as any;
+});
+after(async () => { globalThis.fetch = realFetch; await app.close(); await pool.end(); });
+beforeEach(async () => {
+  ats = (_d, uuid) => ({ status: '1', data: `https://rec.test/${uuid}.mp3` });
+  await pool.query('TRUNCATE call_texts, call_workers, arizalar.calls');
+  await pool.query(`INSERT INTO settings(key,value) VALUES('call_texts',jsonb_build_object('on',true,'since',now() - interval '1 day')) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`);
+});
+
+test('управление — только администратору; ключ показывается один раз и в базе не хранится', async () => {
+  for (const [m, p, b] of [['GET', ''], ['POST', '', { name: 'x' }], ['DELETE', '/1'], ['PUT', '/settings', { on: true }], ['POST', '/retry']] as any[]) assert.equal((await admin(m, p, b, emp)).code, 403, `${m} ${p}`);
+  assert.equal((await admin('POST', '', { name: '  ' })).code, 400);
+  const w = await newPc('Офис 1');
+  assert.match(w.key, /^vw_[\w-]{43}$/);
+  assert.ok(!JSON.stringify((await admin('GET')).body).includes(w.key));
+  assert.ok(!JSON.stringify((await pool.query('SELECT * FROM call_workers')).rows).includes(w.key));
+  assert.ok(!JSON.stringify((await pool.query('SELECT * FROM audit_log')).rows).includes(w.key));
+});
+
+test('без ключа, с чужим и с отозванным ключом работы нет; вход сотрудника ключ не заменяет', async () => {
+  const w = await newPc('Офис 1');
+  assert.equal((await pc('vw_' + 'x'.repeat(43), 'claim')).code, 401);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/call-worker/claim', cookies: adm, payload: {} })).statusCode, 401);
+  assert.deepEqual((await pc(w.key, 'heartbeat', { version: '0.2.0' })).body, { ok: true, name: 'Офис 1' });
+  assert.equal((await admin('GET')).body.workers[0].online, true);
+  assert.equal((await admin('DELETE', `/${w.id}`)).code, 200);
+  assert.equal((await pc(w.key, 'heartbeat')).code, 401);
+  assert.equal((await admin('DELETE', `/${w.id}`)).code, 404);
+});
+
+test('в очередь идут только звонки с разговором, после включения и по подключённым АТС; повтор не дублирует', async () => {
+  await addCall('ok', 5); await addCall('missed', 5, 0); await addCall('old', 60 * 48); await addCall('alien', 5, 60, 'ZZZ');
+  assert.equal(await T.enqueueCalls(['AAA', 'BBB']), 1);
+  assert.equal(await T.enqueueCalls(['AAA', 'BBB']), 0);
+  assert.equal((await row('ok')).status, 'queued');
+});
+
+test('выключено: новые звонки не ставятся и не выдаются, включение возвращает работу', async () => {
+  const w = await newPc('Офис 1');
+  await addCall('a', 5); await T.enqueueCalls(['AAA']);
+  await admin('PUT', '/settings', { on: false });
+  await addCall('b', 4);
+  assert.equal(await T.enqueueCalls(['AAA']), 0);
+  assert.equal((await pc(w.key, 'claim')).body.job, null);
+  assert.equal((await admin('PUT', '/settings', { on: true })).code, 200);
+  assert.equal((await admin('GET')).body.queue.queued, 2);
+  assert.equal((await pc(w.key, 'claim')).body.job.uuid, 'a');
+});
+
+test('путь звонка: выдача со ссылкой, текст сохранён, повтор ответа безвреден; ключа АТС в ответе нет', async () => {
+  const w = await newPc('Офис 1');
+  await addCall('second', 5); await addCall('first', 9); await T.enqueueCalls(['AAA']);
+  const r = await pc(w.key, 'claim', { version: '0.2.0' }), job = r.body.job;
+  assert.equal(job.uuid, 'first'); assert.equal(job.audio, 'https://rec.test/first.mp3');
+  assert.ok(!JSON.stringify(r.body).includes('secret'));
+  assert.equal((await admin('GET')).body.workers[0].working, true);
+  for (let i = 0; i < 2; i++) assert.equal((await pc(w.key, 'complete', done(job.lease))).code, 200);
+  const t = await row('first');
+  assert.equal(t.status, 'done'); assert.deepEqual(t.words, [['salom', 0.5, 0.9]]);
+  const o = (await admin('GET')).body;
+  assert.equal(o.workers[0].done_today, 1); assert.equal(o.today.n, 1); assert.equal(o.queue.queued, 1); assert.equal(o.workers[0].version, '0.2.0');
+});
+
+test('неверный ответ не принимается', async () => {
+  const w = await newPc('Офис 1');
+  await addCall('a', 5); await T.enqueueCalls(['AAA']);
+  const { lease } = (await pc(w.key, 'claim')).body.job;
+  for (const words of ['x', [['a', 1]], [['a', 2, 1]], [['a', -1, 1]], [['', 0, 1]], [['a\0', 0, 1]], [[1, 0, 1]]]) assert.equal((await pc(w.key, 'complete', done(lease, words))).code, 400, JSON.stringify(words));
+  assert.equal((await pc(w.key, 'complete', { ...done(lease), lang: 'uzbek' })).code, 400);
+  assert.equal((await pc(w.key, 'complete', done('нет'))).code, 400);
+  assert.equal((await row('a')).status, 'running');
+  assert.equal((await pc(w.key, 'complete', done(lease, []))).code, 200, 'тишина — тоже результат');
+});
+
+test('два компьютера не получают один звонок', async () => {
+  const ws = [await newPc('1'), await newPc('2'), await newPc('3')];
+  await addCall('a', 5); await addCall('b', 4); await T.enqueueCalls(['AAA']);
+  const got = (await Promise.all(ws.map((w) => pc(w.key, 'claim')))).map((r) => r.body.job?.uuid ?? null);
+  assert.deepEqual(got.filter(Boolean).sort(), ['a', 'b']);
+});
+
+test('компьютер пропал: звонок достаётся другому, опоздавший ответ не перезаписывает; после трёх раз — ошибка и ручной повтор', async () => {
+  const [w1, w2] = [await newPc('1'), await newPc('2')];
+  const expire = () => pool.query(`UPDATE call_texts SET lease_until=now() - interval '1 second' WHERE status='running'`);
+  await addCall('a', 5); await T.enqueueCalls(['AAA']);
+  const j1 = (await pc(w1.key, 'claim')).body.job;
+  assert.equal((await pc(w2.key, 'claim')).body.job, null);
+  await expire();
+  const j2 = (await pc(w2.key, 'claim')).body.job;
+  assert.equal(j2.uuid, 'a');
+  assert.equal((await pc(w1.key, 'complete', done(j1.lease))).code, 409);
+  assert.equal((await pc(w1.key, 'heartbeat', { lease: j1.lease })).code, 409);
+  assert.equal((await pc(w1.key, 'complete', done(j2.lease))).code, 409, 'чужая аренда');
+  await expire();
+  assert.equal((await pc(w1.key, 'claim')).body.job.uuid, 'a');
+  await expire();
+  assert.equal((await pc(w1.key, 'claim')).body.job, null, 'четвёртой попытки нет');
+  await T.enqueueCalls(['AAA']);
+  assert.equal((await row('a')).status, 'failed');
+  assert.equal((await admin('GET')).body.failed.total, 1);
+  assert.equal((await admin('POST', '/retry')).body.n, 1);
+  assert.equal((await pc(w1.key, 'claim')).body.job.uuid, 'a');
+});
+
+test('аренда истекла, но звонок ещё ничей: поздний ответ (не было интернета) принимается; heartbeat продлевает аренду', async () => {
+  const w = await newPc('1');
+  await addCall('a', 5); await T.enqueueCalls(['AAA']);
+  const { lease } = (await pc(w.key, 'claim')).body.job;
+  await pool.query(`UPDATE call_texts SET lease_until=now() + interval '5 seconds'`);
+  assert.equal((await pc(w.key, 'heartbeat', { lease })).code, 200);
+  assert.ok((await row('a')).lease_until.getTime() > Date.now() + 500_000);
+  await pool.query(`UPDATE call_texts SET lease_until=now() - interval '1 hour'`);
+  assert.equal((await pc(w.key, 'complete', done(lease))).code, 200);
+});
+
+test('ошибка на компьютере: повтор с паузой, на третий раз — в ошибки', async () => {
+  const w = await newPc('1');
+  await addCall('a', 5); await T.enqueueCalls(['AAA']);
+  for (let i = 1; i <= 3; i++) {
+    const { lease } = (await pc(w.key, 'claim')).body.job;
+    assert.equal((await pc(w.key, 'failed', { lease, error: 'mp3 buzilgan' })).code, 200);
+    assert.equal((await pc(w.key, 'claim')).body.job, null, 'сразу не выдаётся');
+    assert.equal((await row('a')).status, i < 3 ? 'queued' : 'failed');
+    await due();
+  }
+  assert.equal((await row('a')).error, 'mp3 buzilgan');
+});
+
+test('нет записи в АТС — берётся следующий звонок; АТС не отвечает — попытки не тратятся, другой бренд работает', async () => {
+  const w = await newPc('1');
+  await addCall('norec', 9); await addCall('good', 5); await T.enqueueCalls(['AAA']);
+  ats = (_d, u) => (u === 'norec' ? { status: '0' } : { status: '1', data: `https://rec.test/${u}.mp3` });
+  assert.equal((await pc(w.key, 'claim')).body.job.uuid, 'good');
+  assert.deepEqual([(await row('norec')).error, (await row('norec')).attempts], ['no_recording', 1]);
+
+  await pool.query('TRUNCATE call_texts, arizalar.calls');
+  await addCall('a1', 9); await addCall('b1', 5, 60, 'BBB'); await T.enqueueCalls(['AAA', 'BBB']);
+  ats = (d, u) => (d === 'a.test' ? new Response('', { status: 502 }) : { status: '1', data: `https://rec.test/${u}.mp3` });
+  assert.equal((await pc(w.key, 'claim')).body.job.uuid, 'b1');
+  assert.deepEqual([(await row('a1')).status, (await row('a1')).attempts, (await row('a1')).error], ['queued', 0, 'ats']);
+});
+
+test('ключ отозвали посреди работы: звонок сразу свободен, попытка не засчитана', async () => {
+  const [w1, w2] = [await newPc('1'), await newPc('2')];
+  await addCall('a', 5); await T.enqueueCalls(['AAA']);
+  await pc(w1.key, 'claim');
+  await admin('DELETE', `/${w1.id}`);
+  assert.equal((await row('a')).attempts, 0);
+  assert.equal((await pc(w2.key, 'claim')).body.job.uuid, 'a');
+});

@@ -56,7 +56,7 @@ const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2
 
 export const PRIVILEGED = ['admin', 'hr', 'accountant'];
 /** Эти роли выдаёт и снимает только администратор, но самого человека HR по-прежнему может править. */
-const GRANTED = [...PRIVILEGED, 'break_control'];
+const GRANTED = [...PRIVILEGED, 'break_control', 'call_quality'];
 const rolesNow = async (id: number) => (await q('SELECT role FROM user_roles WHERE user_id=$1', [id])).rows.map((r) => r.role as string);
 const isAdmin = (u: any) => (u?.roles ?? []).includes('admin');
 

@@ -57,7 +57,7 @@ const ru: Record<string, string> = {
   no_node: 'В структуре вы не указаны руководителем узла — обратитесь в HR',
   // роли словами: в Профиле и в «Учёте сотрудников» роль не выводится кодом (E6); employee — «Сотрудник», а не «Оператор»
   role_employee: 'Сотрудник', role_newbie: 'Новичок', role_senior: 'Старший оператор', role_mentor: 'Наставник', role_manager: 'Руководитель группы', role_head: 'Руководитель отдела',
-  role_hr: 'HR', role_recruiter: 'Рекрутёр', role_accountant: 'Бухгалтерия', role_editor: 'Редактор базы знаний', role_break_control: 'Контролёр перерывов', role_admin: 'Администратор',
+  role_hr: 'HR', role_recruiter: 'Рекрутёр', role_accountant: 'Бухгалтерия', role_editor: 'Редактор базы знаний', role_break_control: 'Контролёр перерывов', role_call_quality: 'Контролёр качества звонков', role_admin: 'Администратор',
 };
 const uz: Record<string, string> = {
   af_helpful: 'Foydali', af_not: 'Yordam bermadi', af_thanks: 'Bahoyingiz uchun rahmat',
@@ -104,6 +104,6 @@ const uz: Record<string, string> = {
   tm_give: 'Topshiriq berish',
   no_node: 'Tuzilmada siz bo‘lim rahbari sifatida ko‘rsatilmagansiz — HR ga murojaat qiling',
   role_employee: 'Xodim', role_newbie: 'Yangi xodim', role_senior: 'Katta operator', role_mentor: 'Ustoz', role_manager: 'Guruh rahbari', role_head: 'Bo‘lim rahbari',
-  role_hr: 'HR', role_recruiter: 'Rekruter', role_accountant: 'Buxgalteriya', role_editor: 'Bilimlar bazasi muharriri', role_break_control: 'Tanaffus nazoratchisi', role_admin: 'Administrator',
+  role_hr: 'HR', role_recruiter: 'Rekruter', role_accountant: 'Buxgalteriya', role_editor: 'Bilimlar bazasi muharriri', role_break_control: 'Tanaffus nazoratchisi', role_call_quality: 'Qo‘ng‘iroq sifati nazoratchisi', role_admin: 'Administrator',
 };
 addWords(ru, uz);

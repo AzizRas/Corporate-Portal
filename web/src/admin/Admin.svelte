@@ -19,6 +19,7 @@
   import TestsAdmin from './TestsAdmin.svelte';
   import KbWiki from './KbWiki.svelte';
   import DecideAdmin from './DecideAdmin.svelte';
+  import CallWorkers from './CallWorkers.svelte';
   import PlatformAdmin from './PlatformAdmin.svelte';
 
   // Режим «Управление» (ТЗ №4, A7): группы и вкладки рисует HubTabs по реестру пунктов (nav.ts → ADMIN_HUBS), подписи ru/uz лежат в w18n.ts (ai_*, m_*),
@@ -37,6 +38,7 @@
 {:else if cur === 'kb'}<KbAdmin />
 {:else if cur === 'wiki'}<KbWiki />
 {:else if cur === 'decide'}<DecideAdmin />
+{:else if cur === 'calls'}<CallWorkers />
 {:else if cur === 'platform'}<PlatformAdmin />
 {:else if cur === 'growth'}<GrowthAdmin />
 {:else if cur === 'training'}<TrainingAdmin />
