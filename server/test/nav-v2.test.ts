@@ -234,6 +234,8 @@ test('A1 «Меню по персонам»: у любой персоны не �
   // «Перерывы» видят участники учёта и контролёры (GET /api/me → breaks), внешние — никогда
   assert.deepEqual(tabsOf(user(['employee'], { breaks: 'member' } as any)).work, ['schedule', 'breaks', 'requests', 'pay']);
   assert.deepEqual(tabsOf(user(['employee'], { breaks: 'control' } as any)).work, ['schedule', 'breaks', 'davomat', 'requests', 'pay'], 'посещаемость ведёт контролёр');
+  assert.deepEqual(tabsOf(user(['employee', 'call_quality'])).work, ['schedule', 'quality', 'requests', 'pay'], 'контролёр качества звонков');
+  assert.ok(visibleIds(user(['employee'], { arizalar_role: 'operator' } as any)).includes('quality')); assert.ok(!visibleIds(user(['employee'])).includes('quality'), 'не оператор и не контролёр раздел не видит');
   assert.ok(!visibleIds(user(['employee'], { breaks: 'control', external: ['chat', 'schedule'] } as any)).includes('breaks'));
   // служебной записи недоступны и заявки: те же условия, что у личных разделов (сервер: isStaffUser)
   const items = registry.map((r) => ({ id: r.id, href: r.href }));
@@ -247,7 +249,7 @@ test('A1 «Меню по персонам»: у любой персоны не �
 test('A1 «Управление»: группы и вкладки режима по ролям (§3.5, §3.6)', () => {
   const ids = (u: U) => Object.fromEntries(Object.entries(adminTabsOf(u)).map(([k, v]) => [k, v]));
   assert.deepEqual(Object.keys(ids(FIX.admin)), nav.ADMIN_HUBS.map((h: any) => h.id), 'у админа все 7 групп');
-  assert.deepEqual(ids(FIX.admin).m_system, ['a_access', 'a_security', 'a_ai', 'a_decide', 'a_usage', 'a_audit']);
+  assert.deepEqual(ids(FIX.admin).m_system, ['a_access', 'a_security', 'a_ai', 'a_decide', 'a_calls', 'a_usage', 'a_audit']);
   assert.deepEqual(ids(FIX.recruiter), { m_hire: ['h_vac', 'h_people', 'h_req', 'h_cal', 'h_rep'] }, 'у рекрутёра — только «Найм» (настройки найма — админу)');
   assert.deepEqual(ids(FIX.accountant), { m_pay: ['a_payroll', 'a_requests'] });
   assert.deepEqual(Object.keys(ids(FIX.editor)), ['m_learn', 'm_content']);
@@ -648,7 +650,7 @@ const ADMIN_LABELS: Record<string, [string, string]> = {
   a_kb: ['База знаний', 'Bilimlar bazasi'], a_wiki: ['Источники базы', 'Baza manbalari'], a_assist: ['Помощник оператора', 'Operator yordamchisi'],
   a_questions: ['Вопросы сотрудников', 'Xodimlar savollari'], a_editor: ['ИИ-редактор', 'AI-muharrir'], a_stickers: ['Стикеры', 'Stikerlar'],
   a_payroll: ['Расчёт и KPI', 'Hisob-kitob va KPI'], a_requests: ['Вопросы по зарплате', 'Maosh bo‘yicha savollar'],
-  a_access: ['Доступ к разделам', 'Bo‘limlarga kirish'], a_security: ['Безопасность и чат', 'Xavfsizlik va chat'], a_ai: ['ИИ', 'AI'], a_decide: ['Решения ИИ (Jev)', 'AI qarorlari (Jev)'],
+  a_access: ['Доступ к разделам', 'Bo‘limlarga kirish'], a_security: ['Безопасность и чат', 'Xavfsizlik va chat'], a_ai: ['ИИ', 'AI'], a_decide: ['Решения ИИ (Jev)', 'AI qarorlari (Jev)'], a_calls: ['Компьютеры для звонков', 'Qo‘ng‘iroq kompyuterlari'],
    a_usage: ['Использование портала', 'Portaldan foydalanish'], a_audit: ['Журнал действий', 'Harakatlar jurnali'],
 };
 const GROUP_LABELS: Record<string, [string, string]> = {
@@ -668,7 +670,7 @@ test('A7 «Управление»: у Admin.svelte нет своих вклад�
   const w = web('lib/w18n.ts'), at = w.indexOf('const uz'), ru = w.slice(0, at), uz = w.slice(at);
   const val = (blk: string, key: string) => new RegExp(`\\b${key}: '([^']*)'`).exec(blk)?.[1];
   const all = nav.ADMIN_HUBS.flatMap((h: any) => h.items);
-  assert.equal(all.length, 33); assert.deepEqual([...all].sort(), Object.keys(ADMIN_LABELS).sort(), 'таблица ТЗ и реестр описывают одни и те же пункты');
+  assert.equal(all.length, 34); assert.deepEqual([...all].sort(), Object.keys(ADMIN_LABELS).sort(), 'таблица ТЗ и реестр описывают одни и те же пункты');
   for (const [id, [r, u]] of Object.entries(ADMIN_LABELS)) { assert.equal(val(ru, 'ai_' + id), r, `ai_${id} ru`); assert.equal(val(uz, 'ai_' + id), u, `ai_${id} uz`); }
   for (const [id, [r, u]] of Object.entries(GROUP_LABELS)) { assert.equal(val(ru, id), r, `${id} ru`); assert.equal(val(uz, id), u, `${id} uz`); }
   // пункт реестра берёт подпись из словаря по ключу ai_<id>
@@ -934,7 +936,7 @@ test('G2 «Ещё»: сборка списка — чистая функция m
   assert.deepEqual(more(FIX.lead), { work: ['schedule', 'davomat', 'requests', 'pay'], learn: ['courses', 'reference', 'trainer', 'tests', 'library', 'lead_school'], grow: GROW, company: COMPANY });
   const hrCan = (s: string) => !['assist', 'trainer', 'ready'].includes(s);
   assert.deepEqual(more(FIX.hr, hrCan), { team:['team_hire'], work: ['schedule', 'requests', 'pay'], learn: ['courses', 'reference', 'tests', 'library'], grow: GROW, company: ['news', 'kb', 'surveys'] }, 'у HR «Люди» уже в панели');
-  assert.deepEqual(more(FIX.admin), { team:['team_hire'], work: ['schedule', 'requests', 'pay'], learn: ['courses', 'reference', 'trainer', 'tests', 'library', 'dept_courses'], grow: GROW, company: COMPANY });
+  assert.deepEqual(more(FIX.admin), { team:['team_hire'], work: ['schedule', 'quality', 'requests', 'pay'], learn: ['courses', 'reference', 'trainer', 'tests', 'library', 'dept_courses'], grow: GROW, company: COMPANY });
   assert.deepEqual(more(FIX.external), {}, 'у внешнего с чатом и обучением всё уже в панели: в «Ещё» остаются профиль, помощь и выход');
   const ext = user(['employee'], { external: ['chat', 'training', 'tests', 'news'] });
   assert.deepEqual(more(ext), { company: ['news'] }, 'вкладка «Обучение» покрывает и «Проверку знаний»; «Новости» в панель внешнего не входят — они в «Ещё»');
@@ -985,7 +987,7 @@ test('E1 «Словари»: у каждого раздела, вкладки, �
   for (const u of nav.UTIL) keys.push(`i2_${u}`);
   for (const t of [...Object.keys(nav.TAB_ITEMS), 'more']) keys.push(`mt_${t}`);
   keys.push('am_enter', 'am_back', 'ut_profile_settings', 'ut_help', 'ut_logout', 'na_title', 'na_text', 'na_home', 'no_node');
-  assert.equal(keys.length, 130, 'разделы (8 × 2) + вкладки (48) + группы «Управления» (7) + их вкладки (33) + утилиты (3) + панель телефона (14) + 9 общих ключей');
+  assert.equal(keys.length, 132, 'разделы (8 × 2) + вкладки (49) + группы «Управления» (7) + их вкладки (34) + утилиты (3) + панель телефона (14) + 9 общих ключей');
   assert.deepEqual(keys.filter((k) => !d.ru[k] || !d.uz[k]), [], 'нет ключа в блоке ru или uz');
   assert.deepEqual(keys.filter((k) => /[А-Яа-яЁё]/.test(d.uz[k])), [], 'узбекский — латиница, без кириллицы');
   assert.deepEqual(keys.filter((k) => /[A-Za-z]/.test(d.ru[k].replace(/KPI|9-box|Jev|HR/g, ''))), [], 'русские подписи без латиницы (кроме KPI, 9-box, Jev, HR)');
@@ -1009,7 +1011,7 @@ test('E1 «Словари»: у каждого раздела, вкладки, �
 test('E1 «Словари»: запрещённые слова не называют ни раздел, ни вкладку, ни группу, ни вкладку нижней панели; «O‘qitish» нигде в словарях меню', () => {
   const src = web('lib/w18n.ts'), d = dictOf(src);
   const family = (blk: Record<string, string>) => Object.keys(blk).filter(menuKey);
-  assert.equal(family(d.ru).length, 121, 'n2_ 8 + hs_ 8 + i2_ 51 + ai_ 33 + m_ 7 + mt_ 14'); assert.equal(family(d.uz).length, 121);
+  assert.equal(family(d.ru).length, 123, 'n2_ 8 + hs_ 8 + i2_ 52 + ai_ 34 + m_ 7 + mt_ 14'); assert.equal(family(d.uz).length, 123);
   assert.deepEqual(family(d.ru).filter((k) => RETIRED_RU.includes(d.ru[k])), [], 'ru: старое название среди подписей меню');
   assert.deepEqual(family(d.uz).filter((k) => RETIRED_UZ.includes(d.uz[k])), [], 'uz: старое название среди подписей меню');
   assert.deepEqual(family(d.ru).filter((k) => /ЧАВО|Админк|ИИ-наставник|Очередь вопросов|Помощник руководителя|Развити|Сводк/.test(d.ru[k])), [], 'ru: старое название внутри подписи');
@@ -1396,12 +1398,12 @@ test('E5 «Спросить ИИ» (сервер): askKb вызывается д
 test('E6 «Роли»: для каждой роли из ALL_ROLES есть role_<код> на русском и узбекском; функция roleLabel; employee — «Сотрудник», а не «Оператор»', () => {
   const auth = fs.readFileSync(serverUrl('auth.ts'), 'utf8');
   const all = [...(/export const ALL_ROLES: Role\[\] = \[(.*?)\];/s.exec(auth)?.[1] ?? '').matchAll(/'(\w+)'/g)].map((m) => m[1]);
-  assert.equal(all.length, 12, `ролей в ALL_ROLES: ${all}`);
+  assert.equal(all.length, 13, `ролей в ALL_ROLES: ${all}`);
   const d = dictOf(web('lib/w18n.ts'));
   const want: Record<string, [string, string]> = {
     employee: ['Сотрудник', 'Xodim'], newbie: ['Новичок', 'Yangi xodim'], senior: ['Старший оператор', 'Katta operator'], mentor: ['Наставник', 'Ustoz'], manager: ['Руководитель группы', 'Guruh rahbari'],
     head: ['Руководитель отдела', 'Bo‘lim rahbari'], hr: ['HR', 'HR'], recruiter: ['Рекрутёр', 'Rekruter'], accountant: ['Бухгалтерия', 'Buxgalteriya'],
-    editor: ['Редактор базы знаний', 'Bilimlar bazasi muharriri'], break_control: ['Контролёр перерывов', 'Tanaffus nazoratchisi'], admin: ['Администратор', 'Administrator'],
+    editor: ['Редактор базы знаний', 'Bilimlar bazasi muharriri'], break_control: ['Контролёр перерывов', 'Tanaffus nazoratchisi'], call_quality: ['Контролёр качества звонков', 'Qo‘ng‘iroq sifati nazoratchisi'], admin: ['Администратор', 'Administrator'],
   };
   assert.deepEqual(Object.keys(want).sort(), [...all].sort(), 'таблица ТЗ и ALL_ROLES описывают одни и те же роли');
   for (const code of all) {

@@ -30,7 +30,7 @@ export const HUBS: HubDef[] = [
   { id: 'chat', icon: 'chat', items: ['chat'] },
   { id: 'ariza', icon: 'tool', items: ['z_day', 'z_list', 'z_drafts', 'z_eta', 'z_map', 'z_akt', 'z_report', 'z_stats', 'z_rating', 'z_import', 'z_managers', 'z_settings', 'z_audit'] },
   { id: 'team', icon: 'team', items: ['team', 'team_schedule', 'team_newbies', 'team_learning', 'team_growth', 'team_tasks', 'team_hire', 'team_ai'] },
-  { id: 'work', icon: 'briefcase', items: ['schedule', 'breaks', 'davomat', 'requests', 'pay'] },
+  { id: 'work', icon: 'briefcase', items: ['schedule', 'breaks', 'quality', 'davomat', 'requests', 'pay'] },
   { id: 'learn', icon: 'training', items: ['start', 'courses', 'reference', 'trainer', 'tests', 'library', 'lead_school', 'dept_courses'] },
   { id: 'grow', icon: 'growth', items: ['path', 'goals', 'talks', 'reviews', 'self', 'advisor'] },
   { id: 'company', icon: 'building', items: ['news', 'people', 'kb', 'assist', 'surveys'] },
@@ -43,7 +43,7 @@ export const ADMIN_HUBS: HubDef[] = [
   { id: 'm_learn', icon: 'training', items: ['a_training', 'a_tests'] },
   { id: 'm_content', icon: 'kb', items: ['a_kb', 'a_wiki', 'a_assist', 'a_questions', 'a_editor', 'a_stickers'] },
   { id: 'm_pay', icon: 'pay', items: ['a_payroll', 'a_requests'] },
-  { id: 'm_system', icon: 'gear', items: ['a_access', 'a_security', 'a_ai', 'a_decide', 'a_usage', 'a_audit'] },
+  { id: 'm_system', icon: 'gear', items: ['a_access', 'a_security', 'a_ai', 'a_decide', 'a_calls', 'a_usage', 'a_audit'] },
 ];
 /** Утилиты внизу колонки (карточка «Профиль и настройки», «Помощь»), это не разделы. */
 export const UTIL: string[] = ['profile', 'settings', 'help'];
@@ -171,7 +171,7 @@ export const ADMIN_ROLES: Record<string, string[]> = {
   a_training: ['editor'], a_tests: ['editor'],
   a_kb: ['editor'], a_wiki: ['editor'], a_assist: ['editor'], a_questions: ['editor'], a_editor: ['editor'], a_stickers: [],
   a_payroll: ['accountant'], a_requests: ['accountant'],
-  a_access: [], a_security: [], a_ai: [], a_decide: [], a_usage: [], a_audit: [],
+  a_access: [], a_security: [], a_ai: [], a_decide: [], a_calls: [], a_usage: [], a_audit: [],
 };
 /** Роли, с которых начинается режим «Управление»: кнопка входа видна только им (по собственным ролям, не через has()). */
 // HR and department heads run recruitment from the regular employee portal.
@@ -222,6 +222,7 @@ const RULES: Record<string, (c: VisCtx) => boolean> = {
   team_ai: (c) => inner(c) && c.own('head') && !c.own('admin'),     // у администратора тот же отчёт в «Управление → ИИ»
   schedule: (c) => c.can('schedule') && c.staff && ext(c, 'schedule'),
   breaks: (c) => inner(c) && !!c.breaks,
+  quality: (c) => inner(c) && c.staff && (c.any('call_quality') || c.ariza === 'operator'),   // контролёр оценивает, оператор видит свои оценки
   davomat: (c) => inner(c) && (!!c.control || c.hasTeam),   // контролёр вносит, руководитель смотрит свою ветку
   requests: (c) => inner(c) && c.staff,
   pay: (c) => c.can('pay') && !c.intern && inner(c) && c.staff,
@@ -264,12 +265,13 @@ export function pickActive(path: string, items: { id: string; href: string }[], 
   return best?.id ?? null;
 }
 /** Адреса, где доступ определяют роли: роутер сверяет их с видимостью пункта и при отказе показывает «Нет доступа». */
-export const GATED = ['/team', '/admin', '/hire', '/training/lead', '/inbox', '/requests', '/ariza', '/breaks', '/davomat'];
+export const GATED = ['/team', '/admin', '/hire', '/training/lead', '/inbox', '/requests', '/ariza', '/breaks', '/davomat', '/quality'];
 export const isGated = (path: string): boolean => GATED.some((g) => path === g || path.startsWith(g + '/'));
 /** Открыт ли адрес этому человеку: пункт меню за адресом должен быть ему виден. items — все пункты реестра (id и адрес), а не только видимые. */
 export function pathOpen(path: string, items: { id: string; href: string }[], nav: NavCtx, vis: VisCtx): boolean {
   const id = pickActive(path, items, ROUTE_ALIASES(path, nav));
-  return !!id && itemVisible(id, vis);
+  // встроенный администратор раздела «Моя работа» не имеет, но критерии звонков меняет он: вход — из «Компьютеров для звонков»
+  return !!id && (itemVisible(id, vis) || (id === 'quality' && vis.any('call_quality')));
 }
 
 /* ---------- Старые адреса и подсветка служебных адресов ---------- */

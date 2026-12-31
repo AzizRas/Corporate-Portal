@@ -1,0 +1,30 @@
+[package]
+name = "voice-worker"
+version = "0.2.0"
+edition = "2021"
+
+[[bin]]
+name = "VoiceWorker"
+path = "src/main.rs"
+
+[dependencies]
+tinyasr = { git = "https://github.com/dkaraush/tinyasr.git", rev = "c2e03f26442ab2e4b9e14c3919a85eede2f86d84", features = ["c-api"] }
+symphonia = { version = "0.5", default-features = false, features = ["mp3", "wav", "pcm"] }
+serde_json = "1"
+
+[target.'cfg(not(windows))'.dependencies]
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+
+# Windows: TLS самой системы — её хранилище сертификатов знает и об антивирусах, проверяющих HTTPS
+[target.'cfg(windows)'.dependencies]
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
+windows-service = "0.8"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Power", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+
+[build-dependencies]
+embed-manifest = "1"
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+strip = true

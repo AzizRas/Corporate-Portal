@@ -21,6 +21,9 @@ export function pbxAccounts(env) {
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** Yozuv topilmadi: ATS ishlayapti, lekin bu qo'ng'iroqning audiosi yo'q (yoki hali tayyor emas). */
+export class RecordingMissing extends Error {}
+
 export function pbxClient({ domain, key }, request = fetch) {
   let session = null;
   const post = async (path, body, headers = {}) => {
@@ -33,19 +36,29 @@ export function pbxClient({ domain, key }, request = fetch) {
     if (!r.data?.key) throw new UserError('ATS kalitni qabul qilmadi', 'АТС не приняла ключ');
     session = `${r.data.key_id}:${r.data.key}`;
   };
+  const search = async (body) => {
+    const fresh = !session;
+    if (fresh) await login();
+    const ask = () => post('mongo_history/search.json', body, { 'x-pbx-authentication': session });
+    let r = await ask();
+    // seans eskirgan bo'lishi mumkin: bir marta qayta kiriladi
+    if (r.status !== '1' && !fresh) {
+      await login();
+      r = await ask();
+    }
+    return r;
+  };
   return {
     async calls(from, to) {
-      const fresh = !session;
-      if (fresh) await login();
-      const ask = () => post('mongo_history/search.json', { start_stamp_from: from, start_stamp_to: to }, { 'x-pbx-authentication': session });
-      let r = await ask();
-      // seans eskirgan bo'lishi mumkin: bir marta qayta kiriladi
-      if (r.status !== '1' && !fresh) {
-        await login();
-        r = await ask();
-      }
+      const r = await search({ start_stamp_from: from, start_stamp_to: to });
       if (r.status !== '1' || !Array.isArray(r.data)) throw new UserError('ATS javobi kutilgan shaklda emas', 'АТС ответила в неожиданном виде');
       return r.data;
+    },
+    /** Suhbat yozuviga havola. */
+    async recording(uuid) {
+      const { data } = await search({ uuid, download: 1 });
+      if (typeof data !== 'string' || !data.startsWith('https://')) throw new RecordingMissing('yozuv topilmadi');
+      return data;
     },
   };
 }

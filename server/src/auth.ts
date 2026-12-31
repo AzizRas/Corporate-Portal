@@ -10,8 +10,8 @@ import { asksAi, examRunning } from './exam-guard.js';
 import type { ArizaRole } from './arizalar-access.js';
 
 // Иерархия операторов: employee (оператор) → senior (старший оператор) → manager (супервайзер) → head (руководитель отдела)
-export type Role = 'employee' | 'newbie' | 'senior' | 'mentor' | 'manager' | 'head' | 'hr' | 'recruiter' | 'accountant' | 'editor' | 'break_control' | 'admin';
-export const ALL_ROLES: Role[] = ['employee', 'newbie', 'senior', 'mentor', 'manager', 'head', 'hr', 'recruiter', 'accountant', 'editor', 'break_control', 'admin'];
+export type Role = 'employee' | 'newbie' | 'senior' | 'mentor' | 'manager' | 'head' | 'hr' | 'recruiter' | 'accountant' | 'editor' | 'break_control' | 'call_quality' | 'admin';
+export const ALL_ROLES: Role[] = ['employee', 'newbie', 'senior', 'mentor', 'manager', 'head', 'hr', 'recruiter', 'accountant', 'editor', 'break_control', 'call_quality', 'admin'];
 
 export interface AuthUser {
   id: number;

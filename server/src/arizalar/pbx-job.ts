@@ -41,9 +41,13 @@ export async function runPbx(list: { brand: string; client: Client }[], days: nu
 }
 export const callsChanged = () => { liveBus.emit('ariza', { kind: 'calls', manager: null, to: [] } satisfies ArizaEvent); };
 
-/** Для планировщика; null — ни одной АТС не подключено. Клиенты одни на процесс: помнят сеанс. */
-export function pbxJob(env = process.env): { every: number; run: () => Promise<unknown> } | null {
-  const list = accounts(env).map((a) => ({ brand: a.brand, client: pbxClient(a) }));
+/** Клиенты АТС одни на процесс и помнят сеанс: опросом звонков и поиском записей пользуются вместе. */
+let shared: Map<string, Client> | null = null;
+export const pbxClients = () => (shared ??= new Map(accounts().map((a) => [a.brand, pbxClient(a)])));
+
+/** Для планировщика; null — ни одной АТС не подключено. */
+export function pbxJob(): { every: number; run: () => Promise<unknown> } | null {
+  const list = [...pbxClients()].map(([brand, client]) => ({ brand, client })), env = process.env;
   if (!list.length) return null;
   return { every: Math.max(10, Number(env.ONPBX_INTERVAL) || 30) * 1000, run: () => runPbx(list, Math.max(1, Number(env.ONPBX_DAYS) || 62)) };
 }

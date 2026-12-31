@@ -67,6 +67,7 @@
   const tasksLoader = () => import('./team/Tasks.svelte');
   const pathLoader = () => import('./pages/Path.svelte');
   const davomatLoader = () => import('./davomat/Davomat.svelte');
+  const qualityLoader = () => import('./quality/Quality.svelte');
   const breaksLoader = () => import('./breaks/Breaks.svelte');
   const attLoader = () => import('./pages/Attendance.svelte');
   const kbLoader = () => import('./pages/Kb.svelte');
@@ -113,6 +114,7 @@
       {:else if personRich}<Lazy load={memberLoader} id={num(parts[1])} />
       {:else}<Lazy load={personLoader} id={num(parts[1])} />{/if}
     {:else if head === 'surveys'}<Lazy load={testsLoader} filter="psych" heading="surveys" />
+    {:else if head === 'quality'}<Lazy load={qualityLoader} parts={parts.slice(1)} />
     {:else if head === 'breaks'}<Lazy load={breaksLoader} />
     {:else if head === 'davomat'}<Lazy load={davomatLoader} />
     {:else if head === 'att'}<Lazy load={attLoader} />

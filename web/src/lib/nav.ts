@@ -46,6 +46,7 @@ export const ITEMS: NavItemDef[] = [
   // Моя работа
   { id: 'schedule', hub: 'work', href: '/schedule', icon: 'schedule', label: () => wt('i2_schedule'), visible: vis('schedule') },
   { id: 'breaks', hub: 'work', href: '/breaks', icon: 'att', label: () => wt('i2_breaks'), visible: vis('breaks') },
+  { id: 'quality', hub: 'work', href: '/quality', icon: 'audio', label: () => wt('i2_quality'), visible: vis('quality') },
   { id: 'davomat', hub: 'work', href: '/davomat', icon: 'tasks', label: () => wt('i2_davomat'), visible: vis('davomat') },
   { id: 'requests', hub: 'work', href: '/requests', icon: 'request', label: () => wt('i2_requests'), visible: vis('requests') },
   { id: 'pay', hub: 'work', href: '/pay', icon: 'pay', label: () => wt('i2_pay'), visible: vis('pay') },
@@ -113,6 +114,7 @@ export const ITEMS: NavItemDef[] = [
   { id: 'a_security', hub: 'm_system', href: '/admin/security', icon: 'admin', label: () => wt('ai_a_security'), visible: vis('a_security') },
   { id: 'a_ai', hub: 'm_system', href: '/admin/ai', icon: 'bot', label: () => wt('ai_a_ai'), visible: vis('a_ai') },
   { id: 'a_decide', hub: 'm_system', href: '/admin/decide', icon: 'compass', label: () => wt('ai_a_decide'), visible: vis('a_decide') },
+  { id: 'a_calls', hub: 'm_system', href: '/admin/calls', icon: 'audio', label: () => wt('ai_a_calls'), visible: vis('a_calls') },
   { id: 'a_usage', hub: 'm_system', href: '/admin/usage', icon: 'info', label: () => wt('ai_a_usage'), visible: vis('a_usage') },
   { id: 'a_audit', hub: 'm_system', href: '/admin/audit', icon: 'file', label: () => wt('ai_a_audit'), visible: vis('a_audit') },
 ];
