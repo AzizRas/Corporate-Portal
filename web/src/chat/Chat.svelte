@@ -148,6 +148,11 @@
   // черновики по чатам, как в Telegram: переживают переход между чатами и перезагрузку страницы
   const draftKey = `chat-drafts-${app.user?.id ?? 0}`;
   let drafts: Record<string, string> = $state((() => { try { return JSON.parse(localStorage.getItem(draftKey) ?? '{}') ?? {}; } catch { return {}; } })());
+  /* Когда черновик меняли: по этому времени чат поднимается в списке, как в Telegram. Пишется сразу (draftNew),
+     а в список (draftAt) попадает при выходе из чата — пока печатают, ряд под рукой не прыгает. */
+  const draftAtKey = `chat-draft-at-${app.user?.id ?? 0}`;
+  let draftNew: Record<string, number> = (() => { try { return JSON.parse(localStorage.getItem(draftAtKey) ?? '{}') ?? {}; } catch { return {}; } })();
+  let draftAt: Record<string, number> = $state.raw({ ...draftNew });
   let root: HTMLElement | undefined = $state();
   const narrowMq = typeof matchMedia === 'function' ? matchMedia('(max-width: 880px)') : null;
   let narrow = $state(!!narrowMq?.matches);
@@ -163,6 +168,23 @@
       await scroll(true);
     } catch (error) { err = sendError(error); }
   }
+  /* Смайлики открываются наведением мыши, как в Telegram, и закрываются, когда мышь ушла и с кнопки, и с панели.
+     Щелчок по кнопке закрепляет панель: тогда её закрывает второй щелчок, щелчок мимо или Esc. На сенсорном экране — только касанием. */
+  let emojiT: ReturnType<typeof setTimeout> | undefined, emojiPinned = false;
+  function emojiHover(on: boolean, e: PointerEvent) {
+    if (e.pointerType !== 'mouse') return;
+    clearTimeout(emojiT);
+    if (on) { if (!emojiOpen && !e.buttons && !recording) emojiT = setTimeout(() => { emojiPinned = false; emojiOpen = true; }, 120); return; }
+    emojiT = setTimeout(() => {
+      if (!emojiPinned && !document.activeElement?.closest('.ep input')) emojiOpen = false;   // вставляют ссылку на набор стикеров — не закрываем
+    }, 350);
+  }
+  function emojiClick() {
+    clearTimeout(emojiT);
+    if (emojiOpen && !emojiPinned) { emojiPinned = true; return; }
+    emojiOpen = !emojiOpen; emojiPinned = emojiOpen;
+  }
+  $effect(() => () => clearTimeout(emojiT));
   function insertEmoji(e: string) {
     if (!ta) { text += e; return; }
     const a = ta.selectionStart ?? text.length, b = ta.selectionEnd ?? a;
@@ -666,7 +688,7 @@
     });
     last = 0; since = 0; replyTo = null; editingMsg = null; picked = []; panel = 'none'; sq = calAt = floatDay = ''; floatOn = false; msgs = []; readers = []; msgsReady = false;
     showInfo = false; infoUser = null; arizaOpen = ''; rxFor = null; typers = untrack(() => ({ ...(channel ? listTypers[channel] : {}) })); unreadFrom = 0; newBelow = 0; mnIds = []; mnSeen.clear(); rxIds = []; atBottom = true; hasMore = false; sel = []; selMode = false; pinIdx = 0; delAsk = null; fwdIds = null; untrack(() => { clearPending(); cancelVoice(); }); mediaTab = null;
-    pinsOpen = false; pinAsk = null; emojiOpen = false; pins = []; threadFor = null; scheduled = []; sendMenu = null; clipMenu = false;
+    pinsOpen = false; pinAsk = null; clearTimeout(emojiT); emojiOpen = false; pins = []; threadFor = null; scheduled = []; sendMenu = null; clipMenu = false;
     void loadScheduled();
     text = channel ? untrack(() => drafts[channel!] ?? '') : '';
     void tick().then(() => { if (ta) { ta.style.height = '44px'; if (text) ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; } });
@@ -682,21 +704,24 @@
   // как в Telegram Desktop: открыл чат — можно сразу печатать, без щелчка по полю (на телефоне не трогаем — вылезла бы клавиатура)
   $effect(() => {
     channel; const el = ta;
-    if (!el || untrack(() => narrow)) return;
+    if (!el || touch?.matches) return;
     void tick().then(() => {
-      if (el !== ta || document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      if (el !== ta || shown('dialog[open], [aria-modal="true"]')) return;
       const a = document.activeElement as HTMLElement | null;
       if (a && a !== document.body && a.closest('input, textarea, select, [contenteditable="true"]')) return;
       el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length);
     });
   });
   /* Поле ввода ждёт текста всегда, как в Telegram Desktop: щелчок мимо и закрытое окно или меню возвращают курсор.
-     Не отбираем его у других полей, выделенного текста и открытых окон; на сенсорном экране не трогаем — вылезла бы клавиатура. */
+     Не отбираем его у других полей, выделенного текста и открытых окон; на сенсорном экране не трогаем — вылезла бы клавиатура.
+     Смотрим именно на сенсорный экран, а не на ширину: узкое окно на компьютере — тоже компьютер. */
   const touch = window.matchMedia?.('(pointer: coarse)');
+  // спрятанное (display: none) окно курсору не мешает
+  const shown = (css: string) => [...document.querySelectorAll<HTMLElement>(css)].some((x) => x.getClientRects().length > 0);
   async function refocus() {
     await tick();
-    if (!ta || narrow || touch?.matches || sel.length || window.getSelection()?.isCollapsed === false) return;
-    if (document.querySelector('dialog[open], [aria-modal="true"], [role="menu"], .ep, .tr-layer')) return;
+    if (!ta || touch?.matches || sel.length || window.getSelection()?.isCollapsed === false) return;
+    if (shown('dialog[open], [aria-modal="true"], [role="menu"], .ep, .tr-layer')) return;
     const a = document.activeElement as HTMLElement | null;
     if (a?.closest('input, textarea, select, [contenteditable="true"]')) return;
     ta.focus({ preventScroll: true });
@@ -710,9 +735,11 @@
       const next = { ...drafts };
       if (t.trim()) next[ch] = t; else delete next[ch];
       drafts = next;
-      try { localStorage.setItem(draftKey, JSON.stringify(next)); } catch { /* приватный режим */ }
+      if (next[ch]) draftNew[ch] = Date.now(); else delete draftNew[ch];
+      try { localStorage.setItem(draftKey, JSON.stringify(next)); localStorage.setItem(draftAtKey, JSON.stringify(draftNew)); } catch { /* приватный режим */ }
     });
   });
+  $effect(() => { routeCh; untrack(() => (draftAt = { ...draftNew })); });
   const typingNow = $derived(Object.entries(typers).filter(([, v]) => Date.now() - v.at < 6000).map(([, v]) => v.name));
   const typingText = $derived(typingLabel(typingNow, cur?.kind === 'dm'));
   let jumpedFor = '';
@@ -939,7 +966,8 @@
       ta.focus({ preventScroll: true });
     };
     document.addEventListener('keydown', onType);
-    const onRefocus = (e: MouseEvent) => { if ((e.target as HTMLElement | null)?.closest('.ch-main')) void refocus(); };
+    // и чат, и список чатов слева; в списке — только мышь (detail > 0), чтобы не мешать ходить по нему с клавиатуры
+    const onRefocus = (e: MouseEvent) => { const t = e.target as HTMLElement | null; if (t?.closest('.ch-main') || (e.detail > 0 && t?.closest('.cl'))) void refocus(); };
     document.addEventListener('click', onRefocus);
     document.addEventListener('mousedown', onDown);
     document.addEventListener('mousemove', onMove);
@@ -1434,7 +1462,7 @@
   const today = () => dtf('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date());
   /** Esc в поиске, как в Telegram: сначала очищается строка, потом возвращается список чатов. */
   function escSearch() { if (!sq) { closeSearch(); return; } sq = ''; document.querySelector<HTMLElement>('.cs input')?.focus(); }
-  function closeSearch() { panel = 'none'; sq = ''; if (!narrow) void tick().then(() => ta?.focus({ preventScroll: true })); }
+  function closeSearch() { panel = 'none'; sq = ''; if (!touch?.matches) void tick().then(() => ta?.focus({ preventScroll: true })); }
   let chatList: ReturnType<typeof ChatList> | undefined = $state();
   async function searchAll() {
     const text = sq;
@@ -1614,7 +1642,7 @@
 
 <div class="ch" bind:this={root} class:has-chat={!!routeCh} class:resizing class:searching class:bar-top={narrow && !routeCh && !!vp.item} style:--cl-w="{searching && !narrow ? Math.max(listW, 300) : listW}px">
   {#if narrow && !routeCh}<VoiceBar onopen={openPlaying} />{/if}
-  <ChatList bind:this={chatList} channels={listChannels} ariza={etaSum.mine} loading={!loaded} channel={routeCh} {replies} {people} {drafts} typing={listTyping} {folders} {leftChats} compact={listW < 200 && !narrow} onremove={(c) => (removeAsk = c)} oninfo={(id) => (cardId = id)} onreturn={returnTo} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
+  <ChatList bind:this={chatList} channels={listChannels} ariza={etaSum.mine} loading={!loaded} channel={routeCh} {replies} {people} {drafts} {draftAt} typing={listTyping} {folders} {leftChats} compact={listW < 200 && !narrow} onremove={(c) => (removeAsk = c)} oninfo={(id) => (cardId = id)} onreturn={returnTo} onnew={() => (showNew = true)} onchanged={() => { void loadChannels(); void refreshNotify(); void loadFolders(); }} oneditfolders={(f) => (folderEdit = f ?? null)} />
   {#if searching}<ChatSearch chan={cur} bind:q={sq} cards={cardHits} card={byNo ? byNo.one ?? cardHits[0] : null} requests={!!etaData} onmsg={(id) => void jump(id)} oncard={(r) => void openHit(r)} ondate={() => (calAt = today())} onall={() => void searchAll()} onclose={closeSearch} />{/if}
   {#if calAt && channel}<Calendar value={calAt} max={today()} load={calLoad} onpick={(d) => void jumpDate(d)} onclose={() => (calAt = '')} />{/if}
   <div class="ch-resize" role="separator" aria-orientation="vertical" aria-label={wt('ch_resize')} title={wt('ch_resize')} onpointerdown={startResize} ondblclick={resetResize}></div>
@@ -1916,7 +1944,7 @@
             {/each}
           </div>
         {/if}
-        {#if emojiOpen}<EmojiPanel onemoji={insertEmoji} onsticker={mayHere('send_stickers') ? sendSticker : undefined} onclose={() => (emojiOpen = false)} />{/if}
+        {#if emojiOpen}<EmojiPanel onemoji={insertEmoji} onsticker={mayHere('send_stickers') ? sendSticker : undefined} onclose={() => (emojiOpen = false)} onhover={emojiHover} />{/if}
         {#if hasSel && !editingMsg?.sticker}
           <div class="ch-fmt" role="toolbar" aria-label={wt('ch_format')}>
             <button type="button" title="Ctrl+B" onmousedown={(e) => { e.preventDefault(); mark('**'); }}><b>B</b></button>
@@ -1941,7 +1969,8 @@
           {/if}
           {#if scheduled.length}<button class="ch-ib ch-sched-btn" type="button" title={wt('ch_scheduled')} aria-label={wt('ch_scheduled')} onclick={() => (schedMode = 'list')}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4M12 13v3l2 1" /></svg><em>{scheduled.length}</em></button>{/if}
           <textarea bind:this={ta} bind:value={text} placeholder={cur?.kind === 'channel' ? wt('ch_broadcast_ph') : st('c_ph')} maxlength="4096" rows="1" readonly={recording} oninput={onInput} onkeydown={onKey} onpaste={onPaste}></textarea>
-          <button class="ch-ib ch-emoji-btn" class:on={emojiOpen} type="button" title={wt('ch_emoji')} aria-label={wt('ch_emoji')} onclick={() => (emojiOpen = !emojiOpen)}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01" /></svg></button>
+          <button class="ch-ib ch-emoji-btn" class:on={emojiOpen} type="button" title={wt('ch_emoji')} aria-label={wt('ch_emoji')} aria-expanded={emojiOpen}
+            onclick={emojiClick} onpointerenter={(e) => emojiHover(true, e)} onpointerleave={(e) => emojiHover(false, e)}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01" /></svg></button>
           {#if recording || (!editingMsg && !text.trim() && !pending.length && !fwdHere && canRecord())}
             <VoiceRec bind:this={voiceRec} bind:active={recording} disabled={uploading} onsend={(r) => void sendVoice(r)} onerror={(t) => (err = t)} />
           {:else}
