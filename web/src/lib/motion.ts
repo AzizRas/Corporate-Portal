@@ -1,6 +1,6 @@
 // Маленькие «награды» за изменение, как в Telegram: счётчик подпрыгивает, галочка ✓→✓✓ встаёт с пружиной, новая реакция выскакивает.
 // Анимируется только изменение, а не первая отрисовка: открыть чат или список — спокойно, пришло новое — заметно.
-const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+export const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 export function play(el: Element, cls = 'mo-pop') {
   if (reduced()) return;
