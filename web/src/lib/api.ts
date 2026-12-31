@@ -2,8 +2,12 @@ export class ApiError extends Error {
   constructor(public status: number, public code: string, public body: any) { super(code); }
 }
 
+/** Страница закрывается: запросы, начатые сейчас, браузер должен довести до конца. */
+export const leaving = { on: false };
+
 async function call<T = any>(method: string, url: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method, credentials: 'same-origin', headers: {} };
+  if (leaving.on) init.keepalive = true;
   if (body instanceof FormData) init.body = body;
   else if (body !== undefined) { (init.headers as any)['content-type'] = 'application/json'; init.body = JSON.stringify(body); }
   const r = await fetch(url, init);

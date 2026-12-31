@@ -74,9 +74,9 @@ test('UX 7: тур показывает только шаги по доступ�
 
 // «Меню: 7 разделов первого уровня…» заменён сводным тестом каркаса server/test/nav-v2.test.ts (ТЗ №4, A11): разделы, реестр пунктов, оболочка, вкладки раздела и подсветка тура.
 
-test('«Удалено · Отменить»: запись убирается сразу, настоящее удаление — через 8 секунд, отмена возвращает; сбой сервера тоже возвращает', async (t) => {
+test('«Удалено · Отменить»: запись убирается сразу, настоящее удаление — через 5 секунд, отмена возвращает; сбой сервера тоже возвращает', async (t) => {
   const { scheduleDelete, UNDO_MS } = await import('../../web/src/lib/defer-delete.ts');
-  assert.equal(UNDO_MS, 8000);
+  assert.equal(UNDO_MS, 5000);
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const log: string[] = [], bar: { id: number; undo: () => void }[] = [];
   const hooks = { onAdd: (i: { id: number; undo: () => void }) => bar.push(i), onDrop: (id: number) => { const k = bar.findIndex((x) => x.id === id); if (k >= 0) bar.splice(k, 1); }, onFail: () => log.push('fail') };
@@ -84,7 +84,7 @@ test('«Удалено · Отменить»: запись убирается с
   // без отмены: скрыто сразу, удалено в срок
   scheduleDelete(mk('a'), hooks);
   assert.deepEqual(log, ['hide:a']); assert.equal(bar.length, 1);
-  t.mock.timers.tick(7_999); assert.deepEqual(log, ['hide:a'], 'до срока сервер не трогаем');
+  t.mock.timers.tick(4_999); assert.deepEqual(log, ['hide:a'], 'до срока сервер не трогаем');
   t.mock.timers.tick(1); await Promise.resolve(); await Promise.resolve();
   assert.deepEqual(log, ['hide:a', 'commit:a']); assert.equal(bar.length, 0, 'плашка убрана');
   // с отменой: запись вернулась, на сервере ничего не произошло
@@ -98,12 +98,12 @@ test('«Удалено · Отменить»: запись убирается с
   // отмена после срока ничего не ломает
   log.length = 0;
   scheduleDelete(mk('c'), hooks); const undoC = bar[0].undo;
-  t.mock.timers.tick(8_000); await Promise.resolve(); await Promise.resolve();
+  t.mock.timers.tick(5_000); await Promise.resolve(); await Promise.resolve();
   undoC(); assert.deepEqual(log, ['hide:c', 'commit:c'], 'поздняя отмена игнорируется');
   // сервер отказал: запись возвращается и человек видит сообщение
   log.length = 0;
   scheduleDelete(mk('d', async () => { throw new Error('403'); }), hooks);
-  t.mock.timers.tick(8_000); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+  t.mock.timers.tick(5_000); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
   assert.deepEqual(log, ['hide:d', 'restore:d', 'fail']);
   // свой срок и несколько плашек сразу
   log.length = 0;
@@ -111,6 +111,16 @@ test('«Удалено · Отменить»: запись убирается с
   assert.equal(bar.length, 2);
   t.mock.timers.tick(1_000); await Promise.resolve(); await Promise.resolve();
   assert.deepEqual(log, ['hide:e', 'hide:f', 'commit:e']); assert.equal(bar.length, 1);
+  bar[0].undo();
+  // вкладку закрыли до срока: подтверждённое (keep) удаляется сразу, остальное остаётся; повторно по таймеру не уходит
+  log.length = 0;
+  const { flushDeletes, commitDelete } = await import('../../web/src/lib/defer-delete.ts');
+  scheduleDelete({ ...mk('g'), keep: true }, hooks); const h = scheduleDelete(mk('h'), hooks);
+  flushDeletes(); await Promise.resolve(); await Promise.resolve();
+  assert.deepEqual(log, ['hide:g', 'hide:h', 'commit:g']);
+  void commitDelete(h); await Promise.resolve(); await Promise.resolve();
+  t.mock.timers.tick(5_000); await Promise.resolve();
+  assert.deepEqual(log, ['hide:g', 'hide:h', 'commit:g', 'commit:h']); assert.equal(bar.length, 0);
   // применено там, где раньше был вопрос «Вы уверены?» про обычные записи
   for (const [file, name] of [['chat/Chat.svelte', 'сообщение чата'], ['news/News.svelte', 'запись ленты'], ['growth/Person.svelte', 'рекомендация'], ['growth/Talk.svelte', 'цель'], ['components/PersonalGoals.svelte', 'личная цель']]) {
     assert.match(fs.readFileSync(new URL(`../../web/src/${file}`, import.meta.url), 'utf8'), /deferDelete\(/, `${name}: удаление с «Отменить»`);

@@ -23,6 +23,7 @@
   import ChatAva from './ChatAva.svelte';
   import JoinDialog from './JoinDialog.svelte';
   import RemoveChat from './RemoveChat.svelte';
+  import { removing, removeChat, removeNow, onRemoved } from './removing.svelte';
   import { chatSound } from '../lib/sound';
   import { sysText as sysTextOf } from './sys';
   import { stickerSvg, REACTIONS, QUICK_REACTIONS } from './stickers';
@@ -281,7 +282,9 @@
   // чат региона поднимается в списке и с новым запросом, а не только с сообщением
   // ряд региона собран из чата и сводки; те же чат и сводка — тот же объект, ряд не перерисовывается
   const regRows = new Map<string, { c: any; s: any; row: any }>();
-  const listChannels = $derived(!etaSum.regions.length ? channels : channels.map((c) => {
+  // без чатов, которые сейчас удаляются (идёт отсчёт «Отменить»)
+  const kept = $derived(removing.ids.length ? channels.filter((c) => !removing.ids.includes(c.id)) : channels);
+  const listChannels = $derived(!etaSum.regions.length ? kept : kept.map((c) => {
     const s = c.kind === 'region' ? etaSum.regions.find((x) => `reg:${x.id}` === c.id) : null;
     if (!s?.last) return c;
     const was = regRows.get(c.id);
@@ -312,21 +315,18 @@
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   }
   function resetResize() { listW = 340; try { localStorage.setItem('chat-list-w', '340'); } catch { /* приватный режим */ } }
-  // удалить чат / покинуть группу: диалог, «Покинутые» (создатель может вернуться) и кнопка «Вернуть» сразу после выхода
-  let removeAsk: any = $state(null), leftChats: any[] = $state([]), undoLeft: { id: string; name: string } | null = $state(null);
+  // удалить чат / покинуть группу: диалог, плашка «Отменить» с отсчётом (removing.svelte.ts) и «Покинутые» (создатель может вернуться)
+  let removeAsk: any = $state(null), leftChats: any[] = $state([]);
   const loadLeft = () => api.get('/api/chat/left').then((r) => (leftChats = r.chats)).catch(() => {});
   void loadLeft();
-  async function removeDone(c: any, r: { left?: boolean; deleted?: boolean; canReturn?: boolean }) {
-    removeAsk = null; showInfo = false;
-    await loadChannels(); void refreshNotify();
+  function removeDone(c: any, text: string, send: () => Promise<unknown>) {
+    removeAsk = null; showInfo = false; cache.delete(c.id);
     if (channel === c.id) go('/chat');
-    if (r.left && r.canReturn) {
-      const u = { id: c.id, name: label(c) }; undoLeft = u; void loadLeft();
-      setTimeout(() => { if (undoLeft === u) undoLeft = null; }, 8000);
-    }
+    removeChat(c.id, text, send);
   }
+  onRemoved(() => Promise.all([loadChannels(), loadLeft(), refreshNotify()]));
+  $effect(() => { const ch = channel; if (ch) untrack(() => removeNow(ch)); });
   async function returnTo(id: string) {
-    undoLeft = null;
     try { await api.post(`/api/chat/${encodeURIComponent(id)}/return`); await loadChannels(); void loadLeft(); go(`/chat/${encodeURIComponent(id)}`); }
     catch { flash(wt('ch_err')); }
   }
@@ -380,10 +380,10 @@
   const dmPeer = $derived(members.find((m) => m.id !== app.user?.id));
   const onlineMembers = $derived(members.filter((m) => m.online).length);
   const presenceLabel = (m: any) => m?.online ? wt('ch_online') : presenceText(m?.last_active_at, !!m?.recently, app.lang);
-  const common = $derived(channels.filter((c) => ['company', 'dept', 'ext', 'region'].includes(c.kind)));
-  const groups = $derived(channels.filter((c) => c.kind === 'group' && !c.archived));
-  const dms = $derived(channels.filter((c) => c.kind === 'dm'));
-  const arch = $derived(channels.filter((c) => c.kind === 'group' && c.archived));
+  const common = $derived(kept.filter((c) => ['company', 'dept', 'ext', 'region'].includes(c.kind)));
+  const groups = $derived(kept.filter((c) => c.kind === 'group' && !c.archived));
+  const dms = $derived(kept.filter((c) => c.kind === 'dm'));
+  const arch = $derived(kept.filter((c) => c.kind === 'group' && c.archived));
   const mentionPool = $derived(cur && (cur.kind === 'group' || cur.kind === 'dm' || cur.kind === 'region') ? members.map((m) => byId.get(m.id) ?? m) : people);
 
   let retried = '';
@@ -1250,6 +1250,7 @@
     const ids = delAsk.ids, gone = msgs.filter((x) => ids.includes(x.id));
     delAsk = null; sel = [];
     deferDelete(ids.length > 1 ? wt('ch_msgs_n', { n: ids.length }) : st('c_msg_short'), {
+      keep: true,
       hide: () => { msgs = msgs.filter((x) => !ids.includes(x.id)); if (replyTo && ids.includes(replyTo.id)) replyTo = null; },
       restore: () => { msgs = [...msgs, ...gone.filter((g) => !msgs.some((x) => x.id === g.id))].sort((a, b) => a.id - b.id); },
       commit: async () => { await api.post('/api/chat/messages/delete', { ids, scope }); void loadPins(); void loadChannels(); }
@@ -2001,8 +2002,7 @@
 {#if pollNew}<PollCreate onclose={() => (pollNew = false)} onsend={createPoll} />{/if}
 {#if folderEdit !== undefined}<FolderEditor {folders} {channels} start={folderEdit} onclose={() => (folderEdit = undefined)} ondone={() => { void loadFolders(); }} />{/if}
 {#if toast}<div class="ch-toast" role="status">{toast}</div>{/if}
-{#if undoLeft}<div class="ch-toast ch-undo" role="status"><span>{wt('ch_you_left', { n: undoLeft.name })}</span><button type="button" onclick={() => returnTo(undoLeft!.id)}>{wt('ch_return')}</button></div>{/if}
-{#if removeAsk}<RemoveChat chan={removeAsk} onclose={() => (removeAsk = null)} ondone={(r) => removeDone(removeAsk, r)} />{/if}
+{#if removeAsk}<RemoveChat chan={removeAsk} onclose={() => (removeAsk = null)} ondone={(text, send) => removeDone(removeAsk, text, send)} />{/if}
 {#if showNew}<NewChat {people} onclose={() => (showNew = false)} ondone={loadChannels} />{/if}
 {#if join}<JoinDialog code={join} onclose={() => go('/chat')} onopen={async (ch) => { await loadChannels(); go(`/chat/${encodeURIComponent(ch)}`); }} />{/if}
 {#if showInfo && cur}{#key infoUser}<ChatInfo chan={cur} {people} userId={infoUser} onsource={(src) => { showInfo = false; savedSrc = src; void scroll(true); }} onleave={() => { showInfo = false; removeAsk = cur; }} onmedia={(t) => (mediaTab = t)} onclose={() => { showInfo = false; infoUser = null; }} onchange={async (leave) => { await loadChannels(); await loadMembers(); if (leave) { showInfo = false; go('/chat'); } }} />{/key}{/if}
@@ -2111,7 +2111,7 @@
 {/if}
 {#if arizaOpen}{#key arizaOpen}<Lazy load={detailsLoader} id={arizaOpen} changed={etaChanged} onuser={openReader} known={(id: number) => byId.has(id)} onclose={() => { if (!showInfo) arizaOpen = ''; /* Esc закрывает сначала профиль поверх окна */ }} />{/key}{/if}
 {#if bulk}<BulkAnswer rows={bulk} onclose={() => (bulk = null)} done={(left) => { sel = left.map(etaKey); selMode = false; etaChanged(); }} />{/if}
-{#if fwdIds}<ForwardDialog {channels} ids={fwdIds} onclose={() => { fwdIds = null; fwdChange = false; }} ondone={forwardDone} />{/if}
+{#if fwdIds}<ForwardDialog channels={kept} ids={fwdIds} onclose={() => { fwdIds = null; fwdChange = false; }} ondone={forwardDone} />{/if}
 {#if fwdOpts && fwdHere}<FwdOptions items={fwdHere.items} hide={fwdHere.hide} onclose={() => (fwdOpts = false)}
   onsave={(h) => { if (fwdDraft) fwdDraft = { ...fwdDraft, hide: h }; fwdOpts = false; ta?.focus(); }}
   onchange={() => { fwdOpts = false; fwdChange = true; fwdIds = fwdHere!.ids; }}

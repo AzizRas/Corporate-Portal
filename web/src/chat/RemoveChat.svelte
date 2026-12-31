@@ -1,24 +1,24 @@
 <script lang="ts">
   // Удалить чат или покинуть группу/канал, как в Telegram: в личке — у себя или у обоих,
   // владелец группы может удалить её для всех, иначе выходит (и потом сможет вернуться).
+  // Само удаление — через несколько секунд, на плашке с «Отменить» (removing.svelte.ts).
   import { esc } from '../lib/esc';
   import { api } from '../lib/api';
   import { app } from '../lib/state.svelte';
   import { wt } from '../lib/w18n';
   import ChatAva from './ChatAva.svelte';
-  let { chan, onclose, ondone }: { chan: any; onclose: () => void; ondone: (r: { left?: boolean; deleted?: boolean; canReturn?: boolean }) => void } = $props();
-  let both = $state(false), busy = $state(false), err = $state('');
+  let { chan, onclose, ondone }: { chan: any; onclose: () => void; ondone: (text: string, send: () => Promise<unknown>) => void } = $props();
+  let both = $state(false);
   const name = $derived((app.lang === 'uz' ? chan.name_uz : chan.name_ru) || chan.name_ru);
   const enc = $derived(encodeURIComponent(chan.id));
   const isDm = $derived(chan.kind === 'dm'), isChannel = $derived(chan.kind === 'channel'), owner = $derived(chan.role === 'owner');
   const peerOk = $derived(isDm && chan.peer?.active !== false);
-  async function go() {
-    busy = true; err = '';
-    try {
-      if (isDm || chan.kind === 'saved') { await api.post(`/api/chat/${enc}/delete-chat`, { for_all: both && peerOk }); ondone({ deleted: true }); }
-      else if (owner && both) { await api.del(`/api/chat/${enc}`); ondone({ deleted: true }); }
-      else { const r = await api.post(`/api/chat/${enc}/leave`); ondone({ left: true, canReturn: !!r.can_return }); }
-    } catch { err = wt('ch_err'); busy = false; }
+  function go() {
+    const url = `/api/chat/${enc}`, for_all = both && peerOk;
+    if (isDm) ondone(wt('ch_gone_chat'), () => api.post(`${url}/delete-chat`, { for_all }));
+    else if (chan.kind === 'saved') ondone(wt('ch_gone_saved'), () => api.post(`${url}/delete-chat`, { for_all: false }));
+    else if (owner && both) ondone(wt(isChannel ? 'ch_gone_channel' : 'ch_gone_group'), () => api.del(url));
+    else ondone(wt('ch_you_left', { n: name }), () => api.post(`${url}/leave`));
   }
 </script>
 
@@ -36,10 +36,9 @@
         <p class="rc-warn">{both ? wt('ch_cannot_undo') : wt('ch_owner_can_return')}</p>
       {/if}
     {/if}
-    {#if err}<p class="rc-err">{err}</p>{/if}
     <div class="rc-btns">
       <button type="button" class="rc-b" onclick={onclose}>{wt('ch_cancel')}</button>
-      <button type="button" class="rc-b danger" disabled={busy} onclick={go}>{isDm || chan.kind === 'saved' || both ? wt('ch_delete') : isChannel ? wt('ch_leave_channel') : wt('ch_leave')}</button>
+      <button type="button" class="rc-b danger" onclick={go}>{isDm || chan.kind === 'saved' || both ? wt('ch_delete') : isChannel ? wt('ch_leave_channel') : wt('ch_leave')}</button>
     </div>
   </div>
 </div>
@@ -51,7 +50,6 @@
   .rc-head b { font-size: 16.5px; }
   p { margin: 6px 0; font-size: 14.5px; line-height: 1.4; }
   .rc-warn { color: var(--muted); font-size: 13.5px; }
-  .rc-err { color: var(--bad); font-size: 13px; }
   .rc-ck { display: flex; align-items: center; gap: 10px; margin: 12px 0 4px; font-size: 14.5px; cursor: pointer; }
   .rc-ck input { width: 18px; height: 18px; accent-color: var(--accent); flex: none; margin: 0; }
   .rc-btns { display: flex; justify-content: flex-end; gap: 4px; margin-top: 10px; }
