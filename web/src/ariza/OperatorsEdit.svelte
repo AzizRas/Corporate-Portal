@@ -51,6 +51,7 @@
   }
 </script>
 
+{#snippet dates(r: Body)}<label>{t('с', 'dan')} <input type="date" data-range="from" bind:value={r.since} /></label><label>{t('по', 'gacha')} <input type="date" data-range="to" bind:value={r.till} /></label>{/snippet}
 {#snippet person(r: Body)}<select bind:value={r.userId} onchange={() => named(r)} aria-label={t('Сотрудник', 'Xodim')}><option value={null}>{t('— выберите сотрудника —', '— xodimni tanlang —')}</option>{#each users as u (u.id)}<option value={u.id}>{u.name}</option>{/each}</select>{/snippet}
 
 <section class="card op-edit">
@@ -61,11 +62,12 @@
       {#each [...new Set(rows.map((r) => r.brand))] as b (b)}<h4>{teamOf(b)}</h4>
         {#each rows as r (r.key)}{#if r.brand === b}<div class="op-row" class:hint={r.hint}>
           <b>{r.ext}</b><input bind:value={r.name} maxlength="80" placeholder={t('Введите имя', 'Ism kiriting')} aria-label={t('Имя', 'Ism')} />{@render person(r)}<small>{r.hint ? t('предложено', 'taklif') : ''}</small>
-          {#if r.id}<details><summary>{t('Ещё', 'Ko‘proq')}</summary><label>{t('с', 'dan')} <input type="date" data-range="from" bind:value={r.since} /></label><label>{t('по', 'gacha')} <input type="date" data-range="to" bind:value={r.till} /></label><button type="button" class="btn sm danger" onclick={() => remove(r.id!)}>{t('Удалить', 'O‘chirish')}</button></details>{/if}
+          {#if r.id}<details><summary>{t('Ещё', 'Ko‘proq')}</summary>{@render dates(r)}<button type="button" class="btn sm danger" onclick={() => remove(r.id!)}>{t('Удалить', 'O‘chirish')}</button></details>{:else}<details><summary>{t('Ещё', 'Ko‘proq')}</summary>{@render dates(r)}</details>{/if}
         </div>{/if}{/each}{/each}
       <details class="op-new"><summary>{t('Добавить другой номер', 'Boshqa raqam qo‘shish')}</summary><div class="op-row">
         <select bind:value={extra.brand} aria-label={t('Команда', 'Jamoa')}>{#each teams as x (x.brand)}<option value={x.brand}>{x.name}</option>{/each}</select>
-        <input class="ext" bind:value={extra.ext} inputmode="numeric" placeholder={t('Номер', 'Raqam')} aria-label={t('Внутренний номер', 'Ichki raqam')} /><input bind:value={extra.name} maxlength="80" placeholder={t('Введите имя', 'Ism kiriting')} aria-label={t('Имя', 'Ism')} />{@render person(extra)}</div></details>
+        <input class="ext" bind:value={extra.ext} inputmode="numeric" placeholder={t('Номер', 'Raqam')} aria-label={t('Внутренний номер', 'Ichki raqam')} /><input bind:value={extra.name} maxlength="80" placeholder={t('Введите имя', 'Ism kiriting')} aria-label={t('Имя', 'Ism')} />{@render person(extra)}{@render dates(extra)}</div>
+        <p class="muted small">{t('Номер раньше был у другого? Поставьте ему дату «по», а здесь укажите «с» — следующий день.', 'Raqam avval boshqa odamda bo‘lganmi? Unga «gacha» sanasini qo‘ying, bu yerda «dan»ga keyingi kunni yozing.')}</p></details>
       <button class="btn grad" disabled={busy}>{t('Сохранить', 'Saqlash')}</button>
     </form>
   {/if}
