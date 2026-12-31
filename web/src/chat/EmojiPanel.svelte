@@ -5,7 +5,7 @@
   import { fitMenu } from '../lib/fit';
   import { wt } from '../lib/w18n';
   import { EMOJI_GROUPS } from './stickers';
-  let { onemoji, onsticker, onclose }: { onemoji: (e: string) => void; onsticker?: (s: any) => void; onclose: () => void } = $props();
+  let { onemoji, onsticker, onclose, onhover }: { onemoji: (e: string) => void; onsticker?: (s: any) => void; onclose: () => void; onhover?: (on: boolean, e: PointerEvent) => void } = $props();
   let tab = $state<'emoji' | 'stickers'>('emoji'), packs: any[] = $state([]), packIdx = $state(0), tgUrl = $state(''), tgBusy = $state(false), root: HTMLElement | undefined = $state();
   const RECENT_KEY = 'chat-recent-emoji';
   let recent: string[] = $state((() => { try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]'); } catch { return []; } })());
@@ -24,7 +24,7 @@
 </script>
 
 <svelte:window onmousedown={(e) => { if (root && !root.contains(e.target as Node) && !(e.target as HTMLElement)?.closest('.ch-emoji-btn')) onclose(); }} />
-<div class="ep" bind:this={root} use:esc={onclose} use:fitMenu>
+<div class="ep" role="group" aria-label={wt('ch_emoji')} bind:this={root} use:esc={onclose} use:fitMenu onpointerenter={(e) => onhover?.(true, e)} onpointerleave={(e) => onhover?.(false, e)}>
   <div class="ep-tabs" role="tablist">
     <button type="button" role="tab" aria-selected={tab === 'emoji'} class:on={tab === 'emoji'} onclick={() => (tab = 'emoji')}>{wt('ch_emoji')}</button>
     {#if onsticker}<button type="button" role="tab" aria-selected={tab === 'stickers'} class:on={tab === 'stickers'} onclick={() => (tab = 'stickers')}>{wt('ch_stickers_t')}</button>{/if}

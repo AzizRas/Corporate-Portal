@@ -32,8 +32,8 @@
   import { presenceText } from '../lib/presence';
   import { fmtDate, fmtWeekday, fmtDay } from '../lib/format';
 
-  let { channels, channel, people, drafts, typing = {}, folders, leftChats = [], compact = false, loading = false, replies = null, ariza = null, onnew, onchanged, oneditfolders, onremove, onreturn, oninfo }: {
-    channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; typing?: Record<string, string[]>; folders: any[]; leftChats?: any[]; compact?: boolean; loading?: boolean; replies?: { last: any; unread: number; muted?: boolean } | null;
+  let { channels, channel, people, drafts, draftAt = {}, typing = {}, folders, leftChats = [], compact = false, loading = false, replies = null, ariza = null, onnew, onchanged, oneditfolders, onremove, onreturn, oninfo }: {
+    channels: any[]; channel: string | null; people: any[]; drafts: Record<string, string>; draftAt?: Record<string, number>; typing?: Record<string, string[]>; folders: any[]; leftChats?: any[]; compact?: boolean; loading?: boolean; replies?: { last: any; unread: number; muted?: boolean } | null;
     /** мои запросы срока; null — человек их не отправляет, ряда «Заявки» нет */ ariza?: { pending: number; reply: number; fresh: number; last: any } | null;
     onnew: () => void; onchanged: () => void; oneditfolders: (f?: any) => void; onremove?: (c: any) => void; onreturn?: (id: string) => void; /** карточка чата поверх страницы, сам чат не открывается */ oninfo?: (id: string) => void;
   } = $props();
@@ -122,7 +122,8 @@
   const hasDraft = (c: any) => !!drafts[c.id]?.trim();
   // чужие регионы (старший, супервайзер, оператор видят все 14) — тоже с первого сообщения; пустой открывается через поиск
   const listed = (c: any) => (c.kind !== 'dm' && (c.kind !== 'region' || c.own)) || !!c.last_at || c.id === channel || hasDraft(c) || c.pinned_pos != null;
-  const ts2 = (c: any) => ts(c) || (hasDraft(c) ? Date.now() : 0);
+  // недописанное поднимает чат, как новое сообщение; у старых черновиков времени нет — они стоят по последнему сообщению
+  const ts2 = (c: any) => Math.max(ts(c), draftAt[c.id] ?? 0) || (hasDraft(c) ? Date.now() : 0);
   // «Ответы», как в Telegram: ряд появляется с первым ответом на ваш комментарий и стоит среди чатов по времени
   const repliesChat = $derived(replies?.last ? { id: 'replies', kind: 'replies', last_at: replies.last.created_at } : null);
   // закреплённые можно перетаскивать мышью (как в Telegram Desktop): пока порядок не сохранился, держим его у себя
@@ -175,7 +176,7 @@
     };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   }
-  const arch = $derived(channels.filter(isArch).sort((a, b) => (a.pinned_pos ?? 1e9) - (b.pinned_pos ?? 1e9) || ts(b) - ts(a)));
+  const arch = $derived(channels.filter(isArch).sort((a, b) => (a.pinned_pos ?? 1e9) - (b.pinned_pos ?? 1e9) || ts2(b) - ts2(a)));
   const archN = $derived(arch.reduce((s, c) => s + ((notif.chat[c.id]?.n ?? 0) || (marked(c.id) ? 1 : 0)), 0));
   // открытый чат ушёл из архива (пришло сообщение) — раздел закрывается сам, когда пустеет
   $effect(() => { if (showArch && !arch.length) showArch = false; });
@@ -364,19 +365,27 @@
   }
 </script>
 
+<!-- узкий список: на углу аватара — один, самый важный значок -->
+{#snippet corner(c: any)}
+  {#if unread(c.id)}<em class="cl-cn" class:quiet={c.muted}>{unread(c.id) > 99 ? '99+' : unread(c.id)}</em>
+  {:else if c.eta?.wait}<em class="cl-cn wait" title={az('Ждут ответа по заявкам', 'Arizalar bo‘yicha javob kutilmoqda')}>{c.eta.wait > 99 ? '99+' : c.eta.wait}</em>
+  {:else if mentions(c.id)}<em class="cl-cn" title={wt('ch_mentions')}>@</em>
+  {:else if hearts(c.id)}<em class="cl-cn cl-rx" role="img" aria-label={wt('ch_rx_new')} title={wt('ch_rx_new')}><Icon name="heart" inline /></em>
+  {:else if marked(c.id)}<em class="cl-cn dot" class:quiet={c.muted} aria-label={wt('ch_marked_unread')}></em>{/if}
+{/snippet}
 {#snippet row(c: any)}
   {@const draft = c.id !== channel ? drafts[c.id]?.trim() : ''}
   <a class="cl-row" class:on={c.id === channel} class:dragging={drag?.moved && drag.id === c.id} href={href(c)} draggable="false" data-pin={c.pinned_pos != null && !needle ? c.id : undefined}
     onpointerdown={(e) => pinDown(e, c)} onclick={(e) => { if (dragSwallow) { e.preventDefault(); return; } if (peekAt(e, c)) return; if (sOpen) picked(c.id); q = ''; }}
     oncontextmenu={(e) => { e.preventDefault(); openMenu(e, c); }} ontouchstart={(e) => touchStart(e, c)} ontouchend={touchEnd} ontouchmove={() => press && clearTimeout(press)}>
-    <span class="cl-ava" title={compact ? label(c) : undefined}><ChatAva chan={c} />{#if c.kind === 'dm' && c.peer?.online}<i class="cl-online" aria-label="online"></i>{/if}{#if compact && unread(c.id)}<em class="cl-cn" class:quiet={c.muted}>{unread(c.id) > 99 ? '99+' : unread(c.id)}</em>{/if}</span>
+    <span class="cl-ava" title={compact ? label(c) : undefined}><ChatAva chan={c} />{#if c.kind === 'dm' && c.peer?.online}<i class="cl-online" aria-label="online"></i>{/if}{#if compact}{@render corner(c)}{/if}</span>
     <span class="cl-col">
       <span class="cl-r1">
         {#if c.kind === 'group'}<Icon name="users" inline />{:else if c.kind === 'channel'}<Icon name="megaphone" inline />{/if}
         <span class="cl-nm">{label(c)}</span>
         {#if c.muted}<span class="cl-mute" title={wt('ch_unmute')}><Icon name="mute" inline /></span>{/if}
-        {#if !c.eta_last && c.last_user_id === me && c.last_kind && c.last_kind !== 'system' && c.kind !== 'channel' && c.kind !== 'saved' && c.kind !== 'replies'}<span class="cl-tick" class:seen={c.last_seen} title={c.last_seen ? wt('ch_seen') : wt('ch_sent')}><Icon name={c.last_seen ? 'checks' : 'check'} inline /></span>{/if}
-        <time>{when(c.last_at)}</time>
+        {#if !draft && !c.eta_last && c.last_user_id === me && c.last_kind && c.last_kind !== 'system' && c.kind !== 'channel' && c.kind !== 'saved' && c.kind !== 'replies'}<span class="cl-tick" class:seen={c.last_seen} title={c.last_seen ? wt('ch_seen') : wt('ch_sent')}><Icon name={c.last_seen ? 'checks' : 'check'} inline /></span>{/if}
+        <time>{when(draft && (draftAt[c.id] ?? 0) > ts(c) ? new Date(draftAt[c.id]).toISOString() : c.last_at)}</time>
       </span>
       <span class="cl-r2">
         {#if typing[c.id]?.length}<span class="cl-pv cl-typing">{typingText(c)}<i class="cl-tdots"><i></i><i></i><i></i></i></span>
@@ -669,11 +678,15 @@
   .cl.compact .cl-row { justify-content: center; padding-left: 0; padding-right: 0; }
   .cl.compact .cl-ava { position: relative; }
   /* узкий список: только аватары — подпись «Архив» и горизонтальная прокрутка не нужны */
-  .cl.compact .cl-scroll { overflow-x: hidden; padding: 0 4px 8px; }
+  .cl.compact .cl-scroll { overflow-x: hidden; padding: 0 4px 8px; scrollbar-width: none; }
+  .cl.compact .cl-scroll::-webkit-scrollbar { display: none; }   /* полоса сдвигала аватары влево от «+» */
   .cl.compact .cl-archmini { justify-content: center; padding: 8px 0; }
   .cl.compact .cl-archmini > span, .cl.compact .cl-archmini > em { display: none; }
   .cl-cn { position: absolute; right: -4px; bottom: -2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--grad-ink); font-size: 11px; font-style: normal; font-weight: 700; display: grid; place-items: center; border: 2px solid var(--card); }
   .cl-cn.quiet { background: var(--muted); }
+  .cl-cn.wait { background: var(--warning); color: var(--card); }
+  .cl-cn.dot { min-width: 14px; width: 14px; height: 14px; padding: 0; }
+  .cl-row.on .cl-cn { background: var(--grad-ink); color: var(--accent); border-color: var(--accent); }
   .cl-dot { min-width: 12px !important; width: 12px; height: 12px; padding: 0 !important; }
   .cl-leftrow { cursor: default; }
   .cl-menu button.danger { color: var(--bad); }
