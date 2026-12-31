@@ -185,37 +185,16 @@
   const dmPeers = $derived(new Set(channels.filter((c) => c.kind === 'dm').map((c) => c.peer?.id)));
   const foundPeople = $derived(needle.length < 2 ? [] : people.filter((p) => p.id !== me && !dmPeers.has(p.id) && p.name.toLowerCase().includes(needle)).slice(0, 12));
 
-  // вкладки папок: колесо мыши и перетаскивание листают их по горизонтали, стрелки — когда что-то спрятано за краем
+  // вкладки папок: колесо мыши и перетаскивание листают их по горизонтали (lib/hscroll.ts), стрелки — когда что-то спрятано за краем
   let fBox: HTMLDivElement | undefined = $state(), fCanL = $state(false), fCanR = $state(false);
-  let fDrag: { x: number; left: number; moved: boolean } | null = null, fSwallow = false;
   function fUpd() { if (!fBox) return; fCanL = fBox.scrollLeft > 2; fCanR = fBox.scrollLeft + fBox.clientWidth < fBox.scrollWidth - 2; }
   function fScrollBy(dir: number) { fBox?.scrollBy({ left: dir * Math.max(120, (fBox?.clientWidth ?? 200) * 0.7), behavior: 'smooth' }); }
-  function fWheel(e: WheelEvent) {
-    if (!fBox || fBox.scrollWidth <= fBox.clientWidth) return;
-    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-    if (!d) return;
-    e.preventDefault(); fBox.scrollLeft += d;
-  }
-  function fDown(e: PointerEvent) {
-    if (e.pointerType !== 'mouse' || e.button !== 0 || !fBox) return;
-    fDrag = { x: e.clientX, left: fBox.scrollLeft, moved: false };
-    const move = (ev: PointerEvent) => {
-      if (!fDrag || !fBox) return;
-      const dx = ev.clientX - fDrag.x;
-      if (Math.abs(dx) > 4) fDrag.moved = true;
-      if (fDrag.moved) fBox.scrollLeft = fDrag.left - dx;
-    };
-    const up = () => { if (fDrag?.moved) { fSwallow = true; setTimeout(() => (fSwallow = false), 0); } fDrag = null; window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
-    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
-  }
-  function fClick(e: MouseEvent) { if (fSwallow) { fSwallow = false; e.stopPropagation(); e.preventDefault(); } }
   $effect(() => {
     void folders.length; void folderId;
     if (!fBox) return;
     const ro = new ResizeObserver(fUpd); ro.observe(fBox);
-    const box = fBox; box.addEventListener('wheel', fWheel, { passive: false });
     queueMicrotask(() => { fBox?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); fUpd(); });
-    return () => { ro.disconnect(); box.removeEventListener('wheel', fWheel); };
+    return () => ro.disconnect();
   });
   // сообщения во всех чатах: запрос с задержкой, устаревшие ответы отбрасываются; можно сузить по датам
   let hits: any[] = $state([]), hitsMore = $state(false), hitsBusy = $state(false), dFrom = $state(''), dTo = $state(''), showDates = $state(false);
@@ -481,7 +460,7 @@
   {:else if folders.length && !needle}
     <div class="cl-fbar">
     {#if fCanL}<button type="button" class="cl-farr l" tabindex="-1" aria-label="&lt;" onclick={() => fScrollBy(-1)}><Icon name="back" inline /></button>{/if}
-    <div class="cl-folders" role="tablist" tabindex="-1" use:tabInk={folderId} bind:this={fBox} onscroll={fUpd} onpointerdown={fDown} onclickcapture={fClick}>
+    <div class="cl-folders" role="tablist" tabindex="-1" use:tabInk={folderId} bind:this={fBox} onscroll={fUpd} use:hscroll>
       <button type="button" role="tab" aria-selected={!folder} class:on={!folder} onclick={() => (folderId = 0)}>{wt('ch_all_chats')}{#if allU.n}<em class="fb" class:quiet={!allU.active}>{big(allU.n)}</em>{/if}</button>
       {#each folders as f (f.id)}
         {@const u = tabUnread(f)}
@@ -783,7 +762,8 @@
   .cl-shead { display: flex; align-items: center; justify-content: space-between; margin: 6px -6px 2px; padding: 5px 16px; background: var(--card-2); font-size: 13px; font-weight: 600; color: var(--muted); }
   .cl-shead button { border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; padding: 0; }
   .cl-shead button:hover { color: var(--accent-ink, var(--accent)); }
-  .cl-partners { user-select: none; display: flex; gap: 4px; overflow-x: auto; padding: 6px 2px; scrollbar-width: thin; }
+  .cl-partners { user-select: none; display: flex; gap: 4px; overflow-x: auto; padding: 6px 2px; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .cl-partners::-webkit-scrollbar { display: none; }
   .cl-partners.wrap { flex-wrap: wrap; overflow: visible; }
   .cl-pt { flex: none; width: 70px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px; border-radius: 12px; color: var(--text); text-decoration: none; }
   .cl-pt:hover { background: var(--card-2); text-decoration: none; }
