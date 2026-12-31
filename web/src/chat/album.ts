@@ -9,6 +9,8 @@ const LOW = 0.24, HIGH = 0.8, TOTAL = 1.3;   // высота ряда и все�
 /** Перебираем все разбиения на ряды по 1–4 фото (их не больше 10) и берём самое ровное */
 export function albumRows(pics: Pic[]): AlbumRow[] {
   const r = pics.map(ratioOf), n = r.length;
+  // два похожих широких снимка (экраны, панорамы) — друг под другом во всю ширину: рядом они были бы нечитаемо мелкими
+  if (n === 2 && Math.min(...r) > 1.2 && (r[0] + r[1]) / 2 > 1.4 && Math.abs(r[0] - r[1]) < 0.2) return r.map((x, from) => ({ from, ratios: [x], ratio: x }));
   let best: number[] = [], bestCost = Infinity;
   const walk = (at: number, cuts: number[], hs: number[]) => {
     if (at === n) {

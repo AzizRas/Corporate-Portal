@@ -14,6 +14,7 @@
   import { sand, sandText } from './spoiler-fx';
   import Quote from './Quote.svelte';
   import ReplyBar from './ReplyBar.svelte';
+  import { MI } from './media-icons';
   import EmojiPanel from './EmojiPanel.svelte';
   import { fitMenu } from '../lib/fit';
   import { portal } from '../lib/portal';
@@ -83,10 +84,11 @@
   function onPaste(e: ClipboardEvent) { const files = pastedFiles(e); if (files.length) { e.preventDefault(); addFiles(files); } }
   async function sendMedia(o: SendOpts) {
     if (uploadPct >= 0 || !pending.length) return;
-    const one = !o.group && pending.length > 1;
-    for (const fd of mediaForms(pending, o, replyTo?.id)) {
+    text = o.caption;   // подпись окна берётся отсюда: когда первое ушло и text очищен, повтор не подпишет ею остальные
+    const one = !o.group && pending.length > 1, reply = replyTo;
+    for (const fd of mediaForms(pending, o, reply?.id)) {
       await upload(fd); if (err) return;
-      if (one) { dropPending(pending.slice(0, 1)); pending = pending.slice(1); text = ''; }   // ушедшее повтор не отправит второй раз
+      if (one) { dropPending(pending.slice(0, 1)); pending = pending.slice(1); text = ''; if (pending.length) replyTo = reply; }   // ушедшее повтор не отправит второй раз
     }
     clearPending(); text = ''; ta?.focus();
   }
@@ -188,7 +190,7 @@
   {#if err}<div class="tp-err" role="alert">{err}</div>{/if}
   {#if replyTo}<ReplyBar msg={replyTo} onjump={() => void goto(replyTo.id)} onclose={() => (replyTo = null)} />{/if}
   <!-- панель живёт в своём слое под шапкой портала, поэтому окно выносим в body -->
-  {#if pending.length}<div use:portal><SendMedia items={pending} caption={text} busy={uploadPct >= 0} pct={Math.max(0, uploadPct)} error={err} onremove={(i) => { dropPending(pending.slice(i, i + 1)); pending = pending.filter((_, k) => k !== i); }} onpatch={(i, p) => (pending = patchPending(pending, i, p))} onpaste={onPaste} onadd={() => fileIn?.click()} oncancel={clearPending} onsend={sendMedia} /></div>{/if}
+  {#if pending.length}<div use:portal><SendMedia items={pending} caption={text} busy={uploadPct >= 0} pct={Math.max(0, uploadPct)} error={err} reply={replyTo} onunreply={() => (replyTo = null)} onremove={(i) => { dropPending(pending.slice(i, i + 1)); pending = pending.filter((_, k) => k !== i); }} onpatch={(i, p) => (pending = patchPending(pending, i, p))} onpaste={onPaste} onadd={() => fileIn?.click()} oncancel={clearPending} onsend={sendMedia} /></div>{/if}
   {#if uploadPct >= 0}<div class="tp-prog"><i style:width="{uploadPct}%"></i></div>{/if}
   <div class="tp-in">
       <button type="button" class="tp-ib" title={wt('ch_attach')} aria-label={wt('ch_attach')} disabled={uploadPct >= 0} onclick={() => fileIn?.click()}><Icon name="clip" inline /></button>
@@ -198,8 +200,8 @@
         <button type="button" class="tp-ib" class:on={emojiOpen} title={wt('ch_emoji')} aria-label={wt('ch_emoji')} onclick={() => (emojiOpen = !emojiOpen)}><Icon name="smile" inline /></button>
         {#if emojiOpen}<EmojiPanel onemoji={addEmoji} onclose={() => (emojiOpen = false)} />{/if}
       </span>
-      {#if !recording && (text.trim() || !canRecord())}<button type="button" class="tp-send" disabled={busy || !text.trim()} aria-label={wt('ch_send')} onclick={send}><Icon name="send" inline /></button>
-      {:else}<VoiceRec small bind:active={recording} disabled={uploadPct >= 0} onsend={(r) => void sendVoice(r)} onerror={(t) => (err = t)} />{/if}
+      {#if !recording && (text.trim() || !canRecord())}<button type="button" class="tp-send" disabled={busy || !text.trim()} aria-label={wt('ch_send')} onclick={send}><Icon d={MI.plane} /></button>
+      {:else}<VoiceRec bind:active={recording} disabled={uploadPct >= 0} onsend={(r) => void sendVoice(r)} onerror={(t) => (err = t)} />{/if}
   </div>
 </div>
 {#if menu}
@@ -269,6 +271,7 @@
   .tp-emo :global(.ep) { right: 0; left: auto; bottom: 48px; }
   .tp-prog { height: 3px; background: var(--card-2); } .tp-prog i { display: block; height: 100%; background: var(--accent); transition: width .2s; }
   .tp-send { width: 42px; height: 42px; border: 0; border-radius: 50%; background: none; color: var(--accent); display: grid; place-items: center; cursor: pointer; font-size: 20px; }
+  .tp-send :global(svg) { width: 24px; height: 24px; fill: currentColor; }
   .tp-send:disabled { color: var(--muted); cursor: default; }
   .tp-back { position: fixed; inset: 0; z-index: 60; }
   .tp-menu { position: fixed; z-index: 61; min-width: 180px; padding: 6px; border-radius: 12px; background: var(--card); border: 1px solid var(--border); box-shadow: 0 12px 30px rgba(0,0,0,.35); display: flex; flex-direction: column; }
