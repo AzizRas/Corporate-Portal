@@ -8,6 +8,7 @@ import { faultsOf, parseReview, reweigh, scoreOf, type Criteria, type Review } f
 import { reportXlsx, type ReportRow } from '../call-quality-xlsx.js';
 import { wantText } from '../call-texts.js';
 import { q } from '../db.js';
+import { liveBus } from '../live.js';
 import { notify } from '../notify.js';
 
 const TZ = 'Asia/Tashkent', PAGE = 50, MAX_DAYS = 93;
@@ -140,7 +141,7 @@ export async function callQualityRoutes(app: FastifyInstance) {
       [...k, call.started, call.talk, b.status, cr.id, r?.type ?? null, JSON.stringify(r?.marks ?? {}), r?.zero ? JSON.stringify(r.zero) : null, r?.cut ?? false, note, b.status === 'skip' ? b.skip_reason : null, score, call.op ?? null, call.user_id ?? null, req.user!.id, b.rev]);
     if (!rows.length) return bad(reply, 'conflict', 409);
     if (done || (old && ['done', 'skip'].includes(old.status))) await audit(req, `call_review_${b.status}`, k.join('/'), done ? { score } : undefined);
-    if (done && call.user_id && old?.status !== 'done') await tell([call.user_id], 'call_review', (uz) => uz ? `Qo‘ng‘irog‘ingiz baholandi: ${score} ball` : `Ваш звонок оценён: ${score} баллов`, k);
+    if (done && call.user_id && old?.status !== 'done') await tellReviewed(call.user_id);
     return { review: rows[0] };
   });
 
@@ -148,6 +149,17 @@ export async function callQualityRoutes(app: FastifyInstance) {
   async function tell(ids: number[], kind: string, title: (uz: boolean) => string, k: readonly [string, string], body = '') {
     const { rows } = await q('SELECT id,lang FROM users WHERE id=ANY($1) AND active', [ids]);
     for (const uz of [true, false]) { const to = rows.filter((u) => (u.lang === 'uz') === uz).map((u) => u.id); if (to.length) await notify(to, kind, title(uz), body, linkOf(k)); }
+  }
+  /** Оценка не отвлекает от работы: ни push, ни Telegram, ни всплывающей карточки (web/src/lib/notify.svelte.ts). В колокольчике одна непрочитанная строка за день, она обновляется. */
+  async function tellReviewed(userId: number) {
+    const u = (await q('SELECT lang FROM users WHERE id=$1 AND active', [userId])).rows[0];
+    if (!u) return;
+    const today = `(now() AT TIME ZONE '${TZ}')::date`;
+    const { n, avg } = (await q(`SELECT count(*)::int AS n, round(avg(score),1)::float8 AS avg FROM call_reviews WHERE user_id=$1 AND status='done' AND (done_at AT TIME ZONE '${TZ}')::date = ${today}`, [userId])).rows[0];
+    const title = u.lang === 'uz' ? `Bugun baholangan qo‘ng‘iroqlaringiz: ${n}, o‘rtacha ball: ${avg}` : `Ваши звонки, оценённые сегодня: ${n}, средний балл: ${avg}`;
+    const upd = await q(`UPDATE notifications SET title=$2, created_at=now() WHERE user_id=$1 AND kind='call_review' AND NOT read AND (created_at AT TIME ZONE '${TZ}')::date = ${today}`, [userId, title]);
+    if (!upd.rowCount) await q(`INSERT INTO notifications(user_id,kind,title,link) VALUES($1,'call_review',$2,'/#/quality')`, [userId, title]);
+    liveBus.emit('notify', [userId]);
   }
 
   /* ---------- оператор ---------- */

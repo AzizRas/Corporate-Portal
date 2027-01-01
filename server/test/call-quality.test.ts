@@ -1,6 +1,7 @@
 // «Качество звонков»: критерии, подсчёт, доступ, оценка, возражения, следующий звонок, отчёт и Excel.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { createDb } from './helpers.js';
 
@@ -113,6 +114,13 @@ test('оценка: неверное не принимается, чернови
   r = await put('s1', { rev: 1, status: 'done', score: 100, marks: { g1: mark(5, 134), t3: mark(0, 171), t5: mark(7.5, 301) }, note: 'общий' });
   assert.equal(r.body.review.score, 77.5); assert.equal(r.body.review.user_id, id.sardor);
   assert.equal((await pool.query(`SELECT count(*)::int AS n FROM notifications WHERE user_id=$1 AND kind='call_review'`, [id.sardor])).rows[0].n, 1);
+  // каждая оценка отдельно не уведомляет: непрочитанная строка за день одна и обновляется
+  assert.equal((await put('s1', { rev: 2, marks: { g1: mark(5, 134), t3: mark(0, 171), t5: mark(7.5, 301) }, note: 'общий' })).code, 200);
+  r = await put('s1', { rev: 3, status: 'done', marks: { g1: mark(5, 134), t3: mark(0, 171), t5: mark(7.5, 301) }, note: 'общий' }); assert.equal(r.code, 200);
+  const bell = (await pool.query(`SELECT title,link FROM notifications WHERE user_id=$1 AND kind='call_review'`, [id.sardor])).rows;
+  assert.equal(bell.length, 1); assert.match(bell[0].title, /1.*77\.5/); assert.equal(bell[0].link, '/#/quality');
+  const src = readFileSync(new URL('../src/modules/call-quality.ts', import.meta.url), 'utf8'); assert.doesNotMatch(src, /(tell|notify)\([^\n]*'call_review'/, 'оценка идёт без push и Telegram');
+  assert.match(readFileSync(new URL('../../web/src/lib/notify.svelte.ts', import.meta.url), 'utf8'), /i\.kind !== 'call_review'/, 'и без всплывающей карточки');
   assert.equal((await put('s1', { rev: 1 })).code, 409);
   assert.equal((await put('m1', { status: 'skip', type: null, skip_reason: 'silence' })).code, 200);
 });
