@@ -191,3 +191,23 @@ test('ключ отозвали посреди работы: звонок сра
   assert.equal((await row('a')).attempts, 0);
   assert.equal((await pc(w2.key, 'claim')).body.job.uuid, 'a');
 });
+
+test('открытый контролёром звонок выдаётся первым; звонок до включения ставится в очередь; готовый текст приходит сразу', async () => {
+  const w = await newPc('Офис 1');
+  const want = async (uuid: string, cookies = adm, brand = 'AAA') => { const r = await app.inject({ method: 'POST', url: `/api/quality/calls/${brand}/${uuid}/text`, cookies, payload: {} }); return { code: r.statusCode, text: r.json().text }; };
+  await addCall('first', 30); await addCall('second', 20); await addCall('third', 10); await addCall('old', 60 * 48); await addCall('missed', 5, 0);
+  await T.enqueueCalls(['AAA']);
+  assert.equal((await want('third', emp)).code, 403);
+  assert.equal((await want('third')).text.status, 'queued');
+  const mark = (await row('third')).wanted_at;
+  await want('third'); assert.deepEqual((await row('third')).wanted_at, mark, 'частый опрос базу не переписывает');
+  assert.equal((await want('old')).text.status, 'queued');
+  assert.equal((await want('missed')).text, null); assert.equal((await want('nope')).text, null);
+  const order: string[] = [];
+  for (let i = 0; i < 4; i++) { const j = (await pc(w.key, 'claim')).body.job; order.push(j.uuid); await pc(w.key, 'complete', done(j.lease)); }
+  assert.deepEqual(order, ['old', 'third', 'first', 'second'], 'последний открытый — первым, остальные по времени');
+  const t = (await want('third')).text;
+  assert.equal(t.status, 'done'); assert.deepEqual(t.words, [['salom', 0.5, 0.9]]);
+  await admin('PUT', '/settings', { on: false }); await addCall('late', 60 * 50);
+  assert.equal((await want('late')).text, null, 'распознавание выключено — в очередь не ставим');
+});

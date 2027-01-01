@@ -188,7 +188,7 @@
     </section>
   {:else}
     <!-- на компьютере «таблетка» со значком и подписью, на телефоне круг 52 px (подпись — в aria-label); при открытом окне кнопки нет: она закрывала бы страницу -->
-    <button bind:this={fab} class="ac-fab" class:mini={app.route.startsWith('/breaks')} title={wt('ac_title')} onclick={show} aria-label={wt('ac_title')} aria-expanded="false" data-tour="assist-fab"><Icon name="spark" /><span class="ac-fab-t">{wt('ac_title')}</span>{#if chat.fresh}<i class="new" role="status" aria-label={wt('ac_ready')}></i>{/if}</button>
+    <button bind:this={fab} class="ac-fab" class:mini={/^\/(breaks|quality)/.test(app.route)} title={wt('ac_title')} onclick={show} aria-label={wt('ac_title')} aria-expanded="false" data-tour="assist-fab"><Icon name="spark" /><span class="ac-fab-t">{wt('ac_title')}</span>{#if chat.fresh}<i class="new" role="status" aria-label={wt('ac_ready')}></i>{/if}</button>
   {/if}
 {/if}
 
@@ -196,7 +196,7 @@
   .ac-fab { position: fixed; right: 20px; bottom: 20px; z-index: 40; height: 48px; padding: 0 var(--sp-4); border-radius: 999px; border: 0; background: var(--grad); color: var(--grad-ink); display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2); font: inherit; font-size: var(--fs-2); font-weight: 600; box-shadow: 0 6px 20px rgba(0, 0, 0, .35); cursor: pointer; }
   .ac-fab :global(svg) { width: 20px; height: 20px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .new { position: absolute; top: -2px; right: -2px; width: 14px; height: 14px; border-radius: 50%; background: #ffc27a; border: 2px solid var(--bg); }
-  .ac-fab.mini { width: 48px; padding: 0; } .ac-fab.mini .ac-fab-t { display: none; }   /* доска перерывов: подпись закрывала список людей */
+  .ac-fab.mini { width: 48px; padding: 0; } .ac-fab.mini .ac-fab-t { display: none; }   /* доска перерывов и оценка звонка: подпись закрывала содержимое */
   .ac.card { --sun: #ffc27a; position: fixed; right: 20px; bottom: 20px; z-index: 40; width: 428px; height: min(760px, calc(100vh - 40px)); display: flex; flex-direction: column; padding: 0; overflow: hidden; border-radius: 20px; box-shadow: 0 16px 50px rgba(0, 0, 0, .4); animation: up .22s ease-out; }
   @keyframes up { from { opacity: 0; transform: translateY(12px); } }
   .ac :global(svg) { width: 20px; height: 20px; flex: none; }

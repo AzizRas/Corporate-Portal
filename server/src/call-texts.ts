@@ -62,6 +62,18 @@ export async function enqueueCalls(brands: string[]): Promise<number> {
   return r.rowCount ?? 0;
 }
 
+/** Контролёр открыл звонок: он идёт в начало очереди, а если его там не было (звонок до включения) — ставится. Возвращает текст или его состояние. */
+export async function wantText(brand: string, uuid: string, brands: string[]): Promise<{ status: string; words: Word[] | null; lang: string | null } | null> {
+  if ((await config()).on && brands.includes(brand)) {
+    // страница спрашивает каждые несколько секунд, поэтому отметка обновляется не чаще раза в минуту
+    await q(
+      `INSERT INTO call_texts(brand,uuid,started,talk,wanted_at) SELECT brand,uuid,started,talk,now() FROM arizalar.calls WHERE brand=$1 AND uuid=$2 AND talk > 0
+       ON CONFLICT (brand,uuid) DO UPDATE SET wanted_at=now()
+         WHERE call_texts.status IN ('queued','running') AND (call_texts.wanted_at IS NULL OR call_texts.wanted_at < now() - interval '1 minute')`, [brand, uuid]);
+  }
+  return (await q('SELECT status,words,lang FROM call_texts WHERE brand=$1 AND uuid=$2', [brand, uuid])).rows[0] ?? null;
+}
+
 const requeue = (brand: string, uuid: string, lease: string, minutes: number, countAttempt: boolean, error: string) => q(
   `UPDATE call_texts SET attempts = attempts - $5::int, error=$6, lease=NULL, lease_until=NULL,
      status = CASE WHEN attempts - $5::int >= $7 THEN 'failed' ELSE 'queued' END, run_after = now() + make_interval(mins => $4)
@@ -79,7 +91,7 @@ export async function claim(workerId: number, ats: Map<string, Recorder>): Promi
       `UPDATE call_texts t SET status='running', attempts=attempts+1, worker_id=$1, lease=$2, lease_until=now() + make_interval(mins => $3)
        FROM (SELECT brand,uuid FROM call_texts
              WHERE brand = ANY($4) AND ((status='queued' AND run_after <= now()) OR (status='running' AND lease_until < now() AND attempts < $5))
-             ORDER BY started LIMIT 1 FOR UPDATE SKIP LOCKED) n
+             ORDER BY wanted_at DESC NULLS LAST, started LIMIT 1 FOR UPDATE SKIP LOCKED) n
        WHERE t.brand=n.brand AND t.uuid=n.uuid RETURNING t.brand,t.uuid,t.talk,t.attempts`,
       [workerId, lease, LEASE_MIN, [...brands], MAX_ATTEMPTS])).rows[0];
     if (!row) return null;

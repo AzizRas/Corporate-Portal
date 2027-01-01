@@ -6,6 +6,7 @@ import { RecordingMissing } from '../arizalar/pbx.js';
 import { DEFAULT_CRITERIA } from '../call-criteria.js';
 import { faultsOf, parseReview, reweigh, scoreOf, type Criteria, type Review } from '../call-score.js';
 import { reportXlsx, type ReportRow } from '../call-quality-xlsx.js';
+import { wantText } from '../call-texts.js';
 import { q } from '../db.js';
 import { notify } from '../notify.js';
 
@@ -104,6 +105,9 @@ export async function callQualityRoutes(app: FastifyInstance) {
     ]);
     return { call: { ...call, op: review?.op_name ?? call.op }, review: review ?? null, criteria: cr.data, text: text.rows[0] ?? null, disputes: disputes.rows, quality: isQuality(req.user) };
   });
+
+  // открытая страница просит текст: звонок идёт без очереди, ответ — готовый текст или его состояние
+  app.post('/api/quality/calls/:brand/:uuid/text', ctl, async (req) => ({ text: await wantText(...keyOf(req), [...pbxClients().keys()]) }));
 
   // запись идёт через портал: ссылку АТС сотрудникам не показываем, а право на звонок проверяется при каждом открытии
   app.get('/api/quality/calls/:brand/:uuid/audio', auth, async (req, reply) => {
