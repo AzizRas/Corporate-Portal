@@ -31,7 +31,7 @@ async function tick() {
     if (!same(notif.chat, r.chat)) notif.chat = r.chat;
     notif.chat_total = r.chat_total; notif.inbox_todo = r.inbox_todo ?? 0; notif.items = r.items; notif.unread = r.unread; notif.prefs = r.prefs;
     if (!firstRun && !quietNow()) {
-      const show = fresh.filter((i: any) => !live.connected || !['mention', 'reply'].includes(i.kind)).slice(0, 3).reverse();
+      const show = fresh.filter((i: any) => i.kind !== 'call_review' && (!live.connected || !['mention', 'reply'].includes(i.kind))).slice(0, 3).reverse();
       if (show.length) void alerts().then((m) => { for (const i of show) m.notice(i); }).catch(() => {});
     }
     started = true;
