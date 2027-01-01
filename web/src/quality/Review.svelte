@@ -22,7 +22,21 @@
 
   const take = (v: any) => { r = v ? { type: v.type, marks: v.marks, zero: v.zero, cut: v.cut } : { type: null, marks: {}, zero: null, cut: false }; note = v?.note ?? ''; status = v?.status ?? 'new'; skip = v?.skip_reason ?? null; rev = v?.rev ?? 0; };
   const load = () => api.get(path).then((x: D) => { d = x; take(x.review); error = null; undo = []; saved = true; }).catch((e) => (error = e));
-  load();
+
+  /* ---------- текст: открытый звонок распознаётся без очереди и появляется сам; меняется только текст, оценка не трогается ---------- */
+  let gone = false, textTimer: ReturnType<typeof setTimeout> | undefined;
+  const waiting = () => !!d?.quality && (!d.text || d.text.status === 'queued' || d.text.status === 'running');
+  async function askText() {
+    if (gone || !waiting()) return;
+    if (!document.hidden) {
+      const text = await api.post(`${path}/text`, {}).then((x) => x.text as D['text'], () => undefined);   // нет связи — спросим в следующий раз
+      if (gone || text === null) return;   // распознавание выключено, ждать нечего
+      if (d && text) d.text = text;
+    }
+    if (waiting()) textTimer = setTimeout(askText, 4000);
+  }
+  onDestroy(() => { gone = true; clearTimeout(textTimer); });
+  load().then(askText);
 
   /* ---------- сохранение: по одному запросу за раз, последний побеждает ---------- */
   let timer: ReturnType<typeof setTimeout> | undefined, chain: Promise<unknown> = Promise.resolve();

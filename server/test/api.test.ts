@@ -93,7 +93,7 @@ test('ЗП: ведомость в формате заказчика (шапка 
   const buf = Buffer.from(await wb.xlsx.writeBuffer());
   const boundary = '----t';
   const body = Buffer.concat([
-    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="month"\r\n\r\n2027-01\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="v.xlsx"\r\nContent-Type: application/octet-stream\r\n\r\n`),
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="month"\r\n\r\n2025-01\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="v.xlsx"\r\nContent-Type: application/octet-stream\r\n\r\n`),
     buf, Buffer.from(`\r\n--${boundary}--\r\n`)]);
   const up = await app.inject({ method: 'POST', url: '/api/admin/payroll/upload', body, headers: { 'content-type': `multipart/form-data; boundary=${boundary}` }, ...buh });
   assert.equal(up.statusCode, 200, up.body);
@@ -103,16 +103,16 @@ test('ЗП: ведомость в формате заказчика (шапка 
   assert.equal(j.errors.filter((e: any) => e.level === 'warn').length, 1);
   assert.equal((await send(buh, 'POST', `/api/admin/payroll/${j.period_id}/publish`, {})).statusCode, 409);
   const dil = await login('dilnoza');
-  assert.ok(!(await get(dil, '/api/payroll/me')).json().periods.some((p: any) => p.month === '2027-01'));
+  assert.ok(!(await get(dil, '/api/payroll/me')).json().periods.some((p: any) => p.month === '2025-01'));
   assert.equal((await send(buh, 'POST', `/api/admin/payroll/${j.period_id}/publish`, { force: true })).statusCode, 200);
-  const p = (await send(dil, 'POST', '/api/payroll/reveal', { month: '2027-01' })).json();
+  const p = (await send(dil, 'POST', '/api/payroll/reveal', { month: '2025-01' })).json();
   assert.deepEqual([p.data.fixed, p.data.earned, p.data.bonus, p.data.total], [5500000, 4800000, 500000, 5300000]);
   // каждый видит только свою строку; свод по команде руководителю недоступен
   const sv = await login('rustam');
-  assert.ok(!(await get(sv, '/api/payroll/me')).json().periods.some((x: any) => x.month === '2027-01'));
-  assert.equal((await get(sv, '/api/payroll/team?month=2027-01')).statusCode, 200, 'руководитель видит свод своей команды');
+  assert.ok(!(await get(sv, '/api/payroll/me')).json().periods.some((x: any) => x.month === '2025-01'));
+  assert.equal((await get(sv, '/api/payroll/team?month=2025-01')).statusCode, 200, 'руководитель видит свод своей команды');
   await send(buh, 'POST', `/api/admin/payroll/${j.period_id}/unpublish`);
-  assert.ok(!(await get(dil, '/api/payroll/me')).json().periods.some((x: any) => x.month === '2027-01'));
+  assert.ok(!(await get(dil, '/api/payroll/me')).json().periods.some((x: any) => x.month === '2025-01'));
 });
 
 test('Пришёл: геолокация, вне офиса отметки нет, спорную подтверждает руководитель', async () => {
