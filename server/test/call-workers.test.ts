@@ -51,13 +51,34 @@ beforeEach(async () => {
 });
 
 test('управление — только администратору; ключ показывается один раз и в базе не хранится', async () => {
-  for (const [m, p, b] of [['GET', ''], ['POST', '', { name: 'x' }], ['DELETE', '/1'], ['PUT', '/settings', { on: true }], ['POST', '/retry']] as any[]) assert.equal((await admin(m, p, b, emp)).code, 403, `${m} ${p}`);
+  for (const [m, p, b] of [['GET', ''], ['POST', '', { name: 'x' }], ['DELETE', '/1'], ['PUT', '/1/seat', { seat_id: 1 }], ['PUT', '/settings', { on: true }], ['POST', '/retry']] as any[]) assert.equal((await admin(m, p, b, emp)).code, 403, `${m} ${p}`);
   assert.equal((await admin('POST', '', { name: '  ' })).code, 400);
   const w = await newPc('Офис 1');
   assert.match(w.key, /^vw_[\w-]{43}$/);
   assert.ok(!JSON.stringify((await admin('GET')).body).includes(w.key));
   assert.ok(!JSON.stringify((await pool.query('SELECT * FROM call_workers')).rows).includes(w.key));
   assert.ok(!JSON.stringify((await pool.query('SELECT * FROM audit_log')).rows).includes(w.key));
+});
+
+test('компьютер на столе: имя по месту, занятый стол, перестановка, обмен местами, освобождение после отключения', async () => {
+  const seats = (await admin('GET')).body.seats, id = (room: number, no: number) => seats.find((s: any) => s.room === room && s.no === no).id;
+  assert.equal(seats.length, 32);
+  const at = async () => Object.fromEntries((await admin('GET')).body.workers.map((w: any) => [w.id, [w.seat_id, w.name]]));
+  const a = (await admin('POST', '', { seat_id: id(1, 2) })).body, b = (await admin('POST', '', { seat_id: id(2, 5) })).body, c = await newPc('Склад');
+  assert.deepEqual(await at(), { [a.id]: [id(1, 2), 'Зал 1, место 2'], [b.id]: [id(2, 5), 'Зал 2, место 5'], [c.id]: [null, 'Склад'] });
+  assert.equal((await admin('POST', '', { seat_id: id(1, 2) })).code, 409);
+  assert.equal((await admin('POST', '', { seat_id: 99999 })).code, 404);
+  assert.equal((await admin('POST', '', { seat_id: '1' })).code, 400);
+  assert.equal((await admin('PUT', `/${a.id}/seat`, { seat_id: id(2, 5) })).code, 200);   // занято — меняются
+  assert.deepEqual(await at(), { [a.id]: [id(2, 5), 'Зал 2, место 5'], [b.id]: [id(1, 2), 'Зал 1, место 2'], [c.id]: [null, 'Склад'] });
+  await admin('PUT', `/${c.id}/seat`, { seat_id: id(1, 2) });   // у «Склада» стола не было — прежний остаётся без места
+  assert.deepEqual(await at(), { [a.id]: [id(2, 5), 'Зал 2, место 5'], [b.id]: [null, 'Зал 1, место 2'], [c.id]: [id(1, 2), 'Зал 1, место 2'] });
+  assert.equal((await admin('PUT', `/${a.id}/seat`, {})).code, 400);
+  assert.equal((await admin('PUT', '/99999/seat', { seat_id: id(1, 1) })).code, 404);
+  await admin('DELETE', `/${c.id}`);
+  assert.equal((await admin('PUT', `/${c.id}/seat`, { seat_id: id(1, 1) })).code, 404);
+  assert.equal((await admin('POST', '', { seat_id: id(1, 2) })).code, 200);
+  assert.equal((await pc(b.key, 'heartbeat')).code, 200);
 });
 
 test('без ключа, с чужим и с отозванным ключом работы нет; вход сотрудника ключ не заменяет', async () => {
