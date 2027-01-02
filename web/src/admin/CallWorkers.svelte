@@ -2,6 +2,7 @@
   // Офисные компьютеры, которые превращают звонки в текст: включение, ключи, очередь и ошибки. Программа на компьютере сама приходит за работой.
   import { onDestroy } from 'svelte';
   import { api } from '../lib/api';
+  import { live, useLive } from '../lib/live.svelte';
   import { app } from '../lib/state.svelte';
   import { fmtDateTime } from '../lib/format';
   import ErrorState from '../components/ErrorState.svelte';
@@ -12,10 +13,16 @@
   type D = { on: boolean; brands: number; workers: Worker[]; seats: PlanSeat[]; queue: { queued: number; running: number; seconds: number; oldest: string | null }; today: { n: number; audio: number }; failed: { total: number; rows: { brand: string; uuid: string; started: string; talk: number; error: string }[] } };
   const uz = $derived(app.lang === 'uz'), t = (ru: string, z: string) => (uz ? z : ru);
   let d: D | null = $state(null), error: unknown = $state(null), msg = $state(''), busy = $state(false);
-  const load = () => api.get('/api/admin/call-workers').then((r) => { d = r; error = null; }).catch((e) => { if (!d) error = e; });
+  // состояние приходит по SSE: сервер говорит «изменилось», страница перечитывает. Ответы могут обогнать друг друга — показываем последний запрос
+  let seq = 0, at = 0, stale = false, soon: ReturnType<typeof setTimeout> | undefined;
+  const load = () => { const n = ++seq; at = Date.now(); stale = false; return api.get('/api/admin/call-workers').then((r) => { if (n === seq) { d = r; error = null; } }).catch((e) => { if (n === seq && !d) error = e; }); };
   load();
-  const timer = setInterval(() => { if (!document.hidden) load(); }, 15_000);
-  onDestroy(() => clearInterval(timer));
+  // события идут пачкой (готов один звонок, выдан другой): один запрос на пачку; скрытая вкладка перечитает, когда её откроют
+  useLive('call_workers', () => { if (document.hidden) stale = true; else soon ??= setTimeout(() => { soon = undefined; load(); }, 300); });
+  const shown = () => { if (!document.hidden && stale) load(); };
+  // запас: поток оборван — раз в 15 секунд, работает — раз в минуту
+  const timer = setInterval(() => { if (!document.hidden && Date.now() - at >= (live.connected ? 60_000 : 14_000)) load(); }, 15_000);
+  onDestroy(() => { clearInterval(timer); clearTimeout(soon); });
 
   async function act(fn: () => Promise<unknown>) {
     busy = true; msg = '';
@@ -24,6 +31,8 @@
   const dur = (s: number) => { const m = Math.round(s / 60), h = Math.floor(m / 60); return h ? `${h} ${t('ч', 'soat')} ${m % 60} ${t('мин', 'daq')}` : `${m} ${t('мин', 'daq')}`; };
   const reason = (e: string) => ({ no_recording: t('В АТС нет записи', 'ATSda yozuv yo‘q'), ats: t('АТС не ответила', 'ATS javob bermadi'), lost: t('Компьютер не закончил работу', 'Kompyuter ishni tugatmadi') })[e] ?? e;
 </script>
+
+<svelte:document onvisibilitychange={shown} />
 
 {#if error}<ErrorState {error} retry={load} />
 {:else if !d}<Skeleton card rows={6} />

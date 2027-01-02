@@ -7,7 +7,7 @@ import * as T from '../call-texts.js';
 declare module 'fastify' { interface FastifyRequest { callWorker?: { id: number; name: string } } }
 
 /** Через сколько секунд компьютеру спросить снова, если работы нет. */
-const IDLE_SEC = 60;
+const IDLE_SEC = 60, WATCH_SEC = 15;
 const isId = (n: unknown): n is number => Number.isInteger(n) && (n as number) > 0 && (n as number) <= 2147483647;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
@@ -23,7 +23,7 @@ export async function callWorkerRoutes(app: FastifyInstance) {
 
   app.post('/api/call-worker/claim', wrk, async (req) => {
     const job = await T.claim(req.callWorker!.id, pbxClients());
-    return job ? { job } : { job: null, wait: IDLE_SEC };
+    return job ? { job } : { job: null, wait: await T.anyRunning() ? WATCH_SEC : IDLE_SEC };
   });
   // продлевает аренду; без lease — просто «я на связи» (им же программа проверяет ключ при установке)
   app.post('/api/call-worker/heartbeat', wrk, async (req, reply) => {
