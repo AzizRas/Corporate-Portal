@@ -1,6 +1,6 @@
 //! Windows: xizmat, uyqu, o'rnatish va o'chirish.
 use crate::{log, portal::{Code, Portal, VERSION}, work::Host, CONFIG};
-use std::{ffi::{OsStr, OsString}, fs, io, path::PathBuf, process::Command, sync::OnceLock, time::Duration};
+use std::{ffi::{OsStr, OsString}, fs, io, path::PathBuf, process::Command, sync::{atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, OnceLock}, time::Duration};
 use windows_service::{define_windows_service, service::*, service_control_handler::{self, ServiceControlHandlerResult}, service_dispatcher, service_manager::{ServiceManager, ServiceManagerAccess}};
 use windows_sys::Win32::{Foundation::HANDLE, System::{Power::*, SystemInformation::*, Threading::*}};
 
@@ -22,8 +22,21 @@ fn events() -> &'static Events {
     EV.get_or_init(|| unsafe { Events { stop: CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) as isize, wake: CreateWaitableTimerW(std::ptr::null(), 0, std::ptr::null()) as isize } })
 }
 
+/// Uyqu boshlangan vaqt (Unix soniyasi), 0 — uyqu yo'q. «Zavershenie raboty» ham Windows 11'da ko'pincha uyqu: tizim xizmatlarni o'chirmaydi.
+static SLEEP: AtomicU64 = AtomicU64::new(0);
+static WORKING: AtomicBool = AtomicBool::new(false);
+fn unix() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_secs()) }
+/// Windows uyqudan oldin ikki soniyacha kutadi: shu orada qo'ng'iroq qaytariladi.
+fn suspend() {
+    SLEEP.store(unix(), SeqCst);
+    for _ in 0..75 { if !WORKING.load(SeqCst) { break; } std::thread::sleep(Duration::from_millis(20)); }
+}
+
 struct Service;
 impl Host for Service {
+    // uyqu bekor bo'lib, «uyg'ondim» xabari kelmasa ham, bir daqiqadan keyin ish davom etadi
+    fn leaving(&self) -> bool { let t = SLEEP.load(SeqCst); self.stopped() || t > 0 && unix().saturating_sub(t) < 60 }
+    fn left(&self) { WORKING.store(false, SeqCst); }
     fn stopped(&self) -> bool { unsafe { WaitForSingleObject(events().stop as HANDLE, 0) == 0 } }
     fn wait(&self, secs: u64) {
         let e = events();
@@ -37,7 +50,7 @@ impl Host for Service {
             WaitForMultipleObjects(2, h.as_ptr(), 0, (secs * 1000) as u32);
         }
     }
-    fn busy(&self, on: bool) { unsafe { SetThreadExecutionState(if on { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }); } }
+    fn busy(&self, on: bool) { WORKING.store(on, SeqCst); unsafe { SetThreadExecutionState(if on { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }); } }
 }
 
 define_windows_service!(ffi_main, service_main);
@@ -46,6 +59,9 @@ pub fn service() -> Result<(), String> { service_dispatcher::start(NAME, ffi_mai
 fn service_main(_: Vec<OsString>) {
     let handler = |c| match c {
         ServiceControl::Stop | ServiceControl::Shutdown => { unsafe { SetEvent(events().stop as HANDLE); } ServiceControlHandlerResult::NoError }
+        ServiceControl::PowerEvent(PowerEventParam::Suspend) => { suspend(); ServiceControlHandlerResult::NoError }
+        ServiceControl::PowerEvent(PowerEventParam::ResumeAutomatic | PowerEventParam::ResumeSuspend) => { SLEEP.store(0, SeqCst); ServiceControlHandlerResult::NoError }
+        ServiceControl::PowerEvent(_) => ServiceControlHandlerResult::NoError,
         ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
         _ => ServiceControlHandlerResult::NotImplemented,
     };
@@ -53,7 +69,7 @@ fn service_main(_: Vec<OsString>) {
     let set = |state, accept, code| {
         let _ = h.set_service_status(ServiceStatus { service_type: ServiceType::OWN_PROCESS, current_state: state, controls_accepted: accept, exit_code: ServiceExitCode::Win32(code), checkpoint: 0, wait_hint: Duration::from_secs(10), process_id: None });
     };
-    set(ServiceState::Running, ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN, 0);
+    set(ServiceState::Running, ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN | ServiceControlAccept::POWER_EVENT, 0);
     // xodimning dasturlari doim ustun turadi
     unsafe { SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS); }
     let r = crate::start(&Service);
@@ -94,6 +110,8 @@ pub fn install(code: Option<&str>) -> Result<(), String> {
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     fs::create_dir_all(&dir).map_err(|e| format!("papka yaratilmadi: {e}"))?;
     if fs::canonicalize(&me).ok() != fs::canonicalize(&exe).ok() { fs::copy(&me, &exe).map_err(|e| format!("dastur nusxalanmadi: {e}"))?; }
+
+    crate::update::Files::at(&exe, &log::dir()).forget();
 
     // kalitni faqat tizim va administratorlar o'qiydi; huquq fayl yozilishidan oldin cheklanadi
     let data = log::dir();

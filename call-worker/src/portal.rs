@@ -1,6 +1,6 @@
 //! Portal bilan aloqa: faqat chiquvchi HTTPS so'rovlar, kalit Authorization sarlavhasida.
 use serde_json::{json, Value};
-use std::time::Duration;
+use std::{io::Read, time::Duration};
 use ureq::Agent;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -42,7 +42,9 @@ impl Code {
 }
 
 pub struct Job { pub lease: String, pub audio: String, pub talk: u64 }
-pub enum Next { Job(Job), Idle(u64) }
+pub enum Next { Job(Job), Idle(u64), Update(String) }
+/// Signal va ishni qaytarish uzoq kutilmaydi: kompyuter o'chayotgan bo'lishi mumkin.
+const QUICK: Duration = Duration::from_secs(4);
 
 pub struct Portal { agent: Agent, code: Code }
 
@@ -54,10 +56,11 @@ impl Portal {
         Self { agent: c.build().new_agent(), code }
     }
 
-    fn post(&self, path: &str, body: Value) -> Result<Value, Fail> {
+    fn post(&self, path: &str, body: Value) -> Result<Value, Fail> { self.send(path, body, Duration::from_secs(180)) }
+    fn send(&self, path: &str, body: Value, limit: Duration) -> Result<Value, Fail> {
         let net = |e: ureq::Error| Fail::Net(e.to_string());
         let mut r = self.agent.post(format!("{}/api/call-worker/{path}", self.code.url)).header("authorization", format!("Bearer {}", self.code.key))
-            .header("content-type", "application/json").send(body.to_string()).map_err(net)?;
+            .header("content-type", "application/json").config().timeout_global(Some(limit)).build().send(body.to_string()).map_err(net)?;
         let status = r.status().as_u16();
         let text = r.body_mut().read_to_string().map_err(net)?;
         match status {
@@ -72,8 +75,11 @@ impl Portal {
     /// Kalitni tekshiradi; kompyuterning portaldagi nomini qaytaradi.
     pub fn check(&self) -> Result<String, Fail> { Ok(self.post("heartbeat", json!({ "version": VERSION }))?["name"].as_str().unwrap_or("").into()) }
 
-    pub fn claim(&self) -> Result<Next, Fail> {
-        let r = self.post("claim", json!({ "version": VERSION }))?;
+    /// skip: bu kompyuterda o'rnatilmagan versiya, portal uni qayta taklif qilmaydi.
+    pub fn claim(&self, skip: Option<&str>) -> Result<Next, Fail> {
+        // beat: ish paytida signal yuboramiz, portal uzoq kutmasin
+        let r = self.post("claim", json!({ "version": VERSION, "beat": true, "skip": skip }))?;
+        if let Some(v) = r["update"].as_str() { return Ok(Next::Update(v.into())); }
         let j = &r["job"];
         match (j["lease"].as_str(), j["audio"].as_str()) {
             (Some(l), Some(a)) => Ok(Next::Job(Job { lease: l.into(), audio: a.into(), talk: j["talk"].as_u64().unwrap_or(0) })),
@@ -89,6 +95,22 @@ impl Portal {
         let b = r.body_mut().with_config().limit(MAX_AUDIO).read_to_vec().map_err(|e| format!("yozuv yuklanmadi: {}", kind(&e)))?;
         if b.len() < 200 { return Err("yozuv bo‘sh".into()); }
         Ok(b)
+    }
+
+    /// «Ishlayapman»: Refused bo'lsa, qo'ng'iroq boshqa kompyuterga o'tgan.
+    pub fn beat(&self, lease: &str) -> Result<(), Fail> { self.send("heartbeat", json!({ "version": VERSION, "lease": lease }), QUICK).map(|_| ()) }
+    /// Kompyuter o'chyapti yoki uxlayapti: qo'ng'iroq darhol boshqasiga.
+    pub fn release(&self, lease: &str) -> Result<(), Fail> { self.send("release", json!({ "lease": lease }), QUICK).map(|_| ()) }
+
+    pub fn update(&self, stop: &dyn Fn() -> bool) -> Result<Vec<u8>, String> {
+        let mut r = self.agent.get(format!("{}/api/call-worker/update", self.code.url)).header("authorization", format!("Bearer {}", self.code.key))
+            .config().timeout_global(Some(Duration::from_secs(1800))).build().call().map_err(|e| kind(&e).to_string())?;
+        if r.status().as_u16() != 200 { return Err(format!("javob {}", r.status().as_u16())); }
+        let (mut rd, mut out, mut buf) = (r.body_mut().with_config().limit(MAX_AUDIO * 2).reader(), Vec::new(), vec![0u8; 1 << 16]);
+        loop {
+            if stop() { return Err("to‘xtatildi".into()); }
+            match rd.read(&mut buf) { Ok(0) => return Ok(out), Ok(n) => out.extend_from_slice(&buf[..n]), Err(_) => return Err("aloqa uzildi".into()) }
+        }
     }
 
     pub fn complete(&self, body: &Value) -> Result<(), Fail> { self.post("complete", body.clone()).map(|_| ()) }

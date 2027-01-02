@@ -4,6 +4,7 @@ mod asr;
 mod audio;
 mod log;
 mod portal;
+mod update;
 #[cfg(windows)]
 mod win;
 mod work;
@@ -16,11 +17,14 @@ pub fn read_code() -> Result<Code, String> {
     let p = log::dir().join(CONFIG);
     Code::parse(&fs::read_to_string(&p).map_err(|e| format!("{} o‘qilmadi: {e}", p.display()))?)
 }
+/// Err: xizmat xato bilan tugaydi va Windows uni bir daqiqadan keyin qayta ishga tushiradi (yangilanishdan keyin ham shu yo'l).
 pub fn start(host: &dyn work::Host) -> Result<(), String> {
+    let files = update::Files::here()?;
+    if files.boot() { return Err("yangi versiya portalga ulanolmadi, eskisi qaytarildi".into()); }
     let code = read_code()?;
     log::log(&format!("VoiceWorker {} ishga tushdi, portal {}", portal::VERSION, code.url));
     let models = work::Models::load()?;
-    work::run(&Portal::new(code), &models, host);
+    if let Some(v) = work::run(&Portal::new(code), &models, host, &files) { return Err(format!("{v} versiyaga yangilandi, qayta ishga tushadi")); }
     log::log("to‘xtadi");
     Ok(())
 }
@@ -34,6 +38,9 @@ pub fn now() -> String { std::time::SystemTime::now().duration_since(std::time::
 struct Console;
 impl work::Host for Console {
     fn stopped(&self) -> bool { false }
+    // sinov: papkada «uyqu» fayli paydo bo'lsa, kompyuter uxlayotgandek tutadi
+    fn leaving(&self) -> bool { log::dir().join("uyqu").exists() }
+    fn left(&self) {}
     fn wait(&self, secs: u64) { std::thread::sleep(std::time::Duration::from_secs(secs)); }
     fn busy(&self, _: bool) {}
 }

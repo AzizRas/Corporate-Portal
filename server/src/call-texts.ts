@@ -10,6 +10,8 @@ export const MAX_ATTEMPTS = 3;
 /** Аренда звонка; компьютер продлевает её, пока работает. Выключили посреди работы — звонок вернётся в очередь. */
 /** Сколько секунд ждать ответа: минута на скачивание и отправку плюс пятая часть разговора (компьютер распознаёт в 20 с лишним раз быстрее речи), не больше 10 минут. Не ответил — звонок берёт другой. */
 const LEASE = 'make_interval(secs => least(600, 60 + talk * 0.2))';
+/** Программа с версии 0.3 шлёт сигнал каждые 10 секунд: промолчала 40 — компьютера нет. */
+const BEAT = "interval '40 seconds'";
 /** Глубже звонки в очередь не добавляются: и после долгого простоя проверка остаётся быстрой. */
 const LOOKBACK_DAYS = 14;
 const KEY = 'call_texts';
@@ -32,7 +34,7 @@ export async function setOn(on: boolean): Promise<CallTextsConfig> {
 /** Сколько компьютер может молчать, пока считается на связи. Без работы он приходит раз в минуту. */
 const ONLINE_MS = 3 * 60_000;
 /** Открытые страницы «Компьютеры для звонков» перечитают состояние (SSE, только администраторам). Уведомлений и push нет. */
-const changed = () => { liveBus.emit('call_workers'); };
+export const changed = () => { liveBus.emit('call_workers'); };
 // выключенный компьютер сам об этом не скажет: таймер срабатывает, когда он промолчал положенное
 const online = new Map<number, NodeJS.Timeout>();
 function watch(id: number, leftMs: number) {
@@ -128,7 +130,7 @@ const requeue = (brand: string, uuid: string, lease: string, minutes: number, co
 
 export interface Job { brand: string; uuid: string; lease: string; talk: number; audio: string }
 /** Следующий звонок для компьютера. Записи нет в АТС — пробуем её позже и берём следующий; не отвечает сама АТС — её бренд пропускаем, попытки не тратим. */
-export async function claim(workerId: number, ats: Map<string, Recorder>): Promise<Job | null> {
+export async function claim(workerId: number, ats: Map<string, Recorder>, beat = false): Promise<Job | null> {
   // программа делает один звонок за раз: просит новый — значит, прежний бросила (компьютер перезагрузили). Возвращаем его сразу; попытка засчитана, чтобы запись, на которой программа падает, не ходила по кругу
   const left = await q(
     `UPDATE call_texts SET lease=NULL, lease_until=NULL, run_after=now(), error='lost', status = CASE WHEN attempts >= $2 THEN 'failed' ELSE 'queued' END WHERE worker_id=$1 AND status='running'`, [workerId, MAX_ATTEMPTS]);
@@ -138,7 +140,7 @@ export async function claim(workerId: number, ats: Map<string, Recorder>): Promi
   for (let i = 0; i < 5 && brands.size; i++) {
     const lease = randomUUID();
     const row = (await q(
-      `UPDATE call_texts t SET status='running', attempts=attempts+1, worker_id=$1, lease=$2, lease_until=now() + ${LEASE}
+      `UPDATE call_texts t SET status='running', attempts=attempts+1, worker_id=$1, lease=$2, lease_until=now() + ${beat ? BEAT : LEASE}
        FROM (SELECT brand,uuid FROM call_texts
              WHERE brand = ANY($3) AND ((status='queued' AND run_after <= now()) OR (status='running' AND lease_until < now() AND attempts < $4))
              ORDER BY wanted_at DESC NULLS LAST, started LIMIT 1 FOR UPDATE SKIP LOCKED) n
@@ -161,7 +163,7 @@ export async function claim(workerId: number, ats: Map<string, Recorder>): Promi
 export const anyRunning = async () => (await q("SELECT 1 FROM call_texts WHERE status='running' LIMIT 1")).rows.length > 0;
 
 export const extendLease = async (workerId: number, lease: string) =>
-  !!(await q(`UPDATE call_texts SET lease_until=now() + ${LEASE} WHERE lease=$2 AND worker_id=$1 AND status='running'`, [workerId, lease])).rowCount;
+  !!(await q(`UPDATE call_texts SET lease_until=now() + ${BEAT} WHERE lease=$2 AND worker_id=$1 AND status='running'`, [workerId, lease])).rowCount;
 
 /** Слова от компьютера: [текст, начало, конец]. null — формат неверный. */
 export function parseWords(v: unknown): Word[] | null {
@@ -176,6 +178,13 @@ export async function complete(workerId: number, lease: string, r: Result): Prom
   const ok = !!(await q(
     `UPDATE call_texts SET status='done', words=$3, lang=$4, audio_s=$5, work_s=$6, error=NULL, lease_until=NULL, done_at=coalesce(done_at,now()) WHERE lease=$2 AND worker_id=$1`,
     [workerId, lease, JSON.stringify(r.words), r.lang, r.audio_s, r.work_s])).rowCount;
+  if (ok) changed();
+  return ok;
+}
+/** Компьютер выключается или засыпает и возвращает звонок сам: его сразу берёт другой, попытка не засчитана. */
+export async function giveBack(workerId: number, lease: string): Promise<boolean> {
+  const row = (await q(`SELECT brand,uuid FROM call_texts WHERE lease=$1 AND worker_id=$2 AND status='running'`, [lease, workerId])).rows[0];
+  const ok = !!row && !!(await requeue(row.brand, row.uuid, lease, 0, false, 'left')).rowCount;
   if (ok) changed();
   return ok;
 }

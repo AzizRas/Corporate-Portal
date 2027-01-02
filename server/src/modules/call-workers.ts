@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { audit, requireRole } from '../auth.js';
 import { pbxClients } from '../arizalar/pbx-job.js';
 import * as T from '../call-texts.js';
+import * as R from '../call-worker-release.js';
 
 declare module 'fastify' { interface FastifyRequest { callWorker?: { id: number; name: string } } }
 
@@ -22,7 +23,13 @@ export async function callWorkerRoutes(app: FastifyInstance) {
   const lost = (reply: FastifyReply) => reply.code(409).send({ error: 'lease_lost' });
 
   app.post('/api/call-worker/claim', wrk, async (req) => {
-    const job = await T.claim(req.callWorker!.id, pbxClients());
+    const b = (req.body ?? {}) as any, beat = b.beat === true;
+    // обновляются между звонками; skip — версия, которая на этом компьютере не встала
+    if (beat && typeof b.version === 'string') {
+      const r = await R.release();
+      if (r && R.newer(r.version, b.version) && b.skip !== r.version) return { job: null, wait: IDLE_SEC, update: r.version };
+    }
+    const job = await T.claim(req.callWorker!.id, pbxClients(), beat);
     return job ? { job } : { job: null, wait: await T.anyRunning() ? WATCH_SEC : IDLE_SEC };
   });
   // продлевает аренду; без lease — просто «я на связи» (им же программа проверяет ключ при установке)
@@ -43,9 +50,30 @@ export async function callWorkerRoutes(app: FastifyInstance) {
     return await T.fail(req.callWorker!.id, lease, error.replaceAll('\0', '').slice(0, 200)) ? { ok: true } : lost(reply);
   });
 
+  app.post('/api/call-worker/release', wrk, async (req, reply) => {
+    const lease = leaseOf(req);
+    return lease && await T.giveBack(req.callWorker!.id, lease) ? { ok: true } : lost(reply);
+  });
+  const sendFile = async (reply: FastifyReply) => {
+    const r = await R.releaseFile();
+    if (!r) return reply.code(404).send({ error: 'not_found' });
+    return reply.header('content-type', 'application/octet-stream').header('content-disposition', 'attachment; filename="VoiceWorker.exe"').header('cache-control', 'no-store').send(r.body);
+  };
+  app.get('/api/call-worker/update', wrk, async (_req, reply) => sendFile(reply));
+
   /* ---------- администратор ---------- */
   const adm = { preHandler: requireRole('admin') };
-  app.get('/api/admin/call-workers', adm, async () => ({ ...(await T.overview()), brands: pbxClients().size }));
+  app.get('/api/admin/call-workers', adm, async () => ({ ...(await T.overview()), brands: pbxClients().size, release: await R.release().then((r) => r && { version: r.version, size: r.size, at: r.at }) }));
+  app.get('/api/admin/call-workers/release', adm, async (_req, reply) => sendFile(reply));
+  app.post('/api/admin/call-workers/release', adm, async (req, reply) => {
+    const f = await req.file({ limits: { fileSize: R.MAX_FILE } }).catch(() => undefined), buf = await f?.toBuffer().catch(() => null);
+    if (!buf) return reply.code(400).send({ error: 'no_file' });
+    const r = await R.saveRelease(buf);
+    if (typeof r === 'string') return reply.code(r === 'old' ? 409 : 400).send({ error: r });
+    await audit(req, 'call_worker_release', r.version, { size: r.size });
+    T.changed();
+    return { version: r.version };
+  });
   app.post('/api/admin/call-workers', adm, async (req, reply) => {
     const b = (req.body ?? {}) as any, seat = b.seat_id === undefined ? null : b.seat_id;
     if (seat !== null && !isId(seat)) return reply.code(400).send({ error: 'invalid' });

@@ -1,6 +1,7 @@
 // Распознавание звонков на офисных компьютерах: ключи, выдача звонка, аренда, повтор после сбоя, приём текста, доступ.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import pg from 'pg';
 import { createDb } from './helpers.js';
 
@@ -8,6 +9,8 @@ const base = process.env.TEST_DATABASE_URL || 'postgres://portal:portal@localhos
 process.env.DATABASE_URL = `${base}/portal_test_call_workers`;
 process.env.ADMIN_PASSWORD = 'admin-test-1';
 process.env.UPLOAD_DIR = '/tmp/portal-test-uploads-call-workers';
+const signer = generateKeyPairSync('ed25519');
+process.env.CALL_WORKER_PUBKEY = signer.publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex');
 for (const k of Object.keys(process.env)) if (k.startsWith('ONPBX_')) delete process.env[k];
 Object.assign(process.env, { ONPBX_AAA_KEY: 'secret-a', ONPBX_AAA_DOMAIN: 'a.test', ONPBX_BBB_KEY: 'secret-b', ONPBX_BBB_DOMAIN: 'b.test' });
 
@@ -51,7 +54,7 @@ beforeEach(async () => {
 });
 
 test('управление — только администратору; ключ показывается один раз и в базе не хранится', async () => {
-  for (const [m, p, b] of [['GET', ''], ['POST', '', { name: 'x' }], ['DELETE', '/1'], ['PUT', '/1/seat', { seat_id: 1 }], ['PUT', '/settings', { on: true }], ['POST', '/retry']] as any[]) assert.equal((await admin(m, p, b, emp)).code, 403, `${m} ${p}`);
+  for (const [m, p, b] of [['GET', ''], ['POST', '', { name: 'x' }], ['DELETE', '/1'], ['PUT', '/1/seat', { seat_id: 1 }], ['PUT', '/settings', { on: true }], ['POST', '/retry'], ['GET', '/release'], ['POST', '/release', {}]] as any[]) assert.equal((await admin(m, p, b, emp)).code, 403, `${m} ${p}`);
   assert.equal((await admin('POST', '', { name: '  ' })).code, 400);
   const w = await newPc('Офис 1');
   assert.match(w.key, /^vw_[\w-]{43}$/);
@@ -172,7 +175,7 @@ test('аренда истекла, но звонок ещё ничей: позд
   const { lease } = (await pc(w.key, 'claim')).body.job;
   await pool.query(`UPDATE call_texts SET lease_until=now() + interval '5 seconds'`);
   assert.equal((await pc(w.key, 'heartbeat', { lease })).code, 200);
-  assert.ok((await row('a')).lease_until.getTime() > Date.now() + 60_000);   // разговор в минуту — срок 72 секунды
+  assert.ok((await row('a')).lease_until.getTime() > Date.now() + 30_000);   // программа с сигналами: срок 40 секунд
   await pool.query(`UPDATE call_texts SET lease_until=now() - interval '1 hour'`);
   assert.equal((await pc(w.key, 'complete', done(lease))).code, 200);
 });
@@ -289,4 +292,41 @@ test('компьютер выключился посреди работы: ср�
   await pc(a.key, 'claim'); assert.equal((await row('long')).attempts, 3);
   assert.equal((await pc(a.key, 'claim')).body.job, null);   // три раза бросил — в ошибки, а не по кругу
   assert.deepEqual([(await row('long')).status, (await row('long')).error], ['failed', 'lost']);
+});
+
+test('программа с сигналами: срок 40 секунд, выключаясь возвращает звонок сразу и без потери попытки', async () => {
+  const a = await newPc('A'), b = await newPc('B');
+  await addCall('a', 5, 3600); await T.enqueueCalls(['AAA']);
+  const j = (await pc(a.key, 'claim', { beat: true, version: '0.3.0' })).body.job;
+  const s = Number((await pool.query('SELECT extract(epoch FROM lease_until - now()) s FROM call_texts')).rows[0].s);
+  assert.ok(s > 30 && s <= 40, String(s));
+  assert.equal((await pc(b.key, 'release', { lease: j.lease })).code, 409);   // чужой звонок не вернуть
+  assert.equal((await pc(a.key, 'release', { lease: j.lease })).code, 200);
+  assert.deepEqual([(await row('a')).status, (await row('a')).attempts], ['queued', 0]);
+  assert.equal((await pc(b.key, 'claim', { beat: true, version: '0.3.0' })).body.job.uuid, 'a');
+  assert.equal((await pc(a.key, 'heartbeat', { lease: j.lease })).code, 409);
+  assert.equal((await pc(a.key, 'complete', done(j.lease))).code, 409);
+});
+
+test('обновление программы: только подписанный файл, не старее прежнего; старым версиям и отказавшимся не предлагается', async () => {
+  const pack = (exe: string, v: string, key = signer.privateKey) => Buffer.concat([Buffer.from(exe), Buffer.from('VWSIGN1\0'), Buffer.from(v.padEnd(16, '\0')), sign(null, Buffer.from(`VoiceWorker\n${v}\n${createHash('sha256').update(exe).digest('hex')}`), key)]);
+  const up = async (f: Buffer, cookies = adm) => { const b = 'XBOUNDX'; const r = await app.inject({ method: 'POST', url: '/api/admin/call-workers/release', cookies, headers: { 'content-type': `multipart/form-data; boundary=${b}` }, payload: Buffer.concat([Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="file"; filename="x.exe"\r\nContent-Type: application/octet-stream\r\n\r\n`), f, Buffer.from(`\r\n--${b}--\r\n`)]) }); return [r.statusCode, r.json().error ?? r.json().version]; };
+  const w = await newPc('A'), ask = async (o: any) => (await pc(w.key, 'claim', { beat: true, ...o })).body.update;
+  const load = (key: string) => app.inject({ method: 'GET', url: '/api/call-worker/update', headers: { authorization: `Bearer ${key}` } });
+  assert.equal((await load(w.key)).statusCode, 404);
+  assert.equal(await ask({ version: '0.3.0' }), undefined);
+  const broken = pack('MZ1', '0.4.0'); broken[0] ^= 1;
+  for (const f of [Buffer.from('MZ'), broken, pack('MZ1', '0.4.0', generateKeyPairSync('ed25519').privateKey)]) assert.deepEqual(await up(f), [400, 'signature']);
+  const good = pack('MZ1', '0.4.0');
+  assert.equal((await up(good, emp))[0], 403);
+  assert.deepEqual(await up(good), [200, '0.4.0']);
+  assert.deepEqual(await up(pack('MZ0', '0.3.9')), [409, 'old']);
+  assert.equal((await admin('GET')).body.release.version, '0.4.0');
+  assert.equal(await ask({ version: '0.3.0' }), '0.4.0');
+  assert.equal(await ask({ version: '0.4.0' }), undefined);
+  assert.equal(await ask({ version: '0.10.0' }), undefined);
+  assert.equal(await ask({ version: '0.3.0', skip: '0.4.0' }), undefined);
+  assert.equal((await pc(w.key, 'claim', { version: '0.2.0' })).body.update, undefined);   // 0.2 обновляться не умеет
+  assert.ok((await load(w.key)).rawPayload.equals(good));
+  assert.equal((await load('vw_' + 'a'.repeat(43))).statusCode, 401);
 });
