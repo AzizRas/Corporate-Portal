@@ -172,7 +172,7 @@ test('аренда истекла, но звонок ещё ничей: позд
   const { lease } = (await pc(w.key, 'claim')).body.job;
   await pool.query(`UPDATE call_texts SET lease_until=now() + interval '5 seconds'`);
   assert.equal((await pc(w.key, 'heartbeat', { lease })).code, 200);
-  assert.ok((await row('a')).lease_until.getTime() > Date.now() + 500_000);
+  assert.ok((await row('a')).lease_until.getTime() > Date.now() + 60_000);   // разговор в минуту — срок 72 секунды
   await pool.query(`UPDATE call_texts SET lease_until=now() - interval '1 hour'`);
   assert.equal((await pc(w.key, 'complete', done(lease))).code, 200);
 });
@@ -231,4 +231,62 @@ test('открытый контролёром звонок выдаётся пе
   assert.equal(t.status, 'done'); assert.deepEqual(t.words, [['salom', 0.5, 0.9]]);
   await admin('PUT', '/settings', { on: false }); await addCall('late', 60 * 50);
   assert.equal((await want('late')).text, null, 'распознавание выключено — в очередь не ставим');
+});
+
+test('страница живая: подключение, работа, перестановка, пропажа связи приходят по SSE — и только администратору', async () => {
+  const base = await app.listen({ port: 0, host: '127.0.0.1' });
+  const listen = async (cookies: any) => {
+    const ctl = new AbortController(), box = { n: 0, hello: false, close: () => ctl.abort() };
+    const res = await realFetch(`${base}/api/live`, { headers: { cookie: Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join('; ') }, signal: ctl.signal });
+    void (async () => { try { for await (const c of res.body as any) { const s = Buffer.from(c).toString(); if (s.includes('"hello"')) box.hello = true; box.n += s.split('"call_workers"').length - 1; } } catch { /* закрыли */ } })();
+    return box;
+  };
+  const until = async (fn: () => boolean, ms = 4000) => { const t = Date.now(); while (!fn() && Date.now() - t < ms) await new Promise((r) => setTimeout(r, 20)); return fn(); };
+  const a = await listen(adm), e = await listen(emp);
+  try {
+    assert.ok(await until(() => a.hello && e.hello));
+    const step = async (what: string, fn: () => Promise<unknown>) => { const n = a.n; await fn(); assert.ok(await until(() => a.n > n), what); await new Promise((r) => setTimeout(r, 60)); };
+    let w: any, job: any;
+    await step('добавлен', async () => { w = await newPc('A'); });
+    await step('вышел на связь', () => pc(w.key, 'heartbeat'));
+    const n = a.n; await pc(w.key, 'heartbeat'); await new Promise((r) => setTimeout(r, 150)); assert.equal(a.n, n, 'обычный сигнал страницу не дёргает');
+    await addCall('a', 5);
+    await step('звонок в очереди', () => T.enqueueCalls(['AAA']));
+    await step('взял звонок', async () => { job = (await pc(w.key, 'claim')).body.job; });
+    await step('закончил', () => pc(w.key, 'complete', done(job.lease)));
+    await step('переставлен', () => admin('PUT', `/${w.id}/seat`, { seat_id: 1 }));
+    await step('выключено', () => admin('PUT', '/settings', { on: false }));
+    await step('отключён', () => admin('DELETE', `/${w.id}`));
+    // сервер перезапускали, таймера нет: его заводит открытая страница, компьютер промолчал почти три минуты
+    await step('ещё один', async () => { w = await newPc('B'); });
+    await pool.query("UPDATE call_workers SET seen_at=now() - interval '179 seconds' WHERE id=$1", [w.id]);
+    assert.equal((await admin('GET')).body.workers[0].online, true);
+    await step('пропал со связи', async () => {});
+    assert.equal((await admin('GET')).body.workers[0].online, false);
+    assert.equal(e.n, 0);
+    assert.equal((await pool.query("SELECT count(*)::int n FROM notifications WHERE created_at > now() - interval '1 minute' AND user_id IN (SELECT id FROM users WHERE login='admin')")).rows[0].n, 0);
+  } finally { a.close(); e.close(); }
+});
+
+test('компьютер выключился посреди работы: срок по длине разговора, свободный заходит чаще и забирает звонок; после перезагрузки прежний звонок свободен сразу', async () => {
+  const a = await newPc('A'), b = await newPc('B');
+  const left = async (u: string) => Number((await pool.query('SELECT extract(epoch FROM lease_until - now()) s FROM call_texts WHERE uuid=$1', [u])).rows[0].s);
+  await addCall('short', 9, 180); await T.enqueueCalls(['AAA']);
+  assert.equal((await pc(a.key, 'claim')).body.job.uuid, 'short');
+  assert.ok(Math.abs(await left('short') - 96) < 5);
+  assert.deepEqual((await pc(b.key, 'claim')).body, { job: null, wait: 15 });
+  await pool.query("UPDATE call_texts SET lease_until=now() - interval '1 second'");   // A молчит, срок вышел
+  const j = (await pc(b.key, 'claim')).body.job;
+  assert.equal(j.uuid, 'short');
+  assert.equal((await pc(b.key, 'complete', done(j.lease))).code, 200);
+  assert.deepEqual((await pc(b.key, 'claim')).body, { job: null, wait: 60 });
+  await addCall('long', 5, 7200); await T.enqueueCalls(['AAA']);
+  const old = (await pc(a.key, 'claim')).body.job;
+  assert.ok(Math.abs(await left('long') - 600) < 5);
+  const again = (await pc(a.key, 'claim')).body.job;   // A перезагрузили
+  assert.equal(again.uuid, 'long'); assert.notEqual(again.lease, old.lease);
+  assert.equal((await pc(a.key, 'complete', done(old.lease))).code, 409);
+  await pc(a.key, 'claim'); assert.equal((await row('long')).attempts, 3);
+  assert.equal((await pc(a.key, 'claim')).body.job, null);   // три раза бросил — в ошибки, а не по кругу
+  assert.deepEqual([(await row('long')).status, (await row('long')).error], ['failed', 'lost']);
 });

@@ -67,6 +67,9 @@ export async function liveRoutes(app: FastifyInstance) {
       if (own.length || team.length) send({ scope: 'breaks', v: ev.v, people: [...own, ...team] });
     };
     const onRooms = (ev: { v: number; rooms: Rooms }) => { if (!cur.external) send({ scope: 'breaks_rooms', ...ev }); };
+    // компьютеры для звонков: только признак «изменилось», данные страница запрашивает сама
+    const onCallPc = () => { if (hasRole(cur, 'admin')) send({ scope: 'call_workers' }); };
+    liveBus.on('call_workers', onCallPc);
     liveBus.on('breaks_rooms', onRooms); liveBus.on('breaks', onBreaks); liveBus.on('notify', onNotify); liveBus.on('alert', onAlert); liveBus.on('ariza', onAriza); hireBus.on('change', onHire);
     // состав чатов меняется (исключили, вышел) — кэш доступа освежаем раз в минуту
     // сеанс закрыт (выход, смена пароля, увольнение) — поток от имени этого человека тоже закрываем
@@ -78,7 +81,7 @@ export async function liveRoutes(app: FastifyInstance) {
     res.on('close', () => {
       clearInterval(refresh); clearInterval(beat); clearTimeout(ht);
       chatBus.off('chat:*', onChat); chatBus.off('change', onChange); chatBus.off('replies', onReplies); chatBus.off('rx', onRx);
-      liveBus.off('sessions', onSessions); liveBus.off('breaks_rooms', onRooms); liveBus.off('breaks', onBreaks); liveBus.off('notify', onNotify); liveBus.off('alert', onAlert); liveBus.off('ariza', onAriza); hireBus.off('change', onHire);
+      liveBus.off('sessions', onSessions); liveBus.off('call_workers', onCallPc); liveBus.off('breaks_rooms', onRooms); liveBus.off('breaks', onBreaks); liveBus.off('notify', onNotify); liveBus.off('alert', onAlert); liveBus.off('ariza', onAriza); hireBus.off('change', onHire);
     });
   });
 }
