@@ -3,7 +3,8 @@
 // 2) Периодические задачи (every): запускаются под advisory-lock Postgres — при нескольких экземплярах работает только один.
 // WORKER=0 отключает выполнение на этом экземпляре (например, если вынесете воркер в отдельный сервис).
 import crypto from 'node:crypto';
-import { pool, q } from './db.js';
+import pg from 'pg';
+import { guardPool, pool, poolOptions, q } from './db.js';
 
 type Handler = (payload: any, jobId: string) => Promise<unknown>;
 const handlers = new Map<string, Handler>();
@@ -40,15 +41,24 @@ export async function runOne(): Promise<boolean> {
 }
 
 const lockKey = (name: string) => crypto.createHash('sha1').update(`qadam:${name}`).digest().readInt32BE(0);
+// Блокировка держит соединение всё время работы задачи, а сама задача берёт соединения из общего пула. Из одного пула этого делать нельзя:
+// когда задачи совпадают по времени (через час после старта — почти все сразу), они занимают его целиком и ждут друг друга вечно, портал виснет.
+const lockPool = guardPool(new pg.Pool({ ...poolOptions, max: 10, connectionTimeoutMillis: 600_000, allowExitOnIdle: true }), 'блокировки задач');
+// Ждать места здесь безопасно и нужно: иначе часовая задача, которой не хватило соединения, пропала бы до следующего часа.
+const running = new Set<string>();
 /** Периодическая задача под блокировкой: при нескольких экземплярах выполняется одним. */
 export async function runExclusive(name: string, fn: () => Promise<unknown>) {
-  const c = await pool.connect();
+  if (running.has(name)) return false;   // прошлый запуск ещё идёт или ждёт очереди: второй не копим
+  running.add(name);
   try {
-    const ok = (await c.query('SELECT pg_try_advisory_lock($1) AS ok', [lockKey(name)])).rows[0].ok;
-    if (!ok) return false;
-    try { await fn(); } finally { await c.query('SELECT pg_advisory_unlock($1)', [lockKey(name)]); }
-    return true;
-  } finally { c.release(); }
+    const c = await lockPool.connect();
+    try {
+      const ok = (await c.query('SELECT pg_try_advisory_lock($1) AS ok', [lockKey(name)])).rows[0].ok;
+      if (!ok) return false;
+      try { await fn(); } finally { await c.query('SELECT pg_advisory_unlock($1)', [lockKey(name)]); }
+      return true;
+    } finally { c.release(); }
+  } finally { running.delete(name); }
 }
 
 const timers: NodeJS.Timeout[] = [];

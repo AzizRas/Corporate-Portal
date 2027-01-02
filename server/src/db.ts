@@ -9,9 +9,14 @@ export function guardPool<P extends pg.Pool>(p: P, name: string): P {
   return p;
 }
 
-export const pool = guardPool(new pg.Pool({
+export const poolOptions: pg.PoolConfig = {
   connectionString: config.databaseUrl,
   ssl: local ? false : { rejectUnauthorized: false },
+  connectionTimeoutMillis: 15_000,                  // свободного соединения нет: ошибка через 15 секунд, а не вечное ожидание
+};
+
+export const pool = guardPool(new pg.Pool({
+  ...poolOptions,
   max: Number(process.env.DB_POOL_MAX) || 20,       // кэш пользователя (P3) снял основную нагрузку, 20 соединений хватает с запасом
 }), 'портал');
 
