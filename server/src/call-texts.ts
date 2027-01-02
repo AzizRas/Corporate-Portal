@@ -1,7 +1,7 @@
 // Очередь распознавания звонков для офисных компьютеров. Компьютер сам приходит за работой, портал к нему не подключается.
 // Ключей АТС на компьютере нет: портал находит запись и отдаёт только ссылку на неё.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { q } from './db.js';
+import { q, tx } from './db.js';
 import { getSetting, setSetting, tzDate } from './settings.js';
 import { RecordingMissing } from './arizalar/pbx.js';
 
@@ -27,10 +27,29 @@ export async function setOn(on: boolean): Promise<CallTextsConfig> {
 
 /* ---------- ключи компьютеров ---------- */
 const hash = (key: string) => createHash('sha256').update(key).digest();
-export async function createWorker(name: string, by: number): Promise<{ id: number; key: string }> {
+export async function createWorker(name: string, by: number, seat: number | null = null): Promise<{ id: number; key: string }> {
   const key = `vw_${randomBytes(32).toString('base64url')}`;
-  const { rows } = await q('INSERT INTO call_workers(name,key_hash,created_by) VALUES($1,$2,$3) RETURNING id', [name, hash(key), by]);
+  const { rows } = await q('INSERT INTO call_workers(name,key_hash,created_by,seat_id) VALUES($1,$2,$3,$4) RETURNING id', [name, hash(key), by, seat]);
   return { id: rows[0].id, key };
+}
+/** Имя компьютера по столу; null — такого места нет. */
+export async function seatName(seat: number): Promise<string | null> {
+  const s = (await q('SELECT room,no FROM break_seats WHERE id=$1', [seat])).rows[0];
+  return s ? `Зал ${s.room}, место ${s.no}` : null;
+}
+/** Переставить компьютер на другой стол. Стол занят — компьютеры меняются местами (у переставляемого стола не было — второй остаётся без места). */
+export async function moveWorker(id: number, seat: number): Promise<boolean> {
+  return tx(async (c) => {
+    await c.query('LOCK TABLE call_workers IN SHARE ROW EXCLUSIVE MODE');   // две перестановки сразу не должны столкнуться на одном столе
+    const w = (await c.query('SELECT seat_id FROM call_workers WHERE id=$1 AND revoked_at IS NULL', [id])).rows[0];
+    if (!w) return false;
+    if (w.seat_id === seat) return true;
+    const other = (await c.query('UPDATE call_workers SET seat_id=NULL WHERE seat_id=$1 AND revoked_at IS NULL RETURNING id', [seat])).rows[0];
+    const put = (worker: number, to: number) => c.query(`UPDATE call_workers w SET seat_id=s.id, name='Зал '||s.room||', место '||s.no FROM break_seats s WHERE w.id=$1 AND s.id=$2`, [worker, to]);
+    await put(id, seat);
+    if (other && w.seat_id) await put(other.id, w.seat_id);
+    return true;
+  });
 }
 /** Отзыв ключа. Незаконченный звонок сразу возвращается в очередь, попытка не засчитывается. */
 export async function revokeWorker(id: number): Promise<boolean> {
@@ -130,8 +149,8 @@ export const retryFailed = async () => (await q(`UPDATE call_texts SET status='q
 /** Состояние для страницы «Компьютеры для звонков». Сутки — по Ташкенту. */
 export async function overview() {
   const day = `${tzDate()}T00:00:00+05:00`;
-  const [workers, queue, today, failed, cfg] = await Promise.all([
-    q(`SELECT w.id,w.name,w.version,w.created_at,w.seen_at, coalesce(w.seen_at > now() - interval '3 minutes', false) AS online,
+  const [workers, queue, today, failed, cfg, seats] = await Promise.all([
+    q(`SELECT w.id,w.name,w.seat_id,w.version,w.created_at,w.seen_at, coalesce(w.seen_at > now() - interval '3 minutes', false) AS online,
          EXISTS (SELECT 1 FROM call_texts t WHERE t.worker_id=w.id AND t.status='running' AND t.lease_until > now()) AS working,
          d.n::int AS done_today, coalesce(d.audio,0)::float8 AS audio_today, coalesce(d.work,0)::float8 AS work_today
        FROM call_workers w CROSS JOIN LATERAL (SELECT count(*) AS n, sum(audio_s) AS audio, sum(work_s) AS work FROM call_texts t WHERE t.worker_id=w.id AND t.status='done' AND t.done_at >= $1) d
@@ -141,6 +160,7 @@ export async function overview() {
     q(`SELECT count(*)::int AS n, coalesce(sum(audio_s),0)::float8 AS audio FROM call_texts WHERE status='done' AND done_at >= $1`, [day]),
     q(`SELECT brand,uuid,started,talk,error,count(*) OVER ()::int AS total FROM call_texts WHERE status='failed' ORDER BY started DESC LIMIT 20`),
     config(),
+    q('SELECT s.id,s.room,s.no,u.name FROM break_seats s LEFT JOIN users u ON u.id=s.user_id ORDER BY s.room,s.no'),
   ]);
-  return { ...cfg, workers: workers.rows, queue: queue.rows[0], today: today.rows[0], failed: { total: failed.rows[0]?.total ?? 0, rows: failed.rows.map(({ total: _, ...r }) => r) } };
+  return { ...cfg, workers: workers.rows, seats: seats.rows, queue: queue.rows[0], today: today.rows[0], failed: { total: failed.rows[0]?.total ?? 0, rows: failed.rows.map(({ total: _, ...r }) => r) } };
 }

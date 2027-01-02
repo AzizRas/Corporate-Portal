@@ -8,6 +8,7 @@ declare module 'fastify' { interface FastifyRequest { callWorker?: { id: number;
 
 /** Через сколько секунд компьютеру спросить снова, если работы нет. */
 const IDLE_SEC = 60;
+const isId = (n: unknown): n is number => Number.isInteger(n) && (n as number) > 0 && (n as number) <= 2147483647;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 export async function callWorkerRoutes(app: FastifyInstance) {
@@ -46,15 +47,29 @@ export async function callWorkerRoutes(app: FastifyInstance) {
   const adm = { preHandler: requireRole('admin') };
   app.get('/api/admin/call-workers', adm, async () => ({ ...(await T.overview()), brands: pbxClients().size }));
   app.post('/api/admin/call-workers', adm, async (req, reply) => {
-    const raw = (req.body as any)?.name, name = typeof raw === 'string' ? raw.trim().slice(0, 60) : '';
+    const b = (req.body ?? {}) as any, seat = b.seat_id === undefined ? null : b.seat_id;
+    if (seat !== null && !isId(seat)) return reply.code(400).send({ error: 'invalid' });
+    // на столе имя берётся из плана, вне залов его вводит администратор
+    const name = seat !== null ? await T.seatName(seat) : typeof b.name === 'string' ? b.name.trim().slice(0, 60) : '';
+    if (name === null) return reply.code(404).send({ error: 'not_found' });
     if (!name) return reply.code(400).send({ error: 'invalid' });
-    const w = await T.createWorker(name, req.user!.id);
+    let w;
+    try { w = await T.createWorker(name, req.user!.id, seat); }
+    catch (e: any) { if (e?.constraint === 'call_workers_seat') return reply.code(409).send({ error: 'seat_taken' }); throw e; }
     await audit(req, 'call_worker_create', String(w.id), { name });
     return w;
   });
+  app.put('/api/admin/call-workers/:id/seat', adm, async (req, reply) => {
+    const id = Number((req.params as any).id), seat = (req.body as any)?.seat_id;
+    if (!isId(seat)) return reply.code(400).send({ error: 'invalid' });
+    const name = await T.seatName(seat);
+    if (!isId(id) || !name || !(await T.moveWorker(id, seat))) return reply.code(404).send({ error: 'not_found' });
+    await audit(req, 'call_worker_move', String(id), { name });
+    return { ok: true };
+  });
   app.delete('/api/admin/call-workers/:id', adm, async (req, reply) => {
     const id = Number((req.params as any).id);
-    if (!Number.isInteger(id) || id < 1 || id > 2147483647 || !(await T.revokeWorker(id))) return reply.code(404).send({ error: 'not_found' });
+    if (!isId(id) || !(await T.revokeWorker(id))) return reply.code(404).send({ error: 'not_found' });
     await audit(req, 'call_worker_revoke', String(id));
     return { ok: true };
   });

@@ -14,6 +14,7 @@
   import { PICK_KINDS, canBreak, clock, elapsed, initials, leftOf, onBonus, openOf, shareOf, shortName, toCheck as unchecked, type Item, type Kind, type Person, type Seat } from './core';
   import { sync, type LiveBreaks } from './sync';
   import { SIZE, SPOTS, drawRoom } from './plan';
+  import './plan.css';
   import Icon from '../components/Icon.svelte';
   import { KI } from './icons';
   import ClearBox from './ClearBox.svelte';
@@ -235,7 +236,7 @@
     <button class="btn" class:grad={edit} aria-pressed={edit} onclick={toggleEdit}>{bt(edit ? 'editDone' : 'edit')}</button>
     {#if narrow && !edit}<div class="view" role="group" aria-label={bt('view')}><button aria-pressed={!plan} onclick={() => (plan = false)}>{bt('vList')}</button><button aria-pressed={plan} onclick={() => (plan = true)}>{bt('vPlan')}</button></div>{/if}
   </div>
-  <div class="grid" class:edit class:aslist={list} class:dragging={!!drag}>
+  <div class="grid room-plan" class:edit class:aslist={list} class:dragging={!!drag}>
     <div class="rooms">
       {#if list}
         <input type="search" class="lf" placeholder={bt('find')} aria-label={bt('find')} bind:value={find} />
@@ -420,9 +421,7 @@
   .kpi button:hover:not(:disabled) { color: var(--text); background: var(--card-2); } .kpi button:disabled { cursor: default; opacity: 1; } .kpi button[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--accent); color: var(--text); } .kpi button:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--accent); }
   .kpi .out { --tone: var(--warn); } .kpi .over { --tone: var(--bad); } .kpi .chk { --tone: var(--accent-ink); }
   .kpi i { flex: none; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--muted); } .kpi .in i { border-color: var(--good); background: var(--good); } .kpi .out i { border-color: var(--warn); background: var(--warn); } .kpi .over i { border-color: var(--bad); background: var(--bad); } .kpi .vac i, .kpi .chk i { border-style: dashed; } .kpi .chk i { border-color: currentColor; }
-  .grid { display: grid; grid-template-columns: minmax(0, 1fr) clamp(290px, 22vw, 400px); gap: 18px; align-items: start;
-    --floor: #f8f8fc; --tile: #ecebf4; --desk: #efe2cd; --deskl: #d9c5a3; --wall: #3b3c55; --pot: #fff; --potl: #d5d4e2; --leaf1: #3f7d4b; --leaf2: #5d9f63; --leaf3: #8cc183; --shade: rgb(43 42 80 / .08); }
-  :global([data-theme='dark']) .grid { --floor: #1f1d37; --tile: #282644; --desk: #51453f; --deskl: #6d5d52; --wall: #0a0a16; --pot: #3f3c62; --potl: #524f7a; --leaf1: #2f6440; --leaf2: #438456; --leaf3: #62a56c; --shade: rgb(0 0 0 / .25); }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) clamp(290px, 22vw, 400px); gap: 18px; align-items: start; }
   .rooms { display: grid; gap: 18px; min-width: 0; align-items: start; }
   /* широкий монитор: оба зала рядом, видно всё без прокрутки */
   @media (min-width: 2200px) { .rooms { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
@@ -431,12 +430,6 @@
   .cap { display: flex; align-items: center; gap: 6px; margin-left: auto; font-weight: 700; } .cap i { width: 18px; height: 7px; border-radius: 4px; background: var(--border); } .cap i.on { background: var(--warn); } .cap.full { color: var(--bad); } .cap.full i.on { background: var(--bad); }
   .scroll { overflow-x: auto; background: var(--floor); border-top: 1px solid var(--border); }
   svg { display: block; width: 100%; min-width: 600px; user-select: none; -webkit-user-select: none; }
-  svg :global(.p-tile) { fill: none; stroke: var(--tile); } svg :global(.p-dark) { fill: var(--wall); } svg :global(.p-glow) { fill: #8f86ea; } svg :global(.p-white) { fill: var(--pot); stroke: var(--potl); } svg :global(.p-water) { fill: #5aa9e6; } svg :global(.p-pass) { fill: var(--card-2); } svg :global(.p-door) { fill: var(--deskl); }
-  svg :global(.p-desk) { fill: var(--desk); stroke: var(--deskl); stroke-linejoin: round; } svg :global(.p-seam) { stroke: var(--deskl); } svg :global(.p-shade) { fill: var(--shade); }
-  svg :global(.p-leaf1) { fill: var(--leaf1); } svg :global(.p-leaf2) { fill: var(--leaf2); } svg :global(.p-leaf3) { fill: var(--leaf3); }
-  svg :global(.p-line) { fill: none; stroke-linejoin: round; stroke-linecap: round; } svg :global(.p-under) { stroke: var(--shade); stroke-width: 27; } svg :global(.p-edge) { stroke: var(--potl); stroke-width: 26; } svg :global(.p-pot) { stroke: var(--pot); stroke-width: 23; } svg :global(.p-soil) { stroke: var(--leaf1); stroke-width: 14; }
-  svg :global(.p-text) { fill: var(--muted); font-size: 13px; font-weight: 600; } svg :global(.p-mid) { text-anchor: middle; } svg :global(.p-end) { text-anchor: end; } svg :global(.p-dash) { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 7; }
-  svg :global(.p-arrow) { fill: none; stroke: var(--accent); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
   .seat { cursor: pointer; outline: none; }
   .seat text { text-anchor: middle; } .nm { fill: var(--text); font-size: 13px; font-weight: 700; paint-order: stroke; stroke: var(--floor); stroke-width: 4px; stroke-linejoin: round; } .ini { fill: var(--text); font-size: 14px; font-weight: 800; }
   .tm { fill: var(--card); font-size: 12.5px; font-weight: 800; font-variant-numeric: tabular-nums; } .pill { fill: var(--muted); }

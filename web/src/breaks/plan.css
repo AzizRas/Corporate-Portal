@@ -1,0 +1,9 @@
+/* План залов (plan.ts): цвета и рисунок мебели. Общий для доски перерывов и компьютеров для звонков. */
+.room-plan { --floor: #f8f8fc; --tile: #ecebf4; --desk: #efe2cd; --deskl: #d9c5a3; --wall: #3b3c55; --pot: #fff; --potl: #d5d4e2; --leaf1: #3f7d4b; --leaf2: #5d9f63; --leaf3: #8cc183; --shade: rgb(43 42 80 / .08); }
+[data-theme='dark'] .room-plan { --floor: #1f1d37; --tile: #282644; --desk: #51453f; --deskl: #6d5d52; --wall: #0a0a16; --pot: #3f3c62; --potl: #524f7a; --leaf1: #2f6440; --leaf2: #438456; --leaf3: #62a56c; --shade: rgb(0 0 0 / .25); }
+.room-plan .p-tile { fill: none; stroke: var(--tile); } .room-plan .p-dark { fill: var(--wall); } .room-plan .p-glow { fill: #8f86ea; } .room-plan .p-white { fill: var(--pot); stroke: var(--potl); } .room-plan .p-water { fill: #5aa9e6; } .room-plan .p-pass { fill: var(--card-2); } .room-plan .p-door { fill: var(--deskl); }
+.room-plan .p-desk { fill: var(--desk); stroke: var(--deskl); stroke-linejoin: round; } .room-plan .p-seam { stroke: var(--deskl); } .room-plan .p-shade { fill: var(--shade); }
+.room-plan .p-leaf1 { fill: var(--leaf1); } .room-plan .p-leaf2 { fill: var(--leaf2); } .room-plan .p-leaf3 { fill: var(--leaf3); }
+.room-plan .p-line { fill: none; stroke-linejoin: round; stroke-linecap: round; } .room-plan .p-under { stroke: var(--shade); stroke-width: 27; } .room-plan .p-edge { stroke: var(--potl); stroke-width: 26; } .room-plan .p-pot { stroke: var(--pot); stroke-width: 23; } .room-plan .p-soil { stroke: var(--leaf1); stroke-width: 14; }
+.room-plan .p-text { fill: var(--muted); font-size: 13px; font-weight: 600; } .room-plan .p-mid { text-anchor: middle; } .room-plan .p-end { text-anchor: end; } .room-plan .p-dash { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 7; }
+.room-plan .p-arrow { fill: none; stroke: var(--accent); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
